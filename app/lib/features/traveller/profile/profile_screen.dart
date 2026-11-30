@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/api/upload_service.dart';
 import '../../../core/theme/palette.dart';
+import '../../../core/widgets/field_glow.dart';
 import '../../../core/utils/debounced_saver.dart';
 import '../../../core/widgets/press_scale.dart';
 import '../../../core/widgets/spotto_icons.dart';
@@ -39,6 +40,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   // The name last copied in from /me — lets a fresher /me replace it while
   // the field is unedited, and keeps auto-save from sending it back.
   String _filledName = '';
+  String? _nameError;
   late Set<String> _styles;
   late List<String> _interests;
   final Map<String, bool> _notif = {'deals': true, 'quest': true, 'group': true, 'email': false};
@@ -78,8 +80,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     // write back a name that is out of date (e.g. renamed on another device
     // while this screen still shows the saved /me).
     final name = _name.text.trim();
-    if (name != _filledName.trim()) {
-      ref.read(apiProvider).dio.put('/me', data: {'name': name}).ignore();
+    if (name.isEmpty) {
+      // Required: never save a blank name; glow the field instead.
+      if (_nameError == null) setState(() => _nameError = 'Enter your name');
+    } else if (name != _filledName.trim()) {
+      final messenger = ScaffoldMessenger.of(context);
+      final api = ref.read(apiProvider).dio;
+      () async {
+        try {
+          await api.put('/me', data: {'name': name});
+        } catch (e) {
+          messenger.showSnackBar(SnackBar(content: Text("Couldn't save your name: ${ApiClient.errorMessage(e)}")));
+        }
+      }();
       _filledName = name;
     }
     setState(() => _savedFlash = true);
@@ -339,8 +352,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         'Name',
                         _name,
                         Icons.person_outline,
+                        error: _nameError,
                         onChanged: () {
-                          setState(() {});
+                          setState(() {
+                            if (_name.text.trim().isNotEmpty) _nameError = null;
+                          });
                           _saver.schedule();
                         },
                       ),
@@ -669,6 +685,12 @@ Widget profField(
   bool obscure = false,
   bool readOnly = false,
   String? helperText,
+  // Validate-before-submit (core/utils/required_fields.dart): a non-null
+  // [error] makes the field glow red with the message under it.
+  String? error,
+  Key? glowKey,
+  FocusNode? focusNode,
+  TextInputType? keyboardType,
 }) {
   final text = Theme.of(context).textTheme;
   return Column(
@@ -676,15 +698,23 @@ Widget profField(
     children: [
       Text(label, style: text.labelMedium?.copyWith(color: SpottoColors.inkSoft)),
       const SizedBox(height: 6),
-      TextField(
-        controller: controller,
-        obscureText: obscure,
-        readOnly: readOnly,
-        onChanged: onChanged == null ? null : (_) => onChanged(),
-        decoration: InputDecoration(
-          fillColor: readOnly ? SpottoColors.line.withValues(alpha: 0.4) : SpottoColors.sand,
-          prefixIcon: Icon(icon, size: 17, color: SpottoColors.muted),
-          helperText: helperText,
+      FieldGlow(
+        key: glowKey,
+        error: error != null,
+        message: error,
+        child: TextField(
+          controller: controller,
+          focusNode: focusNode,
+          obscureText: obscure,
+          readOnly: readOnly,
+          keyboardType: keyboardType,
+          onChanged: onChanged == null ? null : (_) => onChanged(),
+          decoration: InputDecoration(
+            fillColor: readOnly ? SpottoColors.line.withValues(alpha: 0.4) : SpottoColors.sand,
+            prefixIcon: Icon(icon, size: 17, color: SpottoColors.muted),
+            helperText: error == null ? helperText : null,
+            error: inputError(error != null),
+          ),
         ),
       ),
     ],

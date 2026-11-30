@@ -1,9 +1,11 @@
 // Onboarding: welcome → travel style → interests → privacy & permissions. Saves UserPrefs.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/widgets/field_glow.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/l10n/language_selector_sheet.dart';
 import '../../../core/theme/palette.dart';
@@ -35,6 +37,20 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   bool _usageAnalytics = true;
   bool _personalisedOffers = false;
   bool _finishing = false;
+  // Validate-before-submit: why Next didn't advance (shown in coral).
+  String? _stepError;
+
+  void _next(bool missing, String message, int to) {
+    if (missing) {
+      HapticFeedback.lightImpact();
+      setState(() => _stepError = message);
+      return;
+    }
+    setState(() {
+      _stepError = null;
+      step = to;
+    });
+  }
 
   Future<void> _finish() async {
     if (_finishing) return;
@@ -177,6 +193,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           SpottoCard(
                             onTap: () => setState(() {
                               styles.contains(s.id) ? styles.remove(s.id) : styles.add(s.id);
+                              if (styles.isNotEmpty) _stepError = null;
                             }),
                             color: styles.contains(s.id) ? SpottoColors.accentTint : Colors.white,
                             child: Row(
@@ -202,10 +219,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       ],
                     ),
                   ),
+                  if (_stepError != null) ...[
+                    Text(_stepError!,
+                        style: text.bodySmall?.copyWith(color: SpottoColors.coral, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 8),
+                  ],
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton(
-                      onPressed: styles.isEmpty ? null : () => setState(() => step = 2),
+                      onPressed: () => _next(styles.isEmpty, 'Pick at least one travel style', 2),
                       child: Text(l10n.next),
                     ),
                   ),
@@ -218,7 +240,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   const SizedBox(height: 6),
                   Text('Pick a few — we’ll surface matching spots.', style: text.bodyMedium),
                   const SizedBox(height: 16),
-                  Wrap(
+                  FieldGlow(
+                    error: _stepError != null,
+                    message: _stepError,
+                    radius: 14,
+                    outline: true,
+                    child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: Wrap(
                     spacing: 10,
                     runSpacing: 10,
                     children: [
@@ -229,15 +258,18 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           selected: picked.contains(i.id),
                           onTap: () => setState(() {
                             picked.contains(i.id) ? picked.remove(i.id) : picked.add(i.id);
+                            if (picked.isNotEmpty) _stepError = null;
                           }),
                         ),
                     ],
+                  ),
+                    ),
                   ),
                   const Spacer(),
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton(
-                      onPressed: picked.isEmpty ? null : () => setState(() => step = 3),
+                      onPressed: () => _next(picked.isEmpty, 'Pick at least one interest', 3),
                       child: Text(l10n.next),
                     ),
                   ),

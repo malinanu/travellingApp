@@ -5,6 +5,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/utils/required_fields.dart';
+import '../../../core/widgets/field_glow.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/widgets/spotto_card.dart';
 import '../../../data/repositories/repositories.dart';
@@ -159,7 +161,7 @@ class _AddCardSheet extends StatefulWidget {
   State<_AddCardSheet> createState() => _AddCardSheetState();
 }
 
-class _AddCardSheetState extends State<_AddCardSheet> {
+class _AddCardSheetState extends State<_AddCardSheet> with RequiredFields {
   final _numberCtrl = TextEditingController();
   final _holderCtrl = TextEditingController();
   final _expCtrl = TextEditingController();
@@ -176,19 +178,53 @@ class _AddCardSheetState extends State<_AddCardSheet> {
     super.dispose();
   }
 
-  Future<void> _saveCard() async {
-    final numStr = _numberCtrl.text.replaceAll(' ', '');
-    final expStr = _expCtrl.text.trim();
-    if (numStr.length < 13 || !expStr.contains('/')) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter a valid card number and expiration (MM/YY)')),
-      );
-      return;
+  String? _rule(String field) {
+    switch (field) {
+      case 'number':
+        final n = _numberCtrl.text.replaceAll(RegExp(r'[\s-]'), '');
+        if (n.isEmpty) return 'Enter the card number';
+        if (n.length < 13 || n.length > 19 || int.tryParse(n) == null) return 'Check the card number';
+        return null;
+      case 'expiry':
+        final e = _parseExpiry(_expCtrl.text);
+        if (_expCtrl.text.trim().isEmpty) return 'Enter the expiry (MM/YY)';
+        if (e == null) return 'Use MM/YY';
+        final now = DateTime.now();
+        if (e.year < now.year || (e.year == now.year && e.month < now.month)) return 'This card has expired';
+        return null;
+      case 'cvv':
+        final c = _cvvCtrl.text.trim();
+        if (c.isEmpty) return 'Enter the CVV';
+        if (!RegExp(r'^\d{3,4}$').hasMatch(c)) return 'CVV is 3 or 4 digits';
+        return null;
     }
-    final parts = expStr.split('/');
-    final m = int.tryParse(parts[0]) ?? 1;
-    var y = int.tryParse(parts[1]) ?? 26;
-    if (y < 100) y += 2000;
+    return null;
+  }
+
+  static ({int month, int year})? _parseExpiry(String raw) {
+    final m = RegExp(r'^\s*(\d{1,2})\s*/\s*(\d{2}|\d{4})\s*$').firstMatch(raw);
+    if (m == null) return null;
+    final month = int.parse(m.group(1)!);
+    var year = int.parse(m.group(2)!);
+    if (month < 1 || month > 12) return null;
+    if (year < 100) year += 2000;
+    return (month: month, year: year);
+  }
+
+  Widget _glow(String field, Widget child) => FieldGlow(
+        key: fieldKey(field),
+        error: hasFieldError(field),
+        message: fieldError(field),
+        child: child,
+      );
+
+  Future<void> _saveCard() async {
+    if (_isSaving) return;
+    if (!checkRequired({for (final f in ['number', 'expiry', 'cvv']) f: _rule(f)})) return;
+    final numStr = _numberCtrl.text.replaceAll(RegExp(r'[\s-]'), '');
+    final exp = _parseExpiry(_expCtrl.text)!;
+    final m = exp.month;
+    final y = exp.year;
 
     setState(() => _isSaving = true);
     try {
@@ -232,39 +268,46 @@ class _AddCardSheetState extends State<_AddCardSheet> {
             ],
           ),
           const SizedBox(height: 16),
-          TextField(
+          _glow('number', TextField(
             controller: _numberCtrl,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
+            onChanged: (_) => recheckField('number', _rule('number')),
+            decoration: InputDecoration(
               labelText: 'Card Number',
               hintText: '4532 •••• •••• 8910',
-              prefixIcon: Icon(Icons.credit_card),
+              prefixIcon: const Icon(Icons.credit_card),
+              error: inputError(hasFieldError('number')),
             ),
-          ),
+          )),
           const SizedBox(height: 12),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: TextField(
+                child: _glow('expiry', TextField(
                   controller: _expCtrl,
                   keyboardType: TextInputType.datetime,
-                  decoration: const InputDecoration(
+                  onChanged: (_) => recheckField('expiry', _rule('expiry')),
+                  decoration: InputDecoration(
                     labelText: 'Expiry',
                     hintText: 'MM/YY',
+                    error: inputError(hasFieldError('expiry')),
                   ),
-                ),
+                )),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: TextField(
+                child: _glow('cvv', TextField(
                   controller: _cvvCtrl,
                   keyboardType: TextInputType.number,
                   obscureText: true,
-                  decoration: const InputDecoration(
+                  onChanged: (_) => recheckField('cvv', _rule('cvv')),
+                  decoration: InputDecoration(
                     labelText: 'CVV',
                     hintText: '123',
+                    error: inputError(hasFieldError('cvv')),
                   ),
-                ),
+                )),
               ),
             ],
           ),
