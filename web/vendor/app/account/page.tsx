@@ -19,7 +19,9 @@ import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { TeamResponse, TwoFactorSetupResponse, User } from '@spotto/shared';
-import { resolveMediaUrl, uploadMedia, useAutoSave, validateFile } from '@spotto/shared';
+import {
+  FieldError, codeRule, emailRule, fieldErrorId, minLengthRule, resolveMediaUrl, uploadMedia, useAutoSave, useRequiredFields, validateFile,
+} from '@spotto/shared';
 import Shell, { useBusiness, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { useDebounced } from '../../lib/use-debounced';
@@ -280,6 +282,9 @@ function PasswordSection() {
   const [next, setNext] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const { errors: fieldErrors, check, clear, fieldProps } = useRequiredFields();
+  const currentRule = (v: string) => (v ? null : 'Enter your current password');
+  const nextRule = (v: string) => minLengthRule(v, 10, 'New password');
 
   const change = useMutation({
     mutationFn: () => api.put<{ token: string }>('/auth/password', { currentPassword: current, newPassword: next }),
@@ -311,18 +316,26 @@ function PasswordSection() {
   return (
     <div>
       <p className="font-extrabold text-[14px] mb-3">Change password</p>
-      <input className="input mb-2.5" type="password" placeholder="Current password" value={current}
-        onChange={(e) => { setCurrent(e.target.value); setError(null); }} />
-      <input className="input mb-2.5" type="password" placeholder="New password (min 10 characters)" value={next}
-        onChange={(e) => { setNext(e.target.value); setError(null); }} />
+      <div className="mb-2.5">
+        <input className="input" type="password" placeholder="Current password" aria-label="Current password" value={current}
+          autoComplete="current-password" {...fieldProps('currentPassword')}
+          onChange={(e) => { setCurrent(e.target.value); setError(null); if (!currentRule(e.target.value)) clear('currentPassword'); }} />
+        <FieldError id={fieldErrorId('currentPassword')} message={fieldErrors.currentPassword} />
+      </div>
+      <div className="mb-2.5">
+        <input className="input" type="password" placeholder="New password (min 10 characters)" aria-label="New password" value={next}
+          autoComplete="new-password" {...fieldProps('newPassword')}
+          onChange={(e) => { setNext(e.target.value); setError(null); if (!nextRule(e.target.value)) clear('newPassword'); }} />
+        <FieldError id={fieldErrorId('newPassword')} message={fieldErrors.newPassword} />
+      </div>
       {error && <p className="text-[13px] font-bold text-coral mb-2.5">{error}</p>}
       <div className="flex gap-2">
-        <button className="btn-accent px-4 py-2 text-[13px]" disabled={!current || next.length < 10 || change.isPending}
-          onClick={() => change.mutate()}>
+        <button className="btn-accent px-4 py-2 text-[13px]" disabled={change.isPending}
+          onClick={() => { if (check({ currentPassword: currentRule(current), newPassword: nextRule(next) })) change.mutate(); }}>
           {change.isPending ? 'Updating…' : 'Update password'}
         </button>
         <button className="rounded-xl border border-line bg-white px-4 py-2 font-extrabold text-[13px]"
-          onClick={() => { setOpen(false); setError(null); }}>
+          onClick={() => { setOpen(false); setError(null); check({}); }}>
           Cancel
         </button>
       </div>
@@ -353,6 +366,7 @@ function PhoneVerification({ me, typed, saved }: { me?: User; typed: string; sav
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const { errors: fieldErrors, check: checkFields, clear, fieldProps } = useRequiredFields();
 
   useEffect(() => {
     if (!sent) return;
@@ -427,14 +441,19 @@ function PhoneVerification({ me, typed, saved }: { me?: User; typed: string; sav
                 We sent a code to {sent.sentTo} {sent.channel === 'whatsapp' ? 'on WhatsApp' : 'by SMS'}.
               </p>
               <div className="flex gap-2">
-                <input className="input" placeholder="6-digit code" value={code} maxLength={6}
-                  inputMode="numeric" autoComplete="one-time-code"
-                  onChange={(e) => { setCode(e.target.value.replace(/\D/g, '')); setError(null); }} />
+                <input className="input" placeholder="6-digit code" aria-label="6-digit code" value={code} maxLength={6}
+                  inputMode="numeric" autoComplete="one-time-code" {...fieldProps('phoneCode')}
+                  onChange={(e) => {
+                    const v = e.target.value.replace(/\D/g, '');
+                    setCode(v); setError(null);
+                    if (!codeRule(v)) clear('phoneCode');
+                  }} />
                 <button className="btn-accent px-4 py-2 text-[13px] shrink-0"
-                  disabled={code.length !== 6 || confirm.isPending} onClick={() => confirm.mutate()}>
+                  disabled={confirm.isPending} onClick={() => { if (checkFields({ phoneCode: codeRule(code) })) confirm.mutate(); }}>
                   {confirm.isPending ? 'Checking…' : 'Verify'}
                 </button>
               </div>
+              <FieldError id={fieldErrorId('phoneCode')} message={fieldErrors.phoneCode} />
               <p className="text-[12px] text-muted font-semibold mt-2">
                 {resendIn > 0 ? (
                   `Didn’t get it? You can ask again in ${resendIn}s.`
@@ -467,6 +486,7 @@ function TwoFactorSection({ enabled }: { enabled: boolean }) {
   const [code, setCode] = useState('');
   const [disableCode, setDisableCode] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const { errors: fieldErrors, check, clear, fieldProps } = useRequiredFields();
 
   const startSetup = useMutation({
     mutationFn: () => api.post<TwoFactorSetupResponse>('/auth/2fa/setup'),
@@ -521,12 +541,17 @@ function TwoFactorSection({ enabled }: { enabled: boolean }) {
 
       {enabled && (
         <div className="mt-3">
-          <input className="input mb-2.5" placeholder="Current 6-digit code to disable" value={disableCode}
-            onChange={(e) => { setDisableCode(e.target.value); setError(null); }} maxLength={6} inputMode="numeric" />
+          <div className="mb-2.5">
+            <input className="input" placeholder="Current 6-digit code to disable" aria-label="Current 6-digit code" value={disableCode}
+              autoComplete="one-time-code" {...fieldProps('totpDisableCode')}
+              onChange={(e) => { setDisableCode(e.target.value); setError(null); if (!codeRule(e.target.value)) clear('totpDisableCode'); }}
+              maxLength={6} inputMode="numeric" />
+            <FieldError id={fieldErrorId('totpDisableCode')} message={fieldErrors.totpDisableCode} />
+          </div>
           {error && <p className="text-[13px] font-bold text-coral mb-2.5">{error}</p>}
           <button className="rounded-xl border border-coral/40 bg-[#fde4d8] text-coral px-4 py-2 font-extrabold text-[13px]"
-            disabled={disableCode.length !== 6 || disable.isPending}
-            onClick={() => disable.mutate()}>
+            disabled={disable.isPending}
+            onClick={() => { if (check({ totpDisableCode: codeRule(disableCode) })) disable.mutate(); }}>
             {disable.isPending ? 'Disabling…' : 'Disable 2FA'}
           </button>
         </div>
@@ -543,17 +568,22 @@ function TwoFactorSection({ enabled }: { enabled: boolean }) {
               <code className="block bg-sand rounded-lg px-2 py-1.5 font-mono text-[11.5px] break-all">{setup.secret}</code>
             </div>
           </div>
-          <input className="input mb-2.5" placeholder="6-digit code from the app" value={code}
-            onChange={(e) => { setCode(e.target.value); setError(null); }} maxLength={6} inputMode="numeric" />
+          <div className="mb-2.5">
+            <input className="input" placeholder="6-digit code from the app" aria-label="6-digit code from the app" value={code}
+              autoComplete="one-time-code" {...fieldProps('totpCode')}
+              onChange={(e) => { setCode(e.target.value); setError(null); if (!codeRule(e.target.value)) clear('totpCode'); }}
+              maxLength={6} inputMode="numeric" />
+            <FieldError id={fieldErrorId('totpCode')} message={fieldErrors.totpCode} />
+          </div>
           {error && <p className="text-[13px] font-bold text-coral mb-2.5">{error}</p>}
           <div className="flex gap-2">
             <button className="btn-accent px-4 py-2 flex items-center gap-2 text-[13px]"
-              disabled={code.length !== 6 || confirmEnable.isPending}
-              onClick={() => confirmEnable.mutate()}>
+              disabled={confirmEnable.isPending}
+              onClick={() => { if (check({ totpCode: codeRule(code) })) confirmEnable.mutate(); }}>
               <KeyRound size={15} /> {confirmEnable.isPending ? 'Verifying…' : 'Confirm & enable'}
             </button>
             <button className="rounded-xl border border-line bg-white px-4 py-2 font-extrabold text-[13px]"
-              onClick={() => setSetup(null)}>
+              onClick={() => { setSetup(null); check({}); }}>
               Cancel
             </button>
           </div>
@@ -635,6 +665,11 @@ function TeamSection({ isOwner }: { isOwner: boolean }) {
   const [grantDeliver, setGrantDeliver] = useState<'email' | 'copy'>('copy');
   const [grantResult, setGrantResult] = useState<{ pin: string; durationMins: number } | null>(null);
   const [grantPinCopied, setGrantPinCopied] = useState(false);
+  const { errors: fieldErrors, check, clear, fieldProps } = useRequiredFields();
+  // Email is optional (blank just makes a copy-link), but if one is typed
+  // it has to look like an email.
+  const inviteEmailRule = (v: string) => (v.trim() ? emailRule(v) : null);
+  const sendInvite = () => { if (check({ inviteEmail: inviteEmailRule(inviteEmail) })) createInvite.mutate(); };
 
   const { data: team } = useQuery<TeamResponse>({
     queryKey: ['vendor-team'],
@@ -798,10 +833,12 @@ function TeamSection({ isOwner }: { isOwner: boolean }) {
             <div className="rounded-xl bg-sand p-3.5">
               <div className="relative mb-2.5">
                 <Mail size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-                <input className="input pl-9" type="email" placeholder="name@email.com" value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter' && inviteEmail.trim()) createInvite.mutate(); }} />
+                <input className="input pl-9" type="email" placeholder="name@email.com" aria-label="Team member's email" value={inviteEmail}
+                  {...fieldProps('inviteEmail')}
+                  onChange={(e) => { setInviteEmail(e.target.value); if (!inviteEmailRule(e.target.value)) clear('inviteEmail'); }}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && inviteEmail.trim()) sendInvite(); }} />
               </div>
+              <FieldError id={fieldErrorId('inviteEmail')} message={fieldErrors.inviteEmail} className="-mt-1 mb-2.5" />
               <div className="grid grid-cols-2 gap-2 mb-2.5">
                 {(['staff', 'manager'] as const).map((r) => {
                   const on = inviteRole === r;
@@ -834,7 +871,7 @@ function TeamSection({ isOwner }: { isOwner: boolean }) {
                 </div>
               ) : (
                 <button className="btn-accent w-full px-4 py-2.5 text-[13.5px] flex items-center justify-center gap-2"
-                  disabled={createInvite.isPending} onClick={() => createInvite.mutate()}>
+                  disabled={createInvite.isPending} onClick={sendInvite}>
                   <Send size={15} /> {createInvite.isPending ? 'Sending…' : 'Send invite'}
                 </button>
               )}

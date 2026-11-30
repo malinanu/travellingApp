@@ -20,7 +20,7 @@
 import { MapPin } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 
-import type { DayHours, Weekday } from '@spotto/shared';
+import { FieldError, fieldErrorId, type DayHours, type FieldProps, type Weekday } from '@spotto/shared';
 import { hasGoogleMapsKey, loadGoogleMaps } from '../lib/google-maps';
 import { categoryFromGoogleTypes, hoursFromLegacyPeriods } from '../lib/google-place-mapping';
 
@@ -48,6 +48,7 @@ function townFromLegacyAddressComponents(components: google.maps.GeocoderAddress
 
 export default function AddressSearchField({
   label = 'Address', value, onChange, onLocationSelect, onPlaceDetails, onBlur, placeholder, autoFocus, variant = 'field',
+  field, error,
 }: {
   label?: string;
   value: string;
@@ -66,6 +67,10 @@ export default function AddressSearchField({
   // simpler shared `.input` class used by its other business-identity
   // fields (e.g. Business name right next to this one).
   variant?: 'field' | 'plain';
+  // useRequiredFields().fieldProps(key) + its message, for forms where the
+  // address is required (red glow + one-line message under the box).
+  field?: FieldProps;
+  error?: string;
 }) {
   const hasKey = hasGoogleMapsKey;
   const inputRef = useRef<HTMLInputElement>(null);
@@ -129,7 +134,9 @@ export default function AddressSearchField({
           autoFocus={autoFocus}
           placeholder={placeholder ?? 'Search for your address…'}
           className="input"
+          {...field}
         />
+        {field && <FieldError id={fieldErrorId(field['data-field'])} message={error} />}
       </label>
     );
   }
@@ -137,7 +144,8 @@ export default function AddressSearchField({
   return (
     <label className="block">
       <span className="block text-[12.5px] font-extrabold mb-1.5 text-ink-soft">{label}</span>
-      <div className="flex items-center gap-2.5 rounded-2xl px-3.5 h-[50px] bg-white border-[1.5px] border-line">
+      <div data-field={field?.['data-field']} aria-invalid={field?.['aria-invalid']}
+        className="flex items-center gap-2.5 rounded-2xl px-3.5 h-[50px] bg-white border-[1.5px] border-line field-box">
         <MapPin size={18} className="text-muted shrink-0" />
         <input
           ref={inputRef}
@@ -147,8 +155,10 @@ export default function AddressSearchField({
           autoFocus={autoFocus}
           placeholder={placeholder ?? 'Search for your address…'}
           className="flex-1 bg-transparent outline-none text-[15px] font-bold w-full text-ink"
+          aria-describedby={field?.['aria-describedby']}
         />
       </div>
+      {field && <FieldError id={fieldErrorId(field['data-field'])} message={error} />}
     </label>
   );
 }

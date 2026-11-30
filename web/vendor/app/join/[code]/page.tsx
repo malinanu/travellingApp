@@ -9,8 +9,13 @@
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 
-import type { AuthResponse } from '@spotto/shared';
+import {
+  FieldError, emailRule, fieldErrorId, minLengthRule, requiredRule, useRequiredFields, type AuthResponse,
+} from '@spotto/shared';
 import { api } from '../../../lib/api';
+
+const nameRule = (v: string) => requiredRule(v, 'Enter your name');
+const passwordRule = (v: string) => minLengthRule(v, 10);
 
 export default function JoinPage() {
   const router = useRouter();
@@ -20,9 +25,11 @@ export default function JoinPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { errors, check, clear, fieldProps } = useRequiredFields();
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!check({ name: nameRule(name), email: emailRule(email), password: passwordRule(password) })) return;
     setBusy(true);
     setError(null);
     try {
@@ -40,18 +47,31 @@ export default function JoinPage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-8">
-      <form onSubmit={submit} className="w-full max-w-md">
+      <form onSubmit={submit} noValidate className="w-full max-w-md">
         <h2 className="text-2xl font-extrabold">Join your team on Spotto</h2>
         <p className="text-muted font-semibold mt-1 mb-6">
           Create your staff login to start scanning codes and managing offers.
         </p>
 
-        <label className="block text-[13px] font-extrabold mb-1.5">Your name</label>
-        <input className="input mb-4" value={name} onChange={(e) => setName(e.target.value)} required />
-        <label className="block text-[13px] font-extrabold mb-1.5">Email</label>
-        <input className="input mb-4" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <label className="block text-[13px] font-extrabold mb-1.5">Password</label>
-        <input className="input mb-4" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} />
+        <div className="mb-4">
+          <label htmlFor="join-name" className="block text-[13px] font-extrabold mb-1.5">Your name</label>
+          <input id="join-name" className="input" value={name} autoComplete="name" {...fieldProps('name')}
+            onChange={(e) => { setName(e.target.value); if (!nameRule(e.target.value)) clear('name'); }} />
+          <FieldError id={fieldErrorId('name')} message={errors.name} />
+        </div>
+        <div className="mb-4">
+          <label htmlFor="join-email" className="block text-[13px] font-extrabold mb-1.5">Email</label>
+          <input id="join-email" className="input" type="email" value={email} autoComplete="email" {...fieldProps('email')}
+            onChange={(e) => { setEmail(e.target.value); if (!emailRule(e.target.value)) clear('email'); }} />
+          <FieldError id={fieldErrorId('email')} message={errors.email} />
+        </div>
+        <div className="mb-4">
+          <label htmlFor="join-password" className="block text-[13px] font-extrabold mb-1.5">Password</label>
+          <input id="join-password" className="input" type="password" value={password} autoComplete="new-password"
+            placeholder="At least 10 characters" {...fieldProps('password')}
+            onChange={(e) => { setPassword(e.target.value); if (!passwordRule(e.target.value)) clear('password'); }} />
+          <FieldError id={fieldErrorId('password')} message={errors.password} />
+        </div>
 
         {error && <p className="text-[13.5px] font-bold text-coral mb-3">{error}</p>}
 

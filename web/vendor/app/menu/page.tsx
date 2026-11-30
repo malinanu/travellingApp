@@ -13,7 +13,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-import { resolveMediaUrl, uploadMedia, useAutoSave, validateFile, WEEKDAYS, type MenuPreset, type MenuSection, type StoredMenuDoc, type Weekday } from '@spotto/shared';
+import {
+  FieldError, fieldErrorId, resolveMediaUrl, uploadMedia, useAutoSave, useRequiredFields, validateFile, WEEKDAYS,
+  type FieldRules, type MenuPreset, type MenuSection, type StoredMenuDoc, type Weekday,
+} from '@spotto/shared';
 import Shell, { RoleLockedCard, useBusiness, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 
@@ -104,6 +107,7 @@ export default function MenuPage() {
   const [renamingPresetId, setRenamingPresetId] = useState<string | null>(null);
   const [editingItem, setEditingItem] = useState<string | null>(null);
   const [editingSection, setEditingSection] = useState<string | null>(null);
+  const { errors: fieldErrors, check, clear, fieldProps } = useRequiredFields();
 
   useEffect(() => {
     if (data && !dirty) {
@@ -131,10 +135,34 @@ export default function MenuPage() {
   // race described in mutateSections's comment below: by the time the
   // timer callback runs, React has already committed whichever setPresets
   // call was last, so save.mutate() always persists the latest state.
+  // Every menu, section and item needs a name before the menu is saved.
+  // The menu being edited is checked first so its fields come first; if
+  // the only problem is in another menu, switch to that one so the glowing
+  // field is actually on screen.
+  const menuRules = (): { rules: FieldRules; firstBadPreset: string | null } => {
+    const rules: FieldRules = {};
+    let firstBadPreset: string | null = null;
+    const ordered = [...presets].sort((a, b) => Number(b.id === editingPresetId) - Number(a.id === editingPresetId));
+    for (const p of ordered) {
+      const bad: FieldRules = { [`preset-${p.id}`]: p.name.trim() ? null : 'Name this menu' };
+      for (const s of p.sections) {
+        bad[`section-${s.id}`] = s.name.trim() ? null : 'Name this section';
+        for (const i of s.items) bad[`item-${i.id}`] = i.name.trim() ? null : 'Name this item';
+      }
+      if (!firstBadPreset && Object.values(bad).some(Boolean)) firstBadPreset = p.id;
+      Object.assign(rules, bad);
+    }
+    return { rules, firstBadPreset };
+  };
   const menuAutoSave = useAutoSave({
     deps: [presets, activePresetId],
     dirty,
-    onSave: () => save.mutate(),
+    onSave: () => {
+      const { rules, firstBadPreset } = menuRules();
+      if (firstBadPreset && firstBadPreset !== editingPresetId) setEditingPresetId(firstBadPreset);
+      if (!check(rules)) return;
+      save.mutate();
+    },
   });
 
   const editingPreset = presets.find((p) => p.id === editingPresetId) ?? presets[0];
@@ -165,6 +193,10 @@ export default function MenuPage() {
             },
       ),
     );
+  const setItemName = (sid: string, iid: string, value: string) => {
+    setItem(sid, iid, 'name', value);
+    if (value.trim()) clear(`item-${iid}`);
+  };
 
   const setItemImg = (sid: string, iid: string, img: string | null) =>
     mutateSections((secs) =>
@@ -207,13 +239,13 @@ export default function MenuPage() {
     mutateSections((secs) => secs.map((s) => (s.id !== sid ? s : { ...s, availableDays: days })));
 
   const addSection = () => {
-    if (!newSectionName.trim()) return;
+    if (!check({ newSection: newSectionName.trim() ? null : 'Name the new section' })) return;
     mutateSections((s) => [...s, { id: newId('s'), name: newSectionName.trim(), items: [] }]);
     setNewSectionName('');
   };
 
   const addPreset = () => {
-    if (!newPresetName.trim()) return;
+    if (!check({ newPreset: newPresetName.trim() ? null : 'Name the new menu' })) return;
     const preset: MenuPreset = { id: newId('p'), name: newPresetName.trim(), sections: [] };
     setPresets((ps) => [...ps, preset]);
     setEditingPresetId(preset.id);
@@ -224,6 +256,7 @@ export default function MenuPage() {
   const renamePreset = (id: string, name: string) => {
     setPresets((ps) => ps.map((p) => (p.id === id ? { ...p, name } : p)));
     setDirty(true);
+    if (name.trim()) clear(`preset-${id}`);
   };
 
   const deletePreset = (id: string) => {
@@ -282,13 +315,17 @@ export default function MenuPage() {
             {presets.map((p) => {
               const isEditing = p.id === editingPresetId;
               const isActive = p.id === activePresetId;
+              const presetKey = `preset-${p.id}`;
               return (
                 <div key={p.id}
-                  className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 ${isEditing ? 'border-accent bg-accent-tint' : 'border-line bg-white'}`}>
-                  {renamingPresetId === p.id ? (
+                  className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 ${isEditing ? 'border-accent bg-accent-tint' : 'border-line bg-white'} ${fieldErrors[presetKey] ? 'is-invalid' : ''}`}>
+                  {renamingPresetId === p.id || fieldErrors[presetKey] ? (
                     <input
                       className="font-extrabold text-[13.5px] bg-transparent outline-none border-b border-accent w-28"
-                      autoFocus
+                      autoFocus={renamingPresetId === p.id}
+                      placeholder="Menu name"
+                      data-field={presetKey}
+                      aria-describedby={fieldProps(presetKey)['aria-describedby']}
                       value={p.name}
                       onChange={(e) => renamePreset(p.id, e.target.value)}
                       onBlur={() => setRenamingPresetId(null)}
@@ -318,22 +355,29 @@ export default function MenuPage() {
                 </div>
               );
             })}
-            <div className="flex items-center gap-1.5 rounded-xl border-2 border-dashed border-line px-3 py-2">
+            <div className={`flex items-center gap-1.5 rounded-xl border-2 border-dashed border-line px-3 py-2 ${fieldErrors.newPreset ? 'is-invalid' : ''}`}>
               <input className="bg-transparent outline-none text-[13px] font-semibold w-28 placeholder:text-muted"
                 placeholder="New menu — e.g. Weekend Brunch"
+                aria-label="New menu name"
+                data-field="newPreset"
+                aria-describedby={fieldProps('newPreset')['aria-describedby']}
                 value={newPresetName}
-                onChange={(e) => setNewPresetName(e.target.value)}
+                onChange={(e) => { setNewPresetName(e.target.value); if (e.target.value.trim()) clear('newPreset'); }}
                 onKeyDown={(e) => e.key === 'Enter' && addPreset()} />
-              <button className="rounded-lg bg-line text-ink px-2 py-1 font-extrabold disabled:opacity-50"
-                disabled={!newPresetName.trim()} onClick={addPreset}>
+              <button className="rounded-lg bg-line text-ink px-2 py-1 font-extrabold" aria-label="Add menu" onClick={addPreset}>
                 <Plus size={13} />
               </button>
             </div>
           </div>
+          {presets.map((p) => (
+            <FieldError key={p.id} id={fieldErrorId(`preset-${p.id}`)} message={fieldErrors[`preset-${p.id}`]} className="-mt-3 mb-4" />
+          ))}
+          <FieldError id={fieldErrorId('newPreset')} message={fieldErrors.newPreset} className="-mt-3 mb-4" />
 
           <div className="space-y-4 mb-4">
             {sections.map((s) => {
-              const sectionEditing = editingSection === s.id;
+              const sectionKey = `section-${s.id}`;
+              const sectionEditing = editingSection === s.id || !!fieldErrors[sectionKey];
               const sectionDaysLabel = availableDaysLabel(s.availableDays);
               return (
               <div key={s.id} className="card p-0 overflow-hidden">
@@ -341,10 +385,16 @@ export default function MenuPage() {
                   <div className="flex items-center gap-2">
                     {sectionEditing ? (
                       <input
-                        className="font-extrabold text-[15px] bg-transparent outline-none border-b border-accent flex-1"
-                        autoFocus
+                        className="font-extrabold text-[15px] bg-transparent outline-none border-b border-accent flex-1 rounded-md px-1"
+                        autoFocus={editingSection === s.id}
+                        placeholder="Section name"
+                        {...fieldProps(sectionKey)}
                         value={s.name}
-                        onChange={(e) => mutateSections((secs) => secs.map((x) => (x.id === s.id ? { ...x, name: e.target.value } : x)))}
+                        onChange={(e) => {
+                          const name = e.target.value;
+                          mutateSections((secs) => secs.map((x) => (x.id === s.id ? { ...x, name } : x)));
+                          if (name.trim()) clear(sectionKey);
+                        }}
                         onKeyDown={(e) => e.key === 'Enter' && setEditingSection(null)}
                       />
                     ) : (
@@ -365,6 +415,7 @@ export default function MenuPage() {
                       </button>
                     </div>
                   </div>
+                  <FieldError id={fieldErrorId(sectionKey)} message={fieldErrors[sectionKey]} />
                   {sectionEditing && (
                     <div className="flex items-center gap-2 mt-2">
                       <span className="text-[11px] font-extrabold text-muted uppercase">Available</span>
@@ -376,7 +427,8 @@ export default function MenuPage() {
                 <div className="p-3">
                   {s.items.map((i) => {
                     const Icon = ITEM_ICONS[i.icon] ?? UtensilsCrossed;
-                    const editing = editingItem === i.id;
+                    const itemKey = `item-${i.id}`;
+                    const editing = editingItem === i.id || !!fieldErrors[itemKey];
                     const itemDaysLabel = availableDaysLabel(i.availableDays);
                     return (
                       <div key={i.id} className="px-2 py-2.5 border-b border-line last:border-0">
@@ -391,8 +443,8 @@ export default function MenuPage() {
                           />
                           {editing ? (
                             <div className="flex-1 grid grid-cols-[1fr_2fr] gap-2">
-                              <input className="input !py-1.5 text-[13.5px]" value={i.name}
-                                onChange={(e) => setItem(s.id, i.id, 'name', e.target.value)} placeholder="Item" autoFocus />
+                              <input className="input !py-1.5 text-[13.5px]" value={i.name} {...fieldProps(itemKey)}
+                                onChange={(e) => setItemName(s.id, i.id, e.target.value)} placeholder="Item" autoFocus={editingItem === i.id} />
                               <input className="input !py-1.5 text-[13.5px]" value={i.desc}
                                 onChange={(e) => setItem(s.id, i.id, 'desc', e.target.value)} placeholder="Description" />
                             </div>
@@ -429,6 +481,7 @@ export default function MenuPage() {
                             </button>
                           </div>
                         </div>
+                        <FieldError id={fieldErrorId(itemKey)} message={fieldErrors[itemKey]} className="pl-12" />
                         {editing && (
                           <div className="flex items-center gap-2 mt-2 pl-12">
                             <span className="text-[11px] font-extrabold text-muted uppercase">Available</span>
@@ -458,19 +511,22 @@ export default function MenuPage() {
             })}
           </div>
 
-          <div className="rounded-2xl border-2 border-dashed border-line p-4 flex items-center gap-3">
+          <div className={`rounded-2xl border-2 border-dashed border-line p-4 flex items-center gap-3 ${fieldErrors.newSection ? 'is-invalid' : ''}`}>
             <input
               className="flex-1 bg-transparent outline-none text-[14px] font-semibold placeholder:text-muted"
               placeholder="New section — e.g. Desserts"
+              aria-label="New section name"
+              data-field="newSection"
+              aria-describedby={fieldProps('newSection')['aria-describedby']}
               value={newSectionName}
-              onChange={(e) => setNewSectionName(e.target.value)}
+              onChange={(e) => { setNewSectionName(e.target.value); if (e.target.value.trim()) clear('newSection'); }}
               onKeyDown={(e) => e.key === 'Enter' && addSection()}
             />
-            <button className="rounded-xl bg-line text-ink px-4 py-2 font-extrabold text-[13px] disabled:opacity-50"
-              disabled={!newSectionName.trim()} onClick={addSection}>
+            <button className="rounded-xl bg-line text-ink px-4 py-2 font-extrabold text-[13px]" onClick={addSection}>
               Add section
             </button>
           </div>
+          <FieldError id={fieldErrorId('newSection')} message={fieldErrors.newSection} />
 
           {(saveError || uploadError) && <p className="text-[13.5px] font-bold text-coral mt-4">{saveError || uploadError}</p>}
 

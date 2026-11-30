@@ -15,6 +15,8 @@
   --accent-tint: #e0eef1;
   --sun: #f6b81e;
   --coral: #f0682f;
+  --danger: #e11d48;
+  --danger-glow: rgba(225, 29, 72, 0.18);
 }
 
 body {
@@ -218,6 +220,51 @@ body {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-tint);
   }
+  /* Bordered wrapper around an icon + bare <input> (login Field, the
+     address search): same teal ring as `.input:focus`, on the box. Kept
+     here rather than as `focus-within:` utilities, which Tailwind emits
+     last and would override the red invalid glow below. */
+  .field-box {
+    transition: border-color 160ms, box-shadow 160ms;
+  }
+  .field-box:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-tint);
+  }
+}
+
+/* Validate-before-submit: a required field that's missing or invalid
+   glows red until it's fixed (see useRequiredFields in @spotto/shared).
+   Unlayered and after the components layer on purpose, so it beats both
+   `.input:focus` and Tailwind border utilities such as `border-line` on
+   wrapper elements. `.is-invalid` is for wrappers that aren't inputs
+   (category accordion, map box, terms row, code row). */
+.input[aria-invalid="true"],
+[aria-invalid="true"],
+.is-invalid,
+/* Focused + invalid stays red: these match the specificity of the
+   teal focus rings (`.input:focus`, `.field-box:focus-within`). */
+[aria-invalid="true"]:focus,
+[aria-invalid="true"]:focus-within,
+.is-invalid:focus-within {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-glow);
+  transition: box-shadow 160ms, border-color 160ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .input[aria-invalid="true"],
+  [aria-invalid="true"],
+  .is-invalid,
+  .field-box {
+    transition: none;
+  }
+}
+.field-error {
+  margin-top: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--danger);
 }
 
 @keyframes feed-in {
