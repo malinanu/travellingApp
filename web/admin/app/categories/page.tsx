@@ -3,7 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Icons from 'lucide-react';
 import { useState } from 'react';
-import { VendorCategory, VENDOR_SEGMENTS, VendorSegment, SUPPORTED_ICON_NAMES, PIN_TONE_COLORS } from '@spotto/shared';
+import {
+  FieldError, fieldErrorId, requiredRule, useRequiredFields,
+  VendorCategory, VENDOR_SEGMENTS, VendorSegment, SUPPORTED_ICON_NAMES, PIN_TONE_COLORS,
+} from '@spotto/shared';
 import Shell from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
@@ -52,7 +55,7 @@ export default function CategoriesPage() {
 
             return (
               <div key={segment.id}>
-                <h2 className="text-[13px] font-bold uppercase tracking-wide text-muted mb-4 pb-2 border-b border-border">
+                <h2 className="text-[13px] font-bold uppercase tracking-wide text-muted mb-4 pb-2 border-b border-line">
                   {segment.label}
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
@@ -78,14 +81,14 @@ export default function CategoriesPage() {
 
                         <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity flex gap-1">
                           <button
-                            className="w-7 h-7 rounded bg-background hover:bg-accent flex items-center justify-center text-muted hover:text-primary transition-colors border border-border"
+                            className="w-7 h-7 rounded bg-bg hover:bg-accent flex items-center justify-center text-muted hover:text-primary transition-colors border border-line"
                             title="Edit"
                             onClick={() => setEditingCategory(cat)}
                           >
                             <Icons.Pencil size={12} />
                           </button>
                           <button
-                            className="w-7 h-7 rounded bg-background hover:bg-red-500/10 flex items-center justify-center text-muted hover:text-red-500 transition-colors border border-border"
+                            className="w-7 h-7 rounded bg-bg hover:bg-red-500/10 flex items-center justify-center text-muted hover:text-red-500 transition-colors border border-line"
                             title="Delete"
                             onClick={() => {
                               if (window.confirm(`Delete category ${cat.label}? Vendors using this category might break.`)) {
@@ -125,6 +128,10 @@ function CategoryModal({ category, onClose, onSaved }: { category?: VendorCatego
   const [icon, setIcon] = useState(category?.icon || SUPPORTED_ICON_NAMES[0]);
   const [iconSearch, setIconSearch] = useState('');
   const [segment, setSegment] = useState<VendorSegment>(category?.segment || VENDOR_SEGMENTS[0].id);
+  const { errors, check, clear, fieldProps } = useRequiredFields();
+  const idRule = (v: string) => (!isNew ? null
+    : !v.trim() ? 'Enter an ID (slug)'
+    : /^[a-z0-9-]+$/.test(v.trim()) ? null : 'Use lowercase letters, numbers and hyphens only');
 
   const mutation = useMutation({
     mutationFn: (data: VendorCategory) => {
@@ -143,22 +150,27 @@ function CategoryModal({ category, onClose, onSaved }: { category?: VendorCatego
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="bg-card w-full max-w-lg rounded-xl shadow-2xl border border-border flex flex-col max-h-full">
-        <div className="flex items-center justify-between p-5 border-b border-border shrink-0">
+      <div className="bg-surface w-full max-w-lg rounded-xl shadow-2xl border border-line flex flex-col max-h-full">
+        <div className="flex items-center justify-between p-5 border-b border-line shrink-0">
           <h2 className="text-lg font-bold">{isNew ? 'New Category' : 'Edit Category'}</h2>
-          <button onClick={onClose} className="text-muted hover:text-foreground">
+          <button onClick={onClose} className="text-muted hover:text-ink">
             <Icons.X size={20} />
           </button>
         </div>
         
         <form 
+          noValidate
           className="flex flex-col overflow-y-auto p-5 gap-5"
           onSubmit={(e) => {
             e.preventDefault();
+            if (mutation.isPending) return;
             const fd = new FormData(e.currentTarget);
+            const id = isNew ? String(fd.get('id') ?? '') : category!.id;
+            const label = String(fd.get('label') ?? '');
+            if (!check({ catId: idRule(id), catLabel: requiredRule(label, 'Enter a label') })) return;
             mutation.mutate({
-              id: fd.get('id') as string,
-              label: fd.get('label') as string,
+              id: id.trim(),
+              label: label.trim(),
               segment,
               icon,
               bookingType: (fd.get('bookingType') as any) || undefined,
@@ -167,7 +179,7 @@ function CategoryModal({ category, onClose, onSaved }: { category?: VendorCatego
         >
           {mutation.isError && (
             <div className="bg-red-500/10 text-red-500 p-3 rounded text-sm font-semibold">
-              Failed to save category. Check your inputs.
+              Couldn&apos;t save the category: {(mutation.error as Error)?.message || 'try again.'}
             </div>
           )}
 
@@ -175,25 +187,27 @@ function CategoryModal({ category, onClose, onSaved }: { category?: VendorCatego
             <label className="text-[12px] font-bold text-muted uppercase tracking-wide">ID (slug)</label>
             <input 
               name="id" 
-              required 
-              pattern="[a-z0-9\-]+" 
-              title="Lowercase alphanumeric and hyphens only"
+              {...fieldProps('catId')}
+              onChange={(e) => { if (idRule(e.target.value) === null) clear('catId'); }}
               defaultValue={category?.id} 
               disabled={!isNew}
               className="input disabled:opacity-50" 
               placeholder="e.g. coffee-shop"
             />
-            {isNew && <span className="text-[11px] text-muted-foreground">Cannot be changed later.</span>}
+            <FieldError id={fieldErrorId('catId')} message={errors.catId} />
+            {isNew && <span className="text-[11px] text-muted">Cannot be changed later.</span>}
           </div>
 
           <div className="flex flex-col gap-1.5">
             <label className="text-[12px] font-bold text-muted uppercase tracking-wide">Label</label>
-            <input name="label" required defaultValue={category?.label} className="input" placeholder="e.g. Coffee Shop" />
+            <input name="label" defaultValue={category?.label} className="input" placeholder="e.g. Coffee Shop"
+              {...fieldProps('catLabel')} onChange={(e) => { if (e.target.value.trim()) clear('catLabel'); }} />
+            <FieldError id={fieldErrorId('catLabel')} message={errors.catLabel} />
           </div>
 
           <div className="flex flex-col gap-1.5">
             <label className="text-[12px] font-bold text-muted uppercase tracking-wide">Segment</label>
-            <select name="segment" required value={segment} onChange={e => setSegment(e.target.value as VendorSegment)} className="input">
+            <select name="segment" value={segment} onChange={e => setSegment(e.target.value as VendorSegment)} className="input">
               {VENDOR_SEGMENTS.map(s => (
                 <option key={s.id} value={s.id}>{s.label}</option>
               ))}
@@ -202,7 +216,7 @@ function CategoryModal({ category, onClose, onSaved }: { category?: VendorCatego
 
           <div className="flex flex-col gap-1.5">
             <label className="text-[12px] font-bold text-muted uppercase tracking-wide">Icon</label>
-            <div className="flex items-center gap-2 p-2 rounded border border-border bg-background">
+            <div className="flex items-center gap-2 p-2 rounded border border-line bg-bg">
               <div
                 className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
                 style={{ backgroundColor: PIN_TONE_COLORS[segment] }}
@@ -213,7 +227,7 @@ function CategoryModal({ category, onClose, onSaved }: { category?: VendorCatego
                 })()}
               </div>
               <span className="text-[13px] font-semibold">{icon}</span>
-              <span className="text-[11px] text-muted-foreground ml-auto">Pin preview</span>
+              <span className="text-[11px] text-muted ml-auto">Pin preview</span>
             </div>
             <input
               value={iconSearch}
@@ -221,7 +235,7 @@ function CategoryModal({ category, onClose, onSaved }: { category?: VendorCatego
               className="input"
               placeholder="Search icons…"
             />
-            <div className="grid grid-cols-6 gap-1.5 max-h-40 overflow-y-auto p-1 border border-border rounded">
+            <div className="grid grid-cols-6 gap-1.5 max-h-40 overflow-y-auto p-1 border border-line rounded">
               {filteredIcons.map(name => {
                 const IconComp = (Icons as any)[name] || Icons.CircleDashed;
                 const selected = name === icon;
@@ -245,7 +259,7 @@ function CategoryModal({ category, onClose, onSaved }: { category?: VendorCatego
                 <div className="col-span-6 text-[12px] text-muted p-2">No matching icons.</div>
               )}
             </div>
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-[11px] text-muted">
               Only icons the mobile app already knows how to render are selectable, so new categories always show up correctly.
             </span>
           </div>
@@ -261,7 +275,7 @@ function CategoryModal({ category, onClose, onSaved }: { category?: VendorCatego
             </select>
           </div>
 
-          <div className="flex justify-end gap-3 mt-4 pt-4 border-t border-border">
+          <div className="flex justify-end gap-3 mt-4 pt-4 border-t border-line">
             <button type="button" onClick={onClose} className="btn bg-accent text-accent-foreground px-4 py-2 hover:bg-accent/80">Cancel</button>
             <button type="submit" disabled={mutation.isPending} className="btn btn-primary px-4 py-2 flex items-center gap-2">
               {mutation.isPending && <Icons.Loader2 size={14} className="animate-spin" />}

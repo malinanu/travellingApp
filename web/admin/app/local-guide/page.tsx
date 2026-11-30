@@ -16,8 +16,7 @@ import {
   timeAgo,
   type AdminGuideStatsResponse,
   type AdminGuideErrorEntry, type AdminAIQuota, type AdminAIHealthResponse, type AdminAIUsageRow,
-  type AdminAIDailyPoint,
-} from '@spotto/shared';
+  type AdminAIDailyPoint, FieldError, fieldErrorId, useRequiredFields } from '@spotto/shared';
 import Shell from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
@@ -587,6 +586,7 @@ function LimitsForm({ quota, rateLimitRPM }: { quota: AdminAIQuota; rateLimitRPM
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-guide-stats'] }),
   });
+  const limitChecks = useRequiredFields();
   const fields: { name: string; label: string; hint: string; value: number }[] = [
     { name: 'rpm', label: 'Messages / min', hint: 'Per traveller · chat rate limit', value: rateLimitRPM },
     { name: 'chatRequestsPerDay', label: 'Chat requests / day', hint: 'Chat model RPD', value: quota.chatRequestsPerDay },
@@ -594,10 +594,15 @@ function LimitsForm({ quota, rateLimitRPM }: { quota: AdminAIQuota; rateLimitRPM
     { name: 'embedRequestsPerDay', label: 'Embeds / day', hint: 'Embedding model RPD', value: quota.embedRequestsPerDay },
   ];
 
+  const numRule = (raw: string) => (raw.trim() === '' ? 'Enter a number'
+    : /^\d+$/.test(raw.trim()) && Number(raw) >= 1 ? null : 'Use a whole number of 1 or more');
+
   return (
-    <form className="panel px-4 py-4" onSubmit={(e) => {
+    <form noValidate className="panel px-4 py-4" onSubmit={(e) => {
       e.preventDefault();
+      if (save.isPending) return;
       const fd = new FormData(e.currentTarget);
+      if (!limitChecks.check(Object.fromEntries(fields.map((f) => [f.name, numRule(String(fd.get(f.name) ?? ''))])))) return;
       const num = (k: string) => parseInt(String(fd.get(k)), 10);
       save.mutate({
         rpm: num('rpm'),
@@ -617,7 +622,9 @@ function LimitsForm({ quota, rateLimitRPM }: { quota: AdminAIQuota; rateLimitRPM
           <label key={f.name} className="block min-w-0">
             <span className="text-[12px] font-bold block truncate">{f.label}</span>
             <span className="text-[11px] font-semibold text-muted block mb-1 truncate">{f.hint}</span>
-            <input name={f.name} type="number" min="1" required defaultValue={f.value} className="input w-full py-1.5 tabular-nums" />
+            <input name={f.name} type="number" min="1" defaultValue={f.value} className="input w-full py-1.5 tabular-nums"
+              {...limitChecks.fieldProps(f.name)} onChange={(e) => { if (numRule(e.target.value) === null) limitChecks.clear(f.name); }} />
+            <FieldError id={fieldErrorId(f.name)} message={limitChecks.errors[f.name]} />
           </label>
         ))}
       </div>

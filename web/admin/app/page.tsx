@@ -7,6 +7,7 @@ import type { AdminPhoneCodeSettings } from '@spotto/shared';
 import Shell, { useMe } from '../components/shell';
 import { api } from '../lib/api';
 import Link from 'next/link';
+import { FieldError, fieldErrorId, useRequiredFields } from '@spotto/shared';
 
 interface PlatformAnalytics {
   totalUsers: number;
@@ -180,6 +181,7 @@ function PhoneCodeLimitsPanel() {
     refetchInterval: 60000,
   });
   const [lk, setLk] = useState('');
+  const limits = useRequiredFields();
   const [other, setOther] = useState('');
   useEffect(() => {
     if (data) {
@@ -204,6 +206,7 @@ function PhoneCodeLimitsPanel() {
   );
 
   const valid = (v: string) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 100000;
+  const limitRule = (v: string) => (v.trim() === '' ? 'Enter a daily limit' : valid(v) ? null : 'Use a whole number from 1 to 100,000');
   const changed = lk !== String(data.limitSriLanka) || other !== String(data.limitOther);
   const canEdit = !!me?.isSuperAdmin;
 
@@ -215,16 +218,23 @@ function PhoneCodeLimitsPanel() {
         24-hour window clears; people can still use the app. You&apos;ll get a bell alert at 80%.
       </p>
       <form className="grid grid-cols-1 md:grid-cols-2 gap-6"
-        onSubmit={(e) => { e.preventDefault(); if (canEdit && changed && valid(lk) && valid(other)) save.mutate(); }}>
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!canEdit || !changed || save.isPending) return;
+          if (limits.check({ limitLk: limitRule(lk), limitOther: limitRule(other) })) save.mutate();
+        }}>
         <UsageRow label="Sri Lankan numbers" via="SMS by text.lk, or WhatsApp" sent={data.sentSriLanka} limit={data.limitSriLanka}
-          value={lk} onChange={setLk} canEdit={canEdit} invalid={!valid(lk)} />
+          value={lk} onChange={(v) => { setLk(v); if (limitRule(v) === null) limits.clear('limitLk'); }} canEdit={canEdit}
+          field="limitLk" error={limits.errors.limitLk} fieldProps={limits.fieldProps('limitLk')} />
         <UsageRow label="Foreign numbers" via="SMS by Twilio, or WhatsApp" sent={data.sentOther} limit={data.limitOther}
-          value={other} onChange={setOther} canEdit={canEdit} invalid={!valid(other)} />
+          value={other} onChange={(v) => { setOther(v); if (limitRule(v) === null) limits.clear('limitOther'); }} canEdit={canEdit}
+          field="limitOther" error={limits.errors.limitOther} fieldProps={limits.fieldProps('limitOther')} />
         <div className="md:col-span-2 flex items-center justify-end gap-3">
           {save.isError && <span className="text-sm font-medium text-rose-400 mr-auto">{(save.error as Error).message}</span>}
           {save.isSuccess && !changed && <span className="text-sm font-medium text-emerald-400 mr-auto">Saved.</span>}
           {canEdit ? (
-            <button type="submit" disabled={!changed || !valid(lk) || !valid(other) || save.isPending}
+            <button type="submit" disabled={!changed || save.isPending}
               className="rounded-xl px-5 py-2.5 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed">
               {save.isPending ? 'Saving…' : 'Save limits'}
             </button>
@@ -237,7 +247,7 @@ function PhoneCodeLimitsPanel() {
   );
 }
 
-function UsageRow({ label, via, sent, limit, value, onChange, canEdit, invalid }: {
+function UsageRow({ label, via, sent, limit, value, onChange, canEdit, field, error, fieldProps }: {
   label: string;
   via: string;
   sent: number;
@@ -245,7 +255,9 @@ function UsageRow({ label, via, sent, limit, value, onChange, canEdit, invalid }
   value: string;
   onChange: (v: string) => void;
   canEdit: boolean;
-  invalid: boolean;
+  field: string;
+  error?: string;
+  fieldProps: ReturnType<ReturnType<typeof useRequiredFields>['fieldProps']>;
 }) {
   const pct = limit > 0 ? sent / limit : 0;
   const color = pct >= 1 ? '#e11d48' : pct >= 0.8 ? '#d97706' : '#10b981';
@@ -265,11 +277,12 @@ function UsageRow({ label, via, sent, limit, value, onChange, canEdit, invalid }
       {canEdit && (
         <label className="flex items-center gap-2 mt-3 text-xs text-[var(--muted)] font-medium">
           Daily limit
-          <input type="number" min={1} max={100000} value={value} onChange={(e) => onChange(e.target.value)}
+          <input type="number" min={1} max={100000} value={value} onChange={(e) => onChange(e.target.value)} {...fieldProps}
             className="w-28 rounded-lg bg-white/5 border px-2.5 py-1.5 text-sm text-white outline-none"
-            style={{ borderColor: invalid ? '#e11d48' : 'rgba(255,255,255,0.1)' }} />
+            style={{ borderColor: 'rgba(255,255,255,0.1)' }} />
         </label>
       )}
+      {canEdit && <FieldError id={fieldErrorId(field)} message={error} />}
     </div>
   );
 }

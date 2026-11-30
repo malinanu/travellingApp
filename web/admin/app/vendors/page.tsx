@@ -17,7 +17,8 @@ import { useSearchParams } from 'next/navigation';
 
 import {
   categoriesBySegment, VENDOR_SEGMENTS,
-  resolveMediaUrl, timeAgo, uploadMedia, useAutoSave, validateFile, type AdminAuditLogEntry, type AdminVendorProfileGrant,
+  resolveMediaUrl, timeAgo, uploadMedia, useAutoSave, validateFile, type AdminAuditLogEntry,
+  FieldError, emailRule, fieldErrorId, minLengthRule, requiredRule, useRequiredFields, type AdminVendorProfileGrant,
   type AdminVendorStats, type AdminVendorSummary, type AdminVendorTeam, type Claim, type Media,
   type MediaRole, type Offer, type Review, type User, type Vendor, type VendorLoginHandoverResult, type VendorProfile,
   type VendorStatus, type VibeAggregate,
@@ -768,7 +769,17 @@ function ChangeLogin({ vendorId, member }: { vendorId: string; member: User }) {
     },
   });
   const emailChanged = email.trim().toLowerCase() !== member.email;
-  const canSubmit = !!reason.trim() && (emailChanged || mode !== 'none') && (mode !== 'password' || password.length >= 10);
+  const { errors, check, clear, fieldProps } = useRequiredFields();
+  const rules = () => ({
+    loginEmail: emailRule(email, 'Enter the login email')
+      ?? (!emailChanged && mode === 'none' ? 'Change the email, or pick a password option below' : null),
+    loginPassword: mode === 'password' ? minLengthRule(password, 10) : null,
+    loginReason: requiredRule(reason, 'Add a reason for the audit log'),
+  });
+  const submit = () => {
+    if (save.isPending) return;
+    if (check(rules())) save.mutate();
+  };
 
   if (!open) {
     return (
@@ -782,10 +793,13 @@ function ChangeLogin({ vendorId, member }: { vendorId: string; member: User }) {
     );
   }
   return (
-    <form className="mt-3 pt-3 border-t border-line space-y-2.5" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+    <form noValidate className="mt-3 pt-3 border-t border-line space-y-2.5" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <label className="block">
         <span className="text-[12px] font-bold block mb-1">Login email</span>
-        <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="input w-full py-1.5" />
+        <input type="email" value={email} {...fieldProps('loginEmail')}
+          onChange={(e) => { setEmail(e.target.value); if (emailRule(e.target.value) === null) clear('loginEmail'); }}
+          className="input w-full py-1.5" />
+        <FieldError id={fieldErrorId('loginEmail')} message={errors.loginEmail} />
       </label>
       <fieldset className="space-y-1">
         <legend className="text-[12px] font-bold mb-1">Password</legend>
@@ -795,29 +809,35 @@ function ChangeLogin({ vendorId, member }: { vendorId: string; member: User }) {
           ['none', 'Keep the current password'],
         ] as const).map(([value, label]) => (
           <label key={value} className="flex items-center gap-2 text-[12.5px] font-semibold">
-            <input type="radio" name={`mode-${member.id}`} checked={mode === value} onChange={() => setMode(value)} />
+            <input type="radio" name={`mode-${member.id}`} checked={mode === value}
+              onChange={() => { setMode(value); clear('loginEmail'); if (value !== 'password') clear('loginPassword'); }} />
             {label}
           </label>
         ))}
       </fieldset>
       {mode === 'password' && (
         <div className="flex items-center gap-2">
-          <input value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 10 characters"
+          <input value={password} {...fieldProps('loginPassword')}
+            onChange={(e) => { setPassword(e.target.value); if (e.target.value.length >= 10) clear('loginPassword'); }}
+            placeholder="At least 10 characters"
             className="input flex-1 py-1.5 font-mono" autoComplete="new-password" />
-          <button type="button" className="btn py-1 px-2.5 text-[11.5px]" onClick={() => setPassword(generatePassword())}>Generate</button>
+          <button type="button" className="btn py-1 px-2.5 text-[11.5px]" onClick={() => { setPassword(generatePassword()); clear('loginPassword'); }}>Generate</button>
         </div>
       )}
+      {mode === 'password' && <FieldError id={fieldErrorId('loginPassword')} message={errors.loginPassword} />}
       <label className="block">
         <span className="text-[12px] font-bold block mb-1">Reason (saved in the audit log)</span>
-        <input required value={reason} onChange={(e) => setReason(e.target.value)}
+        <input value={reason} {...fieldProps('loginReason')}
+          onChange={(e) => { setReason(e.target.value); if (e.target.value.trim()) clear('loginReason'); }}
           placeholder="e.g. Owner verified with BR certificate and NIC" className="input w-full py-1.5" />
+        <FieldError id={fieldErrorId('loginReason')} message={errors.loginReason} />
       </label>
       <div className="flex items-center gap-2">
         <span className="text-[11.5px] font-semibold text-muted mr-auto">
           {mode === 'none' ? 'The account' : 'The old password stops working, and the account'} is signed out on every device.
         </span>
         <button type="button" className="btn py-1 px-3 text-[12px]" onClick={() => setOpen(false)}>Cancel</button>
-        <button type="submit" className="btn btn-danger py-1 px-3 text-[12px]" disabled={save.isPending || !canSubmit}>
+        <button type="submit" className="btn btn-danger py-1 px-3 text-[12px]" disabled={save.isPending}>
           {save.isPending ? 'Saving…' : 'Hand over login'}
         </button>
       </div>
@@ -894,9 +914,19 @@ function EditForm({ vendor, onDone, onSaved }: { vendor: Vendor; onDone: () => v
     phone: c.phone ?? '', website: c.website ?? '', instagram: c.instagram ?? '', facebook: c.facebook ?? '',
   });
   const [dirty, setDirty] = useState(false);
+  const { errors, check, clear, fieldProps } = useRequiredFields();
   const set = (k: keyof typeof f, v: string | number | boolean) => {
     setF((prev) => ({ ...prev, [k]: v }));
     setDirty(true);
+    if ((k === 'name' || k === 'town') && String(v).trim()) clear(k);
+  };
+  // Name and town are required: a blank one glows and is never saved.
+  const complete = !!f.name.trim() && !!f.town.trim();
+  const saveNow = (closeAfter: boolean) => {
+    if (save.isPending) return;
+    if (check({ name: requiredRule(f.name, 'Name is required'), town: requiredRule(f.town, 'Town is required') })) {
+      save.mutate({ closeAfter });
+    }
   };
 
   const save = useMutation({
@@ -932,7 +962,9 @@ function EditForm({ vendor, onDone, onSaved }: { vendor: Vendor; onDone: () => v
   const autoSave = useAutoSave({
     deps: [f],
     dirty,
-    onSave: () => save.mutate({ closeAfter: false }),
+    // Background saves skip silently while name/town are blank; the field
+    // already shows why (below) and the Save button explains it again.
+    onSave: () => { if (complete) save.mutate({ closeAfter: false }); },
   });
 
   const input = 'rounded-lg px-3 py-2 text-[13px] font-medium outline-none w-full';
@@ -943,8 +975,9 @@ function EditForm({ vendor, onDone, onSaved }: { vendor: Vendor; onDone: () => v
       <p className="text-[11.5px] font-bold text-muted uppercase mb-3">Admin edit — applies immediately, even for suspended vendors</p>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Name">
-          <input className={input} style={inputStyle} value={f.name} onChange={(e) => set('name', e.target.value)} onBlur={autoSave.flush} />
-          {!f.name.trim() && <span className="text-[11px] font-extrabold text-coral mt-1 block">Name is required</span>}
+          <input className={input} style={inputStyle} value={f.name} onChange={(e) => set('name', e.target.value)} onBlur={autoSave.flush}
+            {...fieldProps('name')} aria-invalid={!f.name.trim() || undefined} />
+          <FieldError id={fieldErrorId('name')} message={errors.name ?? (!f.name.trim() ? 'Name is required' : null)} />
         </Field>
         <Field label="Category">
           <select className={input} style={inputStyle} value={f.category} onChange={(e) => { set('category', e.target.value); autoSave.flush(); }}>
@@ -963,8 +996,9 @@ function EditForm({ vendor, onDone, onSaved }: { vendor: Vendor; onDone: () => v
           </span>
         </Field>
         <Field label="Town">
-          <input className={input} style={inputStyle} value={f.town} onChange={(e) => set('town', e.target.value)} onBlur={autoSave.flush} />
-          {!f.town.trim() && <span className="text-[11px] font-extrabold text-coral mt-1 block">Town is required</span>}
+          <input className={input} style={inputStyle} value={f.town} onChange={(e) => set('town', e.target.value)} onBlur={autoSave.flush}
+            {...fieldProps('town')} aria-invalid={!f.town.trim() || undefined} />
+          <FieldError id={fieldErrorId('town')} message={errors.town ?? (!f.town.trim() ? 'Town is required' : null)} />
         </Field>
         <Field label="Country"><input className={input} style={inputStyle} value={f.country} onChange={(e) => set('country', e.target.value)} onBlur={autoSave.flush} /></Field>
         <Field label="Priority">
@@ -997,10 +1031,14 @@ function EditForm({ vendor, onDone, onSaved }: { vendor: Vendor; onDone: () => v
       <p className="text-[11.5px] text-muted font-semibold mt-2">
         Opening hours and the full menu are edited from the vendor portal.
       </p>
-      {save.isError && <p className="text-[13px] font-bold text-coral mt-2">Save failed — try again.</p>}
+      {save.isError && (
+        <p className="text-[13px] font-bold text-danger mt-2">
+          Save failed: {(save.error as Error)?.message || 'try again.'}
+        </p>
+      )}
       <div className="flex justify-end gap-2 mt-4">
         <button className="btn !py-2" onClick={onDone}>Cancel</button>
-        <button className="btn btn-primary !py-2 flex items-center gap-2" disabled={save.isPending} onClick={() => save.mutate({ closeAfter: true })}>
+        <button className="btn btn-primary !py-2 flex items-center gap-2" disabled={save.isPending} onClick={() => saveNow(true)}>
           <Save size={15} /> {save.isPending ? 'Saving…' : 'Save changes'}
         </button>
       </div>
@@ -1014,6 +1052,7 @@ function TakedownModal({
   busy: boolean; error: string | null; onCancel: () => void; onConfirm: (reason: string) => void;
 }) {
   const [reason, setReason] = useState('');
+  const { errors, check, clear, fieldProps } = useRequiredFields();
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.45)' }}>
       <div className="panel p-6 w-full max-w-md">
@@ -1028,13 +1067,16 @@ function TakedownModal({
           className="rounded-lg px-3 py-2 text-[13px] font-medium outline-none w-full mt-3"
           style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}
           placeholder="Reason (e.g. reported for fraudulent offers)"
-          value={reason} onChange={(e) => setReason(e.target.value)}
+          value={reason} {...fieldProps('takedownReason')}
+          onChange={(e) => { setReason(e.target.value); if (e.target.value.trim()) clear('takedownReason'); }}
         />
-        {error && <p className="text-[13px] font-bold text-coral mt-2">{error}</p>}
+        <FieldError id={fieldErrorId('takedownReason')} message={errors.takedownReason} />
+        {error && <p className="text-[13px] font-bold text-danger mt-2">{error}</p>}
         <div className="flex justify-end gap-2 mt-4">
           <button className="btn !py-2" onClick={onCancel}>Cancel</button>
           <button className="btn btn-danger !py-2 flex items-center gap-2"
-            disabled={busy || !reason.trim()} onClick={() => onConfirm(reason.trim())}>
+            disabled={busy}
+            onClick={() => { if (check({ takedownReason: requiredRule(reason, 'Add a reason for the audit log') })) onConfirm(reason.trim()); }}>
             <Power size={15} /> {busy ? 'Taking offline…' : 'Take offline'}
           </button>
         </div>
@@ -1067,7 +1109,18 @@ function DeleteVendorModal({ vendor, canTakedown, onCancel, onTakedown }: {
     qc.invalidateQueries({ queryKey: ['admin-vendors'] });
     onCancel();
   };
-  const ready = reason.trim() !== '' && confirm.trim().toLowerCase() === vendor.name.trim().toLowerCase();
+  const nameMatches = confirm.trim().toLowerCase() === vendor.name.trim().toLowerCase();
+  const { errors, check, clear, fieldProps } = useRequiredFields();
+  const submit = () => {
+    if (del.isPending) return;
+    const ok = check({
+      deleteReason: requiredRule(reason, 'Add a reason for the audit log'),
+      deleteConfirm: !confirm.trim()
+        ? 'Type the business name to confirm'
+        : nameMatches ? null : "That doesn't match the business name",
+    });
+    if (ok) del.mutate();
+  };
 
   if (del.isSuccess) {
     const n = del.data.detachedMembers;
@@ -1089,7 +1142,7 @@ function DeleteVendorModal({ vendor, canTakedown, onCancel, onTakedown }: {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.45)' }}>
-      <form className="panel p-6 w-full max-w-md" onSubmit={(e) => { e.preventDefault(); if (ready) del.mutate(); }}>
+      <form noValidate className="panel p-6 w-full max-w-md" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <p className="text-lg font-bold flex items-center gap-2" style={{ color: '#e11d48' }}>
           <Trash2 size={18} /> Delete {vendor.name}?
         </p>
@@ -1107,22 +1160,28 @@ function DeleteVendorModal({ vendor, canTakedown, onCancel, onTakedown }: {
         )}
         <label className="block mt-3">
           <span className="text-[11px] font-bold text-muted uppercase block mb-1">Reason (saved in the audit log)</span>
-          <input autoFocus required value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500}
+          <input autoFocus value={reason} maxLength={500} {...fieldProps('deleteReason')}
+            onChange={(e) => { setReason(e.target.value); if (e.target.value.trim()) clear('deleteReason'); }}
             className="rounded-lg px-3 py-2 text-[13px] font-medium outline-none w-full"
             style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}
             placeholder="e.g. Duplicate of another listing; owner confirmed it closed" />
+          <FieldError id={fieldErrorId('deleteReason')} message={errors.deleteReason} />
         </label>
         <label className="block mt-3">
           <span className="text-[11px] font-bold text-muted uppercase block mb-1">Type the business name to confirm: {vendor.name}</span>
-          <input value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" spellCheck={false}
+          <input value={confirm} autoComplete="off" spellCheck={false} {...fieldProps('deleteConfirm')}
+            onChange={(e) => {
+              setConfirm(e.target.value);
+              if (e.target.value.trim().toLowerCase() === vendor.name.trim().toLowerCase()) clear('deleteConfirm');
+            }}
             className="rounded-lg px-3 py-2 text-[13px] font-medium outline-none w-full"
             style={{ background: 'var(--bg)', border: '1px solid var(--line)' }} />
+          <FieldError id={fieldErrorId('deleteConfirm')} message={errors.deleteConfirm} />
         </label>
         {del.isError && <p className="text-[13px] font-bold mt-2" style={{ color: '#e11d48' }}>{(del.error as Error).message}</p>}
         <div className="flex justify-end gap-2 mt-4">
           <button type="button" className="btn !py-2" onClick={onCancel}>Cancel</button>
-          <button type="submit" className="btn btn-danger !py-2 flex items-center gap-2" disabled={del.isPending || !ready}
-            style={!ready ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}>
+          <button type="submit" className="btn btn-danger !py-2 flex items-center gap-2" disabled={del.isPending}>
             <Trash2 size={15} /> {del.isPending ? 'Deleting…' : 'Delete permanently'}
           </button>
         </div>

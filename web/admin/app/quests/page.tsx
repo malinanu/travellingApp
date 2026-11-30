@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
-import { timeAgo, type QuestCompletion, type QuestSchedule, type VendorSponsorship } from '@spotto/shared';
+import { timeAgo, type QuestCompletion, type QuestSchedule, type VendorSponsorship, FieldError, fieldErrorId, useRequiredFields } from '@spotto/shared';
 import Shell from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
@@ -790,9 +790,14 @@ function SchedulerTab({
     },
   });
 
+  const questChecks = useRequiredFields();
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedDate || !selectedVendor) return;
+    if (scheduleMutation.isPending) return;
+    if (!questChecks.check({
+      questDate: selectedDate ? null : 'Pick the quest date',
+      questVendor: selectedVendor ? null : 'Choose the featured vendor',
+    })) return;
     scheduleMutation.mutate({
       date: selectedDate,
       vendorId: selectedVendor,
@@ -817,7 +822,7 @@ function SchedulerTab({
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="panel p-5 space-y-4">
+        <form noValidate onSubmit={handleSubmit} className="panel p-5 space-y-4">
           {successNotice && (
             <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-[13px] font-bold flex items-center gap-2">
               <CheckCircle2 size={16} />
@@ -832,14 +837,15 @@ function SchedulerTab({
             <input
               type="date"
               value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              required
+              onChange={(e) => { setSelectedDate(e.target.value); if (e.target.value) questChecks.clear('questDate'); }}
+              {...questChecks.fieldProps('questDate')}
               className="input text-[14px]"
             />
+            <FieldError id={fieldErrorId('questDate')} message={questChecks.errors.questDate} />
             <div className="flex gap-2 mt-2">
               <button
                 type="button"
-                onClick={() => setSelectedDate(todayStr)}
+                onClick={() => { setSelectedDate(todayStr); questChecks.clear('questDate'); }}
                 className="btn btn-secondary text-[11px] py-1 px-2.5 rounded-lg font-bold"
               >
                 Today
@@ -850,6 +856,7 @@ function SchedulerTab({
                   const d = new Date();
                   d.setDate(d.getDate() + 1);
                   setSelectedDate(d.toISOString().slice(0, 10));
+                  questChecks.clear('questDate');
                 }}
                 className="btn btn-secondary text-[11px] py-1 px-2.5 rounded-lg font-bold"
               >
@@ -884,8 +891,8 @@ function SchedulerTab({
             ) : (
               <select
                 value={selectedVendor}
-                onChange={(e) => setSelectedVendor(e.target.value)}
-                required
+                onChange={(e) => { setSelectedVendor(e.target.value); if (e.target.value) questChecks.clear('questVendor'); }}
+                {...questChecks.fieldProps('questVendor')}
                 className="input text-[13.5px] cursor-pointer"
               >
                 <option value="">-- Choose an approved vendor --</option>
@@ -896,6 +903,7 @@ function SchedulerTab({
                 ))}
               </select>
             )}
+            <FieldError id={fieldErrorId('questVendor')} message={questChecks.errors.questVendor} />
           </div>
 
           {/* Reward Picker for selected vendor */}

@@ -12,6 +12,7 @@ import { useState } from 'react';
 import type { TwoFactorSetupResponse } from '@spotto/shared';
 import Shell, { useMe } from '../../components/shell';
 import { api } from '../../lib/api';
+import { FieldError, codeRule, fieldErrorId, minLengthRule, requiredRule, useRequiredFields } from '@spotto/shared';
 
 export default function AdminProfilePage() {
   const router = useRouter();
@@ -66,6 +67,7 @@ function ChangePasswordSection() {
   const [next, setNext] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const { errors, check, clear, fieldProps } = useRequiredFields();
 
   const change = useMutation({
     mutationFn: () => api.put<{ token: string }>('/auth/password', { currentPassword: current, newPassword: next }),
@@ -91,14 +93,19 @@ function ChangePasswordSection() {
 
   return (
     <div>
-      <input className="input mb-2.5" type="password" placeholder="Current password" value={current}
-        onChange={(e) => { setCurrent(e.target.value); setError(null); }} />
-      <input className="input mb-2.5" type="password" placeholder="New password (min 10 characters)" value={next}
-        onChange={(e) => { setNext(e.target.value); setError(null); }} />
-      {error && <p className="text-[13px] font-bold mb-2.5" style={{ color: '#e11d48' }}>{error}</p>}
+      <input className="input" type="password" placeholder="Current password" value={current} {...fieldProps('currentPw')}
+        onChange={(e) => { setCurrent(e.target.value); setError(null); if (e.target.value) clear('currentPw'); }} />
+      <FieldError id={fieldErrorId('currentPw')} message={errors.currentPw} />
+      <input className="input mt-2.5" type="password" placeholder="New password (min 10 characters)" value={next} {...fieldProps('newPw')}
+        onChange={(e) => { setNext(e.target.value); setError(null); if (e.target.value.length >= 10) clear('newPw'); }} />
+      <FieldError id={fieldErrorId('newPw')} message={errors.newPw} />
+      <div className="mb-2.5" />
+      {error && <p className="text-[13px] font-bold mb-2.5" style={{ color: 'var(--danger)' }}>{error}</p>}
       <div className="flex gap-2">
-        <button className="btn btn-primary" disabled={!current || next.length < 10 || change.isPending}
-          onClick={() => change.mutate()}>
+        <button className="btn btn-primary" disabled={change.isPending}
+          onClick={() => {
+            if (check({ currentPw: requiredRule(current, 'Enter your current password'), newPw: minLengthRule(next, 10, 'New password') })) change.mutate();
+          }}>
           {change.isPending ? 'Updating…' : 'Update password'}
         </button>
         <button className="btn" onClick={() => { setOpen(false); setError(null); }}>Cancel</button>
@@ -113,6 +120,7 @@ function TwoFactorSection({ enabled }: { enabled: boolean }) {
   const [code, setCode] = useState('');
   const [disableCode, setDisableCode] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const codes = useRequiredFields();
 
   const startSetup = useMutation({
     mutationFn: () => api.post<TwoFactorSetupResponse>('/auth/2fa/setup'),
@@ -150,11 +158,14 @@ function TwoFactorSection({ enabled }: { enabled: boolean }) {
 
       {enabled ? (
         <>
-          <input className="input mb-3" placeholder="Current 6-digit code to disable" value={disableCode}
-            onChange={(e) => { setDisableCode(e.target.value); setError(null); }} maxLength={6} inputMode="numeric" />
-          {error && <p className="text-[13px] font-bold mb-3" style={{ color: '#e11d48' }}>{error}</p>}
-          <button className="btn btn-danger" disabled={disableCode.length !== 6 || disable.isPending}
-            onClick={() => disable.mutate()}>
+          <input className="input" placeholder="Current 6-digit code to disable" value={disableCode} {...codes.fieldProps('disableCode')}
+            onChange={(e) => { setDisableCode(e.target.value); setError(null); if (codeRule(e.target.value) === null) codes.clear('disableCode'); }}
+            maxLength={6} inputMode="numeric" />
+          <FieldError id={fieldErrorId('disableCode')} message={codes.errors.disableCode} />
+          <div className="mb-3" />
+          {error && <p className="text-[13px] font-bold mb-3" style={{ color: 'var(--danger)' }}>{error}</p>}
+          <button className="btn btn-danger" disabled={disable.isPending}
+            onClick={() => { if (codes.check({ disableCode: codeRule(disableCode) })) disable.mutate(); }}>
             {disable.isPending ? 'Disabling…' : 'Disable 2FA'}
           </button>
         </>
@@ -171,12 +182,15 @@ function TwoFactorSection({ enabled }: { enabled: boolean }) {
               </code>
             </div>
           </div>
-          <input className="input mb-3" placeholder="6-digit code from the app" value={code}
-            onChange={(e) => { setCode(e.target.value); setError(null); }} maxLength={6} inputMode="numeric" />
-          {error && <p className="text-[13px] font-bold mb-3" style={{ color: '#e11d48' }}>{error}</p>}
+          <input className="input" placeholder="6-digit code from the app" value={code} {...codes.fieldProps('enableCode')}
+            onChange={(e) => { setCode(e.target.value); setError(null); if (codeRule(e.target.value) === null) codes.clear('enableCode'); }}
+            maxLength={6} inputMode="numeric" />
+          <FieldError id={fieldErrorId('enableCode')} message={codes.errors.enableCode} />
+          <div className="mb-3" />
+          {error && <p className="text-[13px] font-bold mb-3" style={{ color: 'var(--danger)' }}>{error}</p>}
           <div className="flex gap-2">
-            <button className="btn btn-primary flex items-center gap-2" disabled={code.length !== 6 || confirmEnable.isPending}
-              onClick={() => confirmEnable.mutate()}>
+            <button className="btn btn-primary flex items-center gap-2" disabled={confirmEnable.isPending}
+              onClick={() => { if (codes.check({ enableCode: codeRule(code) })) confirmEnable.mutate(); }}>
               <KeyRound size={15} /> {confirmEnable.isPending ? 'Verifying…' : 'Confirm & enable'}
             </button>
             <button className="btn" onClick={() => setSetup(null)}>Cancel</button>

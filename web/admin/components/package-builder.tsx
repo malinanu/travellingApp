@@ -52,6 +52,7 @@ import React, { useMemo, useState } from 'react';
 
 import type { PackageFeature, PackagesConfig, VendorPackage } from '@spotto/shared';
 import { api } from '../lib/api';
+import { FieldError, fieldErrorId, useRequiredFields } from '@spotto/shared';
 
 const FEATURE_ICONS: Record<string, LucideIcon> = {
   MapPin,
@@ -100,6 +101,7 @@ export default function PackageBuilder() {
   // Create New Package Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [newPkgName, setNewPkgName] = useState('');
+  const pkgChecks = useRequiredFields();
   const [newPkgSlug, setNewPkgSlug] = useState('');
   const [newPkgMonthly, setNewPkgMonthly] = useState<number>(19.99);
   const [newPkgYearly, setNewPkgYearly] = useState<number>(199.9);
@@ -321,15 +323,12 @@ export default function PackageBuilder() {
     const cleanInputSlug = newPkgSlug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
     const finalSlug = (cleanInputSlug || derivedSlug) || 'custom-tier';
 
-    if (!trimmedName) {
-      alert('Package name is required.');
-      return;
-    }
-
-    if (base.packages.some((p) => p.slug === finalSlug)) {
-      alert(`A package with slug "${finalSlug}" already exists. Please choose a distinct slug.`);
-      return;
-    }
+    if (!pkgChecks.check({
+      pkgName: trimmedName ? null : 'Enter a package name',
+      pkgSlug: base.packages.some((p) => p.slug === finalSlug)
+        ? `"${finalSlug}" is already used by another package`
+        : null,
+    })) return;
 
     // Include basic starter features by default (verified map pin & BR badge)
     const initialFeatures = allMasterFeatures.filter(
@@ -1158,7 +1157,7 @@ export default function PackageBuilder() {
               </button>
             </div>
 
-            <form onSubmit={handleCreatePackage} className="space-y-4">
+            <form noValidate onSubmit={handleCreatePackage} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-[11px] font-bold uppercase tracking-wider text-muted block mb-1">
@@ -1166,10 +1165,12 @@ export default function PackageBuilder() {
                   </label>
                   <input
                     type="text"
-                    required
                     value={newPkgName}
+                    {...pkgChecks.fieldProps('pkgName')}
                     onChange={(e) => {
                       setNewPkgName(e.target.value);
+                      if (e.target.value.trim()) pkgChecks.clear('pkgName');
+                      pkgChecks.clear('pkgSlug');
                       if (!slugManuallyEdited) {
                         const autoSlug = e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
                         setNewPkgSlug(autoSlug);
@@ -1178,6 +1179,7 @@ export default function PackageBuilder() {
                     placeholder="e.g. Enterprise"
                     className="w-full px-3 py-1.5 text-[13px] bg-black/5 dark:bg-white/5 border border-line rounded-lg outline-none focus:border-accent text-ink"
                   />
+                  <FieldError id={fieldErrorId('pkgName')} message={pkgChecks.errors.pkgName} />
                 </div>
 
                 <div>
@@ -1186,15 +1188,17 @@ export default function PackageBuilder() {
                   </label>
                   <input
                     type="text"
-                    required
                     value={newPkgSlug}
+                    {...pkgChecks.fieldProps('pkgSlug')}
                     onChange={(e) => {
                       setSlugManuallyEdited(true);
+                      pkgChecks.clear('pkgSlug');
                       setNewPkgSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''));
                     }}
                     placeholder="e.g. enterprise"
                     className="w-full px-3 py-1.5 text-[13px] bg-black/5 dark:bg-white/5 border border-line rounded-lg outline-none focus:border-accent text-ink"
                   />
+                  <FieldError id={fieldErrorId('pkgSlug')} message={pkgChecks.errors.pkgSlug} />
                 </div>
               </div>
 
