@@ -11,6 +11,8 @@ import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/l10n/language_selector_sheet.dart';
 import '../../../core/theme/palette.dart';
+import '../../../core/utils/required_fields.dart';
+import '../../../core/widgets/field_glow.dart';
 import '../../../core/widgets/illustration.dart';
 import '../../../data/repositories/repositories.dart';
 
@@ -23,7 +25,7 @@ class AuthScreen extends ConsumerStatefulWidget {
   ConsumerState<AuthScreen> createState() => _AuthScreenState();
 }
 
-class _AuthScreenState extends ConsumerState<AuthScreen> {
+class _AuthScreenState extends ConsumerState<AuthScreen> with RequiredFields {
   _Mode mode = _Mode.login;
   final _name = TextEditingController();
   final _email = TextEditingController();
@@ -33,9 +35,54 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   bool _busy = false;
   bool _forgotSent = false;
   String? _error;
+  final _nameFocus = FocusNode();
+  final _emailFocus = FocusNode();
+  final _passwordFocus = FocusNode();
+  final _codeFocus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    registerFieldFocus('name', _nameFocus);
+    registerFieldFocus('email', _emailFocus);
+    registerFieldFocus('password', _passwordFocus);
+    registerFieldFocus('code', _codeFocus);
+  }
+
+  /// What each visible field needs before anything is sent. Login only
+  /// needs a password typed (the server judges it); a new account needs
+  /// the server's 10-character minimum.
+  String? _rule(String field) {
+    switch (field) {
+      case 'name':
+        return Rules.required(_name.text, 'Enter your name');
+      case 'email':
+        return Rules.email(_email.text);
+      case 'password':
+        return mode == _Mode.register
+            ? Rules.password(_password.text)
+            : Rules.required(_password.text, 'Enter your password');
+      case 'tos':
+        return Rules.when(!_agreeTos, 'Tick to agree to the Terms to continue');
+      case 'code':
+        return Rules.code6(_totpCode.text.replaceAll('-', ''));
+    }
+    return null;
+  }
+
+  List<String> get _requiredFields => switch (mode) {
+        _Mode.login => ['email', 'password'],
+        _Mode.register => ['name', 'email', 'password', 'tos'],
+        _Mode.forgot => ['email'],
+        _Mode.twoFactor => ['code'],
+      };
 
   @override
   void dispose() {
+    _nameFocus.dispose();
+    _emailFocus.dispose();
+    _passwordFocus.dispose();
+    _codeFocus.dispose();
     _name.dispose();
     _email.dispose();
     _password.dispose();
@@ -45,6 +92,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
 
   Future<void> _submit() async {
     if (_busy) return;
+    if (!checkRequired({for (final f in _requiredFields) f: _rule(f)})) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -52,13 +100,6 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     final auth = ref.read(authProvider.notifier);
     if (mode == _Mode.twoFactor) {
       final code = _totpCode.text.replaceAll(RegExp(r'\s+|-'), '');
-      if (code.length != 6 || int.tryParse(code) == null) {
-        setState(() {
-          _busy = false;
-          _error = 'Please enter a 6-digit code';
-        });
-        return;
-      }
       final err = await auth.verifyTwoFactorLogin(code);
       if (!mounted) return;
       if (err != null) {
@@ -235,6 +276,13 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     context.go(hasPrefs ? '/t' : '/t/onboarding');
   }
 
+  Widget _glow(String field, Widget child) => FieldGlow(
+        key: fieldKey(field),
+        error: hasFieldError(field),
+        message: fieldError(field),
+        child: child,
+      );
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -329,16 +377,22 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   const SizedBox(height: 16),
 
                   if (isTwoFactor) ...[
-                    TextField(
-                      controller: _totpCode,
-                      keyboardType: TextInputType.number,
-                      autocorrect: false,
-                      maxLength: 6,
-                      onSubmitted: (_) => _submit(),
-                      decoration: const InputDecoration(
-                        hintText: '6-digit code',
-                        prefixIcon: Icon(Icons.pin_outlined),
-                        counterText: '',
+                    _glow(
+                      'code',
+                      TextField(
+                        controller: _totpCode,
+                        focusNode: _codeFocus,
+                        keyboardType: TextInputType.number,
+                        autocorrect: false,
+                        maxLength: 6,
+                        onChanged: (_) => recheckField('code', _rule('code')),
+                        onSubmitted: (_) => _submit(),
+                        decoration: InputDecoration(
+                          hintText: '6-digit code',
+                          prefixIcon: const Icon(Icons.pin_outlined),
+                          counterText: '',
+                          error: inputError(hasFieldError('code')),
+                        ),
                       ),
                     ),
                   ] else if (_forgotSent && isForgot) ...[
@@ -357,30 +411,49 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     const SizedBox(height: 20),
                   ] else ...[
                     if (!isLogin && !isForgot) ...[
-                      TextField(
-                          controller: _name,
-                          textCapitalization: TextCapitalization.words,
-                          decoration: InputDecoration(hintText: l10n.fullName)),
+                      _glow(
+                        'name',
+                        TextField(
+                            controller: _name,
+                            focusNode: _nameFocus,
+                            textCapitalization: TextCapitalization.words,
+                            onChanged: (_) => recheckField('name', _rule('name')),
+                            decoration: InputDecoration(
+                                hintText: l10n.fullName, error: inputError(hasFieldError('name')))),
+                      ),
                       const SizedBox(height: 12),
                     ],
-                    TextField(
-                        controller: _email,
-                        keyboardType: TextInputType.emailAddress,
-                        autocorrect: false,
-                        decoration: InputDecoration(hintText: l10n.emailAddress)),
+                    _glow(
+                      'email',
+                      TextField(
+                          controller: _email,
+                          focusNode: _emailFocus,
+                          keyboardType: TextInputType.emailAddress,
+                          autocorrect: false,
+                          onChanged: (_) => recheckField('email', _rule('email')),
+                          decoration: InputDecoration(
+                              hintText: l10n.emailAddress, error: inputError(hasFieldError('email')))),
+                    ),
                     if (!isForgot) ...[
                       const SizedBox(height: 12),
-                      TextField(
-                          controller: _password,
-                          obscureText: true,
-                          onSubmitted: (_) => _submit(),
-                          decoration: InputDecoration(hintText: l10n.password)),
+                      _glow(
+                        'password',
+                        TextField(
+                            controller: _password,
+                            focusNode: _passwordFocus,
+                            obscureText: true,
+                            onChanged: (_) => recheckField('password', _rule('password')),
+                            onSubmitted: (_) => _submit(),
+                            decoration: InputDecoration(
+                                hintText: l10n.password, error: inputError(hasFieldError('password')))),
+                      ),
                     ],
                     if (isLogin) ...[
                       Align(
                         alignment: Alignment.centerRight,
                         child: TextButton(
                           onPressed: () => setState(() {
+                            clearFieldErrors();
                             mode = _Mode.forgot;
                             _error = null;
                             _forgotSent = false;
@@ -395,14 +468,25 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     ],
                     if (!isLogin && !isForgot) ...[
                       const SizedBox(height: 12),
-                      Row(
+                      FieldGlow(
+                        key: fieldKey('tos'),
+                        error: hasFieldError('tos'),
+                        message: fieldError('tos'),
+                        radius: 10,
+                        outline: true,
+                        child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Row(
                         children: [
                           SizedBox(
                             width: 24,
                             height: 24,
                             child: Checkbox(
                               value: _agreeTos,
-                              onChanged: (v) => setState(() => _agreeTos = v ?? false),
+                              onChanged: (v) {
+                                setState(() => _agreeTos = v ?? false);
+                                recheckField('tos', _rule('tos'));
+                              },
                               activeColor: SpottoColors.accent,
                             ),
                           ),
@@ -415,6 +499,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           ),
                         ],
                       ),
+                        ),
+                      ),
                     ],
                   ],
 
@@ -422,12 +508,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     const SizedBox(height: 12),
                     Text(_error!,
                         style: text.bodyMedium
-                            ?.copyWith(color: const Color(0xFFB3261E))),
+                            ?.copyWith(color: SpottoColors.coral, fontWeight: FontWeight.w600)),
                   ],
                   const SizedBox(height: 20),
                   if (!_forgotSent || !isForgot) ...[
                     FilledButton(
-                      onPressed: (_busy || (!isLogin && !isForgot && !isTwoFactor && !_agreeTos)) ? null : _submit,
+                      onPressed: _busy ? null : _submit,
                       child: _busy
                           ? const SizedBox(
                               width: 18,
@@ -477,6 +563,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                 if (isTwoFactor) {
                                   ref.read(authProvider.notifier).clearTwoFactor();
                                 }
+                                clearFieldErrors();
                                 mode = (isForgot || isTwoFactor)
                                     ? _Mode.login
                                     : isLogin

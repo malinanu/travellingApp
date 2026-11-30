@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/widgets/field_glow.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/widgets/press_scale.dart';
@@ -34,6 +35,7 @@ class _InspirationBoardScreenState extends ConsumerState<InspirationBoardScreen>
   final _url = TextEditingController();
   bool _adding = false;
   String? _error;
+  String? _linkError; // validate-before-submit: empty / not a link
   String? _clipboardLink;
 
   @override
@@ -71,9 +73,16 @@ class _InspirationBoardScreenState extends ConsumerState<InspirationBoardScreen>
 
   Future<void> _add(String raw) async {
     final link = findSupportedLink(raw) ?? raw.trim();
-    if (link.isEmpty || _adding) return;
+    if (_adding) return;
+    final bad = _linkRule(link);
+    if (bad != null) {
+      HapticFeedback.lightImpact();
+      setState(() => _linkError = bad);
+      return;
+    }
     setState(() {
       _adding = true;
+      _linkError = null;
       _error = null;
       _clipboardLink = null;
     });
@@ -88,6 +97,15 @@ class _InspirationBoardScreenState extends ConsumerState<InspirationBoardScreen>
     } finally {
       if (mounted) setState(() => _adding = false);
     }
+  }
+
+  static String? _linkRule(String link) {
+    if (link.isEmpty) return 'Paste a reel link';
+    final uri = Uri.tryParse(link);
+    if (uri == null || !uri.hasScheme || !uri.scheme.startsWith('http') || uri.host.isEmpty) {
+      return "That doesn't look like a link";
+    }
+    return null;
   }
 
   @override
@@ -121,7 +139,18 @@ class _InspirationBoardScreenState extends ConsumerState<InspirationBoardScreen>
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
               children: [
-                _AddBar(controller: _url, busy: _adding, error: _error, onAdd: () => _add(_url.text)),
+                _AddBar(
+                  controller: _url,
+                  busy: _adding,
+                  error: _error,
+                  linkError: _linkError,
+                  onChanged: (v) {
+                    if (_linkError != null) {
+                      setState(() => _linkError = _linkRule(findSupportedLink(v) ?? v.trim()));
+                    }
+                  },
+                  onAdd: () => _add(_url.text),
+                ),
                 if (_clipboardLink != null) ...[
                   const SizedBox(height: 10),
                   _ClipboardOffer(link: _clipboardLink!, onAdd: () => _add(_clipboardLink!)),
@@ -148,8 +177,17 @@ class _AddBar extends StatelessWidget {
   final TextEditingController controller;
   final bool busy;
   final String? error;
+  final String? linkError;
+  final ValueChanged<String> onChanged;
   final VoidCallback onAdd;
-  const _AddBar({required this.controller, required this.busy, required this.error, required this.onAdd});
+  const _AddBar({
+    required this.controller,
+    required this.busy,
+    required this.error,
+    required this.linkError,
+    required this.onChanged,
+    required this.onAdd,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -171,10 +209,15 @@ class _AddBar extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: TextField(
+                child: FieldGlow(
+                  error: linkError != null,
+                  radius: 12,
+                  outline: true,
+                  child: TextField(
                   controller: controller,
                   keyboardType: TextInputType.url,
                   textInputAction: TextInputAction.go,
+                  onChanged: onChanged,
                   onSubmitted: (_) => onAdd(),
                   decoration: InputDecoration(
                     hintText: 'https://www.instagram.com/reel/…',
@@ -188,10 +231,14 @@ class _AddBar extends StatelessWidget {
                       icon: const Icon(Icons.content_paste_rounded, size: 18, color: SpottoColors.muted),
                       onPressed: () async {
                         final t = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
-                        if (t != null) controller.text = findSupportedLink(t) ?? t.trim();
+                        if (t != null) {
+                          controller.text = findSupportedLink(t) ?? t.trim();
+                          onChanged(controller.text);
+                        }
                       },
                     ),
                   ),
+                ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -209,9 +256,10 @@ class _AddBar extends StatelessWidget {
               ),
             ],
           ),
-          if (error != null) ...[
+          if ((linkError ?? error) != null) ...[
             const SizedBox(height: 8),
-            Text(error!, style: const TextStyle(fontSize: 12.5, color: Color(0xFFB2472F), fontWeight: FontWeight.w600)),
+            Text(linkError ?? error!,
+                style: const TextStyle(fontSize: 12.5, color: SpottoColors.coral, fontWeight: FontWeight.w600)),
           ],
         ],
       ),

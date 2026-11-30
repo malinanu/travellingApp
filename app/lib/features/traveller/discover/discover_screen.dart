@@ -11,6 +11,8 @@ import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+import '../../../core/utils/required_fields.dart';
+import '../../../core/widgets/field_glow.dart';
 import '../../../core/api/google_places_service.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/maps/maps_bundle_check.dart';
@@ -1488,11 +1490,10 @@ class _DeveloperLocationSheet extends StatefulWidget {
   State<_DeveloperLocationSheet> createState() => _DeveloperLocationSheetState();
 }
 
-class _DeveloperLocationSheetState extends State<_DeveloperLocationSheet> {
+class _DeveloperLocationSheetState extends State<_DeveloperLocationSheet> with RequiredFields {
   late final TextEditingController _latController;
   late final TextEditingController _lngController;
   late final TextEditingController _nameController;
-  String? _coordError;
 
   @override
   void initState() {
@@ -1515,17 +1516,20 @@ class _DeveloperLocationSheetState extends State<_DeveloperLocationSheet> {
     super.dispose();
   }
 
+  String? _coordRule(String field) {
+    final isLat = field == 'lat';
+    final raw = (isLat ? _latController : _lngController).text.trim();
+    final v = double.tryParse(raw);
+    final max = isLat ? 90 : 180;
+    if (raw.isEmpty) return isLat ? 'Enter a latitude' : 'Enter a longitude';
+    if (v == null || v < -max || v > max) return '${isLat ? 'Latitude' : 'Longitude'} must be between -$max and $max';
+    return null;
+  }
+
   void _applyCustomCoords() {
-    final lat = double.tryParse(_latController.text.trim());
-    final lng = double.tryParse(_lngController.text.trim());
-    if (lat == null || lat < -90 || lat > 90) {
-      setState(() => _coordError = 'Latitude must be between -90 and 90');
-      return;
-    }
-    if (lng == null || lng < -180 || lng > 180) {
-      setState(() => _coordError = 'Longitude must be between -180 and 180');
-      return;
-    }
+    if (!checkRequired({'lat': _coordRule('lat'), 'lng': _coordRule('lng')})) return;
+    final lat = double.parse(_latController.text.trim());
+    final lng = double.parse(_lngController.text.trim());
     final name = _nameController.text.trim().isNotEmpty
         ? _nameController.text.trim()
         : 'Custom (${lat.toStringAsFixed(3)}, ${lng.toStringAsFixed(3)})';
@@ -1700,30 +1704,47 @@ class _DeveloperLocationSheetState extends State<_DeveloperLocationSheet> {
                     style: text.bodySmall?.copyWith(color: SpottoColors.muted)),
                 const SizedBox(height: 10),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: TextField(
+                      child: FieldGlow(
+                        key: fieldKey('lat'),
+                        error: hasFieldError('lat'),
+                        message: fieldError('lat'),
+                        radius: 10,
+                        child: TextField(
                         controller: _latController,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                        onChanged: (_) => recheckField('lat', _coordRule('lat')),
                         decoration: InputDecoration(
+                          error: inputError(hasFieldError('lat')),
                           labelText: 'Latitude',
                           hintText: 'e.g. 6.6828',
                           isDense: true,
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                         ),
                       ),
+                      ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: TextField(
+                      child: FieldGlow(
+                        key: fieldKey('lng'),
+                        error: hasFieldError('lng'),
+                        message: fieldError('lng'),
+                        radius: 10,
+                        child: TextField(
                         controller: _lngController,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                        onChanged: (_) => recheckField('lng', _coordRule('lng')),
                         decoration: InputDecoration(
+                          error: inputError(hasFieldError('lng')),
                           labelText: 'Longitude',
                           hintText: 'e.g. 80.3992',
                           isDense: true,
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                         ),
+                      ),
                       ),
                     ),
                   ],
@@ -1738,10 +1759,6 @@ class _DeveloperLocationSheetState extends State<_DeveloperLocationSheet> {
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
-                if (_coordError != null) ...[
-                  const SizedBox(height: 6),
-                  Text(_coordError!, style: const TextStyle(color: Colors.red, fontSize: 12)),
-                ],
                 const SizedBox(height: 12),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(

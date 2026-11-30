@@ -17,6 +17,7 @@ ThemeData spottoTheme() {
       surface: Colors.white,
       onSurface: SpottoColors.ink,
       outline: SpottoColors.line,
+      error: SpottoColors.coral,
     ),
     textTheme: textTheme,
     cardTheme: const CardThemeData(
@@ -64,6 +65,20 @@ ThemeData spottoTheme() {
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
         borderSide: const BorderSide(color: SpottoColors.accent, width: 2),
+      ),
+      // Missing/invalid required fields (see core/widgets/field_glow.dart).
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: SpottoColors.coral, width: 2),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: SpottoColors.coral, width: 2),
+      ),
+      errorStyle: textTheme.bodySmall?.copyWith(
+        color: SpottoColors.coral,
+        fontSize: 12.5,
+        fontWeight: FontWeight.w600,
       ),
       hintStyle: textTheme.bodyMedium?.copyWith(color: SpottoColors.muted),
     ),

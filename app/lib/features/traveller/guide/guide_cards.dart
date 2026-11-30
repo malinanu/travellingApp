@@ -2,11 +2,13 @@
 // plan, and "add to Trip calendar". Payload models are in guide_payload.dart.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/widgets/field_glow.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/widgets/press_scale.dart';
 import '../../../data/catalog/trip_catalog.dart';
@@ -48,6 +50,8 @@ class GuideQuestionsCard extends StatefulWidget {
 class _GuideQuestionsCardState extends State<GuideQuestionsCard> {
   final _answers = <String, List<String>>{};
   final _text = <String, TextEditingController>{};
+  // Set when "Plan my trip" is tapped with nothing answered.
+  bool _showMissing = false;
 
   @override
   void dispose() {
@@ -68,6 +72,23 @@ class _GuideQuestionsCardState extends State<GuideQuestionsCard> {
       };
 
   bool get _ready => _collected.values.any((a) => a.isNotEmpty);
+
+  void _onPlan() {
+    if (!_ready) {
+      HapticFeedback.lightImpact();
+      setState(() => _showMissing = true);
+      return;
+    }
+    widget.onSubmit(composeGuideAnswers(widget.questions, _collected));
+  }
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(() {
+      fn();
+      if (_showMissing && _ready) _showMissing = false;
+    });
+  }
 
   void _toggle(GuideQuestion q, String option) {
     setState(() {
@@ -135,7 +156,17 @@ class _GuideQuestionsCardState extends State<GuideQuestionsCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final q in widget.questions) ...[
+          for (final (qi, q) in widget.questions.indexed) ...[
+            FieldGlow(
+            error: _showMissing && qi == 0,
+            message: 'Answer at least one question',
+            radius: 12,
+            outline: true,
+            child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             Text(q.text, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
             const SizedBox(height: 8),
             if (q.kind == 'dates')
@@ -169,13 +200,17 @@ class _GuideQuestionsCardState extends State<GuideQuestionsCard> {
                   style: const TextStyle(fontSize: 13.5),
                 ),
               ),
+            ],
+            ),
+            ),
+            ),
             const SizedBox(height: 14),
           ],
           if (!locked)
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
-                onPressed: _ready ? () => widget.onSubmit(composeGuideAnswers(widget.questions, _collected)) : null,
+                onPressed: _onPlan,
                 icon: const Icon(Icons.auto_awesome, size: 18),
                 label: const Text('Plan my trip'),
                 style: FilledButton.styleFrom(

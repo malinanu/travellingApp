@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/api/api_client.dart';
 import '../../../core/theme/palette.dart';
+import '../../../core/utils/required_fields.dart';
 import '../../../data/repositories/nearby_alerts_repository.dart';
 import '../../../data/repositories/repositories.dart';
 import '../inspiration/nearby_alerts_ui.dart';
@@ -64,7 +65,7 @@ class SecurityPage extends ConsumerStatefulWidget {
   ConsumerState<SecurityPage> createState() => _SecurityPageState();
 }
 
-class _SecurityPageState extends ConsumerState<SecurityPage> {
+class _SecurityPageState extends ConsumerState<SecurityPage> with RequiredFields {
   final _current = TextEditingController();
   final _pw = TextEditingController();
   final _pw2 = TextEditingController();
@@ -176,7 +177,18 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     return Icons.smartphone;
   }
 
+  String? _pwRule(String field) => switch (field) {
+        'current' => Rules.required(_current.text, 'Enter your current password'),
+        'new' => Rules.password(_pw.text, empty: 'Enter a new password'),
+        'confirm' => _pw2.text.isEmpty
+            ? 'Type the new password again'
+            : (_pw2.text != _pw.text ? "Passwords don't match" : null),
+        _ => null,
+      };
+
   Future<void> _changePassword() async {
+    if (_saving) return;
+    if (!checkRequired({for (final f in ['current', 'new', 'confirm']) f: _pwRule(f)})) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -246,6 +258,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
     final codeCtrl = TextEditingController();
     var enabling = false;
     String? error;
+    String? codeError;
     final confirmed = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -339,7 +352,12 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                profField(ctx, '6-digit code', codeCtrl, Icons.pin_outlined),
+                profField(ctx, '6-digit code', codeCtrl, Icons.pin_outlined,
+                    keyboardType: TextInputType.number,
+                    error: codeError,
+                    onChanged: () {
+                      if (codeError != null) setSheetState(() => codeError = Rules.code6(codeCtrl.text));
+                    }),
                 if (error != null) ...[
                   const SizedBox(height: 8),
                   Text(error!, style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
@@ -351,6 +369,12 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
                     onPressed: enabling
                         ? null
                         : () async {
+                            final bad = Rules.code6(codeCtrl.text.replaceAll('-', ''));
+                            if (bad != null) {
+                              HapticFeedback.lightImpact();
+                              setSheetState(() => codeError = bad);
+                              return;
+                            }
                             setSheetState(() {
                               enabling = true;
                               error = null;
@@ -385,18 +409,35 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
   /// null if the user cancels.
   Future<String?> _promptForCode({required String title, required String confirmLabel}) {
     final codeCtrl = TextEditingController();
+    String? codeError;
     return showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: profField(ctx, '6-digit code', codeCtrl, Icons.pin_outlined),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(codeCtrl.text.replaceAll(RegExp(r'\s+|-'), '')),
-            child: Text(confirmLabel),
-          ),
-        ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(title),
+          content: profField(ctx, '6-digit code', codeCtrl, Icons.pin_outlined,
+              keyboardType: TextInputType.number,
+              error: codeError,
+              onChanged: () {
+                if (codeError != null) setDialogState(() => codeError = Rules.code6(codeCtrl.text));
+              }),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                final code = codeCtrl.text.replaceAll(RegExp(r'\s+|-'), '');
+                final bad = Rules.code6(code);
+                if (bad != null) {
+                  HapticFeedback.lightImpact();
+                  setDialogState(() => codeError = bad);
+                  return;
+                }
+                Navigator.of(ctx).pop(code);
+              },
+              child: Text(confirmLabel),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -428,10 +469,20 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
       children: [
         sectionCard(context, 'Change password', [
           profField(context, 'Current password', _current, Icons.lock_outline,
-              obscure: true),
+              obscure: true,
+              error: fieldError('current'),
+              glowKey: fieldKey('current'),
+              onChanged: () => recheckField('current', _pwRule('current'))),
           const SizedBox(height: 14),
           profField(context, 'New password', _pw, Icons.lock_outline,
-              obscure: true, onChanged: () => setState(() {})),
+              obscure: true,
+              error: fieldError('new'),
+              glowKey: fieldKey('new'),
+              onChanged: () {
+                setState(() {});
+                recheckField('new', _pwRule('new'));
+                recheckField('confirm', _pwRule('confirm'));
+              }),
           if (_pw.text.isNotEmpty) ...[
             const SizedBox(height: 8),
             Row(
@@ -454,7 +505,10 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
           ],
           const SizedBox(height: 14),
           profField(context, 'Confirm new password', _pw2, Icons.lock_outline,
-              obscure: true, onChanged: () => setState(() {})),
+              obscure: true,
+              error: fieldError('confirm'),
+              glowKey: fieldKey('confirm'),
+              onChanged: () => recheckField('confirm', _pwRule('confirm'))),
           if (_error != null) ...[
             const SizedBox(height: 8),
             Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
@@ -464,9 +518,7 @@ class _SecurityPageState extends ConsumerState<SecurityPage> {
             width: double.infinity,
             child: FilledButton(
               style: _saved ? FilledButton.styleFrom(backgroundColor: const Color(0xFF16A34A)) : null,
-              onPressed: !_saving && _pw.text.isNotEmpty && _pw.text == _pw2.text && _current.text.isNotEmpty
-                  ? _changePassword
-                  : null,
+              onPressed: _saving ? null : _changePassword,
               child: Text(_saved ? 'Password updated' : (_saving ? 'Updating…' : 'Update password')),
             ),
           ),

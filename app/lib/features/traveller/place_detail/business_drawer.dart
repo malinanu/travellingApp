@@ -19,6 +19,8 @@ import '../../../core/api/upload_service.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/utils/debounced_saver.dart';
+import '../../../core/utils/required_fields.dart';
+import '../../../core/widgets/field_glow.dart';
 import '../../../core/widgets/illustration.dart';
 import '../../../core/widgets/pill.dart';
 import '../../../core/widgets/press_scale.dart';
@@ -1412,7 +1414,7 @@ class _BookingSection extends ConsumerStatefulWidget {
   ConsumerState<_BookingSection> createState() => _BookingSectionState();
 }
 
-class _BookingSectionState extends ConsumerState<_BookingSection> {
+class _BookingSectionState extends ConsumerState<_BookingSection> with RequiredFields {
   String? _selectedServiceId;
   DateTime _selectedDate = DateTime.now();
   DateTime? _selectedSlotStart;
@@ -1450,11 +1452,23 @@ class _BookingSectionState extends ConsumerState<_BookingSection> {
                     _selectedSlotStart = null;
                   }),
                   selectedSlotStart: _selectedSlotStart,
-                  onSelectSlot: (s) => setState(() => _selectedSlotStart = s),
+                  onSelectSlot: (s) {
+                    setState(() => _selectedSlotStart = s);
+                    recheckField('slot', null);
+                  },
                   checkIn: _checkIn,
                   checkOut: _checkOut,
-                  onCheckIn: (d) => setState(() => _checkIn = d),
-                  onCheckOut: (d) => setState(() => _checkOut = d),
+                  onCheckIn: (d) {
+                    setState(() => _checkIn = d);
+                    recheckField('checkIn', null);
+                    recheckField('checkOut', _checkOutRule());
+                  },
+                  onCheckOut: (d) {
+                    setState(() => _checkOut = d);
+                    recheckField('checkOut', _checkOutRule());
+                  },
+                  errorOf: fieldError,
+                  keyOf: fieldKey,
                   partySize: _partySize,
                   onPartySize: (n) => setState(() => _partySize = n),
                   submitting: _submitting,
@@ -1467,13 +1481,21 @@ class _BookingSectionState extends ConsumerState<_BookingSection> {
     );
   }
 
+  String? _checkOutRule() {
+    if (_checkOut == null) return 'Pick a check-out date';
+    if (_checkIn != null && !_checkOut!.isAfter(_checkIn!)) return 'Check-out must be after check-in';
+    return null;
+  }
+
   Future<void> _submit(BookableService service) async {
     final messenger = ScaffoldMessenger.of(context);
-    if (service.type == 'stay') {
-      if (_checkIn == null || _checkOut == null) return;
-    } else if (_selectedSlotStart == null) {
-      return;
-    }
+    final ok = service.type == 'stay'
+        ? checkRequired({
+            'checkIn': Rules.when(_checkIn == null, 'Pick a check-in date'),
+            'checkOut': _checkOutRule(),
+          })
+        : checkRequired({'slot': Rules.when(_selectedSlotStart == null, 'Pick a time')});
+    if (!ok) return;
     setState(() => _submitting = true);
     try {
       final booking = await ref
@@ -1516,6 +1538,8 @@ class _BookingForm extends StatelessWidget {
   final ValueChanged<int> onPartySize;
   final bool submitting;
   final Future<void> Function(BookableService) onSubmit;
+  final String? Function(String field) errorOf;
+  final GlobalKey Function(String field) keyOf;
 
   const _BookingForm({
     required this.place,
@@ -1534,14 +1558,23 @@ class _BookingForm extends StatelessWidget {
     required this.onPartySize,
     required this.submitting,
     required this.onSubmit,
+    required this.errorOf,
+    required this.keyOf,
   });
+
+  Widget _glow(String field, Widget child, {double radius = 12}) => FieldGlow(
+        key: keyOf(field),
+        error: errorOf(field) != null,
+        message: errorOf(field),
+        radius: radius,
+        child: child,
+      );
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final isStay = selected.type == 'stay';
     final isRental = selected.type == 'rental';
-    final canSubmit = isStay ? (checkIn != null && checkOut != null) : selectedSlotStart != null;
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -1585,7 +1618,7 @@ class _BookingForm extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: _DateButton(
+                  child: _glow('checkIn', _DateButton(
                     label: 'Check-in',
                     value: checkIn,
                     onTap: () async {
@@ -1597,11 +1630,11 @@ class _BookingForm extends StatelessWidget {
                       );
                       if (picked != null) onCheckIn(picked);
                     },
-                  ),
+                  )),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: _DateButton(
+                  child: _glow('checkOut', _DateButton(
                     label: 'Check-out',
                     value: checkOut,
                     onTap: () async {
@@ -1613,7 +1646,7 @@ class _BookingForm extends StatelessWidget {
                       );
                       if (picked != null) onCheckOut(picked);
                     },
-                  ),
+                  )),
                 ),
               ],
             ),
@@ -1664,13 +1697,13 @@ class _BookingForm extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
-            _SlotPicker(
+            _glow('slot', _SlotPicker(
               place: place,
               service: selected,
               date: selectedDate,
               selected: selectedSlotStart,
               onSelect: onSelectSlot,
-            ),
+            )),
           ],
           const SizedBox(height: 10),
           Row(
@@ -1699,7 +1732,7 @@ class _BookingForm extends StatelessWidget {
           SizedBox(
             width: double.infinity,
             child: FilledButton(
-              onPressed: canSubmit && !submitting ? () => onSubmit(selected) : null,
+              onPressed: submitting ? null : () => onSubmit(selected),
               child: Text(submitting ? 'Booking…' : 'Book now'),
             ),
           ),
@@ -1940,13 +1973,10 @@ class _ReviewsSection extends ConsumerStatefulWidget {
   ConsumerState<_ReviewsSection> createState() => _ReviewsSectionState();
 }
 
-class _ReviewsSectionState extends ConsumerState<_ReviewsSection> {
+class _ReviewsSectionState extends ConsumerState<_ReviewsSection> with RequiredFields {
   int _draftRating = 0;
   final _textController = TextEditingController();
   bool _submitting = false;
-  // Set when Post review is tapped without a star rating (the server
-  // requires 1-5), so the form says why instead of a silently grey button.
-  bool _ratingMissing = false;
   final List<_PickedImage> _photos = [];
 
   @override
@@ -1976,12 +2006,9 @@ class _ReviewsSectionState extends ConsumerState<_ReviewsSection> {
     if (picked.isNotEmpty) setState(() => _photos.addAll(picked));
   }
 
+  // The server requires a 1-5 rating; text and photos are optional.
   void _onPostPressed() {
-    if (_draftRating == 0) {
-      HapticFeedback.lightImpact();
-      setState(() => _ratingMissing = true);
-      return;
-    }
+    if (!checkRequired({'rating': Rules.when(_draftRating == 0, 'Tap a star to rate this spot')})) return;
     _submit();
   }
 
@@ -2007,7 +2034,6 @@ class _ReviewsSectionState extends ConsumerState<_ReviewsSection> {
       _textController.clear();
       setState(() {
         _draftRating = 0;
-        _ratingMissing = false;
         _photos.clear();
       });
     } catch (e) {
@@ -2037,33 +2063,37 @@ class _ReviewsSectionState extends ConsumerState<_ReviewsSection> {
             children: [
               Text('Your rating', style: text.labelMedium?.copyWith(color: SpottoColors.muted)),
               const SizedBox(height: 4),
-              Row(
+              FieldGlow(
+                key: fieldKey('rating'),
+                error: hasFieldError('rating'),
+                message: fieldError('rating'),
+                radius: 10,
+                outline: true,
+                child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   for (var i = 1; i <= 5; i++)
                     PressScale(
                       scale: 0.85,
-                      onTap: () => setState(() {
-                        _draftRating = i;
-                        _ratingMissing = false;
-                      }),
+                      onTap: () {
+                        setState(() => _draftRating = i);
+                        recheckField('rating', null);
+                      },
                       child: Padding(
                         padding: const EdgeInsets.only(right: 4),
                         child: Icon(
                           i <= _draftRating ? Icons.star : Icons.star_border,
-                          color: _ratingMissing ? SpottoColors.coral : SpottoColors.sun,
+                          color: hasFieldError('rating') ? SpottoColors.coral : SpottoColors.sun,
                           size: 26,
                         ),
                       ),
                     ),
                 ],
               ),
-              if (_ratingMissing) ...[
-                const SizedBox(height: 4),
-                Text(
-                  'Tap a star to rate this spot',
-                  style: text.bodySmall?.copyWith(color: SpottoColors.coral, fontWeight: FontWeight.w600),
                 ),
-              ],
+              ),
               const SizedBox(height: 10),
               TextField(
                 controller: _textController,
