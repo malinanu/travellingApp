@@ -36,7 +36,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 
 import type { GrowthBlob, Offer, OfferStatus } from '@spotto/shared';
-import { useAutoSave } from '@spotto/shared';
+import { FieldError, fieldErrorId, requiredRule, useAutoSave, useRequiredFields, type FieldRules } from '@spotto/shared';
 import Shell, { useBusiness, useMe } from '../../components/shell';
 import OfferDetailDrawer from '../../components/offer-detail-drawer';
 import { api } from '../../lib/api';
@@ -156,6 +156,30 @@ function OffersPageInner() {
   const [limit, setLimit] = useState(50);
   const [unlimited, setUnlimited] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { errors: fieldErrors, check, clear, fieldProps } = useRequiredFields();
+
+  // The title, plus the value for whichever discount type is picked (only
+  // that one input is on screen, so they share one key).
+  const offerRules = (): FieldRules => {
+    let discountValue: string | null = null;
+    if (typeId === 'pct') {
+      const n = Number(percent);
+      discountValue = percent.trim() && n > 0 && n <= 100 ? null : 'Enter a percentage between 1 and 100';
+    } else if (typeId === 'amount') {
+      discountValue = amount.trim() && Number(amount) > 0 ? null : 'Enter the amount off';
+    } else if (typeId === 'freebie') {
+      discountValue = requiredRule(freeText, 'Describe the free item');
+    } else if (typeId === 'bundle') {
+      discountValue = requiredRule(bundleText, 'Describe the bundle deal');
+    }
+    return { discountValue, title: requiredRule(title, 'Enter an offer title') };
+  };
+  // Clear each glow as soon as its field is valid again.
+  useEffect(() => {
+    const rules = offerRules();
+    for (const key of Object.keys(fieldErrors)) if (!rules[key]) clear(key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typeId, title, percent, amount, freeText, bundleText]);
 
   // Flash Sale State
   const [flashDiscount, setFlashDiscount] = useState(20);
@@ -184,6 +208,7 @@ function OffersPageInner() {
     setLimit(50);
     setUnlimited(false);
     setError(null);
+    check({});
   };
 
   const applyDuration = (id: DurationId) => {
@@ -216,6 +241,7 @@ function OffersPageInner() {
     setLimit(o.limit || 50);
     setUnlimited(o.limit === 0);
     setError(null);
+    check({});
     setActiveTab('deals');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -259,7 +285,8 @@ function OffersPageInner() {
     deps: [typeId, title, percent, amount, freeText, bundleText, duration, startTime, endTime, limit, unlimited],
     dirty: dirty && canAutoSaveOffer,
     onSave: () => {
-      if (editingStatus) save.mutate({ status: editingStatus, resetAfter: false });
+      // An emptied title or value glows instead of being auto-saved.
+      if (editingStatus && check(offerRules())) save.mutate({ status: editingStatus, resetAfter: false });
     },
   });
 
@@ -418,12 +445,14 @@ function OffersPageInner() {
                         min={5}
                         max={90}
                         value={percent}
+                        {...fieldProps('discountValue')}
                         onChange={(e) => setPercent(e.target.value)}
                       />
                       <span className="rounded-xl border border-line bg-sand px-4 py-2.5 font-extrabold text-[13px] flex items-center">
                         % off
                       </span>
                     </div>
+                    <FieldError id={fieldErrorId('discountValue')} message={fieldErrors.discountValue} />
                   </div>
                 )}
 
@@ -437,12 +466,14 @@ function OffersPageInner() {
                         min={50}
                         step={50}
                         value={amount}
+                        {...fieldProps('discountValue')}
                         onChange={(e) => setAmount(e.target.value)}
                       />
                       <span className="rounded-xl border border-line bg-sand px-4 py-2.5 font-extrabold text-[13px] flex items-center">
                         Rs off
                       </span>
                     </div>
+                    <FieldError id={fieldErrorId('discountValue')} message={fieldErrors.discountValue} />
                   </div>
                 )}
 
@@ -453,8 +484,10 @@ function OffersPageInner() {
                       className="input w-full"
                       placeholder="e.g. Free iced tea with lunch"
                       value={freeText}
+                      {...fieldProps('discountValue')}
                       onChange={(e) => setFreeText(e.target.value)}
                     />
+                    <FieldError id={fieldErrorId('discountValue')} message={fieldErrors.discountValue} />
                   </div>
                 )}
 
@@ -465,8 +498,10 @@ function OffersPageInner() {
                       className="input w-full"
                       placeholder="e.g. Burger + Beer combo for Rs 1800"
                       value={bundleText}
+                      {...fieldProps('discountValue')}
                       onChange={(e) => setBundleText(e.target.value)}
                     />
+                    <FieldError id={fieldErrorId('discountValue')} message={fieldErrors.discountValue} />
                   </div>
                 )}
 
@@ -476,8 +511,10 @@ function OffersPageInner() {
                     className="input w-full"
                     placeholder="e.g. 20% off after 8 PM"
                     value={title}
+                    {...fieldProps('title')}
                     onChange={(e) => setTitle(e.target.value)}
                   />
+                  <FieldError id={fieldErrorId('title')} message={fieldErrors.title} />
                 </div>
 
                 <div className="mb-5">
@@ -589,15 +626,15 @@ function OffersPageInner() {
 
                 <button
                   className="btn btn-accent w-full py-3 flex items-center justify-center gap-2 mb-2.5"
-                  disabled={!title || save.isPending}
-                  onClick={() => save.mutate({ status: 'live', resetAfter: true })}
+                  disabled={save.isPending}
+                  onClick={() => { if (check(offerRules())) save.mutate({ status: 'live', resetAfter: true }); }}
                 >
                   <Rocket size={16} /> {save.isPending ? 'Publishing…' : 'Publish offer'}
                 </button>
                 <button
                   className="btn btn-secondary w-full py-3 font-extrabold text-[14px] flex items-center justify-center gap-2"
-                  disabled={!title || save.isPending}
-                  onClick={() => save.mutate({ status: 'draft', resetAfter: true })}
+                  disabled={save.isPending}
+                  onClick={() => { if (check(offerRules())) save.mutate({ status: 'draft', resetAfter: true }); }}
                 >
                   <Pencil size={15} /> Save as draft
                 </button>

@@ -8,7 +8,10 @@
 // VendorAuth mockup — Apple sign-in is intentionally not included, see
 // SKIPPED.md.
 
-import { API_URL, ApiError, isTwoFactorRequired, type AuthResponse, type TwoFactorRequiredResponse } from '@spotto/shared';
+import {
+  API_URL, ApiError, FieldError, codeRule, emailRule, fieldErrorId, isTwoFactorRequired, minLengthRule, requiredRule,
+  useRequiredFields, type AuthResponse, type FieldProps, type TwoFactorRequiredResponse,
+} from '@spotto/shared';
 import {
   ArrowLeft, ArrowRight, Check, ChevronDown, Clock, Eye, EyeOff, Lock, Mail, MapPin,
   MailCheck, PartyPopper, Phone, QrCode, Search, Send, Store, Tag,
@@ -136,18 +139,24 @@ function GoogleG({ size = 18 }: { size?: number }) {
   );
 }
 
+// `field` is useRequiredFields().fieldProps(key): the bordered wrapper
+// carries data-field/aria-invalid (so the red glow sits on the visible
+// box, not the bare input inside it), the input points at the message.
 function Field({
-  label, type = 'text', value, onChange, icon: Icon, reveal, onReveal, autoFocus, placeholder,
+  label, type = 'text', value, onChange, icon: Icon, reveal, onReveal, autoFocus, placeholder, field, error, autoComplete,
 }: {
   label: string; type?: string; value: string; onChange: (v: string) => void; icon?: LucideIcon;
   reveal?: boolean; onReveal?: () => void; autoFocus?: boolean; placeholder?: string;
+  field?: FieldProps; error?: string; autoComplete?: string;
 }) {
   return (
     <label className="block">
       <span className="block text-[12.5px] font-extrabold mb-1.5 text-ink-soft">{label}</span>
-      <div className="flex items-center gap-2.5 rounded-2xl px-3.5 h-[50px] bg-white border-[1.5px] border-line">
+      <div data-field={field?.['data-field']} aria-invalid={field?.['aria-invalid']}
+        className="flex items-center gap-2.5 rounded-2xl px-3.5 h-[50px] bg-white border-[1.5px] border-line field-box">
         {Icon && <Icon size={18} className="text-muted shrink-0" />}
         <input type={type} value={value} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} placeholder={placeholder}
+          aria-describedby={field?.['aria-describedby']} autoComplete={autoComplete}
           className="flex-1 bg-transparent outline-none text-[15px] font-bold w-full text-ink" />
         {onReveal && (
           <button type="button" onClick={onReveal} className="text-muted shrink-0">
@@ -155,6 +164,7 @@ function Field({
           </button>
         )}
       </div>
+      {field && <FieldError id={fieldErrorId(field['data-field'])} message={error} />}
     </label>
   );
 }
@@ -236,6 +246,18 @@ function LoginPageInner() {
 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Field-level "validate before submit": one set of errors for whichever
+  // view is showing. Switching views calls resetFields() so a glow never
+  // follows the owner onto a different screen.
+  const { errors: fieldErrors, check, clear, fieldProps } = useRequiredFields();
+  const resetFields = () => { check({}); };
+  // Field props + message for the local Field component, in one spread.
+  const f = (key: string) => ({ field: fieldProps(key), error: fieldErrors[key] });
+  const passwordLoginRule = (v: string) => (v ? null : 'Enter your password');
+  const nameRule = (v: string) => requiredRule(v, 'Enter your name');
+  const businessNameRule = (v: string) => requiredRule(v, 'Enter your business name');
+  const passwordRule = (v: string) => minLengthRule(v, 10);
 
   // One-time handling of whatever landed us here via a redirect: an OAuth
   // exchange code, a password-reset link, an OAuth "no account, please
@@ -417,6 +439,7 @@ function LoginPageInner() {
 
   const submitLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!check({ email: emailRule(email), password: passwordLoginRule(password) })) return;
     setBusy(true);
     setError(null);
     try {
@@ -443,6 +466,7 @@ function LoginPageInner() {
   // moving on, so "email already registered" or a weak password shows up
   // here instead of after the owner has filled in the whole wizard.
   const continueFromAccount = async () => {
+    if (!check({ name: nameRule(name), email: emailRule(email), password: passwordRule(password) })) return;
     setBusy(true);
     setError(null);
     setEmailTaken(false);
@@ -466,6 +490,10 @@ function LoginPageInner() {
   };
 
   const submitRegister = async () => {
+    if (!check({
+      pin: placeLat == null ? 'Drop a pin on the map' : null,
+      terms: agreeTos ? null : 'Agree to the Terms of Service and Privacy Policy to continue',
+    })) return;
     setBusy(true);
     setError(null);
     try {
@@ -509,11 +537,12 @@ function LoginPageInner() {
     const next = [...otp];
     next[i] = digit;
     setOtp(next);
+    if (!codeRule(next.join(''))) clear('otp');
     if (digit && i < 5) otpRefs.current[i + 1]?.focus();
   };
 
   const submitOtp = async () => {
-    if (otp.join('').length !== 6 || !twoFactorToken) return;
+    if (!check({ otp: codeRule(otp.join('')) }) || !twoFactorToken) return;
     setBusy(true);
     setError(null);
     try {
@@ -529,6 +558,7 @@ function LoginPageInner() {
   };
 
   const submitForgot = async () => {
+    if (!check({ forgotEmail: emailRule(forgotEmail) })) return;
     setBusy(true);
     setError(null);
     try {
@@ -543,6 +573,7 @@ function LoginPageInner() {
   };
 
   const submitReset = async () => {
+    if (!check({ newPassword: minLengthRule(newPassword, 10) })) return;
     setBusy(true);
     setError(null);
     try {
@@ -560,14 +591,21 @@ function LoginPageInner() {
       <AuthShell>
         <h1 className="font-display font-extrabold leading-tight text-[28px]">Two-factor verification</h1>
         <p className="text-[14px] text-muted font-semibold mt-1.5 mb-6">Enter the 6-digit code from your authenticator app.</p>
-        <div className="flex gap-2 mb-4">
-          {otp.map((d, i) => (
-            <input key={i} ref={(el) => { otpRefs.current[i] = el; }} value={d} onChange={(e) => onOtpChange(i, e.target.value)}
-              inputMode="numeric" maxLength={1} className="input text-center text-xl font-extrabold w-12 h-14" />
-          ))}
+        <div className="mb-4">
+          {/* The glow sits on the whole row of boxes (is-invalid), not on
+              each box: it's one 6-digit code. */}
+          <div data-field="otp" aria-describedby={fieldProps('otp')['aria-describedby']}
+            className={`flex gap-2 rounded-2xl p-1.5 -m-1.5 ${fieldErrors.otp ? 'is-invalid' : ''}`}>
+            {otp.map((d, i) => (
+              <input key={i} ref={(el) => { otpRefs.current[i] = el; }} value={d} onChange={(e) => onOtpChange(i, e.target.value)}
+                inputMode="numeric" maxLength={1} aria-label={`Digit ${i + 1}`}
+                className="input text-center text-xl font-extrabold w-12 h-14" />
+            ))}
+          </div>
+          <FieldError id={fieldErrorId('otp')} message={fieldErrors.otp} className="mt-3" />
         </div>
         {error && <p className="text-[13.5px] font-bold text-coral mb-3">{error}</p>}
-        <Primary onClick={submitOtp} disabled={otp.join('').length !== 6 || busy} icon={busy ? null : ArrowRight}>
+        <Primary onClick={submitOtp} disabled={busy} icon={busy ? null : ArrowRight}>
           {busy ? 'Verifying…' : 'Verify & continue'}
         </Primary>
       </AuthShell>
@@ -595,7 +633,7 @@ function LoginPageInner() {
               {resetTokenError || 'This reset link is invalid, already used, or expired. If you requested a newer link, please check your latest email.'}
             </p>
             <div className="flex flex-col gap-3">
-              <Primary onClick={() => { setResetToken(null); setResetTokenState('idle'); setForgotSent(false); setError(null); }} icon={ArrowLeft}>
+              <Primary onClick={() => { setResetToken(null); setResetTokenState('idle'); setForgotSent(false); setError(null); resetFields(); }} icon={ArrowLeft}>
                 Request a new reset link
               </Primary>
               <button type="button" onClick={() => { setResetToken(null); setResetTokenState('idle'); setMode('login'); setError(null); }}
@@ -617,14 +655,15 @@ function LoginPageInner() {
             </div>
           ) : (
             <div className="mb-5">
-              <Field label="New password" type="password" value={newPassword} onChange={setNewPassword} icon={Lock} placeholder="Min 10 characters" autoFocus />
+              <Field label="New password" type="password" value={newPassword} icon={Lock} placeholder="Min 10 characters" autoFocus autoComplete="new-password"
+                onChange={(v) => { setNewPassword(v); if (!minLengthRule(v, 10)) clear('newPassword'); }} {...f('newPassword')} />
             </div>
           )}
           {error && <p className="text-[13.5px] font-bold text-coral mb-3">{error}</p>}
           {resetDone ? (
             <Primary onClick={() => { setMode('login'); setResetToken(null); setResetDone(false); }}>Back to sign in</Primary>
           ) : (
-            <Primary onClick={submitReset} disabled={newPassword.length < 10 || busy} icon={Send}>
+            <Primary onClick={submitReset} disabled={busy} icon={Send}>
               {busy ? 'Saving…' : 'Save new password'}
             </Primary>
           )}
@@ -642,16 +681,17 @@ function LoginPageInner() {
           </div>
         ) : (
           <div className="mb-5">
-            <Field label="Email" type="email" value={forgotEmail} onChange={setForgotEmail} icon={Mail} placeholder="you@yourbusiness.lk" autoFocus />
+            <Field label="Email" type="email" value={forgotEmail} icon={Mail} placeholder="you@yourbusiness.lk" autoFocus autoComplete="email"
+              onChange={(v) => { setForgotEmail(v); if (!emailRule(v)) clear('forgotEmail'); }} {...f('forgotEmail')} />
           </div>
         )}
         {error && <p className="text-[13.5px] font-bold text-coral mb-3">{error}</p>}
         {!forgotSent && (
-          <Primary onClick={submitForgot} disabled={!forgotEmail || busy} icon={Send}>
+          <Primary onClick={submitForgot} disabled={busy} icon={Send}>
             {busy ? 'Sending…' : 'Send reset link'}
           </Primary>
         )}
-        <button onClick={() => { setForgotSent(false); setMode('login'); }} className="w-full text-center text-[13.5px] font-extrabold mt-4 text-muted">
+        <button onClick={() => { setForgotSent(false); setMode('login'); resetFields(); }} className="w-full text-center text-[13.5px] font-extrabold mt-4 text-muted">
           ← Back to sign in
         </button>
       </AuthShell>
@@ -741,19 +781,24 @@ function LoginPageInner() {
 
         {registerStep === 1 && (
           <div className="space-y-3.5">
-            <Field label="Owner / contact name" value={name} onChange={setName} icon={UserIcon} placeholder="e.g. Tharindu Perera" autoFocus />
-            <Field label="Email" type="email" value={email} onChange={setEmail} icon={Mail} placeholder="you@yourbusiness.lk" />
-            <Field label="Password" type={showPassword ? 'text' : 'password'} value={password} onChange={setPassword} icon={Lock}
+            <Field label="Owner / contact name" value={name} icon={UserIcon} placeholder="e.g. Tharindu Perera" autoFocus autoComplete="name"
+              onChange={(v) => { setName(v); if (!nameRule(v)) clear('name'); }} {...f('name')} />
+            <Field label="Email" type="email" value={email} icon={Mail} placeholder="you@yourbusiness.lk" autoComplete="email"
+              onChange={(v) => { setEmail(v); if (!emailRule(v)) clear('email'); }} {...f('email')} />
+            <Field label="Password" type={showPassword ? 'text' : 'password'} value={password} icon={Lock} autoComplete="new-password"
+              onChange={(v) => { setPassword(v); if (!passwordRule(v)) clear('password'); }} {...f('password')}
               reveal={showPassword} onReveal={() => setShowPassword((s) => !s)} placeholder="Create a password (min 10 characters)" />
           </div>
         )}
 
         {registerStep === 2 && (
           <div className="space-y-4">
-            <Field label="Business name" value={businessName} onChange={setBusinessName} icon={Store} placeholder="e.g. Driftwood Coffee & Co-Work" autoFocus />
+            <Field label="Business name" value={businessName} icon={Store} placeholder="e.g. Driftwood Coffee & Co-Work" autoFocus
+              onChange={(v) => { setBusinessName(v); if (!businessNameRule(v)) clear('businessName'); }} {...f('businessName')} />
             <div>
               <span className="block text-[12.5px] font-extrabold mb-2 text-ink-soft">Category</span>
-              <div className="space-y-2.5">
+              <div data-field="category" aria-describedby={fieldProps('category')['aria-describedby']}
+                className={`space-y-2.5 rounded-2xl ${fieldErrors.category ? 'is-invalid' : ''}`}>
                 {VENDOR_SEGMENTS.map((segment) => {
                   const items = categoriesBySegment(segment.id);
                   const open = shownSegment === segment.id;
@@ -779,7 +824,7 @@ function LoginPageInner() {
                             const Icon = categoryIconComponent(t);
                             const on = category === t.id;
                             return (
-                              <button key={t.id} type="button" onClick={() => setCategory(t.id)}
+                              <button key={t.id} type="button" onClick={() => { setCategory(t.id); clear('category'); }}
                                 className={`flex items-center gap-2.5 rounded-2xl px-3 py-3 text-left transition-all active:scale-[0.98] border-[1.5px] ${
                                   on ? 'bg-accent border-accent text-white' : 'bg-white border-line text-ink'
                                 }`}>
@@ -794,6 +839,7 @@ function LoginPageInner() {
                   );
                 })}
               </div>
+              <FieldError id={fieldErrorId('category')} message={fieldErrors.category} />
             </div>
           </div>
         )}
@@ -814,7 +860,7 @@ function LoginPageInner() {
             <AddressSearchField
               value={town}
               onChange={setTown}
-              onLocationSelect={(lat, lng) => { setPlaceLat(lat); setPlaceLng(lng); setPinSeq((s) => s + 1); }}
+              onLocationSelect={(lat, lng) => { setPlaceLat(lat); setPlaceLng(lng); setPinSeq((s) => s + 1); clear('pin'); }}
               onPlaceDetails={({ phone, website, hours }) => {
                 // Category isn't wired here: Step 2 already has the owner
                 // pick one (defaulting to 'coffee'), so there's no reliable
@@ -832,19 +878,22 @@ function LoginPageInner() {
               <p className="text-[12px] text-muted font-semibold mb-1.5">
                 Click anywhere on the map to move your pin — this is where travelers get directions to.
               </p>
-              <div className="h-[180px] rounded-2xl overflow-hidden border-[1.5px] border-line">
+              <div data-field="pin" tabIndex={-1} aria-describedby={fieldProps('pin')['aria-describedby']}
+                className={`h-[180px] rounded-2xl overflow-hidden border-[1.5px] border-line outline-none ${fieldErrors.pin ? 'is-invalid' : ''}`}>
                 <LocationPickerAuto
                   lat={placeLat ?? DEFAULT_PIN_LAT}
                   lng={placeLng ?? DEFAULT_PIN_LNG}
                   recenterToken={pinSeq}
-                  onChange={(lat, lng) => { setPlaceLat(lat); setPlaceLng(lng); }}
+                  onChange={(lat, lng) => { setPlaceLat(lat); setPlaceLng(lng); clear('pin'); }}
                 />
               </div>
               {/* The map shows a placeholder pin before one is set; saving
                   that would put the business somewhere it isn't, so ask
                   for a real location first. */}
-              {placeLat == null && (
-                <p className="text-[12px] font-bold text-coral mt-1.5">
+              {fieldErrors.pin ? (
+                <FieldError id={fieldErrorId('pin')} message={`${fieldErrors.pin}: search your address above, or click the map.`} />
+              ) : placeLat == null && (
+                <p className="text-[12px] font-bold text-muted mt-1.5">
                   Set your location to continue: search your address above, or click the map.
                 </p>
               )}
@@ -855,12 +904,18 @@ function LoginPageInner() {
                 placeholder="One or two lines on what makes it special…"
                 className="w-full rounded-2xl px-3.5 py-3 bg-white border-[1.5px] border-line outline-none text-[15px] font-bold resize-none text-ink" />
             </label>
-            <label className="flex items-start gap-2.5 mt-4 cursor-pointer">
-              <input type="checkbox" checked={agreeTos} onChange={(e) => setAgreeTos(e.target.checked)} className="mt-0.5 rounded border-line accent-accent w-4 h-4" />
-              <span className="text-[13px] text-muted font-semibold">
-                I agree to the <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-accent underline font-extrabold">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-accent underline font-extrabold">Privacy Policy</a>.
-              </span>
-            </label>
+            <div className="mt-4">
+              <label data-field="terms"
+                className={`flex items-start gap-2.5 cursor-pointer rounded-xl p-2 -m-2 ${fieldErrors.terms ? 'is-invalid' : ''}`}>
+                <input type="checkbox" checked={agreeTos} aria-describedby={fieldProps('terms')['aria-describedby']}
+                  onChange={(e) => { setAgreeTos(e.target.checked); if (e.target.checked) clear('terms'); }}
+                  className="mt-0.5 rounded border-line accent-accent w-4 h-4" />
+                <span className="text-[13px] text-muted font-semibold">
+                  I agree to the <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-accent underline font-extrabold">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-accent underline font-extrabold">Privacy Policy</a>.
+                </span>
+              </label>
+              <FieldError id={fieldErrorId('terms')} message={fieldErrors.terms} className="mt-3" />
+            </div>
           </div>
         )}
 
@@ -871,7 +926,7 @@ function LoginPageInner() {
               <>
                 {' '}
                 <button type="button" className="text-accent underline font-extrabold"
-                  onClick={() => { setMode('login'); setError(null); setEmailTaken(false); }}>
+                  onClick={() => { setMode('login'); setError(null); setEmailTaken(false); resetFields(); }}>
                   Sign in
                 </button>
               </>
@@ -881,18 +936,22 @@ function LoginPageInner() {
 
         <div className="flex gap-3 mt-6">
           {registerStep > 0 && (
-            <button type="button" onClick={() => { setError(null); setEmailTaken(false); setRegisterStep((s) => s - 1); }}
+            <button type="button" onClick={() => { setError(null); setEmailTaken(false); resetFields(); setRegisterStep((s) => s - 1); }}
               className="rounded-2xl px-5 py-3.5 font-extrabold text-[15px] bg-white border-[1.5px] border-line active:scale-[0.98]">
               <ArrowLeft size={18} />
             </button>
           )}
           <div className="flex-1">
             <Primary
-              disabled={busy || (registerStep === 1 && (!name || !email || password.length < 10)) || (registerStep === 2 && !businessName) || (registerStep === 3 && (!agreeTos || placeLat == null))}
+              disabled={busy}
               icon={busy ? null : registerStep === 3 ? Check : ArrowRight}
               onClick={() => {
                 if (registerStep === 3) return submitRegister();
                 if (registerStep === 1) return continueFromAccount();
+                if (registerStep === 2 && !check({
+                  businessName: businessNameRule(businessName),
+                  category: category ? null : 'Pick at least one category',
+                })) return;
                 setError(null);
                 setRegisterStep((s) => s + 1);
               }}
@@ -904,7 +963,7 @@ function LoginPageInner() {
 
         <p className="text-center text-[13.5px] font-bold mt-5 text-muted">
           Already a partner?{' '}
-          <button type="button" onClick={() => { setMode('login'); setError(null); }} className="font-extrabold text-accent">Sign in</button>
+          <button type="button" onClick={() => { setMode('login'); setError(null); resetFields(); }} className="font-extrabold text-accent">Sign in</button>
         </p>
       </AuthShell>
     );
@@ -913,12 +972,14 @@ function LoginPageInner() {
   // ── login ──
   return (
     <AuthShell>
-      <form onSubmit={submitLogin}>
+      <form onSubmit={submitLogin} noValidate>
         <h1 className="font-display font-extrabold leading-tight text-[28px]">Welcome back</h1>
         <p className="text-[14px] text-muted font-semibold mt-1.5 mb-6">Sign in to manage your offers and redemptions.</p>
         <div className="space-y-3.5">
-          <Field label="Email" type="email" value={email} onChange={setEmail} icon={Mail} placeholder="you@yourbusiness.lk" autoFocus />
-          <Field label="Password" type={showPassword ? 'text' : 'password'} value={password} onChange={setPassword} icon={Lock}
+          <Field label="Email" type="email" value={email} icon={Mail} placeholder="you@yourbusiness.lk" autoFocus autoComplete="email"
+            onChange={(v) => { setEmail(v); if (!emailRule(v)) clear('email'); }} {...f('email')} />
+          <Field label="Password" type={showPassword ? 'text' : 'password'} value={password} icon={Lock} autoComplete="current-password"
+            onChange={(v) => { setPassword(v); if (!passwordLoginRule(v)) clear('password'); }} {...f('password')}
             reveal={showPassword} onReveal={() => setShowPassword((s) => !s)} placeholder="••••••••" />
           <div className="flex items-center justify-between pt-0.5">
             <button type="button" onClick={() => setRemember((r) => !r)} className="flex items-center gap-2">
@@ -927,7 +988,7 @@ function LoginPageInner() {
               </span>
               <span className="text-[13px] font-bold text-ink-soft whitespace-nowrap">Remember me</span>
             </button>
-            <button type="button" onClick={() => { setForgotSent(false); setMode('forgot'); }} className="text-[13px] font-extrabold text-accent">Forgot?</button>
+            <button type="button" onClick={() => { setForgotSent(false); setMode('forgot'); resetFields(); }} className="text-[13px] font-extrabold text-accent">Forgot?</button>
           </div>
           {error && <p className="text-[13.5px] font-bold text-coral">{error}</p>}
           <div className="pt-1">
@@ -949,7 +1010,7 @@ function LoginPageInner() {
           <Store size={20} className="text-accent shrink-0" />
           <div className="flex-1">
             <p className="text-[13.5px] font-extrabold">New to Spotto?</p>
-            <button type="button" onClick={() => { setRegisterStep(0); setMode('register'); setError(null); }} className="text-[13px] font-extrabold text-accent whitespace-nowrap">
+            <button type="button" onClick={() => { setRegisterStep(0); setMode('register'); setError(null); resetFields(); }} className="text-[13px] font-extrabold text-accent whitespace-nowrap">
               List your business →
             </button>
           </div>

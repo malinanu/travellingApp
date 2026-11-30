@@ -13,7 +13,10 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 
-import type { BookableService, BookingServiceType, ServiceAvailabilityDoc } from '@spotto/shared';
+import {
+  FieldError, fieldErrorId, requiredRule, useRequiredFields,
+  type BookableService, type BookingServiceType, type FieldRules, type ServiceAvailabilityDoc,
+} from '@spotto/shared';
 import Shell, { useBusiness, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 
@@ -77,6 +80,17 @@ function formFromService(svc: BookableService): FormState {
   };
 }
 
+// Name is required; party size and the booking window must be ranges that
+// make sense (min ≤ max, start before end) for the types that use them.
+function serviceRules(f: FormState): FieldRules {
+  const timed = f.type !== 'stay';
+  return {
+    name: requiredRule(f.name, 'Enter a name for this service'),
+    partySizeMax: timed && f.partySizeMin > f.partySizeMax ? 'Party max must be at least the party min' : null,
+    windowEnd: timed && f.windowStart && f.windowEnd && f.windowStart >= f.windowEnd ? 'Window end must be after the start' : null,
+  };
+}
+
 export default function ServicesPage() {
   const qc = useQueryClient();
   const { data: me } = useMe();
@@ -89,9 +103,18 @@ export default function ServicesPage() {
 
   const [form, setForm] = useState<FormState>(() => blankForm('session'));
   const [error, setError] = useState<string | null>(null);
+  const { errors: fieldErrors, check, clear, fieldProps } = useRequiredFields();
 
-  const resetForm = () => { setForm(blankForm(form.type)); setError(null); };
-  const startEdit = (svc: BookableService) => { setForm(formFromService(svc)); setError(null); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const resetForm = () => { setForm(blankForm(form.type)); setError(null); check({}); };
+  const startEdit = (svc: BookableService) => { setForm(formFromService(svc)); setError(null); check({}); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  // Every field edit goes through here, so a glowing field stops glowing
+  // the moment it (or the field it's compared with) makes it valid.
+  const update = (patch: Partial<FormState>) => {
+    const next = { ...form, ...patch };
+    setForm(next);
+    const rules = serviceRules(next);
+    for (const key of Object.keys(fieldErrors)) if (!rules[key]) clear(key);
+  };
 
   const save = useMutation({
     mutationFn: () => {
@@ -149,7 +172,7 @@ export default function ServicesPage() {
               const Icon = info.icon;
               const on = form.type === t;
               return (
-                <button key={t} type="button" disabled={!!form.id} onClick={() => setForm((f) => ({ ...f, type: t }))}
+                <button key={t} type="button" disabled={!!form.id} onClick={() => update({ type: t })}
                   className={`rounded-xl border py-3 flex flex-col items-center gap-1.5 text-[12.5px] font-extrabold transition-colors disabled:opacity-60 ${
                     on ? 'border-accent bg-accent text-white' : 'border-line bg-white hover:border-accent'
                   }`}>
@@ -164,43 +187,45 @@ export default function ServicesPage() {
           <div className="grid grid-cols-2 gap-3 mb-5">
             <div>
               <label className="block text-[13px] font-extrabold mb-1.5">Name</label>
-              <input className="input" placeholder="e.g. Beginner surf lesson" value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
+              <input className="input" placeholder="e.g. Beginner surf lesson" value={form.name} {...fieldProps('name')}
+                onChange={(e) => update({ name: e.target.value })} />
+              <FieldError id={fieldErrorId('name')} message={fieldErrors.name} />
             </div>
             <div>
               <label className="block text-[13px] font-extrabold mb-1.5">Price (display only)</label>
               <input className="input" placeholder="e.g. LKR 4,500pp" value={form.priceLabel}
-                onChange={(e) => setForm((f) => ({ ...f, priceLabel: e.target.value }))} />
+                onChange={(e) => update({ priceLabel: e.target.value })} />
             </div>
           </div>
 
           <label className="block text-[13px] font-extrabold mb-1.5">Description</label>
           <textarea className="input mb-5" rows={2} value={form.description}
-            onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
+            onChange={(e) => update({ description: e.target.value })} />
 
           {form.type !== 'stay' ? (
             <div className="grid grid-cols-3 gap-3 mb-5">
               <div>
                 <label className="block text-[13px] font-extrabold mb-1.5">Duration (mins)</label>
                 <input className="input" type="number" min={5} value={form.durationMins}
-                  onChange={(e) => setForm((f) => ({ ...f, durationMins: Number(e.target.value) }))} />
+                  onChange={(e) => update({ durationMins: Number(e.target.value) })} />
               </div>
               <div>
                 <label className="block text-[13px] font-extrabold mb-1.5">Capacity (concurrent bookings)</label>
                 <input className="input" type="number" min={1} value={form.capacity}
-                  onChange={(e) => setForm((f) => ({ ...f, capacity: Number(e.target.value) }))} />
+                  onChange={(e) => update({ capacity: Number(e.target.value) })} />
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 <div>
                   <label className="block text-[13px] font-extrabold mb-1.5">Party min</label>
                   <input className="input" type="number" min={1} value={form.partySizeMin}
-                    onChange={(e) => setForm((f) => ({ ...f, partySizeMin: Number(e.target.value) }))} />
+                    onChange={(e) => update({ partySizeMin: Number(e.target.value) })} />
                 </div>
                 <div>
                   <label className="block text-[13px] font-extrabold mb-1.5">Party max</label>
-                  <input className="input" type="number" min={1} value={form.partySizeMax}
-                    onChange={(e) => setForm((f) => ({ ...f, partySizeMax: Number(e.target.value) }))} />
+                  <input className="input" type="number" min={1} value={form.partySizeMax} {...fieldProps('partySizeMax')}
+                    onChange={(e) => update({ partySizeMax: Number(e.target.value) })} />
                 </div>
+                <FieldError id={fieldErrorId('partySizeMax')} message={fieldErrors.partySizeMax} className="col-span-2 !mt-0" />
               </div>
             </div>
           ) : (
@@ -208,12 +233,12 @@ export default function ServicesPage() {
               <div>
                 <label className="block text-[13px] font-extrabold mb-1.5">Rooms/units of this type</label>
                 <input className="input" type="number" min={1} value={form.capacity}
-                  onChange={(e) => setForm((f) => ({ ...f, capacity: Number(e.target.value) }))} />
+                  onChange={(e) => update({ capacity: Number(e.target.value) })} />
               </div>
               <div>
                 <label className="block text-[13px] font-extrabold mb-1.5">Guests per room</label>
                 <input className="input" type="number" min={1} value={form.guestsPerRoom}
-                  onChange={(e) => setForm((f) => ({ ...f, guestsPerRoom: Number(e.target.value) }))} />
+                  onChange={(e) => update({ guestsPerRoom: Number(e.target.value) })} />
               </div>
             </div>
           )}
@@ -235,12 +260,13 @@ export default function ServicesPage() {
                 <div>
                   <label className="block text-[13px] font-extrabold mb-1.5">Window start</label>
                   <input className="input" type="time" value={form.windowStart}
-                    onChange={(e) => setForm((f) => ({ ...f, windowStart: e.target.value }))} />
+                    onChange={(e) => update({ windowStart: e.target.value })} />
                 </div>
                 <div>
                   <label className="block text-[13px] font-extrabold mb-1.5">Window end</label>
-                  <input className="input" type="time" value={form.windowEnd}
-                    onChange={(e) => setForm((f) => ({ ...f, windowEnd: e.target.value }))} />
+                  <input className="input" type="time" value={form.windowEnd} {...fieldProps('windowEnd')}
+                    onChange={(e) => update({ windowEnd: e.target.value })} />
+                  <FieldError id={fieldErrorId('windowEnd')} message={fieldErrors.windowEnd} />
                 </div>
               </div>
               <p className="text-[11.5px] text-muted font-semibold mb-5">
@@ -251,8 +277,8 @@ export default function ServicesPage() {
 
           {error && <p className="text-[13px] font-bold text-coral mb-3">{error}</p>}
 
-          <button className="btn-accent px-5 py-2.5 flex items-center gap-2" disabled={!form.name || save.isPending}
-            onClick={() => save.mutate()}>
+          <button className="btn-accent px-5 py-2.5 flex items-center gap-2" disabled={save.isPending}
+            onClick={() => { if (check(serviceRules(form))) save.mutate(); }}>
             <CalendarCheck size={16} /> {save.isPending ? 'Saving…' : form.id ? 'Save changes' : 'Add service'}
           </button>
         </div>

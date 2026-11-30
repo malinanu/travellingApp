@@ -18,7 +18,7 @@ import {
 import { useEffect, useState } from 'react';
 
 import type { DayHours, UpcomingHoliday, Vendor, VendorProfile, VendorProfileGrant, Weekday } from '@spotto/shared';
-import { useAutoSave, WEEKDAYS } from '@spotto/shared';
+import { ApiError, FieldError, fieldErrorId, requiredRule, useAutoSave, useRequiredFields, WEEKDAYS } from '@spotto/shared';
 import AddressSearchField from '../../components/address-search-field';
 import LocationPicker from '../../components/location-picker-auto';
 import Shell, { isFoodCategory, useBusiness, useMe } from '../../components/shell';
@@ -208,8 +208,17 @@ export default function ProfilePage() {
     }
   }, [business, identityDirty]);
 
+  // A failed save used to fail silently (no onError) and the page just
+  // kept showing "Save changes". Say what went wrong instead.
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [identityError, setIdentityError] = useState<string | null>(null);
+  const saveErrorMessage = (err: unknown, what: string) =>
+    err instanceof ApiError || err instanceof Error ? `Couldn’t save ${what}: ${err.message}` : `Couldn’t save ${what}. Try again in a moment.`;
+
   const save = useMutation({
     mutationFn: () => api.put('/vendor/business', p),
+    onMutate: () => setSaveError(null),
+    onError: (err) => setSaveError(saveErrorMessage(err, 'your profile')),
     onSuccess: () => {
       setDirty(false);
       setJustSaved(true);
@@ -225,6 +234,8 @@ export default function ProfilePage() {
 
   const saveIdentity = useMutation({
     mutationFn: () => api.patch<Vendor>('/vendor/business/identity', identity),
+    onMutate: () => setIdentityError(null),
+    onError: (err) => setIdentityError(saveErrorMessage(err, 'your business name and location')),
     onSuccess: () => {
       setIdentityDirty(false);
       setIdentitySaved(true);
@@ -257,10 +268,18 @@ export default function ProfilePage() {
   // useAutoSave's own doc comment for why scheduling from an effect avoids
   // the stale-state race the vendor menu page hit with a naive
   // save-immediately-after-setState approach.
+  // Business name and town are required: an empty one glows red and the
+  // identity card isn't auto-saved until it's filled back in.
+  const { errors: fieldErrors, check, clear, fieldProps } = useRequiredFields();
+  const businessNameRule = (v: string) => requiredRule(v, 'Enter your business name');
+  const townRule = (v: string) => requiredRule(v, 'Enter your town or address');
   const identityAutoSave = useAutoSave({
     deps: [identity],
     dirty: identityDirty,
-    onSave: () => saveIdentity.mutate(),
+    onSave: () => {
+      if (!check({ identityName: businessNameRule(identity.name), identityTown: townRule(identity.town) })) return;
+      saveIdentity.mutate();
+    },
   });
   const profileAutoSave = useAutoSave({
     deps: [p],
@@ -301,6 +320,7 @@ export default function ProfilePage() {
             </button>
           )}
         </div>
+        {saveError && <p role="alert" className="text-[13.5px] font-bold text-coral -mt-2 mb-4">{saveError}</p>}
 
         {!isOwner && accessActive && accessCountdown && (
           <div className="flex items-center gap-2 rounded-xl bg-accent-tint text-accent px-4 py-2.5 mb-5 font-extrabold text-[13px]">
@@ -323,16 +343,21 @@ export default function ProfilePage() {
                 <Save size={14} /> {saveIdentity.isPending ? 'Saving…' : identitySaved ? 'Saved' : 'Save'}
               </button>
             </div>
+            {identityError && <p role="alert" className="text-[13px] font-bold text-coral mb-3">{identityError}</p>}
             <div className="grid sm:grid-cols-2 gap-3 mb-3">
               <label className="block">
                 <span className="block text-[12.5px] font-extrabold mb-1.5 text-muted">Business name</span>
-                <input className="input" value={identity.name} onChange={(e) => setIdentityField({ name: e.target.value })}
+                <input className="input" value={identity.name} {...fieldProps('identityName')}
+                  onChange={(e) => { setIdentityField({ name: e.target.value }); if (!businessNameRule(e.target.value)) clear('identityName'); }}
                   onBlur={identityAutoSave.flush} />
+                <FieldError id={fieldErrorId('identityName')} message={fieldErrors.identityName} />
               </label>
               <AddressSearchField
                 variant="plain"
                 value={identity.town}
-                onChange={(town) => setIdentityField({ town })}
+                field={fieldProps('identityTown')}
+                error={fieldErrors.identityTown}
+                onChange={(town) => { setIdentityField({ town }); if (!townRule(town)) clear('identityTown'); }}
                 onLocationSelect={(lat, lng) => { setIdentityField({ lat, lng }); setPinSeq((s) => s + 1); }}
                 onPlaceDetails={({ phone, website, category, hours }) => {
                   if (phone && !p.contact?.phone) setContact({ phone });

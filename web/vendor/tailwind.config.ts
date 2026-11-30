@@ -20,6 +20,7 @@ const config: Config = {
         'accent-tint': 'var(--accent-tint)',
         sun: 'var(--sun)',
         coral: 'var(--coral)',
+        danger: 'var(--danger)',
       },
       fontFamily: {
         sans: ['var(--font-nunito)', 'ui-rounded', 'system-ui', 'sans-serif'],

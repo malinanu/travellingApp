@@ -2,6 +2,7 @@ export * from './types';
 export * from './api';
 export * from './upload';
 export * from './use-auto-save';
+export * from './required-fields';
 export * from './vendor-categories';
 export * from './supported-icons';
 export * from './markdown';

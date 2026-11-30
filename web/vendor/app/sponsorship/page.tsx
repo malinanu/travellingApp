@@ -27,7 +27,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { timeAgo, type QuestCompletion, type QuestSchedule, type VendorSponsorship } from '@spotto/shared';
+import {
+  FieldError, fieldErrorId, requiredRule, timeAgo, useRequiredFields,
+  type QuestCompletion, type QuestSchedule, type VendorSponsorship,
+} from '@spotto/shared';
 import Shell from '../../components/shell';
 import { api } from '../../lib/api';
 
@@ -60,6 +63,8 @@ export default function SponsorshipPage() {
   const [formLimit, setFormLimit] = useState(0);
   const [formActive, setFormActive] = useState(true);
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const { errors: fieldErrors, check, clear, fieldProps } = useRequiredFields();
+  const rewardDescRule = (v: string) => requiredRule(v, 'Describe the reward travellers will get');
 
   const openCreateModal = () => {
     setEditingItem(null);
@@ -67,6 +72,7 @@ export default function SponsorshipPage() {
     setFormDesc('');
     setFormLimit(0);
     setFormActive(true);
+    check({});
     setModalOpen(true);
   };
 
@@ -76,6 +82,7 @@ export default function SponsorshipPage() {
     setFormDesc(s.rewardDescription || '');
     setFormLimit(s.rewardLimit || 0);
     setFormActive(s.isActive ?? true);
+    check({});
     setModalOpen(true);
   };
 
@@ -624,18 +631,21 @@ export default function SponsorshipPage() {
                 {/* Reward Description */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="text-[12.5px] font-extrabold text-ink">
+                    <label htmlFor="reward-description" className="text-[12.5px] font-extrabold text-ink">
                       Reward Description <span className="text-coral">*</span>
                     </label>
                     <span className="text-[11px] text-muted font-bold">Clear complimentary perk</span>
                   </div>
                   <textarea
+                    id="reward-description"
                     rows={3}
+                    {...fieldProps('rewardDescription')}
                     className="input w-full text-[13.5px] py-2 leading-relaxed resize-none"
                     placeholder="e.g. Free pot of premium Ceylon black tea and a slice of chocolate cake upon presenting verified quest completion code."
                     value={formDesc}
-                    onChange={(e) => setFormDesc(e.target.value)}
+                    onChange={(e) => { setFormDesc(e.target.value); if (!rewardDescRule(e.target.value)) clear('rewardDescription'); }}
                   />
+                  <FieldError id={fieldErrorId('rewardDescription')} message={fieldErrors.rewardDescription} className="!mt-1" />
                   <p className="text-[11.5px] text-muted font-medium">
                     What will completed travellers receive when visiting your counter?
                   </p>
@@ -695,8 +705,8 @@ export default function SponsorshipPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => saveMutation.mutate()}
-                  disabled={saveMutation.isPending || !formDesc.trim()}
+                  onClick={() => { if (check({ rewardDescription: rewardDescRule(formDesc) })) saveMutation.mutate(); }}
+                  disabled={saveMutation.isPending}
                   className="btn btn-accent text-[13px] px-5 py-2 rounded-xl flex items-center gap-2 font-extrabold shadow-sm"
                 >
                   <Save size={15} />
