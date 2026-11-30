@@ -16,8 +16,7 @@ import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
   resolveMediaUrl, shrinkImage, timeAgo, uploadMedia, validateFile,
-  type ContentChapter, type ContentItem, type ContentTranscript, type ContentType, type ItineraryDay, type StudioTown,
-} from '@spotto/shared';
+  type ContentChapter, type ContentItem, type ContentTranscript, type ContentType, type ItineraryDay, type StudioTown, FieldError, fieldErrorId, requiredRule, useRequiredFields } from '@spotto/shared';
 import { ChaptersTimeline } from '../../../components/chapters-timeline';
 import { Field, ItineraryEditor, LinkedPlaces, MarkdownEditor, StatusPill } from '../../../components/content-fields';
 import { CONTENT_TYPES, LANGUAGES, contentTypeMeta, formatDuration, languageName } from '../../../components/content-meta';
@@ -137,6 +136,7 @@ function Editor() {
   const [notice, setNotice] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
+  const noteChecks = useRequiredFields();
   // The post's id as of the latest save. A handler that saves twice (an
   // upload to a new post) must not create it twice while `id` is still the
   // value from before the first save.
@@ -430,15 +430,18 @@ function Editor() {
               <button className="btn w-full" disabled={!!busy} onClick={() => setRejecting(true)}>Send back with a note</button>
             )}
             {rejecting && (
-              <form className="space-y-2" onSubmit={(e) => {
+              <form noValidate className="space-y-2" onSubmit={(e) => {
                 e.preventDefault();
+                if (busy || !noteChecks.check({ note: requiredRule(note, 'Tell the author what to change') })) return;
                 transition('reject', '/admin/content/:id/reject', { note: note.trim() }, 'Sent back to the author.').then(() => { setRejecting(false); setNote(''); });
               }}>
-                <textarea autoFocus required className="input" rows={3} value={note} onChange={(e) => setNote(e.target.value)}
+                <textarea autoFocus className="input" rows={3} value={note} {...noteChecks.fieldProps('note')}
+                  onChange={(e) => { setNote(e.target.value); if (e.target.value.trim()) noteChecks.clear('note'); }}
                   placeholder="What should the author change?" />
+                <FieldError id={fieldErrorId('note')} message={noteChecks.errors.note} />
                 <div className="flex gap-2 justify-end">
                   <button type="button" className="btn py-1 px-3 text-[12px]" onClick={() => setRejecting(false)}>Cancel</button>
-                  <button type="submit" className="btn btn-danger py-1 px-3 text-[12px]" disabled={!note.trim() || !!busy}>Send back</button>
+                  <button type="submit" className="btn btn-danger py-1 px-3 text-[12px]" disabled={!!busy}>Send back</button>
                 </div>
               </form>
             )}

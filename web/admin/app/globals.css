@@ -14,6 +14,9 @@
   --muted: #6c8582;
   --accent: #0b6f86;
   --sun: #f6b81e;
+  --coral: #f0682f;
+  --danger: #e11d48;
+  --danger-glow: rgba(225, 29, 72, 0.18);
 }
 
 :root[data-theme='dark'] {
@@ -24,6 +27,9 @@
   --ink-soft: #c3d6d1;
   --muted: #7f9d97;
   --accent: #14a5c2;
+  --coral: #f58a5c;
+  --danger: #fb7185;
+  --danger-glow: rgba(251, 113, 133, 0.28);
 }
 
 body {
@@ -164,6 +170,35 @@ body {
 }
 .input:focus {
   border-color: var(--accent);
+}
+
+/* Validate-before-submit: a required field that's missing or invalid
+   glows red until it's fixed (see useRequiredFields in @spotto/shared).
+   After `.input:focus` so focused + invalid stays red. `.is-invalid` is
+   for wrappers that aren't inputs (chip groups, checkbox rows). */
+.input[aria-invalid='true'],
+[aria-invalid='true'],
+.is-invalid,
+[aria-invalid='true']:focus,
+[aria-invalid='true']:focus-within,
+.is-invalid:focus-within {
+  border-color: var(--danger) !important;
+  box-shadow: 0 0 0 3px var(--danger-glow);
+  transition: box-shadow 160ms, border-color 160ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .input[aria-invalid='true'],
+  [aria-invalid='true'],
+  .is-invalid {
+    transition: none;
+  }
+}
+.field-error {
+  margin-top: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--danger);
 }
 
 @keyframes toast-in {

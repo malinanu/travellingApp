@@ -42,6 +42,7 @@ import {
   type Vendor,
   type VendorCategory,
   type VendorRole,
+  FieldError, fieldErrorId, requiredRule, useRequiredFields, type FieldProps,
 } from '@spotto/shared';
 import Shell, { useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
@@ -314,6 +315,7 @@ function UserAccessControlPanel({
   } | null>(null);
 
   const [modalReason, setModalReason] = useState('');
+  const modalChecks = useRequiredFields();
   const [demoLocation, setDemoLocation] = useState(user.demoLocation || 'Ratnapura');
   const [demoLat, setDemoLat] = useState<number | ''>(user.demoLat ?? 6.6828);
   const [demoLng, setDemoLng] = useState<number | ''>(user.demoLng ?? 80.3992);
@@ -374,6 +376,7 @@ function UserAccessControlPanel({
     setActiveModal(null);
     setModalReason('');
     setMutationError(null);
+    modalChecks.clear('modalReason');
   };
 
   const isSubmitting =
@@ -381,7 +384,8 @@ function UserAccessControlPanel({
 
   const handleModalSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeModal || !modalReason.trim()) return;
+    if (!activeModal || isSubmitting) return;
+    if (!modalChecks.check({ modalReason: requiredRule(modalReason, REASON_MISSING) })) return;
 
     if (activeModal.type === 'publisher') {
       publisherMutation.mutate({
@@ -616,7 +620,7 @@ function UserAccessControlPanel({
               </button>
             </div>
 
-            <form onSubmit={handleModalSubmit} className="space-y-3">
+            <form noValidate onSubmit={handleModalSubmit} className="space-y-3">
               {activeModal.type === 'demo' && activeModal.action === 'grant' && (
                 <div className="space-y-3 bg-[var(--sand)]/30 p-3 rounded-xl border border-line">
                   <label className="block">
@@ -697,9 +701,9 @@ function UserAccessControlPanel({
                 <span className="text-[12px] font-bold block mb-1">Reason (saved in audit log)</span>
                 <input
                   autoFocus
-                  required
                   value={modalReason}
-                  onChange={(e) => setModalReason(e.target.value)}
+                  {...modalChecks.fieldProps('modalReason')}
+                  onChange={(e) => { setModalReason(e.target.value); if (e.target.value.trim()) modalChecks.clear('modalReason'); }}
                   placeholder={
                     activeModal.type === 'publisher'
                       ? activeModal.action === 'grant'
@@ -715,6 +719,7 @@ function UserAccessControlPanel({
                   }
                   className="input w-full py-2 text-[13px]"
                 />
+                <FieldError id={fieldErrorId('modalReason')} message={modalChecks.errors.modalReason} />
               </label>
 
               {mutationError && (
@@ -735,7 +740,7 @@ function UserAccessControlPanel({
                   className={`btn ${
                     activeModal.action === 'revoke' ? 'btn-danger' : 'btn-primary'
                   } py-1.5 px-3.5 text-[12px] font-bold`}
-                  disabled={isSubmitting || !modalReason.trim()}
+                  disabled={isSubmitting}
                 >
                   {isSubmitting
                     ? 'Saving…'
@@ -758,6 +763,7 @@ function SignOutEverywhere({ userId }: { userId: string }) {
   const qc = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState('');
+  const { errors, check, clear, fieldProps } = useRequiredFields();
   const revoke = useMutation({
     mutationFn: () => api.post<{ sessionsEnded: number }>(`/admin/users/${encodeURIComponent(userId)}/revoke-sessions`, { reason: reason.trim() }),
     onSuccess: () => {
@@ -771,16 +777,21 @@ function SignOutEverywhere({ userId }: { userId: string }) {
   return (
     <div className="mt-4 pt-3 border-t border-line">
       {confirming ? (
-        <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); revoke.mutate(); }}>
+        <form noValidate className="space-y-2" onSubmit={(e) => {
+          e.preventDefault();
+          if (!revoke.isPending && check({ revokeReason: requiredRule(reason, REASON_MISSING) })) revoke.mutate();
+        }}>
           <label className="block">
             <span className="text-[12px] font-bold block mb-1">Reason (saved in the audit log)</span>
-            <input autoFocus required value={reason} onChange={(e) => setReason(e.target.value)}
+            <input autoFocus value={reason} {...fieldProps('revokeReason')}
+              onChange={(e) => { setReason(e.target.value); if (e.target.value.trim()) clear('revokeReason'); }}
               placeholder="e.g. User reported a lost phone" className="input w-full py-1.5" />
+            <FieldError id={fieldErrorId('revokeReason')} message={errors.revokeReason} />
           </label>
           <div className="flex items-center gap-2">
             <span className="text-[11.5px] font-semibold text-muted mr-auto">Every device, including the apps and web, will need to sign in again.</span>
             <button type="button" className="btn py-1 px-3 text-[12px]" onClick={() => setConfirming(false)}>Cancel</button>
-            <button type="submit" className="btn btn-danger py-1 px-3 text-[12px]" disabled={revoke.isPending || !reason.trim()}>
+            <button type="submit" className="btn btn-danger py-1 px-3 text-[12px]" disabled={revoke.isPending}>
               {revoke.isPending ? 'Signing out…' : 'Sign out everywhere'}
             </button>
           </div>
@@ -954,10 +965,21 @@ function MakeVendorForm({ user, vendors, onCancel, onDone }: {
     },
   });
 
-  const ready = reason.trim() !== '' && (mode === 'existing' ? !!picked : name.trim() !== '' && category !== '');
+  const { errors, check, clear, fieldProps } = useRequiredFields();
+  const submit = () => {
+    if (change.isPending) return;
+    const ok = check(mode === 'existing'
+      ? { business: picked ? null : 'Pick the business to link', reason: requiredRule(reason, REASON_MISSING) }
+      : {
+          bizName: requiredRule(name, 'Enter the business name'),
+          bizCategory: category ? null : 'Choose a category',
+          reason: requiredRule(reason, REASON_MISSING),
+        });
+    if (ok) change.mutate();
+  };
 
   return (
-    <form className="space-y-3 mt-3" onSubmit={(e) => { e.preventDefault(); if (ready) change.mutate(); }}>
+    <form noValidate className="space-y-3 mt-3" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <div className="flex gap-2">
         <button type="button" className={`btn py-1 px-3 text-[12px] ${mode === 'existing' ? 'btn-primary' : ''}`} onClick={() => setMode('existing')}>
           Link to an existing business
@@ -980,11 +1002,13 @@ function MakeVendorForm({ user, vendors, onCancel, onDone }: {
           ) : (
             <label className="block">
               <span className="text-[12px] font-bold block mb-1">Business</span>
-              <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} className="input w-full py-1.5" placeholder="Search by name or town" />
+              <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} className="input w-full py-1.5" placeholder="Search by name or town"
+                {...fieldProps('business')} />
+              <FieldError id={fieldErrorId('business')} message={errors.business} />
               {matches.length > 0 && (
                 <div className="mt-1 rounded-lg overflow-hidden" style={{ border: '1px solid var(--line)' }}>
                   {matches.map((v) => (
-                    <button type="button" key={v.id} onClick={() => setVendorId(v.id)}
+                    <button type="button" key={v.id} onClick={() => { setVendorId(v.id); clear('business'); }}
                       className="w-full text-left px-3 py-1.5 border-b border-line last:border-0 text-[12.5px] hover:bg-[var(--bg)]">
                       <span className="font-bold">{v.name}</span>
                       <span className="text-muted font-semibold"> · {v.town} · {v.status}</span>
@@ -1008,15 +1032,19 @@ function MakeVendorForm({ user, vendors, onCancel, onDone }: {
         <>
           <label className="block">
             <span className="text-[12px] font-bold block mb-1">Business name</span>
-            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} className="input w-full py-1.5" maxLength={120} />
+            <input autoFocus value={name} className="input w-full py-1.5" maxLength={120} {...fieldProps('bizName')}
+              onChange={(e) => { setName(e.target.value); if (e.target.value.trim()) clear('bizName'); }} />
+            <FieldError id={fieldErrorId('bizName')} message={errors.bizName} />
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <label className="block">
               <span className="text-[12px] font-bold block mb-1">Category</span>
-              <select value={category} onChange={(e) => setCategory(e.target.value)} className="input w-full py-1.5">
+              <select value={category} className="input w-full py-1.5" {...fieldProps('bizCategory')}
+                onChange={(e) => { setCategory(e.target.value); if (e.target.value) clear('bizCategory'); }}>
                 <option value="">Choose…</option>
                 {[...categories].sort((a, b) => a.label.localeCompare(b.label)).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
               </select>
+              <FieldError id={fieldErrorId('bizCategory')} message={errors.bizCategory} />
             </label>
             <label className="block">
               <span className="text-[12px] font-bold block mb-1">Town (optional)</span>
@@ -1027,12 +1055,14 @@ function MakeVendorForm({ user, vendors, onCancel, onDone }: {
         </>
       )}
 
-      <ReasonField value={reason} onChange={setReason} placeholder="e.g. Signed up in the app by mistake — runs a cafe" />
+      <ReasonField value={reason} placeholder="e.g. Signed up in the app by mistake — runs a cafe"
+        field={fieldProps('reason')} error={errors.reason}
+        onChange={(v) => { setReason(v); if (v.trim()) clear('reason'); }} />
       <FormButtons
         note="They'll be signed out everywhere."
         onCancel={onCancel}
         submitLabel={change.isPending ? 'Changing…' : 'Make vendor'}
-        disabled={change.isPending || !ready}
+        disabled={change.isPending}
       />
       {change.isError && <ErrorText error={change.error} />}
     </form>
@@ -1059,20 +1089,31 @@ function MakeTravellerForm({ user, businessName, handover, onCancel, onDone }: {
       onDone("Now a traveller. They've been signed out everywhere.");
     },
   });
-  const ready = reason.trim() !== '' && handover.kind !== 'loading' && (handover.kind !== 'choose' || newOwnerId !== '');
+  const { errors, check, clear, fieldProps } = useRequiredFields();
+  const submit = () => {
+    if (change.isPending || handover.kind === 'loading') return;
+    const ok = check({
+      newOwner: handover.kind === 'choose' && !newOwnerId ? 'Choose who owns the business next' : null,
+      reason: requiredRule(reason, REASON_MISSING),
+    });
+    if (ok) change.mutate();
+  };
 
   return (
-    <form className="space-y-3 mt-3" onSubmit={(e) => { e.preventDefault(); if (ready) change.mutate(); }}>
+    <form noValidate className="space-y-3 mt-3" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       {user.vendorId && handover.kind === 'none' && (
         <p className="text-[12px] font-semibold">They&apos;ll be removed from {businessName ?? 'their business'}&apos;s team.</p>
       )}
-      <HandoverField handover={handover} value={newOwnerId} onChange={setNewOwnerId} />
-      <ReasonField value={reason} onChange={setReason} placeholder="e.g. Sold the business, keeps using the app" />
+      <HandoverField handover={handover} value={newOwnerId} field={fieldProps('newOwner')} error={errors.newOwner}
+        onChange={(id) => { setNewOwnerId(id); if (id) clear('newOwner'); }} />
+      <ReasonField value={reason} placeholder="e.g. Sold the business, keeps using the app"
+        field={fieldProps('reason')} error={errors.reason}
+        onChange={(v) => { setReason(v); if (v.trim()) clear('reason'); }} />
       <FormButtons
         note="They'll be signed out everywhere."
         onCancel={onCancel}
         submitLabel={change.isPending ? 'Changing…' : 'Make traveller'}
-        disabled={change.isPending || !ready}
+        disabled={change.isPending || handover.kind === 'loading'}
       />
       {change.isError && <ErrorText error={change.error} />}
     </form>
@@ -1103,11 +1144,20 @@ function DeleteUserForm({ user, businessName, handover, onCancel }: {
       invalidateAccount(qc, user.id);
     },
   });
-  const ready = reason.trim() !== '' && confirm.trim().toLowerCase() === user.email.toLowerCase() &&
-    handover.kind !== 'loading' && (handover.kind !== 'choose' || newOwnerId !== '');
+  const emailMatches = confirm.trim().toLowerCase() === user.email.toLowerCase();
+  const { errors, check, clear, fieldProps } = useRequiredFields();
+  const submit = () => {
+    if (del.isPending || handover.kind === 'loading') return;
+    const ok = check({
+      newOwner: handover.kind === 'choose' && !newOwnerId ? 'Choose who owns the business next' : null,
+      reason: requiredRule(reason, REASON_MISSING),
+      confirmEmail: !confirm.trim() ? 'Type their email to confirm' : emailMatches ? null : "That doesn't match their email",
+    });
+    if (ok) del.mutate();
+  };
 
   return (
-    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (ready) del.mutate(); }}>
+    <form noValidate className="space-y-3" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <div>
         <p className="text-[12.5px] font-bold" style={{ color: RED }}>Delete {user.name || user.email} permanently?</p>
         <p className="text-[11.5px] text-muted font-semibold mt-0.5">
@@ -1116,20 +1166,31 @@ function DeleteUserForm({ user, businessName, handover, onCancel }: {
           {' '}Reviews, claims and bookings they made stay, shown without a name. This can&apos;t be undone.
         </p>
       </div>
-      <HandoverField handover={handover} value={newOwnerId} onChange={setNewOwnerId} />
-      <ReasonField value={reason} onChange={setReason} placeholder="e.g. Asked by email to delete their data" />
+      <HandoverField handover={handover} value={newOwnerId} field={fieldProps('newOwner')} error={errors.newOwner}
+        onChange={(id) => { setNewOwnerId(id); if (id) clear('newOwner'); }} />
+      <ReasonField value={reason} placeholder="e.g. Asked by email to delete their data"
+        field={fieldProps('reason')} error={errors.reason}
+        onChange={(v) => { setReason(v); if (v.trim()) clear('reason'); }} />
       <label className="block">
         <span className="text-[12px] font-bold block mb-1">Type <span className="font-mono">{user.email}</span> to confirm</span>
-        <input value={confirm} onChange={(e) => setConfirm(e.target.value)} className="input w-full py-1.5" autoComplete="off" spellCheck={false} />
+        <input value={confirm} className="input w-full py-1.5" autoComplete="off" spellCheck={false} {...fieldProps('confirmEmail')}
+          onChange={(e) => {
+            setConfirm(e.target.value);
+            if (e.target.value.trim().toLowerCase() === user.email.toLowerCase()) clear('confirmEmail');
+          }} />
+        <FieldError id={fieldErrorId('confirmEmail')} message={errors.confirmEmail} />
       </label>
-      <FormButtons onCancel={onCancel} danger submitLabel={del.isPending ? 'Deleting…' : 'Delete permanently'} disabled={del.isPending || !ready} />
+      <FormButtons onCancel={onCancel} danger submitLabel={del.isPending ? 'Deleting…' : 'Delete permanently'}
+        disabled={del.isPending || handover.kind === 'loading'} />
       {del.isError && <ErrorText error={del.error} />}
     </form>
   );
 }
 
 // Who takes over the business when its owner leaves.
-function HandoverField({ handover, value, onChange }: { handover: Handover; value: string; onChange: (id: string) => void }) {
+function HandoverField({ handover, value, onChange, field, error }: {
+  handover: Handover; value: string; onChange: (id: string) => void; field?: FieldProps; error?: string;
+}) {
   if (handover.kind === 'loading') return <p className="text-[12px] text-muted font-semibold">Checking their team…</p>;
   if (handover.kind === 'ownerless') {
     return (
@@ -1143,25 +1204,31 @@ function HandoverField({ handover, value, onChange }: { handover: Handover; valu
   return (
     <label className="block">
       <span className="text-[12px] font-bold block mb-1">New owner of the business</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="input w-full py-1.5" required>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="input w-full py-1.5" {...field}>
         <option value="">Choose a team member…</option>
         {handover.candidates.map((m) => (
           <option key={m.id} value={m.id}>{m.name || m.email} · {VENDOR_ROLE_LABEL[m.vendorRole || 'staff']} · {m.email}</option>
         ))}
       </select>
+      <FieldError id={fieldErrorId('newOwner')} message={error} />
       <span className="text-[11.5px] text-muted font-semibold block mt-1">They own the business and its team from now on.</span>
     </label>
   );
 }
 
-function ReasonField({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+function ReasonField({ value, onChange, placeholder, field, error }: {
+  value: string; onChange: (v: string) => void; placeholder: string; field?: FieldProps; error?: string;
+}) {
   return (
     <label className="block">
       <span className="text-[12px] font-bold block mb-1">Reason (saved in the audit log)</span>
-      <input required value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="input w-full py-1.5" maxLength={500} />
+      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="input w-full py-1.5" maxLength={500} {...field} />
+      <FieldError id={fieldErrorId('reason')} message={error} />
     </label>
   );
 }
+
+const REASON_MISSING = 'Add a reason for the audit log';
 
 function FormButtons({ note, onCancel, submitLabel, disabled, danger }: {
   note?: string;
@@ -1174,8 +1241,7 @@ function FormButtons({ note, onCancel, submitLabel, disabled, danger }: {
     <div className="flex items-center gap-2">
       <span className="text-[11.5px] font-semibold text-muted mr-auto">{note}</span>
       <button type="button" className="btn py-1 px-3 text-[12px]" onClick={onCancel}>Cancel</button>
-      <button type="submit" className={`btn ${danger ? 'btn-danger' : 'btn-primary'} py-1 px-3 text-[12px]`} disabled={disabled}
-        style={disabled ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}>
+      <button type="submit" className={`btn ${danger ? 'btn-danger' : 'btn-primary'} py-1 px-3 text-[12px]`} disabled={disabled}>
         {submitLabel}
       </button>
     </div>

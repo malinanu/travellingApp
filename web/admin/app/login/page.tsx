@@ -11,7 +11,18 @@
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 
-import { isTwoFactorRequired, type AuthResponse, type TwoFactorRequiredResponse } from '@spotto/shared';
+import {
+  FieldError,
+  codeRule,
+  emailRule,
+  fieldErrorId,
+  isTwoFactorRequired,
+  minLengthRule,
+  requiredRule,
+  useRequiredFields,
+  type AuthResponse,
+  type TwoFactorRequiredResponse,
+} from '@spotto/shared';
 import { SpottoMark } from '../../components/shell';
 import { api } from '../../lib/api';
 
@@ -32,6 +43,8 @@ function AdminLoginPageInner() {
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Validate before submit: missing/invalid fields glow red (globals.css).
+  const { errors, check, clear, fieldProps } = useRequiredFields();
   const [busy, setBusy] = useState(false);
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -88,6 +101,10 @@ function AdminLoginPageInner() {
 
   const submitCreds = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
+    // Sign-in only needs a password typed (existing accounts may predate
+    // the 10-character rule); the server judges it.
+    if (!check({ email: emailRule(email), password: requiredRule(password, 'Enter your password') })) return;
     setBusy(true);
     setError(null);
     try {
@@ -111,11 +128,13 @@ function AdminLoginPageInner() {
     const next = [...otp];
     next[i] = digit;
     setOtp(next);
+    if (codeRule(next.join('')) === null) clear('otp');
     if (digit && i < 5) otpRefs.current[i + 1]?.focus();
   };
 
   const submitOtp = async () => {
-    if (otp.join('').length !== 6 || !twoFactorToken) return;
+    if (busy || !twoFactorToken) return;
+    if (!check({ otp: codeRule(otp.join('')) })) return;
     setBusy(true);
     setError(null);
     try {
@@ -134,6 +153,8 @@ function AdminLoginPageInner() {
   };
 
   const submitForgot = async () => {
+    if (busy) return;
+    if (!check({ forgotEmail: emailRule(forgotEmail) })) return;
     setBusy(true);
     setError(null);
     try {
@@ -148,6 +169,8 @@ function AdminLoginPageInner() {
   };
 
   const submitReset = async () => {
+    if (busy) return;
+    if (!check({ newPassword: minLengthRule(newPassword, 10) })) return;
     setBusy(true);
     setError(null);
     try {
@@ -180,18 +203,23 @@ function AdminLoginPageInner() {
 
       <div className="flex items-center justify-center p-8">
         {mode === 'creds' && (
-          <form onSubmit={submitCreds} className="w-full max-w-md">
+          <form onSubmit={submitCreds} noValidate className="w-full max-w-md">
             <h2 className="text-2xl font-bold" style={{ color: 'var(--ink)' }}>Admin sign in</h2>
             <p className="text-muted font-medium mt-1 mb-6">Restricted to Spotto staff accounts.</p>
             <label className="block text-[13px] font-bold mb-1.5">Email</label>
-            <input className="input mb-4" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required suppressHydrationWarning />
-            <label className="block text-[13px] font-bold mb-1.5">Password</label>
-            <input className="input mb-2" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} suppressHydrationWarning />
+            <input className="input" type="email" value={email} {...fieldProps('email')}
+              onChange={(e) => { setEmail(e.target.value); if (emailRule(e.target.value) === null) clear('email'); }} suppressHydrationWarning />
+            <FieldError id={fieldErrorId('email')} message={errors.email} />
+            <label className="block text-[13px] font-bold mb-1.5 mt-4">Password</label>
+            <input className="input" type="password" value={password} {...fieldProps('password')}
+              onChange={(e) => { setPassword(e.target.value); if (e.target.value) clear('password'); }} suppressHydrationWarning />
+            <FieldError id={fieldErrorId('password')} message={errors.password} />
+            <div className="mb-2" />
             <button type="button" onClick={() => { setError(null); setForgotSent(false); setMode('forgot'); }}
               className="block text-[12.5px] font-bold mb-4" style={{ color: 'var(--accent)' }}>
               Forgot password?
             </button>
-            {error && <p className="text-[13.5px] font-bold mb-3" style={{ color: '#e11d48' }}>{error}</p>}
+            {error && <p className="text-[13.5px] font-bold mb-3" style={{ color: 'var(--danger)' }}>{error}</p>}
             <button className="btn btn-primary w-full py-3" disabled={busy}>{busy ? 'Please wait…' : 'Continue'}</button>
           </form>
         )}
@@ -200,7 +228,8 @@ function AdminLoginPageInner() {
           <div className="w-full max-w-md">
             <h2 className="text-2xl font-bold" style={{ color: 'var(--ink)' }}>Two-factor verification</h2>
             <p className="text-muted font-medium mt-1 mb-6">Enter the 6-digit code from your authenticator app.</p>
-            <div className="flex gap-2 mb-4">
+            <div data-field="otp" className={`flex gap-2 mb-4 rounded-xl ${errors.otp ? 'is-invalid' : ''}`}
+              aria-describedby={errors.otp ? fieldErrorId('otp') : undefined}>
               {otp.map((d, i) => (
                 <input
                   key={i}
@@ -213,8 +242,9 @@ function AdminLoginPageInner() {
                 />
               ))}
             </div>
-            {error && <p className="text-[13.5px] font-bold mb-3" style={{ color: '#e11d48' }}>{error}</p>}
-            <button className="btn btn-primary w-full py-3" disabled={otp.join('').length !== 6 || busy} onClick={submitOtp}>
+            <FieldError id={fieldErrorId('otp')} message={errors.otp} className="-mt-2 mb-3" />
+            {error && <p className="text-[13.5px] font-bold mb-3" style={{ color: 'var(--danger)' }}>{error}</p>}
+            <button className="btn btn-primary w-full py-3" disabled={busy} onClick={submitOtp}>
               {busy ? 'Verifying…' : 'Verify & continue'}
             </button>
           </div>
@@ -231,12 +261,15 @@ function AdminLoginPageInner() {
             ) : (
               <>
                 <label className="block text-[13px] font-bold mb-1.5">Email</label>
-                <input className="input mb-4" type="email" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} required autoFocus />
+                <input className="input" type="email" value={forgotEmail} {...fieldProps('forgotEmail')} autoFocus
+                  onChange={(e) => { setForgotEmail(e.target.value); if (emailRule(e.target.value) === null) clear('forgotEmail'); }} />
+                <FieldError id={fieldErrorId('forgotEmail')} message={errors.forgotEmail} />
+                <div className="mb-4" />
               </>
             )}
-            {error && <p className="text-[13.5px] font-bold mb-3" style={{ color: '#e11d48' }}>{error}</p>}
+            {error && <p className="text-[13.5px] font-bold mb-3" style={{ color: 'var(--danger)' }}>{error}</p>}
             {!forgotSent && (
-              <button className="btn btn-primary w-full py-3 mb-3" disabled={!forgotEmail || busy} onClick={submitForgot}>
+              <button className="btn btn-primary w-full py-3 mb-3" disabled={busy} onClick={submitForgot}>
                 {busy ? 'Sending…' : 'Send reset link'}
               </button>
             )}
@@ -282,17 +315,20 @@ function AdminLoginPageInner() {
             ) : (
               <>
                 <label className="block text-[13px] font-bold mb-1.5">New password</label>
-                <input className="input mb-4" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}
+                <input className="input" type="password" value={newPassword} {...fieldProps('newPassword')}
+                  onChange={(e) => { setNewPassword(e.target.value); if (minLengthRule(e.target.value, 10) === null) clear('newPassword'); }}
                   placeholder="Min 10 characters" autoFocus />
+                <FieldError id={fieldErrorId('newPassword')} message={errors.newPassword} />
+                <div className="mb-4" />
               </>
             )}
-            {error && <p className="text-[13.5px] font-bold mb-3" style={{ color: '#e11d48' }}>{error}</p>}
+            {error && <p className="text-[13.5px] font-bold mb-3" style={{ color: 'var(--danger)' }}>{error}</p>}
             {resetDone ? (
               <button className="btn btn-primary w-full py-3" onClick={() => { setMode('creds'); setResetToken(null); setResetDone(false); }}>
                 Back to sign in
               </button>
             ) : (
-              <button className="btn btn-primary w-full py-3" disabled={newPassword.length < 10 || busy} onClick={submitReset}>
+              <button className="btn btn-primary w-full py-3" disabled={busy} onClick={submitReset}>
                 {busy ? 'Saving…' : 'Save new password'}
               </button>
             )}

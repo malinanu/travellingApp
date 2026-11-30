@@ -12,6 +12,8 @@ const config: Config = {
         'ink-soft': 'var(--ink-soft)',
         muted: 'var(--muted)',
         accent: 'var(--accent)',
+        coral: 'var(--coral)',
+        danger: 'var(--danger)',
       },
       fontFamily: {
         sans: ['var(--font-plex)', 'system-ui', 'sans-serif'],
