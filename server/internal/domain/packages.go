@@ -16,10 +16,13 @@ type PackageFeature struct {
 type VendorPackage struct {
 	ID                 string           `json:"id"`
 	Slug               string           `json:"slug"` // starter | growth | pro
-	Name               string           `json:"name"` // Starter | Growth | Pro
+	Name               string           `json:"name"` // Free | Growth | Pro
 	Tagline            string           `json:"tagline"`
-	MonthlyPriceUSD    float64          `json:"monthlyPriceUsd"`    // 3.99 | 11.99 | 22.99
-	YearlyPriceUSD     float64          `json:"yearlyPriceUsd"`     // 39.90 | 119.90 | 229.90
+	// Prices are whole rupees in Currency (always LKR, what PayHere charges).
+	// The starter package must stay free: it's where lapsed plans land.
+	Currency           string           `json:"currency"`
+	MonthlyPrice       int              `json:"monthlyPrice"` // 0 | 2900 | 5900
+	YearlyPrice        int              `json:"yearlyPrice"`  // 0 | 29000 | 59000
 	Badge              string           `json:"badge,omitempty"`    // "Most Popular" | "Best Value"
 	Highlighted        bool             `json:"highlighted"`
 	ActiveOffers       int              `json:"activeOffers"`       // 1, 5, -1 (unlimited)
@@ -169,8 +172,35 @@ func DefaultMasterFeatures() []PackageFeature {
 	}
 }
 
-// DefaultPackagesConfig generates the default 3 vendor packages ($3.99, $11.99, $22.99)
-// and initial feature allocations.
+// Package slugs and billing constants.
+const (
+	PackageCurrency = "LKR"
+	// FreePackageSlug is the tier every vendor starts on and falls back to
+	// when a paid plan lapses.
+	FreePackageSlug = "starter"
+)
+
+// Package returns the package with this slug.
+func (c PackagesConfig) Package(slug string) (VendorPackage, bool) {
+	for _, p := range c.Packages {
+		if p.Slug == slug {
+			return p, true
+		}
+	}
+	return VendorPackage{}, false
+}
+
+// Price is the package price for "monthly" or "yearly" billing.
+func (p VendorPackage) Price(interval string) int {
+	if interval == "yearly" {
+		return p.YearlyPrice
+	}
+	return p.MonthlyPrice
+}
+
+// DefaultPackagesConfig generates the default vendor packages (Free,
+// LKR 2,900 and LKR 5,900 a month; yearly is 10x monthly) and their
+// initial feature allocations.
 func DefaultPackagesConfig() PackagesConfig {
 	features := DefaultMasterFeatures()
 	fMap := make(map[string]PackageFeature, len(features))
@@ -219,10 +249,11 @@ func DefaultPackagesConfig() PackagesConfig {
 			{
 				ID:                 "pkg_starter",
 				Slug:               "starter",
-				Name:               "Starter",
+				Name:               "Free",
 				Tagline:            "For getting verified and visible on the traveller map",
-				MonthlyPriceUSD:    3.99,
-				YearlyPriceUSD:     39.90,
+				Currency:           PackageCurrency,
+				MonthlyPrice:       0,
+				YearlyPrice:        0,
 				Badge:              "",
 				Highlighted:        false,
 				ActiveOffers:       1,
@@ -243,8 +274,9 @@ func DefaultPackagesConfig() PackagesConfig {
 				Slug:               "growth",
 				Name:               "Growth",
 				Tagline:            "For busy spots driving recurring footfall and flash sales",
-				MonthlyPriceUSD:    11.99,
-				YearlyPriceUSD:     119.90,
+				Currency:           PackageCurrency,
+				MonthlyPrice:       2900,
+				YearlyPrice:        29000,
 				Badge:              "Most Popular",
 				Highlighted:        true,
 				ActiveOffers:       5,
@@ -264,8 +296,9 @@ func DefaultPackagesConfig() PackagesConfig {
 				Slug:               "pro",
 				Name:               "Pro",
 				Tagline:            "For premier venues seeking regional leadership and quest fame",
-				MonthlyPriceUSD:    22.99,
-				YearlyPriceUSD:     229.90,
+				Currency:           PackageCurrency,
+				MonthlyPrice:       5900,
+				YearlyPrice:        59000,
 				Badge:              "Best Value",
 				Highlighted:        false,
 				ActiveOffers:       -1, // unlimited

@@ -642,16 +642,69 @@ export interface Region {
   vendors: number;
 }
 
+/** Admin row per vendor (id = vendor id). Money is LKR. */
 export interface Subscription {
   id: string;
   vendorId?: string;
   vendor: string;
   town: string;
+  /** Package slug: starter | growth | pro. */
   tier: string;
+  /** Monthly LKR this plan brings in; 0 for free and comped plans. */
   mrr: number;
   renewsAt?: string;
-  state: string;
+  state: 'active' | 'soon' | 'cancelling' | 'overdue' | 'pending' | 'comp' | 'free' | string;
   since: string;
+  provider?: 'payhere' | 'manual' | '';
+  interval?: 'monthly' | 'yearly' | '';
+  amount: number;
+  currency: string;
+}
+
+/** A vendor's paid plan (vendor_subscriptions). Absent = free package. */
+export interface VendorSubscription {
+  vendorId: string;
+  packageSlug: string;
+  interval: 'monthly' | 'yearly';
+  status: 'pending' | 'active' | 'past_due' | 'cancelled' | 'expired';
+  amount: number;
+  currency: string;
+  provider: 'payhere' | 'manual';
+  currentPeriodEnd?: string;
+  cancelAtPeriodEnd: boolean;
+  lastPaymentFailedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaymentTransaction {
+  id: string;
+  amountCents: number;
+  currency: string;
+  status: 'succeeded' | 'pending' | 'failed' | 'cancelled' | 'chargedback' | string;
+  description: string;
+  provider: string;
+  orderId?: string;
+  kind: string;
+  createdAt: string;
+}
+
+/** GET /vendor/billing */
+export interface VendorBilling {
+  currentPackage: string;
+  subscription: VendorSubscription | null;
+  transactions: PaymentTransaction[];
+  packages: VendorPackage[];
+  paymentsEnabled: boolean;
+  canCancelOnline: boolean;
+  sandbox: boolean;
+}
+
+/** POST /vendor/billing/checkout: a form to auto-submit to PayHere. */
+export interface CheckoutForm {
+  action: string;
+  fields: Record<string, string>;
+  orderId: string;
 }
 
 export interface PackageFeature {
@@ -667,8 +720,11 @@ export interface VendorPackage {
   slug: string;
   name: string;
   tagline: string;
-  monthlyPriceUsd: number;
-  yearlyPriceUsd: number;
+  /** Always LKR: what PayHere charges. */
+  currency: string;
+  /** Whole rupees. The starter package is always 0. */
+  monthlyPrice: number;
+  yearlyPrice: number;
   badge?: string;
   highlighted: boolean;
   activeOffers: number;
@@ -851,8 +907,18 @@ export interface AdminPhoneCodeSettings {
 
 export interface AdminKPIs {
   pendingVendors: number;
+  /** LKR per month from paying PayHere plans (comps excluded). */
   mrr: number;
+  /** Paying vendors. */
   activeSubs: number;
+  currency?: string;
+  revenue?: {
+    mrr: number;
+    payingVendors: number;
+    compedVendors: number;
+    revenue30d: number;
+    revenueThisYear: number;
+  };
 }
 
 /** One vendor's live activity roll-up, for the admin Vendors monitor pane.

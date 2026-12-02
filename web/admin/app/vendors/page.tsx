@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 
 import {
-  categoriesBySegment, VENDOR_SEGMENTS,
+  categoriesBySegment, formatCurrency, VENDOR_SEGMENTS,
   resolveMediaUrl, timeAgo, uploadMedia, useAutoSave, validateFile, type AdminAuditLogEntry,
   FieldError, emailRule, fieldErrorId, minLengthRule, requiredRule, useRequiredFields, type AdminVendorProfileGrant,
   type AdminVendorStats, type AdminVendorSummary, type AdminVendorTeam, type Claim, type Media,
@@ -136,7 +136,7 @@ export default function VendorsPage() {
             sub={summary ? `live · ${summary.offersDraft} draft · ${summary.offers} total` : undefined} />
           <StatTile icon={CreditCard} label="Subscriptions"
             value={summary ? `${summary.activeSubs}` : '—'}
-            sub={summary ? `$${summary.mrr}/mo MRR` : undefined} />
+            sub={summary ? `${formatCurrency(summary.mrr)}/mo MRR` : undefined} />
         </div>
       </div>
 
@@ -463,7 +463,7 @@ function OverviewTab({ vendor, stats }: { vendor: Vendor; stats?: AdminVendorSta
           sub={stats ? `live · ${stats.offersDraft} draft · ${stats.offers} total` : undefined} />
         <StatTile icon={CreditCard} label="Subscription"
           value={stats?.subTier ?? vendor.tier}
-          sub={stats?.subState ? `${stats.subState}${stats.subMrr ? ` · $${stats.subMrr}/mo` : ''}` : 'no subscription'} />
+          sub={stats?.subState ? `${stats.subState}${stats.subMrr ? ` · ${formatCurrency(stats.subMrr)}/mo` : ''}` : 'free plan'} />
         <StatTile icon={Users} label="Team"
           value={stats ? `${stats.teamTotal}` : '—'}
           sub={stats ? `${stats.teamManagers} mgr · ${stats.teamStaff} staff` : undefined} />

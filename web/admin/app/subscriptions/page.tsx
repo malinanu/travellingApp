@@ -1,22 +1,27 @@
 'use client';
 
-// Subscriptions — 4 summary tiles, state tabs, sticky-header table with
-// hover upsell action. Port of Subscriptions.jsx.
+// Subscriptions: revenue tiles, state tabs and one row per vendor with its
+// plan. Money is LKR from real PayHere payments (/admin/kpis revenue);
+// "Grant plan" comps a plan for a set number of days without payment
+// (audited, never counted as revenue).
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpCircle } from 'lucide-react';
+import { Gift } from 'lucide-react';
 import { useState } from 'react';
 
-import type { Subscription } from '@spotto/shared';
+import { formatCurrency } from '@spotto/shared';
+import type { AdminKPIs, Subscription } from '@spotto/shared';
 import Shell from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 import PackageBuilder from '../../components/package-builder';
 
-const STATE_TABS = ['all', 'active', 'soon', 'overdue', 'trial', 'free'] as const;
+const STATE_TABS = ['all', 'active', 'soon', 'cancelling', 'overdue', 'comp', 'free'] as const;
 const STATE_STYLE: Record<string, string> = {
-  active: '#16a34a', soon: '#d97706', overdue: '#e11d48', trial: '#0b6f86', free: '#6c8582',
+  active: '#16a34a', soon: '#d97706', cancelling: '#d97706', overdue: '#e11d48', pending: '#0b6f86',
+  comp: '#0b6f86', free: '#6c8582',
 };
+const PLAN_NAMES: Record<string, string> = { starter: 'Free', growth: 'Growth', pro: 'Pro' };
 
 export default function SubscriptionsPage() {
   const qc = useQueryClient();
@@ -27,15 +32,26 @@ export default function SubscriptionsPage() {
     queryFn: () => api.get<Subscription[]>('/admin/subscriptions'),
   });
 
-  const upgrade = useMutation({
-    mutationFn: (id: string) => api.post(`/admin/subscriptions/${id}/upgrade`, {}),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-subs'] }),
-  });
+  const { data: kpis } = useQuery<AdminKPIs>({ queryKey: ['kpis'], queryFn: () => api.get<AdminKPIs>('/admin/kpis') });
 
-  const premium = subs.filter((s) => s.tier === 'Premium');
-  const mrr = premium.reduce((a, s) => a + s.mrr, 0);
+  const grant = useMutation({
+    mutationFn: ({ id, pkg, days }: { id: string; pkg: string; days: number }) =>
+      api.post(`/admin/subscriptions/${id}/grant`, { package: pkg, days }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-subs'] });
+      qc.invalidateQueries({ queryKey: ['kpis'] });
+    },
+  });
+  const askGrant = (s: Subscription) => {
+    const pkg = window.prompt(`Comp which plan for ${s.vendor}? Type growth or pro.`, 'growth')?.trim().toLowerCase();
+    if (!pkg) return;
+    const days = Number(window.prompt('For how many days? (1-366)', '30'));
+    if (!days) return;
+    grant.mutate({ id: s.id, pkg, days });
+  };
+
+  const rev = kpis?.revenue;
   const overdue = subs.filter((s) => s.state === 'overdue').length;
-  const free = subs.filter((s) => s.tier === 'Free').length;
 
   const filtered = subs.filter((s) => tab === 'all' || s.state === tab);
 
@@ -64,7 +80,7 @@ export default function SubscriptionsPage() {
           >
             <span>Package Builder</span>
             <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.2 rounded bg-black/10 dark:bg-white/20">
-              $3.99 / $11.99 / $22.99
+              LKR pricing
             </span>
           </button>
         </div>
@@ -75,10 +91,12 @@ export default function SubscriptionsPage() {
       ) : (
         <>
           {isError && <InlineErrorBanner message="Couldn't load subscriptions — try refreshing." />}
-      <div className="grid grid-cols-4 gap-4 mb-5">
-        <Tile label="Platform MRR" value={`$${mrr.toLocaleString()}`} />
-        <Tile label="Premium vendors" value={`${premium.length}`} />
-        <Tile label="Free vendors" value={`${free}`} />
+      {grant.isError && <InlineErrorBanner message={(grant.error as Error).message} />}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-5">
+        <Tile label="MRR (paying plans)" value={formatCurrency(rev?.mrr ?? 0)} />
+        <Tile label="Revenue, last 30 days" value={formatCurrency(rev?.revenue30d ?? 0)} />
+        <Tile label="Paying vendors" value={`${rev?.payingVendors ?? 0}`} />
+        <Tile label="Comped vendors" value={`${rev?.compedVendors ?? 0}`} />
         <Tile label="Overdue" value={`${overdue}`} tone={overdue > 0 ? '#e11d48' : undefined} />
       </div>
 
@@ -99,7 +117,7 @@ export default function SubscriptionsPage() {
         <table className="w-full text-[13.5px]">
           <thead className="sticky top-0" style={{ background: 'var(--surface)' }}>
             <tr className="text-left border-b border-line">
-              <Th>Vendor</Th><Th>Town</Th><Th>Tier</Th><Th>MRR</Th><Th>Renews</Th><Th>State</Th><Th />
+              <Th>Vendor</Th><Th>Town</Th><Th>Plan</Th><Th>MRR</Th><Th>Renews / ends</Th><Th>State</Th><Th />
             </tr>
           </thead>
           <tbody>
@@ -107,8 +125,11 @@ export default function SubscriptionsPage() {
               <tr key={s.id} className="border-b border-line last:border-0 group">
                 <td className="px-4 py-3 font-bold">{s.vendor}</td>
                 <td className="px-4 py-3 text-muted font-medium">{s.town}</td>
-                <td className="px-4 py-3 font-semibold">{s.tier}</td>
-                <td className="px-4 py-3 font-bold">{s.mrr ? `$${s.mrr}` : '—'}</td>
+                <td className="px-4 py-3 font-semibold">
+                  {PLAN_NAMES[s.tier] ?? s.tier}
+                  {s.interval && s.state !== 'free' && <span className="text-muted font-medium"> · {s.interval}</span>}
+                </td>
+                <td className="px-4 py-3 font-bold">{s.mrr ? formatCurrency(s.mrr) : '—'}</td>
                 <td className="px-4 py-3 text-muted font-medium">
                   {s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : s.since}
                 </td>
@@ -116,12 +137,13 @@ export default function SubscriptionsPage() {
                   <span className="font-bold text-[12px] uppercase" style={{ color: STATE_STYLE[s.state] }}>{s.state}</span>
                 </td>
                 <td className="px-4 py-3 text-right">
-                  {s.tier === 'Free' && (
+                  {(s.state === 'free' || s.state === 'comp') && (
                     <button
-                      className="btn !py-1.5 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 ml-auto"
-                      onClick={() => upgrade.mutate(s.id)}
+                      className="btn !py-1.5 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity flex items-center gap-1.5 ml-auto"
+                      onClick={() => askGrant(s)}
+                      disabled={grant.isPending}
                     >
-                      <ArrowUpCircle size={13} /> Upsell
+                      <Gift size={13} /> Grant plan
                     </button>
                   )}
                 </td>

@@ -92,27 +92,38 @@ type UserPushToken struct {
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
+// PaymentMethod is a saved card. Only PayHere's token is kept (encrypted,
+// never serialised); the card number itself never reaches Spotto.
 type PaymentMethod struct {
 	ID         string    `json:"id"`
 	UserID     string    `json:"userId"`
+	Provider   string    `json:"provider"`
+	Method     string    `json:"method"` // VISA, MASTER, AMEX ...
 	Brand      string    `json:"brand"`
 	Last4      string    `json:"last4"`
 	ExpMonth   int       `json:"expMonth"`
 	ExpYear    int       `json:"expYear"`
 	HolderName string    `json:"holderName"`
 	IsDefault  bool      `json:"isDefault"`
+	TokenEnc   string    `json:"-"`
 	CreatedAt  time.Time `json:"createdAt"`
 }
 
+// PaymentTransaction is one row of the money ledger, written only from a
+// verified PayHere notification (or nothing: no client-side "success").
 type PaymentTransaction struct {
-	ID          string    `json:"id"`
-	UserID      string    `json:"userId"`
-	VendorID    *string   `json:"vendorId,omitempty"`
-	AmountCents int       `json:"amountCents"`
-	Currency    string    `json:"currency"`
-	Status      string    `json:"status"`
-	Description string    `json:"description"`
-	CreatedAt   time.Time `json:"createdAt"`
+	ID                string    `json:"id"`
+	UserID            *string   `json:"userId,omitempty"`
+	VendorID          *string   `json:"vendorId,omitempty"`
+	AmountCents       int64     `json:"amountCents"`
+	Currency          string    `json:"currency"`
+	Status            string    `json:"status"` // succeeded, pending, failed, cancelled, chargedback
+	Description       string    `json:"description"`
+	Provider          string    `json:"provider"`
+	ProviderPaymentID *string   `json:"providerPaymentId,omitempty"`
+	OrderID           *string   `json:"orderId,omitempty"`
+	Kind              string    `json:"kind"`
+	CreatedAt         time.Time `json:"createdAt"`
 }
 
 // Media is one uploaded object stored in Cloudflare R2 — see internal/media
@@ -649,16 +660,23 @@ type GuideUserSummary struct {
 	LastActiveAt  time.Time `json:"lastActiveAt"`
 }
 
+// Subscription is the admin's row per vendor, built from vendors and
+// vendor_subscriptions (see Store.Subscriptions). ID is the vendor ID.
 type Subscription struct {
 	ID       string     `json:"id"`
 	VendorID *string    `json:"vendorId,omitempty"`
 	Vendor   string     `json:"vendor"`
 	Town     string     `json:"town"`
-	Tier     string     `json:"tier"` // Premium/Free
-	MRR      int        `json:"mrr"`
+	Tier     string     `json:"tier"` // package slug: starter | growth | pro
+	MRR      int        `json:"mrr"`  // LKR per month this plan brings in (0 for free and comped)
 	RenewsAt *time.Time `json:"renewsAt,omitempty"`
-	State    string     `json:"state"` // active/soon/overdue/trial/free
-	Since    string     `json:"since"`
+	// active | soon (ends within 7 days) | cancelling | overdue | pending | comp | free
+	State    string `json:"state"`
+	Since    string `json:"since"`
+	Provider string `json:"provider,omitempty"` // payhere | manual
+	Interval string `json:"interval,omitempty"`
+	Amount   int    `json:"amount"` // LKR per interval
+	Currency string `json:"currency"`
 }
 
 type VendorNotification struct {

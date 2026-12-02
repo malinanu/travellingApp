@@ -54,7 +54,7 @@ func TestAdminVendorDirectoryAndStats(t *testing.T) {
 	// activity to aggregate.
 	subject := domain.Vendor{
 		ID: "ven_stats_subject", Name: "Stats Subject Cafe", Category: "coffee", Town: "Ella",
-		Status: domain.VendorApproved, Tier: "Premium", Flags: []string{}, SubmittedAt: now,
+		Status: domain.VendorApproved, Tier: "growth", Flags: []string{}, SubmittedAt: now,
 		Lat: 6.8667, Lng: 81.0466,
 	}
 	must(t, store.UpsertVendor(ctx, subject))
@@ -166,11 +166,12 @@ func TestAdminVendorDirectoryAndStats(t *testing.T) {
 		if st.TeamTotal != 3 || st.TeamManagers != 1 || st.TeamStaff != 1 {
 			t.Errorf("team: want 3 total/1 manager/1 staff, got %d/%d/%d", st.TeamTotal, st.TeamManagers, st.TeamStaff)
 		}
-		if st.SubTier == nil || *st.SubTier != "Premium" {
-			t.Errorf("subTier: want Premium, got %v", st.SubTier)
+		if st.SubTier == nil || *st.SubTier != "growth" {
+			t.Errorf("subTier: want growth, got %v", st.SubTier)
 		}
-		if st.SubMRR == nil || *st.SubMRR != 49 {
-			t.Errorf("subMrr: want 49, got %v", st.SubMRR)
+		// A comped plan brings in no money.
+		if st.SubMRR == nil || *st.SubMRR != 0 {
+			t.Errorf("subMrr: want 0 for a comped plan, got %v", st.SubMRR)
 		}
 	})
 
@@ -182,7 +183,7 @@ func TestAdminVendorDirectoryAndStats(t *testing.T) {
 		if st["redeemed"] != float64(0) || st["reviews"] != float64(0) {
 			t.Errorf("want zeroed stats, got %v", st)
 		}
-		// No subscriptions row â€” the field should be omitted, not zero.
+		// No vendor_subscriptions row: the field should be omitted, not zero.
 		if _, present := st["subTier"]; present {
 			t.Error("subTier should be omitted for a vendor with no subscription")
 		}
@@ -232,8 +233,11 @@ func TestAdminVendorDirectoryAndStats(t *testing.T) {
 			{"badReviews", sm.BadReviews, 1},
 			{"offers", sm.Offers, 3},
 			{"offersLive", sm.OffersLive, 2},
-			{"activeSubs", sm.ActiveSubs, 1},
-			{"mrr", sm.MRR, 49},
+			// The subject's plan is a comp (GrantManualPlan): it isn't a
+			// paying subscription and adds nothing to MRR, so only the
+			// floor of 0 holds here. Paid plans are covered by billing_test.go.
+			{"activeSubs", sm.ActiveSubs, 0},
+			{"mrr", sm.MRR, 0},
 		}
 		for _, c := range checks {
 			if c.got < c.floor {
@@ -256,7 +260,7 @@ func purgeVendorStatsTestData(t *testing.T, store *postgres.Store, ctx context.C
 		`DELETE FROM claims WHERE vendor_id LIKE 'ven_stats_%'`,
 		`DELETE FROM reviews WHERE vendor_id LIKE 'ven_stats_%'`,
 		`DELETE FROM offers WHERE vendor_id LIKE 'ven_stats_%'`,
-		`DELETE FROM subscriptions WHERE vendor_id LIKE 'ven_stats_%'`,
+		`DELETE FROM vendor_subscriptions WHERE vendor_id LIKE 'ven_stats_%'`,
 		`DELETE FROM vendor_invites WHERE vendor_id LIKE 'ven_stats_%'`,
 		`DELETE FROM vendor_blobs WHERE vendor_id LIKE 'ven_stats_%'`,
 		`DELETE FROM vendor_notifications WHERE vendor_id LIKE 'ven_stats_%'`,
@@ -340,10 +344,7 @@ func seedVendorActivity(t *testing.T, store *postgres.Store, ctx context.Context
 		must(t, store.UpsertOffer(ctx, domain.Offer{ID: o.id, VendorID: v.ID, Title: "Seeded offer", Status: o.status}))
 	}
 
-	must(t, store.UpsertSubscription(ctx, domain.Subscription{
-		ID: "sub_stats_subject", VendorID: &v.ID, Vendor: v.Name, Town: v.Town,
-		Tier: "Premium", MRR: 49, State: "active", Since: "2026-01-01",
-	}))
+	must(t, store.GrantManualPlan(ctx, v.ID, "growth", now.AddDate(0, 0, 30)))
 
 	// Team: 1 owner + 1 manager + 1 staff.
 	pw, _ := auth.HashPassword("testpass123")

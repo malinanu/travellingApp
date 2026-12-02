@@ -25,7 +25,8 @@ import { api } from '../lib/api';
 // bookableOnly marks nav items only relevant to categories with a real
 // BookingType (see @spotto/shared's isBookableCategory) — a bakery or a
 // brand partner never gets a Services/Bookings tab.
-const NAV: { href: string; label: string; icon: LucideIcon; foodOnly?: boolean; staffHidden?: boolean; approvedOnly?: boolean; bookableOnly?: boolean }[] = [
+// ownerOnly: billing is the account owner's call (server: RequireVendorOwner).
+const NAV: { href: string; label: string; icon: LucideIcon; foodOnly?: boolean; staffHidden?: boolean; approvedOnly?: boolean; bookableOnly?: boolean; ownerOnly?: boolean }[] = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/offers', label: 'Promotions', icon: Tag, approvedOnly: true },
   { href: '/sponsorship', label: 'Daily Quest', icon: Star, approvedOnly: true, staffHidden: true },
@@ -36,6 +37,7 @@ const NAV: { href: string; label: string; icon: LucideIcon; foodOnly?: boolean; 
   { href: '/validate', label: 'Validate', icon: QrCode, approvedOnly: true },
   { href: '/reports', label: 'Reports', icon: BarChart3, staffHidden: true, approvedOnly: true },
   { href: '/profile', label: 'Profile', icon: Store },
+  { href: '/subscription', label: 'Plan & billing', icon: Wallet, ownerOnly: true },
 ];
 
 // Matched case-insensitively against whatever substring appears in the
@@ -236,8 +238,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const isFood = isFoodCategory(business?.category);
   const isBookable = isBookableCategory(business?.category);
   const isStaff = me?.vendorRole === 'staff';
+  const isOwner = me?.vendorRole === 'owner';
   const visibleNav = NAV.filter((n) =>
-    (!n.foodOnly || isFood) && (!n.bookableOnly || isBookable) && (!n.staffHidden || !isStaff) && (!n.approvedOnly || isApproved));
+    (!n.foodOnly || isFood) && (!n.bookableOnly || isBookable) && (!n.staffHidden || !isStaff) && (!n.approvedOnly || isApproved) &&
+    (!n.ownerOnly || isOwner));
   const title = NAV.find((n) => pathname.startsWith(n.href))?.label ??
     (pathname.startsWith('/account') ? 'Account' : '');
 

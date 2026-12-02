@@ -12,7 +12,9 @@
     <!-- Stories audio keeps playing in the background (audio_service). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <!-- tools:replace: the PayHere SDK declares its own android:label. -->
     <application
+        tools:replace="android:label"
         android:label="spotto"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

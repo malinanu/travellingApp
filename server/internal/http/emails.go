@@ -32,6 +32,16 @@ func renderEmail(e mail.Email) string {
 	return b.String()
 }
 
+// mailEmail is a plain titled email with paragraphs.
+func mailEmail(title string, paragraphs ...string) mail.Email {
+	return mail.Email{
+		Preheader: title,
+		Title:     title,
+		Intro:     paragraphs,
+		Footer:    "You're receiving this because you manage billing for a Spotto business.",
+	}
+}
+
 func resetEmailHTML(link string) string {
 	return renderEmail(mail.Email{
 		Preheader: "Use this link within the next hour to choose a new password.",

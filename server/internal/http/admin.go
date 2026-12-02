@@ -14,26 +14,25 @@ import (
 	"github.com/spotto/server/internal/store/postgres"
 )
 
-// handleAdminKPIs mixes live counts with prototype-style topline numbers.
+// handleAdminKPIs: command-bar numbers. MRR and paying vendors come from
+// real PayHere plans only (comped plans bring in nothing), in LKR.
 func (s *Server) handleAdminKPIs(w http.ResponseWriter, r *http.Request) {
 	pending, err := s.Store.CountPendingVendors(r.Context())
 	if err != nil {
 		storeErr(w, err)
 		return
 	}
-	subs, err := s.Store.Subscriptions(r.Context())
+	rev, err := s.Store.RevenueSummary(r.Context(), time.Now())
 	if err != nil {
 		storeErr(w, err)
 		return
 	}
-	mrr := 0
-	for _, sub := range subs {
-		mrr += sub.MRR
-	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"pendingVendors": pending,
-		"mrr":            mrr,
-		"activeSubs":     len(subs),
+		"mrr":            rev.MRR,
+		"activeSubs":     rev.PayingVendors,
+		"currency":       domain.PackageCurrency,
+		"revenue":        rev,
 	})
 }
 
@@ -447,25 +446,6 @@ func (s *Server) handleAdminSubscriptions(w http.ResponseWriter, r *http.Request
 		subs = []domain.Subscription{}
 	}
 	writeJSON(w, http.StatusOK, subs)
-}
-
-func (s *Server) handleUpgradeSubscription(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		MRR int `json:"mrr"`
-	}
-	if !readJSON(w, r, &req) {
-		return
-	}
-	if req.MRR <= 0 {
-		req.MRR = 49 // Premium price in USD, matching the seeded subscriptions
-	}
-	id := chi.URLParam(r, "id")
-	if err := s.Store.UpgradeSubscription(r.Context(), id, req.MRR); err != nil {
-		storeErr(w, err)
-		return
-	}
-	s.logAdminAction(r.Context(), "subscription.upgrade", "subscription", id, map[string]any{"mrr": req.MRR})
-	writeJSON(w, http.StatusOK, map[string]string{"status": "upgraded"})
 }
 
 // handleAdminSearch powers the command bar's âŒ˜K search â€” see

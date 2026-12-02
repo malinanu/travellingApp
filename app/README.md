@@ -48,3 +48,26 @@ app/lib/
    ```bash
    flutter run
    ```
+
+## Saved cards (PayHere)
+
+Travellers save cards on Profile > Payment Methods. The card is entered in
+PayHere's own sheet (`payhere_mobilesdk_flutter`); Spotto's API only receives
+a token from PayHere's server callback, so card numbers never pass through
+the app's code or our server.
+
+Setup:
+
+1. In the PayHere merchant portal, Integrations > Add Domain/App > App, add the
+   package name `com.spotto.spotto` (and the iOS bundle ID). PayHere shows a
+   merchant secret for the app: set it as `PAYHERE_APP_MERCHANT_SECRET` on the
+   API (see `server/.env.example`). Live accounts need PayHere to approve the
+   app, which can take a day.
+2. Android is already configured: the jitpack repository
+   (`android/build.gradle.kts`), `tools:replace="android:label"` in the
+   manifest, and the SDK's ProGuard rules (`android/app/proguard-rules.pro`).
+3. iOS: `cd ios && pod install` after `flutter pub get`.
+4. The API needs `PAYHERE_MERCHANT_ID`, `PAYHERE_SANDBOX` and a public
+   `PUBLIC_API_URL`, because PayHere posts the card token to
+   `/payments/payhere/notify`. Use PayHere's sandbox test cards while
+   `PAYHERE_SANDBOX=true`.

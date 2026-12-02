@@ -170,7 +170,7 @@ func (s *Server) handleAdminChangeUserRole(w http.ResponseWriter, r *http.Reques
 			v := domain.Vendor{
 				ID: newID("ven"), Name: name, Category: req.NewBusiness.Category,
 				Town: sanitizeText(req.NewBusiness.Town, 120), Owner: target.Name,
-				Status: domain.VendorPending, Priority: "normal", Flags: []string{}, Tier: "Free",
+				Status: domain.VendorPending, Priority: "normal", Flags: []string{}, Tier: domain.FreePackageSlug,
 				SubmittedAt: time.Now(),
 			}
 			ch.NewVendor, ch.VendorID, ch.VendorRole = &v, &v.ID, domain.VendorRoleOwner

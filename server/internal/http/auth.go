@@ -261,7 +261,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			Status:        domain.VendorPending,
 			Priority:      "normal",
 			Flags:         flags,
-			Tier:          "Free",
+			Tier:          domain.FreePackageSlug,
 			SubmittedAt:   time.Now(),
 			Lat:           req.Lat,
 			Lng:           req.Lng,

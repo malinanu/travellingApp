@@ -1,6 +1,6 @@
 /**
  * Payload CMS Seed & Synchronization Script
- * Seeds pages, pricing plans ($3.99, $11.99, $22.99), features, FAQs, testimonials, and stories.
+ * Seeds pages, pricing plans (Free, Rs. 2,900, Rs. 5,900 a month), features, FAQs, testimonials, and stories.
  */
 import { getPayload } from 'payload';
 import config from './payload.config';
@@ -50,7 +50,7 @@ export async function seed() {
         collection: 'pricing-plans',
         data: planData as any,
       });
-      console.log(`[Seed] Created pricing plan: ${plan.name} ($${plan.monthlyPriceUsd}/mo)`);
+      console.log(`[Seed] Created pricing plan: ${plan.name} (Rs. ${plan.monthlyPrice}/mo)`);
     }
   }
 

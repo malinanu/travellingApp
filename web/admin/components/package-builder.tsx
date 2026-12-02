@@ -103,8 +103,8 @@ export default function PackageBuilder() {
   const [newPkgName, setNewPkgName] = useState('');
   const pkgChecks = useRequiredFields();
   const [newPkgSlug, setNewPkgSlug] = useState('');
-  const [newPkgMonthly, setNewPkgMonthly] = useState<number>(19.99);
-  const [newPkgYearly, setNewPkgYearly] = useState<number>(199.9);
+  const [newPkgMonthly, setNewPkgMonthly] = useState<number>(3900);
+  const [newPkgYearly, setNewPkgYearly] = useState<number>(39000);
   const [newPkgTagline, setNewPkgTagline] = useState('');
   const [newPkgBadge, setNewPkgBadge] = useState('');
   const [newPkgHighlighted, setNewPkgHighlighted] = useState(false);
@@ -340,8 +340,9 @@ export default function PackageBuilder() {
       slug: finalSlug,
       name: trimmedName,
       tagline: newPkgTagline.trim() || `For ${trimmedName} hospitality and tourism operations`,
-      monthlyPriceUsd: Number(newPkgMonthly) >= 0 ? Number(newPkgMonthly) : 0,
-      yearlyPriceUsd: Number(newPkgYearly) >= 0 ? Number(newPkgYearly) : 0,
+      currency: 'LKR',
+      monthlyPrice: Number(newPkgMonthly) >= 0 ? Math.round(Number(newPkgMonthly)) : 0,
+      yearlyPrice: Number(newPkgYearly) >= 0 ? Math.round(Number(newPkgYearly)) : 0,
       badge: newPkgBadge.trim() || undefined,
       highlighted: newPkgHighlighted,
       activeOffers: newPkgOffers,
@@ -885,13 +886,17 @@ export default function PackageBuilder() {
                       <div className="p-2 rounded bg-black/5 dark:bg-white/5">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-muted block">Monthly</span>
                         <div className="flex items-center gap-0.5 mt-0.5">
-                          <span className="text-[13px] font-bold text-ink">$</span>
+                          <span className="text-[13px] font-bold text-ink">Rs.</span>
                           <input
                             type="number"
-                            step="0.01"
-                            value={pkg.monthlyPriceUsd}
+                            step="100"
+                            min="0"
+                            aria-label="Monthly price in rupees"
+                            value={pkg.monthlyPrice}
+                            disabled={pkg.slug === 'starter'}
+                            title={pkg.slug === 'starter' ? 'The starter package is always free: lapsed plans fall back to it' : undefined}
                             onChange={(e) =>
-                              updatePackageField(pkg.slug, 'monthlyPriceUsd', parseFloat(e.target.value) || 0)
+                              updatePackageField(pkg.slug, 'monthlyPrice', Math.round(parseFloat(e.target.value) || 0))
                             }
                             className="w-full bg-transparent font-bold text-[15px] text-ink outline-none"
                           />
@@ -901,13 +906,17 @@ export default function PackageBuilder() {
                       <div className="p-2 rounded bg-black/5 dark:bg-white/5">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-muted block">Yearly</span>
                         <div className="flex items-center gap-0.5 mt-0.5">
-                          <span className="text-[13px] font-bold text-ink">$</span>
+                          <span className="text-[13px] font-bold text-ink">Rs.</span>
                           <input
                             type="number"
-                            step="0.01"
-                            value={pkg.yearlyPriceUsd}
+                            step="100"
+                            min="0"
+                            aria-label="Yearly price in rupees"
+                            value={pkg.yearlyPrice}
+                            disabled={pkg.slug === 'starter'}
+                            title={pkg.slug === 'starter' ? 'The starter package is always free: lapsed plans fall back to it' : undefined}
                             onChange={(e) =>
-                              updatePackageField(pkg.slug, 'yearlyPriceUsd', parseFloat(e.target.value) || 0)
+                              updatePackageField(pkg.slug, 'yearlyPrice', Math.round(parseFloat(e.target.value) || 0))
                             }
                             className="w-full bg-transparent font-bold text-[15px] text-ink outline-none"
                           />
@@ -1205,19 +1214,19 @@ export default function PackageBuilder() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-[11px] font-bold uppercase tracking-wider text-muted block mb-1">
-                    Monthly Price ($ USD)
+                    Monthly price (LKR)
                   </label>
                   <input
                     type="number"
-                    step="0.01"
+                    step="100"
                     min="0"
                     required
                     value={newPkgMonthly}
                     onChange={(e) => {
-                      const m = parseFloat(e.target.value) || 0;
+                      const m = Math.round(parseFloat(e.target.value) || 0);
                       setNewPkgMonthly(m);
                       // Suggest yearly price with 2 months free (10x monthly)
-                      setNewPkgYearly(parseFloat((m * 10).toFixed(2)));
+                      setNewPkgYearly(m * 10);
                     }}
                     className="w-full px-3 py-1.5 text-[13px] bg-black/5 dark:bg-white/5 border border-line rounded-lg outline-none focus:border-accent text-ink"
                   />
@@ -1225,15 +1234,15 @@ export default function PackageBuilder() {
 
                 <div>
                   <label className="text-[11px] font-bold uppercase tracking-wider text-muted block mb-1">
-                    Yearly Price ($ USD)
+                    Yearly price (LKR)
                   </label>
                   <input
                     type="number"
-                    step="0.01"
+                    step="100"
                     min="0"
                     required
                     value={newPkgYearly}
-                    onChange={(e) => setNewPkgYearly(parseFloat(e.target.value) || 0)}
+                    onChange={(e) => setNewPkgYearly(Math.round(parseFloat(e.target.value) || 0))}
                     className="w-full px-3 py-1.5 text-[13px] bg-black/5 dark:bg-white/5 border border-line rounded-lg outline-none focus:border-accent text-ink"
                   />
                 </div>

@@ -119,7 +119,7 @@ func genVendorsAndPlaces(ctx context.Context, store *postgres.Store, passwordHas
 			Photos:      gofakeit.Number(0, 15),
 			WifiScore:   wifi,
 			Flags:       flags,
-			Tier:        gofakeit.RandomString([]string{"Free", "Free", "Free", "Premium"}), // ~25% Premium
+			Tier:        gofakeit.RandomString([]string{"starter", "starter", "starter", "growth", "pro"}), // ~40% on a comped paid plan
 			SubmittedAt: now.Add(-time.Duration(gofakeit.Number(1, 200)) * 24 * time.Hour),
 			Lat:         jitter(region.Lat, 0.05),
 			Lng:         jitter(region.Lng, 0.05),
@@ -466,27 +466,18 @@ func genGroups(ctx context.Context, store *postgres.Store, travellers []domain.U
 	return created, nil
 }
 
+// genSubscriptions gives vendors generated on a paid tier a comped (manual)
+// plan. Demo data never invents PayHere payments, so admin revenue stays
+// at zero until real money moves.
 func genSubscriptions(ctx context.Context, store *postgres.Store, vendors []domain.Vendor, now time.Time) (int, error) {
 	created := 0
 	for _, v := range vendors {
-		sub := domain.Subscription{
-			ID:       newID("sub"),
-			VendorID: ptr(v.ID),
-			Vendor:   v.Name,
-			Town:     v.Town,
-			Tier:     v.Tier,
-			Since:    v.SubmittedAt.Format("2006-01-02"),
+		if v.Tier == domain.FreePackageSlug || v.Tier == "" {
+			continue
 		}
-		if v.Tier == "Premium" {
-			sub.MRR = gofakeit.Number(15, 60)
-			sub.State = gofakeit.RandomString([]string{"active", "active", "soon", "overdue"})
-			sub.RenewsAt = ptr(now.Add(time.Duration(gofakeit.Number(1, 30)) * 24 * time.Hour))
-		} else {
-			sub.MRR = 0
-			sub.State = "free"
-		}
-		if err := store.UpsertSubscription(ctx, sub); err != nil {
-			return created, fmt.Errorf("subscription %s: %w", sub.ID, err)
+		until := now.Add(time.Duration(gofakeit.Number(3, 60)) * 24 * time.Hour)
+		if err := store.GrantManualPlan(ctx, v.ID, v.Tier, until); err != nil {
+			return created, fmt.Errorf("plan for %s: %w", v.ID, err)
 		}
 		created++
 	}

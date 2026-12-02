@@ -2,6 +2,8 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // The PayHere Android SDK behind payhere_mobilesdk_flutter.
+        maven("https://jitpack.io")
     }
 }
 
