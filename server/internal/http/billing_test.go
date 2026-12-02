@@ -360,7 +360,7 @@ func TestBillingCardPreapprovalStoresOnlyAToken(t *testing.T) {
 	}
 	f.notify(t, map[string]string{"order_id": orderID, "payment_id": "c1", "payhere_amount": "0.00", "status_code": "2",
 		"method": "MASTER", "card_no": "************4564", "card_expiry": "11/29", "card_holder_name": "LENA",
-		"customer_token": "tok_SECRET_123"}, true)
+		"customer_token": "faketesttoken"}, true)
 
 	var cards []map[string]any
 	getAuthJSON(t, f.srv, "/me/payment-methods", f.travTok, &cards)
@@ -372,16 +372,16 @@ func TestBillingCardPreapprovalStoresOnlyAToken(t *testing.T) {
 		t.Fatalf("saved card: %v", c)
 	}
 	for k, v := range c {
-		if s, ok := v.(string); ok && strings.Contains(s, "tok_SECRET") {
+		if s, ok := v.(string); ok && strings.Contains(s, "faketesttoken") {
 			t.Fatalf("token leaked in API field %q", k)
 		}
 	}
 	var enc string
 	must(t, f.store.Pool.QueryRow(ctx, `SELECT token_enc FROM payment_methods WHERE user_id = $1`, f.travID).Scan(&enc))
-	if enc == "" || strings.Contains(enc, "tok_SECRET") {
+	if enc == "" || strings.Contains(enc, "faketesttoken") {
 		t.Fatal("token not encrypted at rest")
 	}
-	if plain, err := auth.DecryptSecret(f.totpKey, enc); err != nil || plain != "tok_SECRET_123" {
+	if plain, err := auth.DecryptSecret(f.totpKey, enc); err != nil || plain != "faketesttoken" {
 		t.Fatalf("token doesn't decrypt back: %q %v", plain, err)
 	}
 
