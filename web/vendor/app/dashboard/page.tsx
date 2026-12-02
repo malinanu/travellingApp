@@ -5,7 +5,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowRight, Eye, Plus, Tag, Ticket, TrendingDown, TrendingUp, LucideIcon,
+  ArrowRight, Eye, MapPin, Navigation, Plus, Tag, Ticket, TrendingDown, TrendingUp, LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -17,7 +17,7 @@ import OfferDetailDrawer from '../../components/offer-detail-drawer';
 import { api } from '../../lib/api';
 
 const ACCENT = '#0b6f86';
-const KPI_ICONS: Record<string, LucideIcon> = { Tag, Ticket, Eye };
+const KPI_ICONS: Record<string, LucideIcon> = { Tag, Ticket, Eye, MapPin, Navigation };
 const KPI_TONES: Record<string, { bg: string; fg: string }> = {
   teal: { bg: '#d6efec', fg: '#0b6f86' },
   coral: { bg: '#ffe5d6', fg: '#f0682f' },
@@ -185,6 +185,25 @@ export default function DashboardPage() {
           });
           })()}
         </div>
+
+        {dash && dash.hasActivity === false && (
+          <div className="card p-5 flex items-start gap-4">
+            <div className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0" style={{ background: KPI_TONES.teal.bg, color: KPI_TONES.teal.fg }}>
+              <MapPin size={22} />
+            </div>
+            <div>
+              <h3 className="font-extrabold text-[16px]">No traveller activity yet this week</h3>
+              <p className="text-[13.5px] text-muted font-semibold mt-1">
+                These numbers count real travellers who see you on the Spotto map, open your profile, tap for directions and redeem your offers.
+                Make sure your map pin, photos and opening hours are set, and post an offer so you stand out nearby.
+              </p>
+              <div className="flex flex-wrap gap-2 mt-3">
+                <Link href="/profile" className="btn btn-secondary">Check your profile</Link>
+                <Link href="/offers" className="btn btn-primary"><Plus size={16} /> Post an offer</Link>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="grid gap-6 grid-cols-1 lg:[grid-template-columns:minmax(0,1.5fr)_minmax(0,1fr)]">
           <div className="card p-5">

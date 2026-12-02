@@ -15,7 +15,8 @@ export interface TrafficPoint {
 // ── Weekly traffic: grouped bars (views) with redemption overlay ──
 export function TrafficChart({ data, accent }: { data: TrafficPoint[]; accent: string }) {
   const W = 640, H = 240, padX = 12, padTop = 16, padBot = 34;
-  const maxViews = Math.max(...data.map((d) => d.views));
+  // Floor of 1 so an all-zero week (a new listing) draws flat bars, not NaN.
+  const maxViews = Math.max(1, ...data.map((d) => d.views));
   const max = maxViews * 1.1;
   const bw = (W - padX * 2) / data.length;
   const y = (v: number) => padTop + (1 - v / max) * (H - padTop - padBot);
@@ -33,8 +34,10 @@ export function TrafficChart({ data, accent }: { data: TrafficPoint[]; accent: s
           <g key={i}>
             <rect x={cx - barW / 2} y={y(d.views)} width={barW} height={vh} rx="6"
               fill={accent} opacity="0.18" />
-            <rect x={cx - barW / 2} y={y(d.views)} width={barW}
-              height={Math.min(vh, vh * (d.redemptions / d.views) + 10)} rx="6" fill={accent} />
+            {d.redemptions > 0 && (
+              <rect x={cx - barW / 2} y={y(d.views)} width={barW}
+                height={d.views > 0 ? Math.min(vh, vh * (d.redemptions / d.views) + 10) : 10} rx="6" fill={accent} />
+            )}
             <text x={cx} y={H - 14} textAnchor="middle" fontSize="13" fontWeight="700"
               fill="#6c8582" fontFamily={FONT}>{d.day}</text>
             <text x={cx} y={y(d.views) - 7} textAnchor="middle" fontSize="11.5" fontWeight="800"
@@ -55,14 +58,15 @@ export interface PopularPoint {
 export function PopularTimes({ data, accent }: { data: PopularPoint[]; accent: string }) {
   const W = 640, H = 180, padX = 8, padBot = 26, padTop = 10;
   const bw = (W - padX * 2) / data.length;
-  const peak = Math.max(...data.map((d) => d.v));
+  // Values are raw counts; bars are scaled to the busiest hour.
+  const peak = Math.max(0, ...data.map((d) => d.v));
   return (
     <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
       {data.map((d, i) => {
         const cx = padX + bw * i + bw / 2;
         const barW = Math.min(26, bw * 0.62);
-        const h = (d.v / 100) * (H - padTop - padBot);
-        const isPeak = d.v === peak;
+        const h = peak > 0 ? (d.v / peak) * (H - padTop - padBot) : 0;
+        const isPeak = peak > 0 && d.v === peak;
         const label = d.h > 12 ? `${d.h - 12}` : `${d.h}`;
         return (
           <g key={i}>
@@ -82,18 +86,20 @@ export function PopularTimes({ data, accent }: { data: PopularPoint[]; accent: s
 export interface TrendPoint {
   wk: string;
   you: number;
-  cat: number;
+  /** Category median; null hides the comparison line. */
+  cat: number | null;
 }
 
 // ── Trend comparison: two smooth area/lines (you vs category) ──
 export function TrendChart({ data, accent }: { data: TrendPoint[]; accent: string }) {
   const W = 640, H = 230, padX = 16, padTop = 18, padBot = 30;
-  const max = Math.max(...data.flatMap((d) => [d.you, d.cat])) * 1.15;
+  const showCat = data.every((d) => d.cat != null);
+  const max = Math.max(1, ...data.flatMap((d) => [d.you, d.cat ?? 0])) * 1.15;
   const xx = (i: number) => padX + (i / (data.length - 1)) * (W - padX * 2);
   const yy = (v: number) => padTop + (1 - v / max) * (H - padTop - padBot);
 
   const line = (key: 'you' | 'cat') =>
-    data.map((d, i) => `${i === 0 ? 'M' : 'L'}${xx(i)},${yy(d[key])}`).join(' ');
+    data.map((d, i) => `${i === 0 ? 'M' : 'L'}${xx(i)},${yy(d[key] ?? 0)}`).join(' ');
   const area = (key: 'you' | 'cat') =>
     `${line(key)} L${xx(data.length - 1)},${H - padBot} L${xx(0)},${H - padBot} Z`;
 
@@ -109,8 +115,10 @@ export function TrendChart({ data, accent }: { data: TrendPoint[]; accent: strin
         <line key={i} x1={padX} x2={W - padX} y1={yy(max * g)} y2={yy(max * g)}
           stroke="rgba(15,61,58,0.07)" strokeWidth="1" />
       ))}
-      <path d={line('cat')} fill="none" stroke="#9bb0ad" strokeWidth="2.5" strokeDasharray="6 5"
-        strokeLinecap="round" strokeLinejoin="round" />
+      {showCat && (
+        <path d={line('cat')} fill="none" stroke="#9bb0ad" strokeWidth="2.5" strokeDasharray="6 5"
+          strokeLinecap="round" strokeLinejoin="round" />
+      )}
       <path d={area('you')} fill="url(#youFill)" />
       <path d={line('you')} fill="none" stroke={accent} strokeWidth="3.5"
         strokeLinecap="round" strokeLinejoin="round" />

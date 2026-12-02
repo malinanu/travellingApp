@@ -73,6 +73,8 @@ type User struct {
 	NotifyReviews     bool   `json:"notifyReviews"`
 	NotifyPayouts     bool   `json:"notifyPayouts"`
 	NotifyGrowthTips  bool   `json:"notifyGrowthTips"`
+	// NotifyWeeklyReport: the Monday performance email (on by default).
+	NotifyWeeklyReport bool `json:"notifyWeeklyReport"`
 	// GoogleID links this account to a Google identity for OAuth sign-in;
 	// nil for accounts that have never signed in with Google.
 	GoogleID *string `json:"-"`

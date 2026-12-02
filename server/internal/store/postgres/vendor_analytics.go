@@ -1,0 +1,390 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/spotto/server/internal/domain"
+)
+
+// InsertPlaceEvents stores a batch of traveller interactions in one round
+// trip. Only places that belong to a vendor are kept: the join drops unknown
+// IDs (the app can't invent places) and the many imported spots nobody has
+// claimed, which no one would read numbers for. vendor_id is copied from the
+// place, and user_id is kept only when that user has usage analytics on.
+// Returns how many rows were written.
+func (s *Store) InsertPlaceEvents(ctx context.Context, events []domain.PlaceEvent) (int64, error) {
+	if len(events) == 0 {
+		return 0, nil
+	}
+	placeIDs := make([]string, len(events))
+	kinds := make([]string, len(events))
+	sources := make([]string, len(events))
+	userIDs := make([]*string, len(events))
+	ats := make([]time.Time, len(events))
+	for i, e := range events {
+		placeIDs[i], kinds[i], sources[i], ats[i] = e.PlaceID, e.Kind, e.Source, e.At
+		if e.UserID != "" {
+			u := e.UserID
+			userIDs[i] = &u
+		}
+	}
+	tag, err := s.Pool.Exec(ctx, `
+		INSERT INTO place_events (place_id, vendor_id, kind, source, user_id, created_at)
+		SELECT e.place_id, p.vendor_id, e.kind, e.source,
+		       CASE WHEN u.usage_analytics THEN u.id END, e.at
+		FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::timestamptz[])
+		     AS e(place_id, kind, source, user_id, at)
+		JOIN places p ON p.id = e.place_id AND p.vendor_id IS NOT NULL
+		LEFT JOIN users u ON u.id = e.user_id`,
+		placeIDs, kinds, sources, userIDs, ats)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+// RecordOfferView writes an offer_view event for the offer's vendor place, so
+// offer views get a date (offers.views is only an all-time counter).
+func (s *Store) RecordOfferView(ctx context.Context, offerID, userID string) error {
+	_, err := s.Pool.Exec(ctx, `
+		INSERT INTO place_events (place_id, vendor_id, kind, source, user_id)
+		SELECT p.id, o.vendor_id, 'offer_view', 'drawer',
+		       (SELECT u.id FROM users u WHERE u.id = $2 AND u.usage_analytics)
+		FROM offers o JOIN places p ON p.vendor_id = o.vendor_id
+		WHERE o.id = $1`, offerID, userID)
+	return err
+}
+
+// colomboDayBounds turns two Colombo calendar dates into the UTC instants
+// that bracket them: [from 00:00, to+1 00:00).
+func colomboDayBounds(from, to time.Time) (time.Time, time.Time) {
+	f := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, domain.ColomboTZ)
+	t := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, domain.ColomboTZ).AddDate(0, 0, 1)
+	return f, t
+}
+
+// VendorDailySeries returns one row per Colombo day from..to inclusive,
+// zero-filled, combining app events with claims, redemptions, bookings and
+// check-ins. Cancelled bookings and voided claims are not counted.
+func (s *Store) VendorDailySeries(ctx context.Context, vendorID string, from, to time.Time) ([]domain.VendorDay, error) {
+	start, end := colomboDayBounds(from, to)
+	rows, err := s.Pool.Query(ctx, `
+		WITH days AS (
+			SELECT d::date AS day
+			FROM generate_series(($2::timestamptz AT TIME ZONE 'Asia/Colombo')::date,
+			                     ($3::timestamptz AT TIME ZONE 'Asia/Colombo')::date - 1,
+			                     interval '1 day') d
+		),
+		ev AS (
+			SELECT (created_at AT TIME ZONE 'Asia/Colombo')::date AS day,
+			       count(*) FILTER (WHERE kind = 'impression')   AS impressions,
+			       count(*) FILTER (WHERE kind = 'profile_view') AS views,
+			       count(*) FILTER (WHERE kind = 'directions')   AS directions,
+			       count(*) FILTER (WHERE kind = 'call')         AS calls,
+			       count(*) FILTER (WHERE kind = 'website')      AS websites,
+			       count(*) FILTER (WHERE kind = 'social')       AS socials,
+			       count(*) FILTER (WHERE kind = 'offer_view')   AS offer_views
+			FROM place_events
+			WHERE vendor_id = $1 AND created_at >= $2 AND created_at < $3
+			GROUP BY 1
+		),
+		cl AS (
+			SELECT (claimed_at AT TIME ZONE 'Asia/Colombo')::date AS day, count(*) AS n
+			FROM claims
+			WHERE vendor_id = $1 AND claimed_at >= $2 AND claimed_at < $3 AND status <> 'void'
+			GROUP BY 1
+		),
+		rd AS (
+			SELECT (redeemed_at AT TIME ZONE 'Asia/Colombo')::date AS day, count(*) AS n
+			FROM claims
+			WHERE vendor_id = $1 AND redeemed_at >= $2 AND redeemed_at < $3 AND status <> 'void'
+			GROUP BY 1
+		),
+		bk AS (
+			SELECT (created_at AT TIME ZONE 'Asia/Colombo')::date AS day, count(*) AS n
+			FROM bookings
+			WHERE vendor_id = $1 AND created_at >= $2 AND created_at < $3 AND status <> 'cancelled'
+			GROUP BY 1
+		),
+		ck AS (
+			SELECT (c.created_at AT TIME ZONE 'Asia/Colombo')::date AS day, count(*) AS n
+			FROM checkins c JOIN places p ON p.id = c.place_id
+			WHERE p.vendor_id = $1 AND c.created_at >= $2 AND c.created_at < $3
+			GROUP BY 1
+		)
+		SELECT days.day,
+		       COALESCE(ev.impressions, 0), COALESCE(ev.views, 0), COALESCE(ev.directions, 0),
+		       COALESCE(ev.calls, 0), COALESCE(ev.websites, 0), COALESCE(ev.socials, 0),
+		       COALESCE(ev.offer_views, 0),
+		       COALESCE(cl.n, 0), COALESCE(rd.n, 0), COALESCE(bk.n, 0), COALESCE(ck.n, 0)
+		FROM days
+		LEFT JOIN ev ON ev.day = days.day
+		LEFT JOIN cl ON cl.day = days.day
+		LEFT JOIN rd ON rd.day = days.day
+		LEFT JOIN bk ON bk.day = days.day
+		LEFT JOIN ck ON ck.day = days.day
+		ORDER BY days.day`, vendorID, start, end)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.VendorDay
+	for rows.Next() {
+		var d domain.VendorDay
+		var day time.Time
+		if err := rows.Scan(&day, &d.Impressions, &d.ProfileViews, &d.Directions, &d.Calls,
+			&d.Websites, &d.Socials, &d.OfferViews, &d.Claims, &d.Redemptions, &d.Bookings, &d.Checkins); err != nil {
+			return nil, err
+		}
+		d.Day = time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, domain.ColomboTZ)
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// VendorHourly counts visits-intent activity (drawer opens, redemptions and
+// check-ins) per Colombo hour of day since `since`. Index = hour 0..23.
+func (s *Store) VendorHourly(ctx context.Context, vendorID string, since time.Time) ([24]int, error) {
+	var out [24]int
+	rows, err := s.Pool.Query(ctx, `
+		SELECT h, count(*) FROM (
+			SELECT extract(hour FROM created_at AT TIME ZONE 'Asia/Colombo')::int AS h
+			FROM place_events WHERE vendor_id = $1 AND kind = 'profile_view' AND created_at >= $2
+			UNION ALL
+			SELECT extract(hour FROM redeemed_at AT TIME ZONE 'Asia/Colombo')::int
+			FROM claims WHERE vendor_id = $1 AND redeemed_at >= $2 AND status <> 'void'
+			UNION ALL
+			SELECT extract(hour FROM c.created_at AT TIME ZONE 'Asia/Colombo')::int
+			FROM checkins c JOIN places p ON p.id = c.place_id
+			WHERE p.vendor_id = $1 AND c.created_at >= $2
+		) x GROUP BY h`, vendorID, since)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var h, n int
+		if err := rows.Scan(&h, &n); err != nil {
+			return out, err
+		}
+		if h >= 0 && h < 24 {
+			out[h] = n
+		}
+	}
+	return out, rows.Err()
+}
+
+// MinBenchmarkCohort is the smallest number of approved vendors a category
+// needs before its median is shown to anyone. Below it a "median" would be
+// close to one competitor's real numbers.
+const MinBenchmarkCohort = 5
+
+// WeeklyProfileViews returns `weeks` 7-day profile-view totals ending at
+// `end`, oldest first, for the vendor and for the median approved vendor in
+// the same category (zeros included, so quiet vendors pull the median down
+// honestly). cat is nil when the category has fewer than MinBenchmarkCohort
+// approved vendors.
+func (s *Store) WeeklyProfileViews(ctx context.Context, vendorID, category string, weeks int, end time.Time) (you []int, cat []float64, err error) {
+	you = make([]int, weeks)
+	rows, err := s.Pool.Query(ctx, `
+		SELECT floor(extract(epoch FROM ($3::timestamptz - created_at)) / 604800)::int AS w, count(*)
+		FROM place_events
+		WHERE vendor_id = $1 AND kind = 'profile_view'
+		  AND created_at < $3 AND created_at >= $3::timestamptz - make_interval(days => 7 * $2)
+		GROUP BY w`, vendorID, weeks, end)
+	if err != nil {
+		return nil, nil, err
+	}
+	for rows.Next() {
+		var w, n int
+		if err := rows.Scan(&w, &n); err != nil {
+			rows.Close()
+			return nil, nil, err
+		}
+		if w >= 0 && w < weeks {
+			you[weeks-1-w] = n
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+
+	var cohort int
+	if err := s.Pool.QueryRow(ctx,
+		`SELECT count(*) FROM vendors WHERE status = 'approved' AND category = $1`, category).Scan(&cohort); err != nil {
+		return nil, nil, err
+	}
+	if cohort < MinBenchmarkCohort {
+		return you, nil, nil
+	}
+	cat = make([]float64, weeks)
+	rows, err = s.Pool.Query(ctx, `
+		WITH v AS (SELECT id FROM vendors WHERE status = 'approved' AND category = $1),
+		     w AS (SELECT generate_series(0, $2 - 1) AS w),
+		     counts AS (
+			SELECT e.vendor_id,
+			       floor(extract(epoch FROM ($3::timestamptz - e.created_at)) / 604800)::int AS w,
+			       count(*) AS n
+			FROM place_events e JOIN v ON v.id = e.vendor_id
+			WHERE e.kind = 'profile_view' AND e.created_at < $3
+			  AND e.created_at >= $3::timestamptz - make_interval(days => 7 * $2)
+			GROUP BY 1, 2
+		     )
+		SELECT w.w, percentile_cont(0.5) WITHIN GROUP (ORDER BY COALESCE(c.n, 0))
+		FROM v CROSS JOIN w
+		LEFT JOIN counts c ON c.vendor_id = v.id AND c.w = w.w
+		GROUP BY w.w`, category, weeks, end)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var w int
+		var median float64
+		if err := rows.Scan(&w, &median); err != nil {
+			return nil, nil, err
+		}
+		if w >= 0 && w < weeks {
+			cat[weeks-1-w] = median
+		}
+	}
+	return you, cat, rows.Err()
+}
+
+// ActiveOfferCount counts a vendor's live offers.
+func (s *Store) ActiveOfferCount(ctx context.Context, vendorID string) (int, error) {
+	var n int
+	err := s.Pool.QueryRow(ctx,
+		`SELECT count(*) FROM offers WHERE vendor_id = $1 AND status = 'live'`, vendorID).Scan(&n)
+	return n, err
+}
+
+// TopOfferSince returns the title and redemptions of the vendor's offer with
+// the most redemptions since `since` ("" when none were redeemed).
+func (s *Store) TopOfferSince(ctx context.Context, vendorID string, since time.Time) (string, int, error) {
+	var title string
+	var n int
+	err := s.Pool.QueryRow(ctx, `
+		SELECT o.title, count(*) FROM claims c JOIN offers o ON o.id = c.offer_id
+		WHERE c.vendor_id = $1 AND c.redeemed_at >= $2 AND c.status <> 'void'
+		GROUP BY o.id, o.title ORDER BY count(*) DESC, o.title LIMIT 1`, vendorID, since).Scan(&title, &n)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", 0, nil
+	}
+	return title, n, err
+}
+
+// VendorOwner returns the vendor's owner account. domain.Vendor.Owner is the
+// owner's display name, not a user id, so it can't be used for lookups.
+func (s *Store) VendorOwner(ctx context.Context, vendorID string) (domain.User, error) {
+	u, err := scanUser(s.Pool.QueryRow(ctx, `SELECT `+userCols+` FROM users
+		WHERE vendor_id = $1 AND vendor_role = 'owner' ORDER BY created_at ASC LIMIT 1`, vendorID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.User{}, ErrNotFound
+	}
+	return u, err
+}
+
+// LastFlashSale returns when the vendor last sent a flash sale (zero time if
+// never).
+func (s *Store) LastFlashSale(ctx context.Context, vendorID string) (time.Time, int, error) {
+	var at time.Time
+	var pct int
+	err := s.Pool.QueryRow(ctx, `SELECT sent_at, discount_pct FROM vendor_flash_sales
+		WHERE vendor_id = $1 ORDER BY sent_at DESC LIMIT 1`, vendorID).Scan(&at, &pct)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, 0, nil
+	}
+	return at, pct, err
+}
+
+// RecordFlashSaleIfAllowed inserts a send unless one exists within cooldown,
+// atomically, so two quick clicks can't both get through. Returns false when
+// the cooldown blocked it.
+func (s *Store) RecordFlashSaleIfAllowed(ctx context.Context, vendorID string, discountPct int, cooldown time.Duration) (bool, error) {
+	tag, err := s.Pool.Exec(ctx, `
+		INSERT INTO vendor_flash_sales (vendor_id, discount_pct)
+		SELECT $1, $2
+		WHERE NOT EXISTS (
+			SELECT 1 FROM vendor_flash_sales
+			WHERE vendor_id = $1 AND sent_at > now() - make_interval(secs => $3)
+		)`, vendorID, discountPct, cooldown.Seconds())
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// nearbyTravellersCTE selects distinct users whose presence cell (degrees x
+// 100, see 048_traveller_presence) on day $4 has its centre within $3 km of
+// ($1, $2). A degree of latitude is ~111.32 km; longitude shrinks by cos(lat).
+const nearbyTravellersCTE = `
+	WITH near AS (
+		SELECT DISTINCT tp.user_id
+		FROM traveller_presence tp
+		WHERE tp.day = $4::date
+		  AND tp.cell_lat BETWEEN floor(($1 - $3 / 111.32) * 100) AND ceil(($1 + $3 / 111.32) * 100)
+		  AND 111.32 * sqrt(power(tp.cell_lat / 100.0 + 0.005 - $1, 2)
+		        + power((tp.cell_lng / 100.0 + 0.005 - $2) * cos(radians($1)), 2)) <= $3
+	)`
+
+// FlashReach counts travellers seen near the point today, how many are
+// nomads or surfers, and how many opted in to offer notifications
+// (users.personalised_offers) and so would actually get a flash sale push.
+func (s *Store) FlashReach(ctx context.Context, lat, lng, radiusKm float64, day time.Time) (domain.FlashReach, error) {
+	var r domain.FlashReach
+	err := s.Pool.QueryRow(ctx, nearbyTravellersCTE+`
+		SELECT count(*),
+		       count(*) FILTER (WHERE u.travel_style ? 'nomad'),
+		       count(*) FILTER (WHERE u.travel_style ? 'surf'),
+		       count(*) FILTER (WHERE u.personalised_offers)
+		FROM near JOIN users u ON u.id = near.user_id`,
+		lat, lng, radiusKm, day.Format("2006-01-02")).Scan(&r.InRange, &r.Nomads, &r.Surfers, &r.Reachable)
+	return r, err
+}
+
+// FlashAudience lists the nearby travellers who opted in to offer
+// notifications, i.e. who a flash sale push may be sent to.
+func (s *Store) FlashAudience(ctx context.Context, lat, lng, radiusKm float64, day time.Time) ([]string, error) {
+	rows, err := s.Pool.Query(ctx, nearbyTravellersCTE+`
+		SELECT u.id FROM near JOIN users u ON u.id = near.user_id
+		WHERE u.personalised_offers AND u.role = 'traveller'`,
+		lat, lng, radiusKm, day.Format("2006-01-02"))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// ClaimVendorReportWeek records that this week's report is being sent.
+// Returns false if it was already claimed (sent, or in flight elsewhere).
+func (s *Store) ClaimVendorReportWeek(ctx context.Context, vendorID string, weekStart time.Time) (bool, error) {
+	tag, err := s.Pool.Exec(ctx, `INSERT INTO vendor_report_sends (vendor_id, week_start)
+		VALUES ($1, $2::date) ON CONFLICT DO NOTHING`, vendorID, weekStart.Format("2006-01-02"))
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// ReleaseVendorReportWeek undoes a claim when sending failed, so the next
+// scheduler run retries instead of skipping the week.
+func (s *Store) ReleaseVendorReportWeek(ctx context.Context, vendorID string, weekStart time.Time) error {
+	_, err := s.Pool.Exec(ctx, `DELETE FROM vendor_report_sends WHERE vendor_id = $1 AND week_start = $2::date`,
+		vendorID, weekStart.Format("2006-01-02"))
+	return err
+}

@@ -129,9 +129,6 @@ var (
 		"Your weekly performance report is ready to view.",
 		"Your profile is getting more attention than usual.",
 	}
-	boostEventNames = []string{
-		"Weekend Live Session", "Sunset Social", "Grand Reopening", "Seasonal Tasting Night", "Community Meetup",
-	}
 )
 
 // Summary reports what was generated, including a handful of ready-to-use
@@ -218,7 +215,7 @@ func Run(ctx context.Context, store *postgres.Store) (Summary, error) {
 	}
 	sum.Subscriptions = subs
 
-	if err := genVendorBlobs(ctx, store, vendors, now); err != nil {
+	if err := genVendorActivity(ctx, store, vendors, places, now); err != nil {
 		return sum, err
 	}
 

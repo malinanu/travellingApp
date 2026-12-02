@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
+import '../analytics/place_events.dart';
 import '../../app/router.dart';
 import '../../data/models/inspiration.dart';
 import '../../data/models/models.dart' show Place;
@@ -64,7 +65,7 @@ class IncomingLinks {
               await container.read(placeDetailsProvider(placeId).future);
           final ctx = rootNavigatorKey.currentContext;
           if (ctx != null && ctx.mounted) {
-            await showBusinessDrawer(ctx, place);
+            await showBusinessDrawer(ctx, place, source: PlaceEventSource.link);
             return;
           }
         } catch (e) {

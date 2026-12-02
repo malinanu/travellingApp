@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/analytics/place_events.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/utils/vibe_matching.dart';
@@ -360,13 +361,13 @@ class _GuidePlaceCardState extends ConsumerState<GuidePlaceCard> {
   Future<void> _open() async {
     final cached = ref.read(placesProvider).where((p) => p.id == widget.place.id).firstOrNull;
     if (cached != null) {
-      showBusinessDrawer(context, cached);
+      showBusinessDrawer(context, cached, source: PlaceEventSource.guide);
       return;
     }
     setState(() => _opening = true);
     try {
       final place = await ref.read(placeDetailsProvider(widget.place.id).future);
-      if (mounted) showBusinessDrawer(context, place);
+      if (mounted) showBusinessDrawer(context, place, source: PlaceEventSource.guide);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiClient.errorMessage(e))));

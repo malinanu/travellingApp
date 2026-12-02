@@ -10,6 +10,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/analytics/place_events.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/widgets/press_scale.dart';
@@ -78,7 +79,7 @@ Future<void> openBoardPlace(BuildContext context, WidgetRef ref, BoardPlaceRef p
     try {
       final Place place = ref.read(placesProvider).where((x) => x.id == p.placeId).firstOrNull ??
           await ref.read(placeDetailsProvider(p.placeId!).future);
-      if (context.mounted) showBusinessDrawer(context, place);
+      if (context.mounted) showBusinessDrawer(context, place, source: PlaceEventSource.link);
       return;
     } catch (_) {
       // Fall through to Maps.

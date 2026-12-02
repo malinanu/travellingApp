@@ -37,7 +37,7 @@ type Server struct {
 	IsProduction bool
 	DefaultLocationMirissa bool
 
-	Mail *mail.Mailer
+	Mail Mailer
 	// Jobs runs slow side effects (email sends) off the request goroutine â€”
 	// see internal/jobs for why this is best-effort, not durable.
 	Jobs         *jobs.Queue
@@ -117,10 +117,18 @@ type Server struct {
 	// Verify delivers phone-verification codes (WhatsApp, text.lk, Twilio)
 	// — see internal/verifymsg; tests swap in a fake.
 	Verify verifymsg.Sender
+	analyticsLimit *rateLimiter // guards /analytics/events (key: userID)
 	guideLimit    *dynamicRateLimiter // guards /guide/chat (key: userID or clientIP)
 	globalLimit   *dynamicRateLimiter
 	oauthCodes    *authCodeStore
 	GroupHub      *GroupHub
+}
+
+// Mailer sends HTML email. *mail.Mailer is the real one; tests swap in a
+// recorder to check what would have been sent.
+type Mailer interface {
+	Send(to, subject, bodyHTML string) error
+	Enabled() bool
 }
 
 func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server {
@@ -163,6 +171,8 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		resetLimit:         newLoginLimiter(5, 15*time.Minute),
 		grantPinLimit:      newLoginLimiter(5, 15*time.Minute),
 		phoneCheckLimit:    newLoginLimiter(30, time.Hour),
+		// The app flushes about every 30s; 20/min allows bursts on resume.
+		analyticsLimit:     newRateLimiter(20, time.Minute),
 		Verify: verifymsg.New(verifymsg.Config{
 			Production:     cfg.AppEnv == "production",
 			TextLKAPIToken: cfg.TextLKAPIToken, TextLKSenderID: cfg.TextLKSenderID,
@@ -390,6 +400,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/places/{id}/services", s.handlePlaceServices)
 		r.Get("/places/{id}/services/{serviceId}/availability", s.handleServiceAvailability)
 		r.Post("/offers/{id}/view", s.handleOfferView)
+		r.Post("/analytics/events", s.handleIngestPlaceEvents)
 
 		// Media uploads (R2) â€” any authenticated role; per-owner authorisation
 		// is enforced inside the handlers (see canUploadFor).

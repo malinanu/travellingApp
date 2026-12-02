@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/analytics/place_events.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/widgets/press_scale.dart';
 import '../../../data/catalog/travellers.dart' as data;
@@ -767,7 +768,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                               .read(placesProvider)
                               .where((x) => x.id == place.spottoId)
                               .firstOrNull;
-                          if (p != null) showBusinessDrawer(context, p);
+                          if (p != null) showBusinessDrawer(context, p, source: PlaceEventSource.trip);
                         },
                 );
               }),
@@ -865,7 +866,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: () => showBusinessDrawer(context, place),
+          onTap: () => showBusinessDrawer(context, place, source: PlaceEventSource.trip),
           child: Padding(
             padding: const EdgeInsets.all(10),
             child: Row(

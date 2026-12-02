@@ -42,6 +42,7 @@ export interface User {
   notifyReviews: boolean;
   notifyPayouts: boolean;
   notifyGrowthTips: boolean;
+  notifyWeeklyReport: boolean;
   /** Public R2 URL of the profile picture, or "" to fall back to initials. */
   avatarUrl: string;
 }
@@ -408,11 +409,37 @@ export interface VendorNotification {
   unread: boolean;
 }
 
+/** Totals for one period on /vendor/reports, computed from real activity. */
+export interface VendorPeriodTotals {
+  impressions: number;
+  profileViews: number;
+  directions: number;
+  calls: number;
+  websites: number;
+  socials: number;
+  offerViews: number;
+  claims: number;
+  redemptions: number;
+  bookings: number;
+  checkins: number;
+}
+
+/**
+ * Response of /vendor/dashboard and /vendor/reports. Every number is
+ * aggregated from real traveller activity (place_events, claims, bookings);
+ * `delta` is week-over-week %, null when last week had nothing to compare.
+ */
 export interface DashboardBlob {
   kpis?: { id: string; label: string; value: number; icon: string; delta: number | null; tone: string; hint: string }[];
   week?: { day: string; views: number; redemptions: number }[];
+  /** Dashboard only: false until travellers have seen or used the listing. */
+  hasActivity?: boolean;
   popular?: { h: number; v: number }[];
-  trend?: { wk: string; you: number; cat: number }[];
+  /** `cat` is the category median, null when fewer than 5 vendors share the category. */
+  trend?: { wk: string; you: number; cat: number | null }[];
+  benchmarkAvailable?: boolean;
+  totals?: VendorPeriodTotals;
+  previousTotals?: VendorPeriodTotals;
   questClaimsToday?: number;
   questCompletionsToday?: number;
 }
@@ -571,8 +598,23 @@ export interface QuestSchedule {
 }
 
 export interface GrowthBlob {
-  flash?: { radiusKm: number; inRange: number; nomads: number; surfers: number; lastSentMins: number; discountPct?: number };
-  stampCard?: {
+  flash?: {
+    radiusKm: number;
+    /** Distinct travellers seen within radiusKm today. */
+    inRange: number;
+    nomads: number;
+    surfers: number;
+    /** Of those, how many opted in to offer alerts and would get a flash sale push. */
+    reachable?: number;
+    /** Minutes since the last flash sale; null if never sent. */
+    lastSentMins: number | null;
+    cooldownMins?: number;
+    discountPct?: number;
+    /** True when the business has no map pin, so reach can't be measured. */
+    locationMissing?: boolean;
+  };
+  /** Null until loyalty stamp cards have a real data model. */
+  stampCard?: null | {
     reward: string;
     stampsNeeded: number;
     buckets: { away: number; count: number; label: string }[];

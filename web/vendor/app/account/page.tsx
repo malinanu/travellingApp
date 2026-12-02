@@ -10,7 +10,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  BadgeCheck, Bell, Camera, Check, Clock, Copy, Crown, KeyRound, Lightbulb, Lock,
+  BadgeCheck, BarChart3, Bell, Camera, Check, Clock, Copy, Crown, KeyRound, Lightbulb, Lock,
   LogOut, Mail, MapPin, MessageCircle, MessageSquare, Phone, QrCode, Send, Settings2, ShieldCheck, Star, Store,
   Ticket, Trash2, User as UserIcon, UserPlus, Wallet, X, LucideIcon,
 } from 'lucide-react';
@@ -593,10 +593,11 @@ function TwoFactorSection({ enabled }: { enabled: boolean }) {
   );
 }
 
-const NOTIF_TOGGLES: { key: keyof Pick<User, 'notifyRedemptions' | 'notifyReviews' | 'notifyPayouts' | 'notifyGrowthTips'>; title: string; sub: string; icon: LucideIcon }[] = [
+const NOTIF_TOGGLES: { key: keyof Pick<User, 'notifyRedemptions' | 'notifyReviews' | 'notifyPayouts' | 'notifyGrowthTips' | 'notifyWeeklyReport'>; title: string; sub: string; icon: LucideIcon }[] = [
   { key: 'notifyRedemptions', title: 'Redemption alerts', sub: 'When a traveler claims an offer', icon: Ticket },
   { key: 'notifyReviews', title: 'New reviews', sub: 'When someone rates your spot', icon: Star },
   { key: 'notifyPayouts', title: 'Payout updates', sub: 'Subscription & billing changes', icon: Wallet },
+  { key: 'notifyWeeklyReport', title: 'Weekly report', sub: 'Your numbers every Monday morning', icon: BarChart3 },
   { key: 'notifyGrowthTips', title: 'Growth tips', sub: 'Occasional marketing ideas', icon: Lightbulb },
 ];
 
@@ -614,6 +615,7 @@ function NotificationsCard({ me }: { me?: User }) {
       notifyReviews: me.notifyReviews,
       notifyPayouts: me.notifyPayouts,
       notifyGrowthTips: me.notifyGrowthTips,
+      notifyWeeklyReport: me.notifyWeeklyReport,
       [key]: value,
     });
   };

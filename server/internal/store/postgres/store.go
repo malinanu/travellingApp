@@ -133,7 +133,7 @@ func scanUser(row pgx.Row) (domain.User, error) {
 		&travelStyle, &interests, &u.VendorID, &u.Extra, &u.CreatedAt,
 		&u.TOTPSecret, &u.TOTPPendingSecret, &u.TOTPEnabled, &u.TokenVersion,
 		&u.ShareLocation, &u.Lat, &u.Lng, &u.LocationUpdatedAt,
-		&u.Phone, &u.VendorRole, &u.NotifyRedemptions, &u.NotifyReviews, &u.NotifyPayouts, &u.NotifyGrowthTips,
+		&u.Phone, &u.VendorRole, &u.NotifyRedemptions, &u.NotifyReviews, &u.NotifyPayouts, &u.NotifyGrowthTips, &u.NotifyWeeklyReport,
 		&u.GoogleID, &u.AvatarURL, &u.PhoneVerified, &u.UsageAnalytics, &u.Publisher,
 		&u.VisibleToGroup, &u.CountVibeVotes, &u.PersonalisedOffers,
 		&u.DemoPrivilege, &u.DemoLocation, &u.DemoLat, &u.DemoLng, &u.AdminGroupID)
@@ -148,7 +148,7 @@ func scanUser(row pgx.Row) (domain.User, error) {
 	return u, nil
 }
 
-const userCols = `id, email, password_hash, role, name, country, travel_style, interests, vendor_id, extra, created_at, totp_secret, totp_pending_secret, totp_enabled, token_version, share_location, lat, lng, location_updated_at, phone, vendor_role, notify_redemptions, notify_reviews, notify_payouts, notify_growth_tips, google_id, avatar_url, phone_verified_at IS NOT NULL, usage_analytics, publisher, visible_to_group, count_vibe_votes, personalised_offers, COALESCE(demo_privilege, false), COALESCE(demo_location, ''), demo_lat, demo_lng, admin_group_id`
+const userCols = `id, email, password_hash, role, name, country, travel_style, interests, vendor_id, extra, created_at, totp_secret, totp_pending_secret, totp_enabled, token_version, share_location, lat, lng, location_updated_at, phone, vendor_role, notify_redemptions, notify_reviews, notify_payouts, notify_growth_tips, notify_weekly_report, google_id, avatar_url, phone_verified_at IS NOT NULL, usage_analytics, publisher, visible_to_group, count_vibe_votes, personalised_offers, COALESCE(demo_privilege, false), COALESCE(demo_location, ''), demo_lat, demo_lng, admin_group_id`
 
 func (s *Store) UserByEmail(ctx context.Context, email string) (domain.User, error) {
 	return scanUser(s.Pool.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE lower(email)=lower($1)`, email))
@@ -649,10 +649,13 @@ func (s *Store) UpdateUserContact(ctx context.Context, id, name, email, phone st
 }
 
 // UpdateNotificationPrefs saves the account page's notification toggles.
-func (s *Store) UpdateNotificationPrefs(ctx context.Context, id string, redemptions, reviews, payouts, growthTips bool) error {
+// weeklyReport is optional so clients that predate the toggle don't switch
+// the report off by omitting it.
+func (s *Store) UpdateNotificationPrefs(ctx context.Context, id string, redemptions, reviews, payouts, growthTips bool, weeklyReport *bool) error {
 	_, err := s.Pool.Exec(ctx,
-		`UPDATE users SET notify_redemptions=$2, notify_reviews=$3, notify_payouts=$4, notify_growth_tips=$5 WHERE id=$1`,
-		id, redemptions, reviews, payouts, growthTips)
+		`UPDATE users SET notify_redemptions=$2, notify_reviews=$3, notify_payouts=$4, notify_growth_tips=$5,
+			notify_weekly_report=COALESCE($6, notify_weekly_report) WHERE id=$1`,
+		id, redemptions, reviews, payouts, growthTips, weeklyReport)
 	return err
 }
 

@@ -435,9 +435,16 @@ func (s *Server) handlePlacePhotos(w http.ResponseWriter, r *http.Request) {
 // handleOfferView records one real traveller impression of an offer's deal
 // card â€” called once per render (not per rebuild) from the Flutter app.
 func (s *Server) handleOfferView(w http.ResponseWriter, r *http.Request) {
-	if err := s.Store.IncrementOfferViews(r.Context(), chi.URLParam(r, "id")); err != nil {
+	offerID := chi.URLParam(r, "id")
+	if err := s.Store.IncrementOfferViews(r.Context(), offerID); err != nil {
 		storeErr(w, err)
 		return
+	}
+	// offers.views is an all-time counter; the event gives the view a date
+	// for the vendor's weekly numbers. Best effort: the count above already
+	// succeeded, so a failure here shouldn't fail the request.
+	if err := s.Store.RecordOfferView(r.Context(), offerID, auth.FromContext(r.Context()).Subject); err != nil {
+		log.Printf("offer view event %s: %v", offerID, err)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

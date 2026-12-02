@@ -657,8 +657,8 @@ func (s *Server) handleUpdateMyContact(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleUpdateNotificationPrefs saves the account page's notification
-// toggles. Nothing in the app sends notifications yet â€” this just persists
-// the preference for whenever that exists.
+// toggles. notifyWeeklyReport gates the Monday report email
+// (vendor_report_scheduler.go).
 func (s *Server) handleUpdateNotificationPrefs(w http.ResponseWriter, r *http.Request) {
 	c := auth.FromContext(r.Context())
 	var req struct {
@@ -666,11 +666,13 @@ func (s *Server) handleUpdateNotificationPrefs(w http.ResponseWriter, r *http.Re
 		Reviews     bool `json:"notifyReviews"`
 		Payouts     bool `json:"notifyPayouts"`
 		GrowthTips  bool `json:"notifyGrowthTips"`
+		// Pointer: older clients don't send it, and nil keeps the saved value.
+		WeeklyReport *bool `json:"notifyWeeklyReport"`
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if err := s.Store.UpdateNotificationPrefs(r.Context(), c.Subject, req.Redemptions, req.Reviews, req.Payouts, req.GrowthTips); err != nil {
+	if err := s.Store.UpdateNotificationPrefs(r.Context(), c.Subject, req.Redemptions, req.Reviews, req.Payouts, req.GrowthTips, req.WeeklyReport); err != nil {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 		return
 	}

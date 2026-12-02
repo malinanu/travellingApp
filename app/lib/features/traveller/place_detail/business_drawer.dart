@@ -14,6 +14,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../../core/analytics/place_events.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/api/upload_service.dart';
 import '../../../core/l10n/l10n_provider.dart';
@@ -50,7 +51,11 @@ String _mapsQuery(Place place) {
   return Uri.encodeComponent('${place.name}, $locality');
 }
 
-Future<void> showBusinessDrawer(BuildContext context, Place place) {
+/// Opens a place's detail sheet. [source] says where the traveller found it
+/// (map, list, guide...) and is counted as a profile view for the vendor's
+/// analytics.
+Future<void> showBusinessDrawer(BuildContext context, Place place, {PlaceEventSource source = PlaceEventSource.map}) {
+  logPlaceEvent(context, place.id, PlaceEventKind.profileView, source);
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,
@@ -361,7 +366,7 @@ class BusinessDrawerBody extends ConsumerWidget {
               const SizedBox(height: 18),
               _ReviewsSection(place: place),
 
-              if (!contact.isEmpty) ...[const SizedBox(height: 18), _ContactLinks(contact: contact)],
+              if (!contact.isEmpty) ...[const SizedBox(height: 18), _ContactLinks(placeId: place.id, contact: contact)],
 
               // bottom actions
               const SizedBox(height: 18),
@@ -373,10 +378,13 @@ class BusinessDrawerBody extends ConsumerWidget {
                         backgroundColor: SpottoColors.ink,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                       ),
-                      onPressed: () => launchUrl(
-                        Uri.parse('https://www.google.com/maps/search/?api=1&query=${_mapsQuery(place)}'),
-                        mode: LaunchMode.externalApplication,
-                      ),
+                      onPressed: () {
+                        ref.read(placeEventsProvider).log(place.id, PlaceEventKind.directions, PlaceEventSource.drawer);
+                        launchUrl(
+                          Uri.parse('https://www.google.com/maps/search/?api=1&query=${_mapsQuery(place)}'),
+                          mode: LaunchMode.externalApplication,
+                        );
+                      },
                       icon: const Icon(Icons.near_me, size: 17),
                       label: const Text('Directions'),
                     ),
@@ -1910,8 +1918,9 @@ class _BookingConfirmedCard extends StatelessWidget {
 /// that haven't set any contact info yet (see !place.contact.isEmpty guard
 /// at the call site).
 class _ContactLinks extends StatelessWidget {
+  final String placeId;
   final ContactInfo contact;
-  const _ContactLinks({required this.contact});
+  const _ContactLinks({required this.placeId, required this.contact});
 
   Future<void> _open(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 
@@ -1920,12 +1929,15 @@ class _ContactLinks extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final chips = <Widget>[];
 
-    void addChip(String? value, IconData icon, String label, String Function(String) toUrl) {
+    void addChip(String? value, IconData icon, String label, PlaceEventKind kind, String Function(String) toUrl) {
       if (value == null || value.isEmpty) return;
       chips.add(
         PressScale(
           scale: 0.96,
-          onTap: () => _open(toUrl(value)),
+          onTap: () {
+            logPlaceEvent(context, placeId, kind, PlaceEventSource.drawer);
+            _open(toUrl(value));
+          },
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(color: SpottoColors.sand, borderRadius: BorderRadius.circular(14)),
@@ -1942,18 +1954,20 @@ class _ContactLinks extends StatelessWidget {
       );
     }
 
-    addChip(contact.phone, Icons.call_outlined, 'Call', (v) => 'tel:$v');
-    addChip(contact.website, Icons.language, 'Website', (v) => v.startsWith('http') ? v : 'https://$v');
+    addChip(contact.phone, Icons.call_outlined, 'Call', PlaceEventKind.call, (v) => 'tel:$v');
+    addChip(contact.website, Icons.language, 'Website', PlaceEventKind.website, (v) => v.startsWith('http') ? v : 'https://$v');
     addChip(
       contact.instagram,
       Icons.camera_alt_outlined,
       'Instagram',
+      PlaceEventKind.social,
       (v) => v.startsWith('http') ? v : 'https://instagram.com/${v.replaceAll('@', '')}',
     );
     addChip(
       contact.facebook,
       Icons.groups_outlined,
       'Facebook',
+      PlaceEventKind.social,
       (v) => v.startsWith('http') ? v : 'https://facebook.com/$v',
     );
 

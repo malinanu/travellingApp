@@ -493,58 +493,61 @@ func genSubscriptions(ctx context.Context, store *postgres.Store, vendors []doma
 	return created, nil
 }
 
-func genVendorBlobs(ctx context.Context, store *postgres.Store, vendors []domain.Vendor, now time.Time) error {
-	days := []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
+// genVendorActivity writes synthetic traveller activity (place_events) for
+// approved vendors over the last six weeks, so demo and staging dashboards go
+// through the same real aggregation code production uses instead of reading
+// invented blobs. Traffic is weighted toward the evening and weekends, and
+// recent weeks run a little busier, so the trend charts have a shape.
+func genVendorActivity(ctx context.Context, store *postgres.Store, vendors []domain.Vendor, places []domain.Place, now time.Time) error {
+	placeByVendor := map[string]string{}
+	for _, p := range places {
+		if p.VendorID != nil {
+			placeByVendor[*p.VendorID] = p.ID
+		}
+	}
+	sources := []string{"map", "map", "map", "list", "list", "search", "guide"}
 	for _, v := range vendors {
 		if v.Status != domain.VendorApproved {
 			continue
 		}
-		var week []map[string]any
-		for _, d := range days {
-			week = append(week, map[string]any{"day": d, "views": gofakeit.Number(50, 400), "redemptions": gofakeit.Number(5, 60)})
+		placeID, ok := placeByVendor[v.ID]
+		if !ok {
+			continue
 		}
-		dashboard := map[string]any{
-			"kpis": []map[string]any{
-				{"id": "offers", "label": "Active Offers", "value": gofakeit.Number(1, 5), "icon": "Tag", "tone": "teal"},
-				{"id": "redeem", "label": "Total Redemptions", "value": gofakeit.Number(20, 400), "icon": "Ticket", "tone": "coral"},
-				{"id": "views", "label": "Profile Views", "value": gofakeit.Number(200, 3000), "icon": "Eye", "tone": "sun"},
-			},
-			"week": week,
+		popularity := float64(gofakeit.Number(40, 160)) / 100
+		var events []domain.PlaceEvent
+		for day := 0; day < 42; day++ {
+			date := now.AddDate(0, 0, -day)
+			weekend := date.Weekday() == time.Saturday || date.Weekday() == time.Sunday
+			base := 25.0 * popularity * (1 + float64(42-day)/84)
+			if weekend {
+				base *= 1.4
+			}
+			impressions := int(base) + gofakeit.Number(0, 10)
+			for i := 0; i < impressions; i++ {
+				hour := gofakeit.RandomInt([]int{8, 9, 10, 12, 13, 16, 17, 18, 18, 19, 19, 20, 21})
+				at := time.Date(date.Year(), date.Month(), date.Day(), hour, gofakeit.Number(0, 59), 0, 0, domain.ColomboTZ)
+				if at.After(now) {
+					continue
+				}
+				src := gofakeit.RandomString(sources)
+				events = append(events, domain.PlaceEvent{PlaceID: placeID, Kind: domain.PlaceEventImpression, Source: src, At: at})
+				switch r := gofakeit.Number(1, 100); {
+				case r <= 22:
+					events = append(events, domain.PlaceEvent{PlaceID: placeID, Kind: domain.PlaceEventProfileView, Source: src, At: at.Add(5 * time.Second)})
+				case r <= 27:
+					events = append(events, domain.PlaceEvent{PlaceID: placeID, Kind: domain.PlaceEventDirections, Source: "drawer", At: at.Add(time.Minute)})
+				case r <= 29:
+					kind := gofakeit.RandomString([]string{domain.PlaceEventCall, domain.PlaceEventWebsite, domain.PlaceEventSocial})
+					events = append(events, domain.PlaceEvent{PlaceID: placeID, Kind: kind, Source: "drawer", At: at.Add(time.Minute)})
+				}
+			}
 		}
-		growth := map[string]any{
-			"flash": map[string]any{
-				"radiusKm": gofakeit.Number(1, 5), "inRange": gofakeit.Number(20, 300),
-				"nomads": gofakeit.Number(5, 100), "surfers": gofakeit.Number(5, 100),
-				"lastSentMins": gofakeit.Number(180, 1440),
-			},
-			"stampCard": map[string]any{
-				"reward": "Free item", "stampsNeeded": gofakeit.Number(4, 8),
-				"buckets":           []map[string]any{{"away": 1, "count": gofakeit.Number(5, 40), "label": "One stamp away"}},
-				"totalHolders":      gofakeit.Number(20, 300),
-				"redeemedThisMonth": gofakeit.Number(5, 60),
-			},
-			"btsClips": []map[string]any{},
-			"boost": map[string]any{
-				"event": map[string]any{"name": gofakeit.RandomString(boostEventNames), "when": "Fri · 5–9 PM"},
-				"tiers": []map[string]any{
-					{"id": "local", "label": "Local map top spot", "reach": "~1,200 travelers", "days": 3, "price": 12, "icon": "MapPin"},
-				},
-			},
-		}
-		reports := map[string]any{"week": week}
-
-		dashboardJSON, _ := json.Marshal(dashboard)
-		growthJSON, _ := json.Marshal(growth)
-		reportsJSON, _ := json.Marshal(reports)
-
-		if err := store.UpsertVendorBlob(ctx, v.ID, "dashboard", dashboardJSON); err != nil {
-			return fmt.Errorf("dashboard blob %s: %w", v.ID, err)
-		}
-		if err := store.UpsertVendorBlob(ctx, v.ID, "growth", growthJSON); err != nil {
-			return fmt.Errorf("growth blob %s: %w", v.ID, err)
-		}
-		if err := store.UpsertVendorBlob(ctx, v.ID, "reports", reportsJSON); err != nil {
-			return fmt.Errorf("reports blob %s: %w", v.ID, err)
+		for start := 0; start < len(events); start += 1000 {
+			end := min(start+1000, len(events))
+			if _, err := store.InsertPlaceEvents(ctx, events[start:end]); err != nil {
+				return fmt.Errorf("place events %s: %w", v.ID, err)
+			}
 		}
 
 		for i := 0; i < gofakeit.Number(1, 3); i++ {

@@ -11,6 +11,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+import '../../../core/analytics/place_events.dart';
 import '../../../core/utils/required_fields.dart';
 import '../../../core/widgets/field_glow.dart';
 import '../../../core/api/google_places_service.dart';
@@ -98,6 +99,11 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
 
   GoogleMapController? _mapController;
   String? _mapStyle;
+
+  /// Place pins drawn on the last build, by place id. When the camera
+  /// settles, the ones inside the visible region count as map impressions
+  /// for the vendor's analytics.
+  final Map<String, LatLng> _drawnPins = {};
   bool _bundleNoticeDismissed = false;
 
   LatLngAt? _resolvedPosition;
@@ -380,7 +386,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     if (p.lat != 0 || p.lng != 0) {
       _animateCamera(CameraUpdate.newLatLngZoom(LatLng(p.lat, p.lng), 16.5));
     }
-    showBusinessDrawer(context, p).whenComplete(() {
+    showBusinessDrawer(context, p, source: PlaceEventSource.search).whenComplete(() {
       if (mounted && _selectedPlaceId == p.id) setState(() => _selectedPlaceId = null);
     });
   }
@@ -413,6 +419,21 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     return fallback ?? BitmapDescriptor.defaultMarkerWithHue(placeholderHue);
   }
 
+  /// Counts the pins inside the settled viewport as impressions. The
+  /// tracker dedupes per place, so panning back and forth isn't inflated.
+  Future<void> _logVisiblePins() async {
+    final controller = _mapController;
+    if (controller == null || _drawnPins.isEmpty) return;
+    try {
+      final bounds = await controller.getVisibleRegion();
+      final visible = _drawnPins.entries.where((e) => bounds.contains(e.value)).map((e) => e.key).toList();
+      if (!mounted) return;
+      ref.read(placeEventsProvider).impressions(visible, PlaceEventSource.map);
+    } catch (_) {
+      // Analytics never interferes with the map.
+    }
+  }
+
   Set<Marker> _buildMapMarkers({
     required List<Place> places,
     required String time,
@@ -426,6 +447,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     final markers = <Marker>{};
 
     final filteredPlaces = _filterPlaces(places, favoriteIds);
+    _drawnPins.clear();
 
     // 1. Places markers: a compact pin, or the name banner for the tapped place
     var hasSpotlight = false;
@@ -433,6 +455,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
       if (p.lat == 0 && p.lng == 0) continue;
       // Morning / Afternoon / Evening: only places open in that slot.
       if (_selectedPlaceId != p.id && !placeShownAt(p, time)) continue;
+      _drawnPins[p.id] = LatLng(p.lat, p.lng);
       final emphasized = p.bestTimes.contains(time);
       final isFavorite = favoriteIds.contains(p.id);
       final inTripCalendar =
@@ -692,7 +715,10 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
               setState(() => _currentZoom = position.zoom);
             }
           },
-          onCameraIdle: () => _isProgrammaticCamera = false,
+          onCameraIdle: () {
+            _isProgrammaticCamera = false;
+            _logVisiblePins();
+          },
           onLongPress: isDemoEligible ? (latLng) => _openLocationPickerSheet(latLng) : null,
         ),
 
