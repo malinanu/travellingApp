@@ -18,3 +18,10 @@
 -keep class lk.payhere.androidsdk.models.PaymentMethodResponse { *; }
 -keep class lk.payhere.androidsdk.models.** { *; }
 -keep class lk.payhere.androidsdk.** { *; }
+
+# OkHttp (used by the PayHere SDK) references optional TLS providers that
+# aren't on Android's classpath; these are OkHttp's own recommended rules.
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+-dontwarn okhttp3.internal.platform.**
