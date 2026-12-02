@@ -53,7 +53,7 @@ func TestAdminVendorDirectoryAndStats(t *testing.T) {
 	// The subject vendor: approved, with coordinates and a full spread of
 	// activity to aggregate.
 	subject := domain.Vendor{
-		ID: "ven_stats_subject", Name: "Stats Subject Cafe", Category: "cafe", Town: "Ella",
+		ID: "ven_stats_subject", Name: "Stats Subject Cafe", Category: "coffee", Town: "Ella",
 		Status: domain.VendorApproved, Tier: "Premium", Flags: []string{}, SubmittedAt: now,
 		Lat: 6.8667, Lng: 81.0466,
 	}
@@ -62,13 +62,13 @@ func TestAdminVendorDirectoryAndStats(t *testing.T) {
 	// A suspended vendor and a coordinate-less one â€” the two cases that were
 	// invisible in every pre-existing admin surface.
 	suspended := domain.Vendor{
-		ID: "ven_stats_suspended", Name: "Stats Suspended Inn", Category: "hotel", Town: "Kandy",
+		ID: "ven_stats_suspended", Name: "Stats Suspended Inn", Category: "hotels", Town: "Kandy",
 		Status: domain.VendorSuspended, Tier: "Free", Flags: []string{}, SubmittedAt: now,
 		Lat: 7.2906, Lng: 80.6337,
 	}
 	must(t, store.UpsertVendor(ctx, suspended))
 	noCoords := domain.Vendor{
-		ID: "ven_stats_nocoords", Name: "Stats No Coords Stall", Category: "cafe", Town: "Galle",
+		ID: "ven_stats_nocoords", Name: "Stats No Coords Stall", Category: "coffee", Town: "Galle",
 		Status: domain.VendorPending, Tier: "Free", Flags: []string{}, SubmittedAt: now,
 		// Lat/Lng deliberately zero.
 	}

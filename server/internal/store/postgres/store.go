@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -1072,6 +1073,12 @@ func upsertVendor(ctx context.Context, q execer, v domain.Vendor) error {
 		// code paths) shouldn't silently write an empty string instead of
 		// the correct default.
 		v.Country = "LK"
+	}
+	if strings.TrimSpace(v.Category) == "" {
+		// Same normalisation migration 032 applied to existing rows: the
+		// fk_vendors_category constraint has no "" row, so an unset category
+		// would otherwise fail the whole insert.
+		v.Category = "uncategorized"
 	}
 	_, err := q.Exec(ctx, `
 		INSERT INTO vendors (id, name, category, town, country, region_id, owner, status, priority, docs, photos, wifi_score, flags, note, tier, profile, menu, submitted_at, lat, lng,

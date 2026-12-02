@@ -35,7 +35,7 @@ func TestMultiVendorSponsorships(t *testing.T) {
 	must(t, store.UpsertVendor(ctx, domain.Vendor{
 		ID:          vendorID,
 		Name:        "Malin Multi Cafe",
-		Category:    "Cafe",
+		Category:    "coffee",
 		Town:        "Ahangama",
 		Status:      domain.VendorApproved,
 		Tier:        "Free",

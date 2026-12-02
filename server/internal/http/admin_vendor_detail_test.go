@@ -38,7 +38,7 @@ func TestAdminVendorDetailAndControls(t *testing.T) {
 	pw, _ := auth.HashPassword("testpass123")
 
 	vendor := domain.Vendor{
-		ID: "ven_det_test", Name: "Detail Test Cafe", Category: "cafe", Town: "Ella",
+		ID: "ven_det_test", Name: "Detail Test Cafe", Category: "coffee", Town: "Ella",
 		Status: domain.VendorApproved, Tier: "Free", Flags: []string{}, SubmittedAt: now,
 		Lat: 6.87, Lng: 81.05,
 	}

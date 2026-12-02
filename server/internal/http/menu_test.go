@@ -42,7 +42,7 @@ func TestVendorMenuRoundTripToTraveller(t *testing.T) {
 	pw, _ := auth.HashPassword("testpass123")
 
 	vendor := domain.Vendor{
-		ID: "ven_menu_test", Name: "Menu Test Cafe", Category: "cafe", Town: "Ella",
+		ID: "ven_menu_test", Name: "Menu Test Cafe", Category: "coffee", Town: "Ella",
 		Status: domain.VendorApproved, Tier: "Free", Flags: []string{}, SubmittedAt: now,
 		Lat: 6.8667, Lng: 81.0466,
 	}

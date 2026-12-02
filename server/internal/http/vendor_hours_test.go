@@ -31,7 +31,7 @@ func TestVendorHoursAndHolidays(t *testing.T) {
 
 	now := time.Now()
 	pw, _ := auth.HashPassword("testpass123")
-	vendor := domain.Vendor{ID: "ven_hours_test", Name: "Hours Test Vendor", Category: "cafe", Status: domain.VendorApproved, Tier: "Free", Flags: []string{}, SubmittedAt: now}
+	vendor := domain.Vendor{ID: "ven_hours_test", Name: "Hours Test Vendor", Category: "coffee", Status: domain.VendorApproved, Tier: "Free", Flags: []string{}, SubmittedAt: now}
 	must(t, store.UpsertVendor(ctx, vendor))
 	must(t, store.CreateUser(ctx, domain.User{ID: "usr_hours_owner", Email: "owner@hourstest.dev", PasswordHash: pw, Role: domain.RoleVendor, VendorID: &vendor.ID, VendorRole: domain.VendorRoleOwner, CreatedAt: now}))
 	must(t, store.CreateUser(ctx, domain.User{ID: "usr_hours_manager", Email: "manager@hourstest.dev", PasswordHash: pw, Role: domain.RoleVendor, VendorID: &vendor.ID, VendorRole: domain.VendorRoleManager, CreatedAt: now}))

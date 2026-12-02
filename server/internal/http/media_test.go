@@ -112,8 +112,8 @@ func TestMediaUploads(t *testing.T) {
 
 	now := time.Now()
 	pw, _ := auth.HashPassword("testpass123")
-	v1 := domain.Vendor{ID: "ven_media_1", Name: "Media One", Category: "cafe", Town: "Ella", Status: domain.VendorApproved, Tier: "Free", Flags: []string{}, SubmittedAt: now, Lat: 6.87, Lng: 81.05}
-	v2 := domain.Vendor{ID: "ven_media_2", Name: "Media Two", Category: "cafe", Town: "Galle", Status: domain.VendorApproved, Tier: "Free", Flags: []string{}, SubmittedAt: now}
+	v1 := domain.Vendor{ID: "ven_media_1", Name: "Media One", Category: "coffee", Town: "Ella", Status: domain.VendorApproved, Tier: "Free", Flags: []string{}, SubmittedAt: now, Lat: 6.87, Lng: 81.05}
+	v2 := domain.Vendor{ID: "ven_media_2", Name: "Media Two", Category: "coffee", Town: "Galle", Status: domain.VendorApproved, Tier: "Free", Flags: []string{}, SubmittedAt: now}
 	must(t, store.UpsertVendor(ctx, v1))
 	must(t, store.UpsertVendor(ctx, v2))
 	must(t, store.CreateUser(ctx, domain.User{ID: "usr_media_owner1", Email: "owner1@mediatest.dev", PasswordHash: pw, Role: domain.RoleVendor, VendorID: &v1.ID, VendorRole: domain.VendorRoleOwner, CreatedAt: now}))
