@@ -2,8 +2,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../core/l10n/l10n_provider.dart';
 import '../core/l10n/language_selection_screen.dart';
+import '../core/storage/local_store.dart';
 import '../data/repositories/repositories.dart';
 import '../features/traveller/auth/auth_screen.dart';
 import '../features/traveller/bookings/my_bookings_screen.dart';
@@ -22,6 +22,17 @@ import '../features/traveller/trip/trip_screen.dart';
 import '../features/traveller/weather/weather_screen.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
+
+/// Where the app's main screens send someone who isn't ready for them yet, or
+/// null to let them in. One order on every platform: the onboarding questions
+/// (with the language chip) on first launch, then sign-in, then the app.
+/// Someone who has been through onboarding on this device and signed out goes
+/// straight to sign-in.
+String? startRedirect({required bool signedIn, required bool hasPrefs, required bool onboarded}) {
+  if (!signedIn) return (hasPrefs || onboarded) ? '/t/auth' : '/t/onboarding';
+  if (!hasPrefs) return '/t/onboarding';
+  return null;
+}
 
 final routerProvider = Provider<GoRouter>((ref) {
   // The app trusts the stored token at launch and never waits on the server
@@ -82,11 +93,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => TravellerShell(shell: shell, location: state.uri.path),
-        redirect: (context, state) {
-          if (ref.read(prefsProvider) == null) return '/t/onboarding';
-          if (!ref.read(authProvider)) return '/t/auth';
-          return null;
-        },
+        redirect: (context, state) => startRedirect(
+          signedIn: ref.read(authProvider),
+          hasPrefs: ref.read(prefsProvider) != null,
+          onboarded: ref.read(localStoreProvider).getBool(StoreKeys.onboarded),
+        ),
         branches: [
           StatefulShellBranch(
             routes: [GoRoute(path: '/t', builder: (context, state) => const DiscoverScreen())],
