@@ -14,6 +14,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
+import { formatCurrency } from '@spotto/shared';
 import type { AdminKPIs, AdminNotification, AdminSearchResults, User } from '@spotto/shared';
 import { api } from '../lib/api';
 
@@ -403,7 +404,7 @@ function CommandBar({ title, isAdmin }: { title: string; isAdmin: boolean }) {
   const strip = [
     { label: 'Pending approvals', value: kpis?.pendingVendors ?? '—' },
     { label: 'Active subs', value: kpis?.activeSubs ?? '—' },
-    { label: 'Platform MRR', value: kpis ? `$${kpis.mrr.toLocaleString()}` : '—' },
+    { label: 'Platform MRR', value: kpis ? formatCurrency(kpis.mrr) : '—' },
   ];
 
   return (

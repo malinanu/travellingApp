@@ -1,4 +1,4 @@
-# Skipped — Apple Sign-In and real Stripe billing (2026-07-18)
+# Skipped: Apple Sign-In (2026-07-18); billing since built with PayHere
 
 ## Why this exists
 
@@ -60,49 +60,40 @@ exchange), and add the button back to the login page's social row
 
 ---
 
-## 2. Real Stripe / payment-processor billing management
+## 2. Vendor billing: now built with PayHere (2026-12)
 
-**Design reference:** `Prototype/design/AccountProfile.jsx`'s "Plan &
-team" card shows an active `Manage` button next to the plan tier. The
-rebuilt `web/vendor/app/account/page.tsx` keeps this button disabled with
-a "Billing management is coming soon" tooltip, matching the pre-existing
-behavior (this was already a stub before this pass, per the file's own
-header comment) — it wasn't turned into a working button, and no payment
-processor code was added.
+**Status: built.** The fake checkout described here earlier (a "succeeded"
+USD transaction with no processor) is gone. Vendor plans are billed with
+PayHere recurring payments:
 
-**Why it wasn't built:** today, "Premium" (`domain.Vendor.Tier` in
-`server/internal/domain/domain.go`) is a plain string an admin sets
-directly via `POST /admin/subscriptions/{id}/upgrade`
-(`server/internal/http/admin.go`'s `handleUpgradeSubscription`) — no money
-ever actually moves. Turning `Manage` into a real button requires:
-- A **live Stripe account** (or another processor) — real business/bank
-  details, tax info, and payout setup, which nobody but the business owner
-  can create.
-- A **product/price catalog** defined in that Stripe account (what
-  "Premium" costs, billing interval, currency) — a business decision, not
-  a technical one.
-- New endpoints: creating a Stripe Customer per vendor, a Checkout Session
-  (upgrade) or Billing Portal Session (manage/cancel) redirect, and a
-  **webhook endpoint** to receive `customer.subscription.*` events and
-  keep `Vendor.Tier`/the `Subscription` row in sync — this is the part
-  that actually matters for correctness (a UI button alone doesn't keep
-  billing state truthful; the webhook does).
-- A `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, plus a publicly
-  reachable HTTPS endpoint for Stripe to call (won't work against
-  `localhost` without a tunnel like ngrok during development).
+- One LKR price list (`server/internal/domain/packages.go`, editable in the
+  admin package builder): Free, Growth Rs. 2,900/month, Pro Rs. 5,900/month,
+  yearly at 10x monthly.
+- `server/internal/payhere`: checkout signing, notify signature checks,
+  subscription cancellation.
+- `server/internal/http/billing.go`: `/vendor/billing`,
+  `/vendor/billing/checkout` (returns a signed form for PayHere),
+  `/vendor/billing/cancel`, and the public `/payments/payhere/notify`
+  callback. Plans change only on a verified callback for an order we
+  created, with the amount we asked for, idempotent on PayHere's
+  payment_id.
+- `billing_scheduler.go` moves lapsed plans back to Free (7-day grace after
+  a failed renewal).
+- Traveller saved cards are PayHere tokens only (Preapproval API); the old
+  endpoint that took raw card numbers was removed.
 
-This is meaningfully higher-risk than the OAuth/email work in this pass —
-it touches real money and requires getting webhook-driven state
-reconciliation right, not just wiring up a form. Attempting a partial
-version (e.g. a fake "Manage" button that doesn't talk to a real
-processor) would be worse than leaving today's honest "coming soon" stub,
-which is what this pass kept.
+**Still needs the business owner** (nothing an agent can do):
+- A PayHere merchant account with **Recurring Billing** enabled, and the
+  vendor portal's domain added under Integrations (its secret is
+  `PAYHERE_MERCHANT_SECRET`).
+- The mobile app's package name whitelisted under Integrations (its secret
+  is `PAYHERE_APP_MERCHANT_SECRET`).
+- A PayHere **Business App** with Subscription Manager access
+  (`PAYHERE_APP_ID` / `PAYHERE_APP_SECRET`) so vendors can cancel online;
+  without it, cancel answers 503 and the team cancels in the PayHere
+  dashboard.
+- `PUBLIC_API_URL` must be the public HTTPS API URL, since PayHere calls it.
 
-**To build it later:** once a Stripe (or equivalent) account and price
-catalog exist, add a `server/internal/billing` package following the same
-shape as `server/internal/mail` (config struct, optional-at-startup),
-`POST /vendor/business/billing/portal` returning a redirect URL for the
-`Manage` button, and a `POST /webhooks/stripe` handler (unauthenticated,
-verified via Stripe's signature header instead of the JWT middleware)
-that updates `Vendor.Tier` and the `Subscription` row on
-subscription-changed events.
+**Not built yet:** charging saved cards for bookings (PayHere Charging API)
+and enforcing package limits (offers per package, featured placement); both
+are separate ClickUp tasks.

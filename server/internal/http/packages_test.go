@@ -28,6 +28,16 @@ func TestVendorPackagesEndpoints(t *testing.T) {
 	srv := httptest.NewServer(httpapi.New(store, tokens, cfg).Router(cfg))
 	t.Cleanup(srv.Close)
 
+	// Saved packages persist in platform_settings; start from the defaults
+	// so an earlier run's edits can't leak into these assertions.
+	resetPackages := func() {
+		if _, err := store.Pool.Exec(ctx, `DELETE FROM platform_settings WHERE key = 'vendor_packages'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resetPackages()
+	t.Cleanup(resetPackages)
+
 	adminUser := domain.User{
 		ID:        "usr_pkg_admin",
 		Email:     "pkgadmin@example.dev",
@@ -92,14 +102,14 @@ func TestVendorPackagesEndpoints(t *testing.T) {
 		growth := cfg.Packages[1]
 		pro := cfg.Packages[2]
 
-		if starter.MonthlyPriceUSD != 3.99 {
-			t.Errorf("expected Starter monthly price 3.99, got %v", starter.MonthlyPriceUSD)
+		if starter.MonthlyPrice != 0 || starter.Currency != "LKR" {
+			t.Errorf("expected Starter to be free in LKR, got %d %s", starter.MonthlyPrice, starter.Currency)
 		}
-		if growth.MonthlyPriceUSD != 11.99 {
-			t.Errorf("expected Growth monthly price 11.99, got %v", growth.MonthlyPriceUSD)
+		if growth.MonthlyPrice != 2900 || growth.YearlyPrice != 29000 {
+			t.Errorf("expected Growth LKR 2900/29000, got %d/%d", growth.MonthlyPrice, growth.YearlyPrice)
 		}
-		if pro.MonthlyPriceUSD != 22.99 {
-			t.Errorf("expected Pro monthly price 22.99, got %v", pro.MonthlyPriceUSD)
+		if pro.MonthlyPrice != 5900 || pro.YearlyPrice != 59000 {
+			t.Errorf("expected Pro LKR 5900/59000, got %d/%d", pro.MonthlyPrice, pro.YearlyPrice)
 		}
 
 		if growth.Badge != "Most Popular" {
@@ -188,8 +198,7 @@ func TestVendorPackagesEndpoints(t *testing.T) {
 		res.Body.Close()
 
 		// Simulate dragging a feature and updating prices
-		currentCfg.Packages[0].MonthlyPriceUSD = 4.49 // update Starter price
-		currentCfg.Packages[1].MonthlyPriceUSD = 12.99
+		currentCfg.Packages[1].MonthlyPrice = 3100 // update Growth price
 		// Add an extra feature to Starter
 		currentCfg.Packages[0].Features = append(currentCfg.Packages[0].Features, domain.PackageFeature{
 			ID:          "feat_custom_dragged",
@@ -222,8 +231,8 @@ func TestVendorPackagesEndpoints(t *testing.T) {
 		var updatedCfg domain.PackagesConfig
 		_ = json.NewDecoder(pubRes.Body).Decode(&updatedCfg)
 
-		if updatedCfg.Packages[0].MonthlyPriceUSD != 4.49 {
-			t.Errorf("expected updated Starter price 4.49, got %v", updatedCfg.Packages[0].MonthlyPriceUSD)
+		if updatedCfg.Packages[1].MonthlyPrice != 3100 {
+			t.Errorf("expected updated Growth price 3100, got %v", updatedCfg.Packages[1].MonthlyPrice)
 		}
 
 		hasCustomPerk := false
@@ -257,7 +266,7 @@ func TestVendorPackagesEndpoints(t *testing.T) {
 
 		// Negative price
 		badPriceCfg := domain.DefaultPackagesConfig()
-		badPriceCfg.Packages[0].MonthlyPriceUSD = -10.0
+		badPriceCfg.Packages[1].MonthlyPrice = -10
 		bodyBytes, _ = json.Marshal(badPriceCfg)
 		putReq, _ = http.NewRequest(http.MethodPut, srv.URL+"/admin/packages", bytes.NewReader(bodyBytes))
 		putReq.Header.Set("Authorization", "Bearer "+adminToken)
@@ -306,8 +315,9 @@ func TestVendorPackagesEndpoints(t *testing.T) {
 			Slug:               "enterprise",
 			Name:               "Enterprise",
 			Tagline:            "For hotel chains and multi-location venues",
-			MonthlyPriceUSD:    49.99,
-			YearlyPriceUSD:     499.90,
+			Currency:           "LKR",
+			MonthlyPrice:       14900,
+			YearlyPrice:        149000,
 			Badge:              "VIP Exclusive",
 			Highlighted:        true,
 			ActiveOffers:       -1,
@@ -391,8 +401,8 @@ func TestVendorPackagesEndpoints(t *testing.T) {
 
 		// Verify 4th tier properties
 		entTier := pubCfg.Packages[1]
-		if entTier.MonthlyPriceUSD != 49.99 {
-			t.Errorf("expected Enterprise monthly price 49.99, got %v", entTier.MonthlyPriceUSD)
+		if entTier.MonthlyPrice != 14900 {
+			t.Errorf("expected Enterprise monthly price 14900, got %v", entTier.MonthlyPrice)
 		}
 		if entTier.ActiveOffers != -1 {
 			t.Errorf("expected unlimited active offers (-1), got %d", entTier.ActiveOffers)
@@ -432,7 +442,7 @@ func TestVendorPackagesEndpoints(t *testing.T) {
 
 		remaining := make([]domain.VendorPackage, 0)
 		for _, p := range currentCfg.Packages {
-			if p.Slug != "starter" {
+			if p.Slug != "pro" {
 				remaining = append(remaining, p)
 			}
 		}
@@ -461,9 +471,25 @@ func TestVendorPackagesEndpoints(t *testing.T) {
 		var pubCfg domain.PackagesConfig
 		_ = json.NewDecoder(pubRes.Body).Decode(&pubCfg)
 		for _, p := range pubCfg.Packages {
-			if p.Slug == "starter" {
-				t.Errorf("expected starter to be deleted, but still found in public packages")
+			if p.Slug == "pro" {
+				t.Errorf("expected pro to be deleted, but still found in public packages")
 			}
+		}
+
+		// The free starter tier is where lapsed plans land, so it can't go.
+		noStarter := domain.DefaultPackagesConfig()
+		noStarter.Packages = noStarter.Packages[1:]
+		b, _ := json.Marshal(noStarter)
+		delReq, _ := http.NewRequest(http.MethodPut, srv.URL+"/admin/packages", bytes.NewReader(b))
+		delReq.Header.Set("Authorization", "Bearer "+adminToken)
+		delReq.Header.Set("Content-Type", "application/json")
+		delRes, err := http.DefaultClient.Do(delReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		delRes.Body.Close()
+		if delRes.StatusCode != http.StatusBadRequest {
+			t.Errorf("deleting the starter package: status %d, want 400", delRes.StatusCode)
 		}
 	})
 }
@@ -475,6 +501,11 @@ func TestVendorPackagesPublicAndMemoryStore(t *testing.T) {
 	}
 	var store *postgres.Store
 	router := httpapi.New(store, tokens, cfg).Router(cfg)
+	// The in-memory copy is shared by every Store in the process; start
+	// from the defaults whatever earlier tests saved.
+	if err := store.SaveVendorPackages(context.Background(), domain.DefaultPackagesConfig()); err != nil {
+		t.Fatal(err)
+	}
 
 	// 1. GET /packages via httptest.NewRecorder
 	req := httptest.NewRequest(http.MethodGet, "/packages", nil)
@@ -498,8 +529,8 @@ func TestVendorPackagesPublicAndMemoryStore(t *testing.T) {
 	growth := pkgCfg.Packages[1]
 	pro := pkgCfg.Packages[2]
 
-	if starter.MonthlyPriceUSD != 3.99 || growth.MonthlyPriceUSD != 11.99 || pro.MonthlyPriceUSD != 22.99 {
-		t.Errorf("unexpected tier pricing: starter=%v, growth=%v, pro=%v", starter.MonthlyPriceUSD, growth.MonthlyPriceUSD, pro.MonthlyPriceUSD)
+	if starter.MonthlyPrice != 0 || growth.MonthlyPrice != 2900 || pro.MonthlyPrice != 5900 {
+		t.Errorf("unexpected tier pricing: starter=%v, growth=%v, pro=%v", starter.MonthlyPrice, growth.MonthlyPrice, pro.MonthlyPrice)
 	}
 
 	if growth.Badge != "Most Popular" {
@@ -537,7 +568,7 @@ func TestVendorPackagesPublicAndMemoryStore(t *testing.T) {
 	}
 
 	// Modify and save
-	initial.Packages[0].MonthlyPriceUSD = 4.99
+	initial.Packages[1].MonthlyPrice = 3300
 	if err := store.SaveVendorPackages(ctx, initial); err != nil {
 		t.Fatalf("store.SaveVendorPackages failed: %v", err)
 	}
@@ -546,8 +577,8 @@ func TestVendorPackagesPublicAndMemoryStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("retrieval failed: %v", err)
 	}
-	if retrieved.Packages[0].MonthlyPriceUSD != 4.99 {
-		t.Errorf("expected 4.99, got %v", retrieved.Packages[0].MonthlyPriceUSD)
+	if retrieved.Packages[1].MonthlyPrice != 3300 {
+		t.Errorf("expected 3300, got %v", retrieved.Packages[1].MonthlyPrice)
 	}
 
 	// Re-verify GET /packages reflects in-memory update
@@ -556,8 +587,8 @@ func TestVendorPackagesPublicAndMemoryStore(t *testing.T) {
 	router.ServeHTTP(rec2, req2)
 	var updatedPkgCfg domain.PackagesConfig
 	_ = json.NewDecoder(rec2.Body).Decode(&updatedPkgCfg)
-	if updatedPkgCfg.Packages[0].MonthlyPriceUSD != 4.99 {
-		t.Errorf("expected 4.99 in HTTP response, got %v", updatedPkgCfg.Packages[0].MonthlyPriceUSD)
+	if updatedPkgCfg.Packages[1].MonthlyPrice != 3300 {
+		t.Errorf("expected 3300 in HTTP response, got %v", updatedPkgCfg.Packages[1].MonthlyPrice)
 	}
 }
 
@@ -570,7 +601,7 @@ func TestVendorPackagesAdminValidationAndExclusions(t *testing.T) {
 	// 1. Direct handler test for negative price
 	t.Run("rejects negative price", func(t *testing.T) {
 		badCfg := domain.DefaultPackagesConfig()
-		badCfg.Packages[0].MonthlyPriceUSD = -5.0
+		badCfg.Packages[1].MonthlyPrice = -5
 		b, _ := json.Marshal(badCfg)
 
 		req := httptest.NewRequest(http.MethodPut, "/admin/packages", bytes.NewReader(b))

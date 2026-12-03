@@ -27,10 +27,11 @@ import { api } from '../lib/api';
 // brand partner never gets a Services/Bookings tab.
 // Grouped by what the owner is doing: running today, selling, money, and
 // the business itself. hostLabel replaces the label for local hosts (no
-// venue); venueOnly items are hidden for hosts.
+// venue); venueOnly items are hidden for hosts; ownerOnly is for account
+// owners (billing).
 type NavItem = {
   href: string; label: string; hostLabel?: string; icon: LucideIcon; group: NavGroup;
-  foodOnly?: boolean; staffHidden?: boolean; approvedOnly?: boolean; bookableOnly?: boolean; venueOnly?: boolean;
+  foodOnly?: boolean; staffHidden?: boolean; approvedOnly?: boolean; bookableOnly?: boolean; venueOnly?: boolean; ownerOnly?: boolean;
 };
 type NavGroup = 'Today' | 'Sell' | 'Money' | 'Business';
 const NAV_GROUPS: NavGroup[] = ['Today', 'Sell', 'Money', 'Business'];
@@ -43,6 +44,7 @@ const NAV: NavItem[] = [
   { group: 'Sell', href: '/sponsorship', label: 'Daily Quest', icon: Star, approvedOnly: true, staffHidden: true },
   { group: 'Sell', href: '/menu', label: 'Menu', icon: UtensilsCrossed, foodOnly: true, staffHidden: true, venueOnly: true },
   { group: 'Money', href: '/earnings', label: 'Earnings & payouts', icon: Wallet, bookableOnly: true, staffHidden: true, approvedOnly: true },
+  { group: 'Money', href: '/subscription', label: 'Plan & billing', icon: Wallet, ownerOnly: true },
   { group: 'Business', href: '/profile', label: 'Profile', icon: Store },
   { group: 'Business', href: '/reports', label: 'Reports', icon: BarChart3, staffHidden: true, approvedOnly: true },
 ];
@@ -246,8 +248,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const isBookable = isBookableCategory(business?.category);
   const isStaff = me?.vendorRole === 'staff';
   const isHost = business?.kind === 'host';
+  const isOwner = me?.vendorRole === 'owner';
   const visibleNav = NAV.filter((n) =>
-    (!n.foodOnly || isFood) && (!n.bookableOnly || isBookable) && (!n.staffHidden || !isStaff) && (!n.approvedOnly || isApproved) && (!n.venueOnly || !isHost));
+    (!n.foodOnly || isFood) && (!n.bookableOnly || isBookable) && (!n.staffHidden || !isStaff) && (!n.approvedOnly || isApproved) && (!n.venueOnly || !isHost) && (!n.ownerOnly || isOwner));
   const navLabel = (n: NavItem) => (isHost && n.hostLabel) || n.label;
   const titleItem = NAV.find((n) => pathname.startsWith(n.href));
   const title = (titleItem && navLabel(titleItem)) ?? (pathname.startsWith('/account') ? 'Account' : '');

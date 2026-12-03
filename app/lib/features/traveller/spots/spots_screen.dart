@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../../../core/analytics/place_events.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/theme/palette.dart';
@@ -978,9 +979,14 @@ class _SpotTileCard extends ConsumerWidget {
     final hasPrefs = userPrefs != null && (userPrefs.styles.isNotEmpty || userPrefs.interests.isNotEmpty);
     final vibeMatch = hasPrefs ? calculateVibeMatch(place: place, prefs: userPrefs) : null;
     final showVibeBadge = vibeMatch != null && vibeMatch.percentage >= 70;
+    // Counted after the frame, not during build; the tracker dedupes a card
+    // that scrolls back into view.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (context.mounted) logPlaceEvent(context, place.id, PlaceEventKind.impression, PlaceEventSource.list);
+    });
 
     return PressScale(
-      onTap: () => showBusinessDrawer(context, place),
+      onTap: () => showBusinessDrawer(context, place, source: PlaceEventSource.list),
       child: Container(
         width: width,
         decoration: BoxDecoration(

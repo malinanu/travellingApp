@@ -1,0 +1,18 @@
+// Applied only to the payhere_mobilesdk_flutter plugin (see build.gradle.kts).
+//
+// payhere_mobilesdk_flutter 3.2.3 ships android/proguard-rules.pro as a
+// *consumer* ProGuard file, and that file contains global options
+// (-printseeds, -dump, -optimizationpasses, -repackageclasses ...). AGP 9
+// refuses global options in consumer files, which fails the release build at
+// :payhere_mobilesdk_flutter:exportReleaseConsumerProguardFiles.
+//
+// The keep rules the SDK actually needs are copied into
+// app/proguard-rules.pro, so the plugin's consumer file is dropped here.
+// Remove this once PayHere publishes a fixed plugin.
+android {
+    buildTypes {
+        release {
+            consumerProguardFiles.clear()
+        }
+    }
+}

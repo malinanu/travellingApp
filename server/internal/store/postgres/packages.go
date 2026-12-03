@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"sync"
 	"time"
 
@@ -11,12 +12,14 @@ import (
 )
 
 var (
-	pkgMemMu  sync.RWMutex
-	pkgMemCfg *domain.PackagesConfig
+	pkgMemMu      sync.RWMutex
+	pkgMemCfg     *domain.PackagesConfig
+	legacyPkgOnce sync.Once
 )
 
 // GetVendorPackages returns the vendor subscription packages and feature pool configuration.
-// If not yet saved in platform_settings, it returns the standard default packages ($3.99, $11.99, $22.99).
+// If not yet saved in platform_settings, it returns the default packages
+// (Free, LKR 2,900, LKR 5,900 a month).
 func (s *Store) GetVendorPackages(ctx context.Context) (domain.PackagesConfig, error) {
 	if s == nil || s.Pool == nil {
 		pkgMemMu.RLock()
@@ -49,6 +52,15 @@ func (s *Store) GetVendorPackages(ctx context.Context) (domain.PackagesConfig, e
 
 	// Safety check: ensure packages array is not empty
 	if len(cfg.Packages) == 0 {
+		return domain.DefaultPackagesConfig(), nil
+	}
+	// A config saved before prices moved to LKR has no currency and USD
+	// prices under other keys; charging those numbers as rupees would be
+	// wrong, so serve the LKR defaults until an admin saves again.
+	if cfg.Packages[0].Currency != domain.PackageCurrency {
+		legacyPkgOnce.Do(func() {
+			log.Printf("packages: saved config predates LKR pricing; serving defaults until an admin re-saves")
+		})
 		return domain.DefaultPackagesConfig(), nil
 	}
 

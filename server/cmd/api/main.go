@@ -83,6 +83,7 @@ func main() {
 	go srv.StartBookingHoldScheduler(ctx)
 	go srv.StartPayoutScheduler(ctx)
 	go srv.StartVendorReportScheduler(ctx)
+	go srv.StartBillingScheduler(ctx)
 	go srv.StartPresencePruner(ctx)
 	go srv.StartThumbnailWorker(ctx)
 	go srv.StartEmbeddingWorker(ctx)

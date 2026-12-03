@@ -21,6 +21,7 @@ import (
 	"github.com/spotto/server/internal/jobs"
 	"github.com/spotto/server/internal/mail"
 	"github.com/spotto/server/internal/payments"
+	"github.com/spotto/server/internal/payhere"
 	"github.com/spotto/server/internal/media"
 	"github.com/spotto/server/internal/googleplaces"
 	"github.com/spotto/server/internal/placedetails"
@@ -38,7 +39,7 @@ type Server struct {
 	IsProduction bool
 	DefaultLocationMirissa bool
 
-	Mail *mail.Mailer
+	Mail Mailer
 	// Jobs runs slow side effects (email sends) off the request goroutine â€”
 	// see internal/jobs for why this is best-effort, not durable.
 	Jobs         *jobs.Queue
@@ -106,6 +107,10 @@ type Server struct {
 	// case the /media endpoints report 501 instead of failing startup.
 	Media media.Uploader
 	
+	// PayHere signs checkouts and verifies payment callbacks; nil when
+	// PAYHERE_MERCHANT_ID/SECRET aren't set (billing endpoints then 503).
+	PayHere *payhere.Client
+
 	// FirebaseApp is used to dispatch push notifications to Flutter clients.
 	// Nil if FIREBASE_SERVICE_ACCOUNT_JSON is not configured.
 	FirebaseApp *firebase.App
@@ -118,6 +123,7 @@ type Server struct {
 	// Verify delivers phone-verification codes (WhatsApp, text.lk, Twilio)
 	// — see internal/verifymsg; tests swap in a fake.
 	Verify verifymsg.Sender
+	analyticsLimit *rateLimiter // guards /analytics/events (key: userID)
 	guideLimit    *dynamicRateLimiter // guards /guide/chat (key: userID or clientIP)
 	globalLimit   *dynamicRateLimiter
 	oauthCodes    *authCodeStore
@@ -132,6 +138,13 @@ type Server struct {
 	// PayoutKey encrypts vendors' bank account numbers (nil: payout
 	// accounts can't be saved).
 	PayoutKey []byte
+}
+
+// Mailer sends HTML email. *mail.Mailer is the real one; tests swap in a
+// recorder to check what would have been sent.
+type Mailer interface {
+	Send(to, subject, bodyHTML string) error
+	Enabled() bool
 }
 
 func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server {
@@ -172,11 +185,18 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		PlaceDetailsCache:  placedetails.NewCache(),
 		InspirationDailyLimit: cfg.InspirationDailyLimit,
 		TranscriberToken:      cfg.TranscriberToken,
+		PayHere: payhere.New(payhere.Config{
+			MerchantID: cfg.PayHereMerchantID, MerchantSecret: cfg.PayHereMerchantSecret,
+			AppMerchantSecret: cfg.PayHereAppMerchantSecret, Sandbox: cfg.PayHereSandbox,
+			AppID: cfg.PayHereAppID, AppSecret: cfg.PayHereAppSecret,
+		}),
 		loginLimit:         newLoginLimiter(5, 15*time.Minute),
 		totpLimit:          newLoginLimiter(5, 15*time.Minute),
 		resetLimit:         newLoginLimiter(5, 15*time.Minute),
 		grantPinLimit:      newLoginLimiter(5, 15*time.Minute),
 		phoneCheckLimit:    newLoginLimiter(30, time.Hour),
+		// The app flushes about every 30s; 20/min allows bursts on resume.
+		analyticsLimit:     newRateLimiter(20, time.Minute),
 		Verify: verifymsg.New(verifymsg.Config{
 			Production:     cfg.AppEnv == "production",
 			TextLKAPIToken: cfg.TextLKAPIToken, TextLKSenderID: cfg.TextLKSenderID,
@@ -309,6 +329,10 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// handleMediaRaw). The trailing "*" is chi's wildcard match, needed
 	// because object keys contain slashes (e.g. vendor/ven_x/m_y.jpg).
 	r.Get("/media/raw/*", s.handleMediaRaw)
+
+	// PayHere's server-to-server payment callback. No session: it's
+	// authenticated by the md5sig signed with our merchant secret.
+	r.Post("/payments/payhere/notify", s.handlePayHereNotify)
 	// Public for the same reason: place photos load through plain image
 	// widgets. Ids are random and responses are cached (inspirations.go).
 	r.Get("/geo-places/{id}/photo", s.handleGeoPlacePhoto)
@@ -390,10 +414,10 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Post("/me/push-token", s.handleRegisterPushToken)
 		r.Delete("/me/push-token", s.handleUnregisterPushToken)
 		r.Get("/me/payment-methods", s.handleListPaymentMethods)
-		r.Post("/me/payment-methods", s.handleCreatePaymentMethod)
+		// Saved cards are tokenised by PayHere; card numbers never reach us.
+		r.Post("/me/payment-methods/preapprove", s.handlePreapproveCard)
 		r.Delete("/me/payment-methods/{id}", s.handleDeletePaymentMethod)
 		r.Post("/me/payment-methods/{id}/default", s.handleSetDefaultPaymentMethod)
-		r.Post("/vendor/subscription/checkout", s.handleVendorSubscriptionCheckout)
 		r.Put("/auth/password", s.handleChangePassword)
 		r.Post("/auth/session/upgrade", s.handleSessionUpgrade)
 		r.Post("/auth/2fa/setup", s.handleTwoFactorSetup)
@@ -413,6 +437,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/places/{id}/services/{serviceId}/availability", s.handleServiceAvailability)
 		r.Get("/experiences", s.handleExperiences)
 		r.Post("/offers/{id}/view", s.handleOfferView)
+		r.Post("/analytics/events", s.handleIngestPlaceEvents)
 
 		// Media uploads (R2) â€” any authenticated role; per-owner authorisation
 		// is enforced inside the handlers (see canUploadFor).
@@ -529,6 +554,9 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		// or managers.
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequireVendorOwner)
+			r.Get("/vendor/billing", s.handleVendorBilling)
+			r.Post("/vendor/billing/checkout", s.handleVendorCheckout)
+			r.Post("/vendor/billing/cancel", s.handleVendorCancel)
 			r.Post("/vendor/team/invite", s.handleCreateVendorInvite)
 			r.Put("/vendor/payout-account", s.handlePutPayoutAccount)
 			r.Delete("/vendor/team/members/{userId}", s.handleRemoveVendorTeamMember)
@@ -589,7 +617,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/admin/geo/filters", s.handleAdminGeoFilters)
 		r.Get("/admin/geo/area", s.handleAdminGeoArea)
 		r.Get("/admin/subscriptions", s.handleAdminSubscriptions)
-		r.Post("/admin/subscriptions/{id}/upgrade", s.handleUpgradeSubscription)
+		r.With(s.RequirePermission("subscriptions.upgrade")).Post("/admin/subscriptions/{id}/grant", s.handleAdminGrantPlan)
 		r.Get("/admin/packages", s.handleAdminGetPackages)
 		r.Put("/admin/packages", s.handleAdminSavePackages)
 		r.Get("/admin/content/review-count", s.handleAdminContentReviewCount)

@@ -1,17 +1,28 @@
-﻿package httpapi
+package httpapi
 
 import (
 	"context"
+	"errors"
 	"log"
 	"time"
+
+	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/store/postgres"
 )
 
-const vendorReportSchedulerInterval = 12 * time.Hour
+// The scheduler wakes hourly and sends each approved vendor's report for
+// the previous Monday-Sunday week (Colombo time) once Monday 08:00 has
+// passed. vendor_report_sends makes it once per vendor per week, so restarts
+// and the hourly ticks can't repeat it, and a Monday outage just delays it.
+const (
+	vendorReportSchedulerInterval = time.Hour
+	vendorReportSendHour          = 8
+)
 
-// StartVendorReportScheduler periodically generates and emails weekly performance
-// reports to approved vendors. Blocks until ctx is cancelled; call with `go`.
+// StartVendorReportScheduler emails weekly performance reports to approved
+// vendors' owners. Blocks until ctx is cancelled; call with `go`.
 func (s *Server) StartVendorReportScheduler(ctx context.Context) {
-	s.runVendorReportCheck(ctx)
+	s.RunVendorReports(ctx, time.Now())
 	ticker := time.NewTicker(vendorReportSchedulerInterval)
 	defer ticker.Stop()
 	for {
@@ -19,35 +30,114 @@ func (s *Server) StartVendorReportScheduler(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.runVendorReportCheck(ctx)
+			s.RunVendorReports(ctx, time.Now())
 		}
 	}
 }
 
-func (s *Server) runVendorReportCheck(ctx context.Context) {
-	now := time.Now()
-	if now.Weekday() != time.Monday {
+// reportWeekStart returns the Monday (Colombo) of the most recent complete
+// week, and whether it's late enough (Monday 08:00 or after) to send it.
+func reportWeekStart(now time.Time) (time.Time, bool) {
+	today := colomboToday(now)
+	daysSinceMonday := (int(today.Weekday()) + 6) % 7
+	thisMonday := today.AddDate(0, 0, -daysSinceMonday)
+	sendFrom := thisMonday.Add(vendorReportSendHour * time.Hour)
+	return thisMonday.AddDate(0, 0, -7), !now.Before(sendFrom)
+}
+
+// RunVendorReports sends every report that is due at `now`. Exported so
+// tests can drive it with a fixed clock.
+func (s *Server) RunVendorReports(ctx context.Context, now time.Time) {
+	weekStart, due := reportWeekStart(now)
+	if !due {
 		return
 	}
-
 	vendors, err := s.Store.Vendors(ctx, "approved")
 	if err != nil {
 		log.Printf("vendor report scheduler: list approved vendors: %v", err)
 		return
 	}
-
 	for _, v := range vendors {
-		owner, err := s.Store.UserByID(ctx, v.Owner)
-		if err != nil || owner.Email == "" {
-			continue
+		if ctx.Err() != nil {
+			return
 		}
+		s.sendVendorReport(ctx, v, weekStart)
+	}
+}
 
-		subject := "Weekly Performance Report — " + v.Name
-		body := vendorReportEmailHTML(v, s.VendorAppURL+"/dashboard")
-
-		if err := s.Mail.Send(owner.Email, subject, body); err != nil {
-			log.Printf("vendor report scheduler: send vendor=%s: %v", v.ID, err)
-			continue
+func (s *Server) sendVendorReport(ctx context.Context, v domain.Vendor, weekStart time.Time) {
+	owner, err := s.Store.VendorOwner(ctx, v.ID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return
+	}
+	if err != nil {
+		log.Printf("vendor report scheduler: owner vendor=%s: %v", v.ID, err)
+		return
+	}
+	if owner.Email == "" || !owner.NotifyWeeklyReport {
+		return
+	}
+	claimed, err := s.Store.ClaimVendorReportWeek(ctx, v.ID, weekStart)
+	if err != nil || !claimed {
+		if err != nil {
+			log.Printf("vendor report scheduler: claim week vendor=%s: %v", v.ID, err)
 		}
+		return
+	}
+	report, err := s.buildWeeklyReport(ctx, v, weekStart)
+	if err == nil {
+		err = s.Mail.Send(owner.Email, "Your week on Spotto — "+v.Name,
+			vendorReportEmailHTML(v, report, s.VendorAppURL+"/reports"))
+	}
+	if err != nil {
+		log.Printf("vendor report scheduler: vendor=%s: %v", v.ID, err)
+		// Let the next tick retry rather than silently skip the week.
+		if rerr := s.Store.ReleaseVendorReportWeek(ctx, v.ID, weekStart); rerr != nil {
+			log.Printf("vendor report scheduler: release week vendor=%s: %v", v.ID, rerr)
+		}
+	}
+}
+
+// weeklyReport is one vendor's numbers for a week and the week before.
+type weeklyReport struct {
+	WeekStart  time.Time
+	Cur, Prev  domain.VendorDay
+	TopOffer   string
+	TopOfferN  int
+	LiveOffers int
+}
+
+func (s *Server) buildWeeklyReport(ctx context.Context, v domain.Vendor, weekStart time.Time) (weeklyReport, error) {
+	days, err := s.Store.VendorDailySeries(ctx, v.ID, weekStart.AddDate(0, 0, -7), weekStart.AddDate(0, 0, 6))
+	if err != nil {
+		return weeklyReport{}, err
+	}
+	rep := weeklyReport{WeekStart: weekStart}
+	if len(days) == 14 {
+		rep.Prev, rep.Cur = domain.VendorPeriod(days[:7]), domain.VendorPeriod(days[7:])
+	}
+	rep.TopOffer, rep.TopOfferN, err = s.Store.TopOfferSince(ctx, v.ID, weekStart)
+	if err != nil {
+		return rep, err
+	}
+	rep.LiveOffers, err = s.Store.ActiveOfferCount(ctx, v.ID)
+	return rep, err
+}
+
+// tip picks one concrete suggestion from the week's numbers.
+func (r weeklyReport) tip() string {
+	switch {
+	case r.Cur.Impressions == 0 && r.Cur.ProfileViews == 0:
+		return "Travellers haven't seen you on the map yet this week. Check your map pin, photos and opening hours are set, so Spotto can show you to people nearby."
+	case r.LiveOffers == 0:
+		return "You have no live offer. Places with a live deal get opened more often from the map; even a small one like a free extra shot helps."
+	case r.Cur.ProfileViews > 20 && r.Cur.Claims == 0:
+		return "People are opening your profile but not claiming your offer. Try a clearer or stronger deal, or a time-limited one for your quiet hours."
+	case r.Cur.Claims > 0 && r.Cur.Redemptions*2 < r.Cur.Claims:
+		return "Fewer than half of claimed offers were redeemed. Make sure staff know to scan Spotto codes at the counter."
+	case r.Prev.ProfileViews > 0 && r.Cur.ProfileViews < r.Prev.ProfileViews:
+		return "Views dipped compared with last week. New photos or a flash sale at a quiet time can bring them back up."
+	default:
+		return "Nice week. Keep your offer and photos fresh, since travellers check them before they come."
 	}
 }

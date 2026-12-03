@@ -119,6 +119,36 @@
   }
 
   /* ---------- Global Utility & Endpoint Discovery ---------- */
+    // Package prices come from the API's /packages in whole LKR (monthlyPrice /
+  // yearlyPrice). monthlyPriceUsd is only read from a CMS that hasn't been
+  // re-synced since prices moved to rupees.
+  function monthlyOf(pkg) {
+    if (pkg.monthlyPrice != null) return Number(pkg.monthlyPrice);
+    return null;
+  }
+  function yearlyOf(pkg) {
+    if (pkg.yearlyPrice != null) return Number(pkg.yearlyPrice);
+    return null;
+  }
+  function formatLKR(n) {
+    if (n === 0) return 'Free';
+    return 'Rs. ' + Math.round(n).toLocaleString('en-LK');
+  }
+  function priceLabel(pkg) {
+    var m = monthlyOf(pkg);
+    if (m != null) return formatLKR(m);
+    if (pkg.monthlyPriceUsd != null) return '$' + Number(pkg.monthlyPriceUsd).toFixed(2);
+    return '';
+  }
+  // Rank of a paid tier (0 = free) for the comparison matrix, by price.
+  function tierRank(pkg) {
+    var m = monthlyOf(pkg);
+    if (m == null) m = pkg.monthlyPriceUsd != null ? Number(pkg.monthlyPriceUsd) * 250 : 0;
+    if (m >= 5000) return 2;
+    if (m >= 2500) return 1;
+    return 0;
+  }
+
   function escapeHtml(str) {
     return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
@@ -224,7 +254,7 @@
     packages.forEach(function (pkg) {
       var existingTh = matrixTable.querySelector('th[data-matrix-col="' + pkg.slug + '"]');
       if (existingTh) {
-        var priceStr = pkg.monthlyPriceUsd != null ? '$' + Number(pkg.monthlyPriceUsd).toFixed(2) : '';
+        var priceStr = priceLabel(pkg);
         existingTh.textContent = pkg.name + ' (' + priceStr + ')';
       }
     });
@@ -251,7 +281,7 @@
       if (pkg.highlighted) {
         th.className = 'matrix-th-hl';
       }
-      var pStr = pkg.monthlyPriceUsd != null ? '$' + Number(pkg.monthlyPriceUsd).toFixed(2) : '';
+      var pStr = priceLabel(pkg);
       th.textContent = pkg.name + ' (' + pStr + ')';
       headTr.appendChild(th);
     });
@@ -282,7 +312,7 @@
             label: 'Official BR Verification Badge',
             resolve: function (pkg) {
               if (pkgHasFeature(pkg, 'feat_br_badge')) {
-                if (pkg.monthlyPriceUsd >= 20 || pkg.slug === 'pro') return '<span class="matrix-check">✓</span> Fast-track verification';
+                if (tierRank(pkg) >= 2 || pkg.slug === 'pro') return '<span class="matrix-check">✓</span> Fast-track verification';
                 return '<span class="matrix-check">✓</span> Included';
               }
               return '<span class="matrix-cross">—</span>';
@@ -291,7 +321,7 @@
           {
             label: 'Category Ranking',
             resolve: function (pkg) {
-              if (pkgHasFeature(pkg, 'feat_vip_top_spot') || pkg.monthlyPriceUsd >= 20) return 'Top of Category island-wide';
+              if (pkgHasFeature(pkg, 'feat_vip_top_spot') || tierRank(pkg) >= 2) return 'Top of Category island-wide';
               if (pkgHasFeature(pkg, 'feat_priority_ranking')) return 'Priority in town';
               return 'Standard';
             }
@@ -379,8 +409,8 @@
           {
             label: 'Support Channel',
             resolve: function (pkg) {
-              if (pkg.monthlyPriceUsd >= 20 || pkgHasFeature(pkg, 'feat_team_seats_unlimited')) return 'Dedicated WhatsApp concierge';
-              if (pkg.monthlyPriceUsd >= 10 || pkgHasFeature(pkg, 'feat_reservations')) return 'Email & in-app tickets';
+              if (tierRank(pkg) >= 2 || pkgHasFeature(pkg, 'feat_team_seats_unlimited')) return 'Dedicated WhatsApp concierge';
+              if (tierRank(pkg) >= 1 || pkgHasFeature(pkg, 'feat_reservations')) return 'Email & in-app tickets';
               return 'Email support';
             }
           }
@@ -488,12 +518,26 @@
       card.setAttribute('data-tier', pkg.slug);
 
       var badgeHtml = pkg.badge ? '<span class="badge-pop">' + escapeHtml(pkg.badge) + '</span>' : '';
-      var monthlyPriceStr = '$' + (pkg.monthlyPriceUsd != null ? Number(pkg.monthlyPriceUsd).toFixed(2) : '3.99');
-      var yearlyRate = (pkg.yearlyPriceUsd != null && !isNaN(pkg.yearlyPriceUsd))
-        ? (Number(pkg.yearlyPriceUsd) / 12).toFixed(2)
-        : (Number(pkg.monthlyPriceUsd) * 0.83).toFixed(2);
-      var yearlyPriceStr = '$' + yearlyRate;
-      var yearlyTotalStr = '$' + (pkg.yearlyPriceUsd != null ? Number(pkg.yearlyPriceUsd).toFixed(2) : '39.90');
+      var mPrice = monthlyOf(pkg);
+      var yPrice = yearlyOf(pkg);
+      if (mPrice == null) mPrice = 0;
+      if (yPrice == null) yPrice = mPrice * 10;
+      var monthlyPriceStr = formatLKR(mPrice);
+      var yearlyPriceStr = formatLKR(yPrice / 12);
+      var yearlyTotalStr = formatLKR(yPrice);
+      var priceHtml;
+      if (mPrice === 0) {
+        var freeNote = 'Free forever, no card needed';
+        priceHtml = '<div class="price"><span data-monthly="Free" data-yearly="Free">Free </span></div>' +
+          '<div class="price-note" data-note-monthly="' + freeNote + '" data-note-yearly="' + freeNote + '">' + freeNote + '</div>';
+      } else {
+        priceHtml = '<div class="price"><span data-monthly="' + monthlyPriceStr + '" data-yearly="' + yearlyPriceStr + '">' +
+          (isYearly ? yearlyPriceStr : monthlyPriceStr) + ' </span><small>/mo</small></div>' +
+          '<div class="price-note" data-note-monthly="Billed monthly (' + monthlyPriceStr + '/mo), cancel anytime" ' +
+          'data-note-yearly="Billed yearly at ' + yearlyTotalStr + ' (2 months free)">' +
+          (isYearly ? 'Billed yearly at ' + yearlyTotalStr + ' (2 months free)' : 'Billed monthly (' + monthlyPriceStr + '/mo), cancel anytime') +
+          '</div>';
+      }
 
       var featuresHtml = '';
       if (Array.isArray(pkg.features)) {
@@ -530,19 +574,14 @@
       }
 
       var btnClass = isHot ? 'btn btn--amber' : 'btn btn--ghost';
-      var ctaText = pkg.ctaText || (pkg.slug === 'growth' ? 'Start 14-day trial' : (pkg.slug === 'pro' ? 'Upgrade to Pro' : 'Get Started'));
+      var ctaText = pkg.ctaText || (pkg.slug === 'growth' ? 'Get started' : (pkg.slug === 'pro' ? 'Upgrade to Pro' : 'Get Started'));
       var ctaLink = pkg.ctaLink || 'businesses.html#get-started';
 
       card.innerHTML =
         badgeHtml +
         '<div class="plan-name">' + escapeHtml(pkg.name) + '</div>' +
         '<div class="plan-for">' + escapeHtml(pkg.tagline || '') + '</div>' +
-        '<div class="price"><span data-monthly="' + monthlyPriceStr + '" data-yearly="' + yearlyPriceStr + '">' +
-        (isYearly ? yearlyPriceStr : monthlyPriceStr) + ' </span><small>/mo</small></div>' +
-        '<div class="price-note" data-note-monthly="Billed monthly (' + monthlyPriceStr + '/mo), cancel anytime" ' +
-        'data-note-yearly="Billed yearly at ' + yearlyTotalStr + ' (2 months free)">' +
-        (isYearly ? 'Billed yearly at ' + yearlyTotalStr + ' (2 months free)' : 'Billed monthly (' + monthlyPriceStr + '/mo), cancel anytime') +
-        '</div>' +
+        priceHtml +
         '<ul class="plan-features">' + featuresHtml + '</ul>' +
         '<a class="' + btnClass + '" href="' + escapeHtml(ctaLink) + '">' + escapeHtml(ctaText) + '</a>';
 
@@ -597,8 +636,9 @@
                 slug: doc.slug,
                 name: doc.name,
                 tagline: doc.tagline,
+                monthlyPrice: doc.monthlyPrice,
+                yearlyPrice: doc.yearlyPrice,
                 monthlyPriceUsd: doc.monthlyPriceUsd,
-                yearlyPriceUsd: doc.yearlyPriceUsd,
                 badge: doc.badge,
                 highlighted: !!doc.highlighted,
                 features: doc.features || [],

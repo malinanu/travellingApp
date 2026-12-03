@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/analytics/place_events.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/widgets/progressive_image.dart';
@@ -210,12 +211,12 @@ class StoryMarkdown extends StatelessWidget {
 Future<void> openStoryPlace(BuildContext context, WidgetRef ref, String placeId) async {
   final cached = ref.read(placesProvider).where((p) => p.id == placeId).firstOrNull;
   if (cached != null) {
-    await showBusinessDrawer(context, cached);
+    await showBusinessDrawer(context, cached, source: PlaceEventSource.link);
     return;
   }
   try {
     final place = await ref.read(placeDetailsProvider(placeId).future);
-    if (context.mounted) await showBusinessDrawer(context, place);
+    if (context.mounted) await showBusinessDrawer(context, place, source: PlaceEventSource.link);
   } catch (e) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiClient.errorMessage(e))));

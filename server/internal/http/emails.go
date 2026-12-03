@@ -33,6 +33,16 @@ func renderEmail(e mail.Email) string {
 	return b.String()
 }
 
+// mailEmail is a plain titled email with paragraphs.
+func mailEmail(title string, paragraphs ...string) mail.Email {
+	return mail.Email{
+		Preheader: title,
+		Title:     title,
+		Intro:     paragraphs,
+		Footer:    "You're receiving this because you manage billing for a Spotto business.",
+	}
+}
+
 func resetEmailHTML(link string) string {
 	return renderEmail(mail.Email{
 		Preheader: "Use this link within the next hour to choose a new password.",
@@ -153,18 +163,43 @@ func profileGrantEmailHTML(vendorName, pin string, durationMins int) string {
 	})
 }
 
-func vendorReportEmailHTML(v domain.Vendor, dashboardURL string) string {
+// reportLine formats "123 (+12% vs last week)" for the weekly email.
+func reportLine(cur, prev int) string {
+	d := pctDelta(cur, prev)
+	switch {
+	case d == nil && cur == 0:
+		return "0"
+	case d == nil:
+		return fmt.Sprintf("%d (new this week)", cur)
+	case *d >= 0:
+		return fmt.Sprintf("%d (+%d%% vs last week)", cur, *d)
+	default:
+		return fmt.Sprintf("%d (%d%% vs last week)", cur, *d)
+	}
+}
+
+func vendorReportEmailHTML(v domain.Vendor, r weeklyReport, reportsURL string) string {
+	weekLabel := r.WeekStart.Format("2 Jan") + " – " + r.WeekStart.AddDate(0, 0, 6).Format("2 Jan")
+	details := []mail.Detail{
+		{Label: "Map appearances", Value: reportLine(r.Cur.Impressions, r.Prev.Impressions)},
+		{Label: "Profile views", Value: reportLine(r.Cur.ProfileViews, r.Prev.ProfileViews)},
+		{Label: "Direction taps", Value: reportLine(r.Cur.Directions, r.Prev.Directions)},
+		{Label: "Calls, website and social taps", Value: reportLine(
+			r.Cur.Calls+r.Cur.Websites+r.Cur.Socials, r.Prev.Calls+r.Prev.Websites+r.Prev.Socials)},
+		{Label: "Offers claimed", Value: reportLine(r.Cur.Claims, r.Prev.Claims)},
+		{Label: "Offers redeemed", Value: reportLine(r.Cur.Redemptions, r.Prev.Redemptions)},
+		{Label: "Bookings", Value: reportLine(r.Cur.Bookings, r.Prev.Bookings)},
+	}
+	if r.TopOffer != "" {
+		details = append(details, mail.Detail{Label: "Top offer", Value: fmt.Sprintf("%s (%d redeemed)", r.TopOffer, r.TopOfferN)})
+	}
 	return renderEmail(mail.Email{
-		Preheader: "Your weekly Spotto summary for " + v.Name + ".",
-		Title:     "Weekly digest for " + v.Name,
-		Intro:     []string{"Here's your weekly activity summary on Spotto."},
-		Details: []mail.Detail{
-			{Label: "Status", Value: string(v.Status)},
-			{Label: "Tier", Value: string(v.Tier)},
-			{Label: "Town", Value: v.Town},
-		},
-		Button: mail.Button{Label: "Go to dashboard", URL: dashboardURL},
-		Note:   "Open your vendor dashboard for full analytics and live offer stats.",
-		Footer: "You're receiving this weekly report as the owner of a Spotto business.",
+		Preheader: fmt.Sprintf("%d travellers saw %s on Spotto last week.", r.Cur.Impressions, v.Name),
+		Title:     "Your week on Spotto",
+		Intro:     []string{"Here's how " + v.Name + " did on Spotto, " + weekLabel + "."},
+		Details:   details,
+		Note:      "Tip: " + r.tip(),
+		Button:    mail.Button{Label: "See full report", URL: reportsURL},
+		Footer:    "You're receiving this weekly report as the owner of a Spotto business. Turn it off under Account > Notifications > Growth tips.",
 	})
 }

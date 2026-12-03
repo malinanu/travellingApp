@@ -1,0 +1,337 @@
+package httpapi
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"math"
+	"net/http"
+	"time"
+
+	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/domain"
+)
+
+// maxEventsPerBatch caps one POST /analytics/events body. The app flushes at
+// 50, so 100 leaves room for a backlog after being offline.
+const maxEventsPerBatch = 100
+
+// eventMaxAge drops events the app queued long ago (or with a broken clock),
+// so a day's numbers stop moving once the day is over.
+const eventMaxAge = 24 * time.Hour
+
+// handleIngestPlaceEvents stores a batch of traveller interactions with
+// places (pin/card impressions, drawer opens, directions and contact taps).
+// Invalid events are skipped rather than failing the batch, so one bad
+// entry from an older app build can't drop the rest.
+func (s *Server) handleIngestPlaceEvents(w http.ResponseWriter, r *http.Request) {
+	c := auth.FromContext(r.Context())
+	if !s.analyticsLimit.allowInc(c.Subject) {
+		writeTooManyRequests(w)
+		return
+	}
+	var req struct {
+		Events []struct {
+			PlaceID string    `json:"placeId"`
+			Kind    string    `json:"kind"`
+			Source  string    `json:"source"`
+			At      time.Time `json:"at"`
+		} `json:"events"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if len(req.Events) > maxEventsPerBatch {
+		writeErr(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("at most %d events per request", maxEventsPerBatch))
+		return
+	}
+	now := time.Now()
+	events := make([]domain.PlaceEvent, 0, len(req.Events))
+	for _, e := range req.Events {
+		if e.PlaceID == "" || len(e.PlaceID) > 128 || !domain.PlaceEventKinds[e.Kind] || !domain.PlaceEventSources[e.Source] {
+			continue
+		}
+		at := e.At
+		if at.IsZero() {
+			at = now
+		}
+		// A little future slack for clock drift; anything beyond is bogus.
+		if at.After(now.Add(5*time.Minute)) || now.Sub(at) > eventMaxAge {
+			continue
+		}
+		events = append(events, domain.PlaceEvent{
+			PlaceID: e.PlaceID, Kind: e.Kind, Source: e.Source, UserID: c.Subject, At: at,
+		})
+	}
+	n, err := s.Store.InsertPlaceEvents(r.Context(), events)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{"accepted": n})
+}
+
+// colomboToday is today's date in Sri Lanka, where every vendor-facing day
+// boundary is drawn.
+func colomboToday(now time.Time) time.Time {
+	t := now.In(domain.ColomboTZ)
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, domain.ColomboTZ)
+}
+
+// pctDelta is the week-over-week change in percent, or nil when there is no
+// previous value to compare with (a jump from 0 isn't a meaningful %).
+func pctDelta(cur, prev int) *int {
+	if prev == 0 {
+		return nil
+	}
+	d := int(math.Round(float64(cur-prev) / float64(prev) * 100))
+	return &d
+}
+
+type dashboardKPI struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Value int    `json:"value"`
+	Icon  string `json:"icon"`
+	Delta *int   `json:"delta"`
+	Tone  string `json:"tone"`
+	Hint  string `json:"hint"`
+}
+
+type weekPoint struct {
+	Day         string `json:"day"`
+	Views       int    `json:"views"`
+	Redemptions int    `json:"redemptions"`
+}
+
+func weekPoints(days []domain.VendorDay) []weekPoint {
+	out := make([]weekPoint, len(days))
+	for i, d := range days {
+		out[i] = weekPoint{Day: d.Day.Format("Mon"), Views: d.ProfileViews, Redemptions: d.Redemptions}
+	}
+	return out
+}
+
+// lastTwoWeeks loads the 14 Colombo days ending today and splits them into
+// the previous and current 7.
+func (s *Server) lastTwoWeeks(r *http.Request, vendorID string) (prev, cur []domain.VendorDay, err error) {
+	today := colomboToday(time.Now())
+	days, err := s.Store.VendorDailySeries(r.Context(), vendorID, today.AddDate(0, 0, -13), today)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(days) < 14 {
+		return nil, days, nil
+	}
+	return days[:7], days[7:], nil
+}
+
+// handleVendorDashboard: KPI cards and the 7-day traffic chart, computed
+// from real activity (place_events, claims, bookings). Each card compares
+// the last 7 days with the 7 before.
+func (s *Server) handleVendorDashboard(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.requireVendor(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	prevDays, curDays, err := s.lastTwoWeeks(r, v.ID)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	cur, prev := domain.VendorPeriod(curDays), domain.VendorPeriod(prevDays)
+	activeOffers, err := s.Store.ActiveOfferCount(ctx, v.ID)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	kpis := []dashboardKPI{
+		{ID: "offers", Label: "Active Offers", Value: activeOffers, Icon: "Tag", Tone: "teal",
+			Hint: "live right now"},
+		{ID: "redeem", Label: "Redemptions", Value: cur.Redemptions, Icon: "Ticket", Tone: "coral",
+			Delta: pctDelta(cur.Redemptions, prev.Redemptions), Hint: "last 7 days"},
+		{ID: "views", Label: "Profile Views", Value: cur.ProfileViews, Icon: "Eye", Tone: "sun",
+			Delta: pctDelta(cur.ProfileViews, prev.ProfileViews), Hint: "last 7 days"},
+		{ID: "impressions", Label: "Map Appearances", Value: cur.Impressions, Icon: "MapPin", Tone: "teal",
+			Delta: pctDelta(cur.Impressions, prev.Impressions), Hint: "times travellers saw you"},
+		{ID: "directions", Label: "Direction Taps", Value: cur.Directions, Icon: "Navigation", Tone: "coral",
+			Delta: pctDelta(cur.Directions, prev.Directions), Hint: "last 7 days"},
+	}
+	dateStr := colomboToday(time.Now()).Format("2006-01-02")
+	questClaims, _ := s.Store.GetQuestClaimsCount(ctx, v.ID, dateStr)
+	questDone, _ := s.Store.QuestCompletionsCount(ctx, v.ID, dateStr)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"kpis":                  kpis,
+		"week":                  weekPoints(curDays),
+		"hasActivity":           cur.Impressions+cur.ProfileViews+cur.Claims+cur.Redemptions+cur.Bookings > 0,
+		"questClaimsToday":      questClaims,
+		"questCompletionsToday": questDone,
+	})
+}
+
+// reportWeeks is how far back the reports trend chart goes.
+const reportWeeks = 6
+
+// handleVendorReports: the 7-day traffic chart, busiest hours over 30 days,
+// a 6-week trend against the category median, and totals for the CSV.
+func (s *Server) handleVendorReports(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.requireVendor(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	prevDays, curDays, err := s.lastTwoWeeks(r, v.ID)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	now := time.Now()
+	hourly, err := s.Store.VendorHourly(ctx, v.ID, now.AddDate(0, 0, -30))
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	popular := make([]map[string]int, 0, 24)
+	for h, n := range hourly {
+		popular = append(popular, map[string]int{"h": h, "v": n})
+	}
+	// Weeks end at the start of tomorrow so today counts in the latest one.
+	weekEnd := colomboToday(now).AddDate(0, 0, 1)
+	you, cat, err := s.Store.WeeklyProfileViews(ctx, v.ID, v.Category, reportWeeks, weekEnd)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	trend := make([]map[string]any, reportWeeks)
+	for i := range you {
+		var c any // null when the category is too small to benchmark
+		if cat != nil {
+			c = math.Round(cat[i]*10) / 10
+		}
+		trend[i] = map[string]any{"wk": fmt.Sprintf("W%d", i+1), "you": you[i], "cat": c}
+	}
+	cur, prev := domain.VendorPeriod(curDays), domain.VendorPeriod(prevDays)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"week":               weekPoints(curDays),
+		"popular":            popular,
+		"trend":              trend,
+		"benchmarkAvailable": cat != nil,
+		"totals":             periodTotals(cur),
+		"previousTotals":     periodTotals(prev),
+	})
+}
+
+func periodTotals(p domain.VendorDay) map[string]int {
+	return map[string]int{
+		"impressions": p.Impressions, "profileViews": p.ProfileViews, "directions": p.Directions,
+		"calls": p.Calls, "websites": p.Websites, "socials": p.Socials, "offerViews": p.OfferViews,
+		"claims": p.Claims, "redemptions": p.Redemptions, "bookings": p.Bookings, "checkins": p.Checkins,
+	}
+}
+
+// Flash-sale reach settings shown on the Growth tab.
+const (
+	flashRadiusKm = 2.0
+	flashCooldown = 3 * time.Hour
+)
+
+// handleVendorGrowth: live flash-sale reach from today's traveller presence.
+// stampCard is null: there is no loyalty stamp data model yet, and showing
+// invented holders is exactly what this replaced.
+func (s *Server) handleVendorGrowth(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.requireVendor(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	var reach domain.FlashReach
+	// 0,0 is the zero value for a vendor that never set a map pin.
+	locationMissing := v.Lat == 0 && v.Lng == 0
+	if !locationMissing {
+		var err error
+		reach, err = s.Store.FlashReach(ctx, v.Lat, v.Lng, flashRadiusKm, colomboToday(time.Now()))
+		if err != nil {
+			storeErr(w, err)
+			return
+		}
+	}
+	lastAt, lastPct, err := s.Store.LastFlashSale(ctx, v.ID)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	var lastSentMins *int // null = never sent
+	if !lastAt.IsZero() {
+		m := int(time.Since(lastAt).Minutes())
+		lastSentMins = &m
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"flash": map[string]any{
+			"radiusKm":        flashRadiusKm,
+			"inRange":         reach.InRange,
+			"nomads":          reach.Nomads,
+			"surfers":         reach.Surfers,
+			"reachable":       reach.Reachable,
+			"lastSentMins":    lastSentMins,
+			"discountPct":     lastPct,
+			"cooldownMins":    int(flashCooldown.Minutes()),
+			"locationMissing": locationMissing,
+		},
+		"stampCard": nil,
+	})
+}
+
+// handleVendorFlashSale records a flash-sale send, at most one per
+// flashCooldown per vendor (checked atomically in the insert, not just by
+// the disabled button).
+func (s *Server) handleVendorFlashSale(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.requireApprovedVendor(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		DiscountPct int `json:"discountPct"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	pct := req.DiscountPct
+	if pct == 0 {
+		pct = 20
+	}
+	if pct < 1 || pct > 90 {
+		writeErr(w, http.StatusBadRequest, "discountPct must be between 1 and 90")
+		return
+	}
+	if v.Lat == 0 && v.Lng == 0 {
+		writeErr(w, http.StatusBadRequest, "set your map pin on the Business Profile page first, so we know who is nearby")
+		return
+	}
+	ok, err := s.Store.RecordFlashSaleIfAllowed(r.Context(), v.ID, pct, flashCooldown)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	if !ok {
+		writeErr(w, http.StatusTooManyRequests, "a flash sale was already sent within the last 3 hours")
+		return
+	}
+	audience, err := s.Store.FlashAudience(r.Context(), v.Lat, v.Lng, flashRadiusKm, colomboToday(time.Now()))
+	if err != nil {
+		log.Printf("flash sale audience vendor=%s: %v", v.ID, err)
+	}
+	title := fmt.Sprintf("%d%% off at %s", pct, v.Name)
+	body := "Flash sale nearby for the next 2 hours. Open Spotto to see it."
+	data := map[string]string{"type": "flash_sale", "vendorId": v.ID}
+	for _, uid := range audience {
+		uid := uid
+		// Push delivery is slow and best effort; don't hold the request.
+		s.Jobs.Enqueue(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			s.SendUserPushNotification(ctx, uid, title, body, data)
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sent": true, "recipients": len(audience)})
+}

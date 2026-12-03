@@ -232,7 +232,7 @@ func runImport(ctx context.Context, store *postgres.Store, spots []domain.Place)
 				submitted_at=EXCLUDED.submitted_at, lat=EXCLUDED.lat, lng=EXCLUDED.lng,
 				google_place_id=EXCLUDED.google_place_id`,
 			vendorID, p.Name, category, region.Name, "LK", ptr(region.ID), "Admin",
-			domain.VendorApproved, "normal", true, photosCount, nil, []byte(`[]`), "", "Premium",
+			domain.VendorApproved, "normal", true, photosCount, nil, []byte(`[]`), "", "starter",
 			profileBytes, []byte(`{}`), now.AddDate(0, -1, 0), lat, lng, googlePlaceID,
 		); err != nil {
 			return fmt.Errorf("upsert vendor %s: %w", vendorID, err)

@@ -126,6 +126,21 @@ type Config struct {
 	// there's no need yet for admin accounts to be self-service provisioned.
 	SuperAdminEmails []string
 
+	// PayHere (payhere.lk) merchant credentials for vendor subscriptions and
+	// saved cards. Billing endpoints report 503 while the merchant ID or
+	// secret is unset. AppID/AppSecret are a PayHere "Business App" for
+	// server-side calls (cancelling a subscription); without them a cancel
+	// only takes effect in Spotto and must also be done in the PayHere
+	// dashboard. PayHereSandbox points everything at sandbox.payhere.lk.
+	PayHereMerchantID     string
+	PayHereMerchantSecret string
+	// PayHereAppMerchantSecret: the separate secret PayHere issues for the
+	// mobile app's package name (used to verify saved-card callbacks).
+	PayHereAppMerchantSecret string
+	PayHereSandbox        bool
+	PayHereAppID          string
+	PayHereAppSecret      string
+
 	// AppEnv is "production" on the live deployment and anything else
 	// (default "development") on local and staging. In production the demo
 	// seeders refuse to run and the API locks the public demo logins at
@@ -271,6 +286,12 @@ func Load() Config {
 		YtdlpCookiesFile:      getenv("YTDLP_COOKIES_FILE", ""),
 		InspirationDailyLimit: getenvInt("INSPIRATION_DAILY_LIMIT", 20),
 		TranscriberToken:      strings.TrimSpace(getenv("TRANSCRIBER_TOKEN", "")),
+		PayHereMerchantID:     strings.TrimSpace(getenv("PAYHERE_MERCHANT_ID", "")),
+		PayHereMerchantSecret: strings.TrimSpace(getenv("PAYHERE_MERCHANT_SECRET", "")),
+		PayHereAppMerchantSecret: strings.TrimSpace(getenv("PAYHERE_APP_MERCHANT_SECRET", "")),
+		PayHereSandbox:        getenvBool("PAYHERE_SANDBOX", true),
+		PayHereAppID:          strings.TrimSpace(getenv("PAYHERE_APP_ID", "")),
+		PayHereAppSecret:      strings.TrimSpace(getenv("PAYHERE_APP_SECRET", "")),
 		SuperAdminEmails:     superAdmins,
 		AppEnv:               getenv("APP_ENV", "development"),
 		AdminEmail:           adminEmail,

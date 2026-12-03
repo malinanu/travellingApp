@@ -1,0 +1,556 @@
+package httpapi
+
+// Vendor subscriptions and saved cards, paid through PayHere.
+//
+// Nothing here ever trusts the browser or app to say a payment happened.
+// Checkout only creates a pending order and signs the fields PayHere needs;
+// a plan changes only when PayHere's server-to-server notify callback
+// arrives with a valid signature for an order we created, with the amount
+// and currency we asked for.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/payhere"
+	"github.com/spotto/server/internal/store/postgres"
+)
+
+// maxNotifyBody bounds PayHere's form callback, far above its real size.
+const maxNotifyBody = 64 << 10
+
+func (s *Server) requirePayHere(w http.ResponseWriter) bool {
+	if !s.PayHere.Configured() {
+		writeErr(w, http.StatusServiceUnavailable, "Online payments aren't set up yet. Please contact Spotto to change your plan.")
+		return false
+	}
+	return true
+}
+
+// splitName gives PayHere the first/last name it requires.
+func splitName(name string) (string, string) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "Spotto", "Customer"
+	}
+	first, last, ok := strings.Cut(name, " ")
+	if !ok || strings.TrimSpace(last) == "" {
+		return first, "-"
+	}
+	return first, strings.TrimSpace(last)
+}
+
+func newOrderID(prefix string) string {
+	return prefix + "_" + strings.TrimPrefix(newID(""), "_")
+}
+
+// ---- vendor billing ----
+
+// handleVendorBilling: the vendor's current plan, the price list and their
+// payment history.
+func (s *Server) handleVendorBilling(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.requireVendor(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	var sub *domain.VendorSubscription
+	if cur, err := s.Store.VendorSubscription(ctx, v.ID); err == nil {
+		sub = &cur
+	} else if !errors.Is(err, postgres.ErrNotFound) {
+		storeErr(w, err)
+		return
+	}
+	txs, err := s.Store.TransactionsByVendor(ctx, v.ID, 24)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	pkgs, err := s.Store.GetVendorPackages(ctx)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"currentPackage":  v.Tier,
+		"subscription":    sub,
+		"transactions":    txs,
+		"packages":        pkgs.Packages,
+		"paymentsEnabled": s.PayHere.Configured(),
+		"canCancelOnline": s.PayHere.CanManageSubscriptions(),
+		"sandbox":         s.PayHere.Configured() && s.PayHere.Sandbox(),
+	})
+}
+
+// handleVendorCheckout starts a PayHere recurring checkout for a paid
+// package, or schedules a move to the free package. The response is a form
+// the vendor portal auto-submits to PayHere.
+func (s *Server) handleVendorCheckout(w http.ResponseWriter, r *http.Request) {
+	c := auth.FromContext(r.Context())
+	v, ok := s.requireVendor(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Package  string `json:"package"`
+		Interval string `json:"interval"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.Interval == "" {
+		req.Interval = domain.IntervalMonthly
+	}
+	if req.Interval != domain.IntervalMonthly && req.Interval != domain.IntervalYearly {
+		writeErr(w, http.StatusBadRequest, "interval must be monthly or yearly")
+		return
+	}
+	ctx := r.Context()
+	pkgs, err := s.Store.GetVendorPackages(ctx)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	pkg, found := pkgs.Package(req.Package)
+	if !found {
+		writeErr(w, http.StatusBadRequest, "unknown package")
+		return
+	}
+	if pkg.Slug == domain.FreePackageSlug {
+		s.handleVendorCancel(w, r)
+		return
+	}
+	if !s.requirePayHere(w) {
+		return
+	}
+	if cur, err := s.Store.VendorSubscription(ctx, v.ID); err == nil &&
+		cur.Status == domain.SubActive && !cur.CancelAtPeriodEnd &&
+		cur.PackageSlug == pkg.Slug && cur.Interval == req.Interval && cur.Provider == "payhere" {
+		writeErr(w, http.StatusConflict, "You're already on this plan.")
+		return
+	}
+	price := pkg.Price(req.Interval)
+	if price <= 0 {
+		writeErr(w, http.StatusBadRequest, "this package has no price for that interval")
+		return
+	}
+	owner, err := s.Store.UserByID(ctx, c.Subject)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	order := domain.PaymentOrder{
+		OrderID: newOrderID("sub"), Kind: domain.OrderVendorSubscription,
+		VendorID: &v.ID, UserID: &owner.ID, PackageSlug: pkg.Slug, Interval: req.Interval,
+		AmountCents: int64(price) * 100, Currency: domain.PackageCurrency,
+	}
+	if err := s.Store.CreatePaymentOrder(ctx, order); err != nil {
+		storeErr(w, err)
+		return
+	}
+	first, last := splitName(owner.Name)
+	phone := owner.Phone
+	if phone == "" {
+		phone = "0000000000" // PayHere requires a phone; it isn't used for card payments
+	}
+	recurrence := "1 Month"
+	if req.Interval == domain.IntervalYearly {
+		recurrence = "1 Year"
+	}
+	returnURL := s.VendorAppURL + "/subscription?checkout=" + order.OrderID
+	fields := map[string]string{
+		"merchant_id": s.PayHere.MerchantID(),
+		"return_url":  returnURL,
+		"cancel_url":  returnURL + "&cancelled=1",
+		"notify_url":  s.PublicAPIURL + "/payments/payhere/notify",
+		"order_id":    order.OrderID,
+		"items":       fmt.Sprintf("Spotto %s plan (%s)", pkg.Name, req.Interval),
+		"currency":    order.Currency,
+		"amount":      payhere.FormatAmount(order.AmountCents),
+		"recurrence":  recurrence,
+		"duration":    "Forever",
+		"first_name":  first,
+		"last_name":   last,
+		"email":       owner.Email,
+		"phone":       phone,
+		"address":     v.Town,
+		"city":        v.Town,
+		"country":     "Sri Lanka",
+		"custom_1":    v.ID,
+		"hash":        s.PayHere.CheckoutHash(order.OrderID, order.AmountCents, order.Currency),
+	}
+	if fields["address"] == "" {
+		fields["address"], fields["city"] = "Sri Lanka", "Colombo"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"action":  s.PayHere.CheckoutURL(),
+		"fields":  fields,
+		"orderId": order.OrderID,
+	})
+}
+
+// handleVendorCancel stops renewal: the vendor keeps their plan until the
+// end of the paid period, then moves to the free package.
+func (s *Server) handleVendorCancel(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.requireVendor(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	cur, err := s.Store.VendorSubscription(ctx, v.ID)
+	if errors.Is(err, postgres.ErrNotFound) || (err == nil && (cur.Status == domain.SubExpired || cur.CancelAtPeriodEnd)) {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "free_or_already_cancelled"})
+		return
+	}
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	// Stop the charge at PayHere first: if that fails, nothing changes here
+	// and the vendor can retry, rather than us showing "cancelled" while
+	// PayHere keeps billing them.
+	if cur.Provider == "payhere" && cur.PayHereSubscriptionID != nil {
+		if !s.PayHere.CanManageSubscriptions() {
+			writeErr(w, http.StatusServiceUnavailable,
+				"Online cancellation isn't set up yet. Please contact Spotto and we'll cancel your plan for you.")
+			return
+		}
+		if err := s.PayHere.CancelSubscription(ctx, *cur.PayHereSubscriptionID); err != nil {
+			log.Printf("billing: cancel PayHere subscription vendor=%s: %v", v.ID, err)
+			writeErr(w, http.StatusBadGateway, "We couldn't reach PayHere to cancel. Please try again in a few minutes.")
+			return
+		}
+	}
+	if _, err := s.Store.ScheduleVendorDowngrade(ctx, v.ID); err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "cancelled", "activeUntil": cur.CurrentPeriodEnd})
+}
+
+// ---- PayHere callback ----
+
+// handlePayHereNotify is PayHere's server-to-server callback for every
+// payment, renewal, failure and card preapproval. Unauthenticated by design;
+// trust comes from the md5sig signed with our merchant secret.
+func (s *Server) handlePayHereNotify(w http.ResponseWriter, r *http.Request) {
+	if !s.PayHere.Configured() {
+		writeErr(w, http.StatusServiceUnavailable, "payments not configured")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxNotifyBody)
+	if err := r.ParseForm(); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad form")
+		return
+	}
+	n, err := payhere.ParseNotification(r.PostForm)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.PayHere.VerifyNotify(n); err != nil {
+		log.Printf("billing: rejected PayHere notify order=%q from %s: %v", n.OrderID, clientIP(r), err)
+		writeErr(w, http.StatusForbidden, "invalid signature")
+		return
+	}
+	ctx := r.Context()
+	order, err := s.Store.PaymentOrder(ctx, n.OrderID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		// Signed by PayHere but not an order we made: nothing to apply, and
+		// a retry won't change that, so acknowledge it.
+		log.Printf("billing: PayHere notify for unknown order %q (payment %s)", n.OrderID, n.PaymentID)
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
+		return
+	}
+	if err != nil {
+		storeErr(w, err) // 5xx: PayHere retries
+		return
+	}
+	amount, amountErr := payhere.ParseAmount(n.Amount)
+	if n.Currency != order.Currency ||
+		(order.Kind == domain.OrderVendorSubscription && (amountErr != nil || amount != order.AmountCents)) {
+		log.Printf("billing: PayHere notify order=%s amount %s %s doesn't match order %d %s; not applied",
+			order.OrderID, n.Amount, n.Currency, order.AmountCents, order.Currency)
+		writeJSON(w, http.StatusOK, map[string]string{"status": "mismatch"})
+		return
+	}
+	ev := postgres.PaymentEvent{
+		Order: order, ProviderPaymentID: n.PaymentID, SubscriptionID: n.SubscriptionID,
+		StatusCode: n.StatusCode, ItemRecStatus: n.ItemRecStatus, AmountCents: amount, Currency: n.Currency,
+		Raw: n.Raw, Method: n.Method, CardNo: n.CardNo, CardExpiry: n.CardExpiry, HolderName: n.CardHolderName,
+	}
+	switch order.Kind {
+	case domain.OrderVendorSubscription:
+		s.applyVendorPayment(ctx, w, ev)
+	case domain.OrderCardPreapproval:
+		s.applyCardPreapproval(ctx, w, ev, n.CustomerToken)
+	default:
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
+	}
+}
+
+func (s *Server) applyVendorPayment(ctx context.Context, w http.ResponseWriter, ev postgres.PaymentEvent) {
+	ev.Description = fmt.Sprintf("Spotto %s plan (%s)", ev.Order.PackageSlug, ev.Order.Interval)
+	out, err := s.Store.ApplySubscriptionPayment(ctx, ev, time.Now())
+	if err != nil {
+		log.Printf("billing: apply payment order=%s: %v", ev.Order.OrderID, err)
+		storeErr(w, err)
+		return
+	}
+	vendorID := *ev.Order.VendorID
+	if out.CancelSubscriptionID != "" {
+		subID := out.CancelSubscriptionID
+		s.Jobs.Enqueue(func() {
+			cctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := s.PayHere.CancelSubscription(cctx, subID); err != nil {
+				log.Printf("billing: vendor=%s replaced plan still recurring at PayHere (subscription %s), cancel it in the PayHere dashboard: %v",
+					vendorID, subID, err)
+			}
+		})
+	}
+	if !out.Duplicate && !out.Stale {
+		switch {
+		case out.Activated:
+			s.emailVendorOwner(vendorID, "Your Spotto plan is active", billingActiveEmail(ev))
+		case ev.StatusCode == payhere.StatusFailed && out.Status == domain.SubPastDue:
+			s.emailVendorOwner(vendorID, "Your Spotto payment didn't go through", billingFailedEmail(s.VendorAppURL+"/subscription"))
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "duplicate": out.Duplicate})
+}
+
+func (s *Server) applyCardPreapproval(ctx context.Context, w http.ResponseWriter, ev postgres.PaymentEvent, customerToken string) {
+	ev.Description = "Card saved for in-app payments"
+	pm := domain.PaymentMethod{ID: newID("pm")}
+	if ev.Order.UserID != nil {
+		pm.UserID = *ev.Order.UserID
+	}
+	if ev.StatusCode == payhere.StatusSuccess && customerToken != "" && pm.UserID != "" {
+		enc, err := auth.EncryptSecret(s.TOTPKey, customerToken)
+		if err != nil {
+			log.Printf("billing: encrypt card token order=%s: %v", ev.Order.OrderID, err)
+			storeErr(w, err)
+			return
+		}
+		pm.TokenEnc = enc
+		pm.Method = ev.Method
+		pm.Brand = cardBrand(ev.Method)
+		pm.Last4 = lastDigits(ev.CardNo, 4)
+		pm.ExpMonth, pm.ExpYear = parseCardExpiry(ev.CardExpiry)
+		pm.HolderName = ev.HolderName
+	}
+	if _, err := s.Store.ApplyCardPreapproval(ctx, ev, pm); err != nil {
+		log.Printf("billing: apply preapproval order=%s: %v", ev.Order.OrderID, err)
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func cardBrand(method string) string {
+	switch strings.ToUpper(method) {
+	case "VISA":
+		return "Visa"
+	case "MASTER", "MASTERCARD":
+		return "Mastercard"
+	case "AMEX":
+		return "American Express"
+	case "":
+		return "Card"
+	default:
+		return method
+	}
+}
+
+func lastDigits(masked string, n int) string {
+	digits := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, masked)
+	if len(digits) <= n {
+		return digits
+	}
+	return digits[len(digits)-n:]
+}
+
+// parseCardExpiry reads PayHere's "MM/YY".
+func parseCardExpiry(s string) (int, int) {
+	m, y, ok := strings.Cut(strings.TrimSpace(s), "/")
+	if !ok {
+		return 0, 0
+	}
+	month, err1 := strconv.Atoi(m)
+	year, err2 := strconv.Atoi(y)
+	if err1 != nil || err2 != nil || month < 1 || month > 12 {
+		return 0, 0
+	}
+	if year < 100 {
+		year += 2000
+	}
+	return month, year
+}
+
+func (s *Server) emailVendorOwner(vendorID, subject, body string) {
+	s.Jobs.Enqueue(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		owner, err := s.Store.VendorOwner(ctx, vendorID)
+		if err != nil || owner.Email == "" || !owner.NotifyPayouts {
+			return
+		}
+		if err := s.Mail.Send(owner.Email, subject, body); err != nil {
+			log.Printf("billing: email vendor=%s: %v", vendorID, err)
+		}
+	})
+}
+
+// ---- saved cards (travellers) ----
+
+func (s *Server) handleListPaymentMethods(w http.ResponseWriter, r *http.Request) {
+	c := auth.FromContext(r.Context())
+	methods, err := s.Store.PaymentMethodsByUser(r.Context(), c.Subject)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, methods)
+}
+
+// handlePreapproveCard returns the parameters for PayHere's mobile SDK in
+// preapproval mode: the traveller types their card into PayHere's own
+// screen, and PayHere's notify callback gives us a token to charge later.
+// Card numbers never pass through Spotto. The SDK takes no hash (the app is
+// whitelisted by package name instead) and no amount (pre-approve only).
+func (s *Server) handlePreapproveCard(w http.ResponseWriter, r *http.Request) {
+	if !s.requirePayHere(w) {
+		return
+	}
+	c := auth.FromContext(r.Context())
+	ctx := r.Context()
+	u, err := s.Store.UserByID(ctx, c.Subject)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	order := domain.PaymentOrder{
+		OrderID: newOrderID("card"), Kind: domain.OrderCardPreapproval, UserID: &u.ID,
+		AmountCents: 0, Currency: domain.PackageCurrency,
+	}
+	if err := s.Store.CreatePaymentOrder(ctx, order); err != nil {
+		storeErr(w, err)
+		return
+	}
+	first, last := splitName(u.Name)
+	phone := u.Phone
+	if phone == "" {
+		phone = "0000000000"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"sandbox":     s.PayHere.Sandbox(),
+		"preapprove":  true,
+		"merchant_id": s.PayHere.MerchantID(),
+		"notify_url":  s.PublicAPIURL + "/payments/payhere/notify",
+		"order_id":    order.OrderID,
+		"items":       "Save card for Spotto bookings",
+		"currency":    order.Currency,
+		"first_name":  first,
+		"last_name":   last,
+		"email":       u.Email,
+		"phone":       phone,
+		"address":     "Sri Lanka",
+		"city":        "Colombo",
+		"country":     "Sri Lanka",
+	})
+}
+
+func (s *Server) handleDeletePaymentMethod(w http.ResponseWriter, r *http.Request) {
+	c := auth.FromContext(r.Context())
+	if err := s.Store.DeletePaymentMethod(r.Context(), c.Subject, chi.URLParam(r, "id")); err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleSetDefaultPaymentMethod(w http.ResponseWriter, r *http.Request) {
+	c := auth.FromContext(r.Context())
+	if err := s.Store.SetDefaultPaymentMethod(r.Context(), c.Subject, chi.URLParam(r, "id")); err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "default_updated"})
+}
+
+// ---- admin ----
+
+// handleAdminGrantPlan comps a vendor a package for some days, with no
+// payment (e.g. a launch partner). Comps don't renew and don't count as
+// revenue.
+func (s *Server) handleAdminGrantPlan(w http.ResponseWriter, r *http.Request) {
+	vendorID := chi.URLParam(r, "id")
+	var req struct {
+		Package string `json:"package"`
+		Days    int    `json:"days"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	pkgs, err := s.Store.GetVendorPackages(ctx)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	if _, ok := pkgs.Package(req.Package); !ok || req.Package == domain.FreePackageSlug {
+		writeErr(w, http.StatusBadRequest, "choose a paid package to grant")
+		return
+	}
+	if req.Days < 1 || req.Days > 366 {
+		writeErr(w, http.StatusBadRequest, "days must be between 1 and 366")
+		return
+	}
+	if cur, err := s.Store.VendorSubscription(ctx, vendorID); err == nil &&
+		cur.Provider == "payhere" && (cur.Status == domain.SubActive || cur.Status == domain.SubPastDue) && !cur.CancelAtPeriodEnd {
+		writeErr(w, http.StatusConflict, "This vendor pays through PayHere. Ask them to cancel first, or the comp would overlap a paid plan.")
+		return
+	}
+	until := time.Now().AddDate(0, 0, req.Days)
+	if err := s.Store.GrantManualPlan(ctx, vendorID, req.Package, until); err != nil {
+		storeErr(w, err)
+		return
+	}
+	s.logAdminAction(ctx, "subscription.grant", "vendor", vendorID, map[string]any{"package": req.Package, "days": req.Days})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "granted", "until": until})
+}
+
+// ---- emails ----
+
+func billingActiveEmail(ev postgres.PaymentEvent) string {
+	return renderEmail(mailEmail(
+		"Your plan is active",
+		fmt.Sprintf("Thanks! Your Spotto %s plan is active and renews %s. You can change or cancel it any time from Plan & billing in your vendor portal.",
+			ev.Order.PackageSlug, ev.Order.Interval),
+		fmt.Sprintf("Charged: Rs. %s", payhere.FormatAmount(ev.AmountCents)),
+	))
+}
+
+func billingFailedEmail(billingURL string) string {
+	return renderEmail(mailEmail(
+		"Your payment didn't go through",
+		"PayHere couldn't charge your card for your Spotto plan. Your plan stays active for 7 days; please update your card at PayHere or choose your plan again to keep your features.",
+		"Plan & billing: "+billingURL,
+	))
+}

@@ -54,7 +54,7 @@ func TestVendorRolePermissions(t *testing.T) {
 
 	now := time.Now()
 	pw, _ := auth.HashPassword("testpass123")
-	vendor := domain.Vendor{ID: "ven_roles_test", Name: "Roles Test Vendor", Category: "cafe", Status: domain.VendorApproved, Tier: "Free", Flags: []string{}, SubmittedAt: now}
+	vendor := domain.Vendor{ID: "ven_roles_test", Name: "Roles Test Vendor", Category: "coffee", Status: domain.VendorApproved, Tier: "Free", Flags: []string{}, SubmittedAt: now}
 	must(t, store.UpsertVendor(ctx, vendor))
 
 	must(t, store.CreateUser(ctx, domain.User{ID: "usr_roles_owner", Email: "owner@rolestest.dev", PasswordHash: pw, Role: domain.RoleVendor, VendorID: &vendor.ID, VendorRole: domain.VendorRoleOwner, CreatedAt: now}))

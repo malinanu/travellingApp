@@ -186,10 +186,13 @@ function OffersPageInner() {
   const [nudged, setNudged] = useState(false);
 
   const sendFlashSale = useMutation({
-    mutationFn: () => api.post('/vendor/growth/flash-sale', { discountPct: flashDiscount }),
+    mutationFn: () => api.post<{ sent: boolean; recipients: number }>('/vendor/growth/flash-sale', { discountPct: flashDiscount }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['growth'] }),
   });
-  const flashDisabled = sendFlashSale.isPending || (growth?.flash?.lastSentMins ?? Infinity) < 180;
+  const flashCooldownMins = growth?.flash?.cooldownMins ?? 180;
+  const flashLastSent = growth?.flash?.lastSentMins ?? null;
+  const flashCoolingDown = flashLastSent != null && flashLastSent < flashCooldownMins;
+  const flashDisabled = sendFlashSale.isPending || flashCoolingDown || !!growth?.flash?.locationMissing;
 
   const resetForm = () => {
     skipNextDirtyRef.current = true;
@@ -735,11 +738,22 @@ function OffersPageInner() {
                       {growth?.flash?.inRange ?? '—'} active travelers within {growth?.flash?.radiusKm ?? 3} km
                     </p>
                     <p className="text-[13px] text-muted font-medium mt-0.5">
-                      {growth?.flash?.nomads ?? 0} digital nomads · {growth?.flash?.surfers ?? 0} surfers nearby
+                      {growth?.flash?.nomads ?? 0} digital nomads · {growth?.flash?.surfers ?? 0} surfers ·{' '}
+                      <span className="font-extrabold text-ink">{growth?.flash?.reachable ?? 0} opted in to offer alerts</span>
                     </p>
                     <p className="text-[12px] text-muted font-medium mt-1">
-                      Cooldown: 1 blast every 3 hours · Last sent {Math.round((growth?.flash?.lastSentMins ?? 0) / 60)}h ago
+                      Counts Spotto users seen around you today. 1 flash sale every 3 hours ·{' '}
+                      {flashLastSent == null
+                        ? 'never sent'
+                        : flashCoolingDown
+                          ? `next one in ${Math.ceil((flashCooldownMins - flashLastSent) / 60)}h`
+                          : `last sent ${Math.round(flashLastSent / 60)}h ago`}
                     </p>
+                    {growth?.flash?.locationMissing && (
+                      <p className="text-[12px] text-coral font-bold mt-1">
+                        Set your map pin on the Business Profile page so we can find travellers near you.
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -760,7 +774,7 @@ function OffersPageInner() {
                     {flashDiscount}% OFF · {growth?.flash?.radiusKm ?? 3}km
                   </span>
                 </button>
-                <p className="text-[11.5px] text-muted font-semibold mt-2.5">Instant push notification</p>
+                <p className="text-[11.5px] text-muted font-semibold mt-2.5">Push to opted-in travellers nearby</p>
               </div>
             </div>
 
@@ -771,7 +785,10 @@ function OffersPageInner() {
             )}
             {sendFlashSale.isSuccess && (
               <p className="text-[13px] font-bold mt-4 text-center text-emerald-600 flex items-center justify-center gap-1.5">
-                <Check size={16} /> Flash sale broadcasted to travelers in your area!
+                <Check size={16} />
+                {sendFlashSale.data?.recipients
+                  ? `Sent to ${sendFlashSale.data.recipients} traveller${sendFlashSale.data.recipients === 1 ? '' : 's'} nearby.`
+                  : 'Flash sale recorded. No opted-in travellers are nearby right now, so no notifications went out.'}
               </p>
             )}
           </div>
@@ -781,18 +798,18 @@ function OffersPageInner() {
               <span className="w-8 h-8 rounded-lg bg-accent/15 text-accent flex items-center justify-center mb-3">
                 <Radio size={16} />
               </span>
-              <h3 className="font-extrabold text-[14px]">3 km Geofence Push</h3>
+              <h3 className="font-extrabold text-[14px]">{growth?.flash?.radiusKm ?? 2} km push</h3>
               <p className="text-[12.5px] text-muted font-medium mt-1 leading-relaxed">
-                Reaches tourists already walking around your neighborhood who are deciding where to eat or drink right now.
+                Goes to travellers seen near you today who switched on offer alerts in the app, so it reaches people who are nearby and want deals.
               </p>
             </div>
             <div className="card p-5">
               <span className="w-8 h-8 rounded-lg bg-accent/15 text-accent flex items-center justify-center mb-3">
                 <Flame size={16} />
               </span>
-              <h3 className="font-extrabold text-[14px]">2-Hour High Urgency</h3>
+              <h3 className="font-extrabold text-[14px]">Honour it for 2 hours</h3>
               <p className="text-[12.5px] text-muted font-medium mt-1 leading-relaxed">
-                Appears with a countdown timer at the very top of traveler maps and feeds to drive immediate foot traffic.
+                The notification tells travellers the discount runs for the next 2 hours. Make sure your staff know before you send it.
               </p>
             </div>
             <div className="card p-5">
@@ -811,7 +828,18 @@ function OffersPageInner() {
       {/* ───────────────────────────────────────────────────────────── */}
       {/* TAB 3: LOYALTY & STAMPS (Digital customer retention)          */}
       {/* ───────────────────────────────────────────────────────────── */}
-      {activeTab === 'loyalty' && (
+      {activeTab === 'loyalty' && !growth?.stampCard && (
+        <div className="card p-8 text-center">
+          <span className="w-12 h-12 rounded-2xl bg-accent-tint text-accent flex items-center justify-center mx-auto mb-3">
+            <Star size={22} />
+          </span>
+          <h2 className="font-extrabold text-[18px]">Digital stamp cards are coming soon</h2>
+          <p className="text-[13.5px] text-muted font-semibold mt-1.5 max-w-md mx-auto">
+            Travellers will collect a stamp each time they redeem at your place and earn a reward you choose. We'll let you know when it's ready.
+          </p>
+        </div>
+      )}
+      {activeTab === 'loyalty' && growth?.stampCard && (
         <div className="space-y-6">
           <div className="card p-6">
             <div className="flex items-center gap-3 mb-5">

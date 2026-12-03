@@ -4,7 +4,7 @@ export const PricingPlans: CollectionConfig = {
   slug: 'pricing-plans',
   admin: {
     useAsTitle: 'name',
-    defaultColumns: ['name', 'slug', 'monthlyPriceUsd', 'yearlyPriceUsd', 'badge'],
+    defaultColumns: ['name', 'slug', 'monthlyPrice', 'yearlyPrice', 'badge'],
     group: 'Product & Pricing',
   },
   access: {
@@ -34,18 +34,33 @@ export const PricingPlans: CollectionConfig = {
       type: 'row',
       fields: [
         {
+          // Whole rupees. Synced from the API's /packages (sync-bridge.ts),
+          // which is what PayHere actually charges.
+          name: 'monthlyPrice',
+          type: 'number',
+          label: 'Monthly price (LKR)',
+          defaultValue: 2900,
+        },
+        {
+          name: 'yearlyPrice',
+          type: 'number',
+          label: 'Yearly price (LKR)',
+          defaultValue: 29000,
+        },
+        {
+          // Deprecated: prices moved to LKR. Kept so existing rows and the
+          // database column stay valid; the website ignores it once
+          // monthlyPrice is set.
           name: 'monthlyPriceUsd',
           type: 'number',
-          required: true,
-          label: 'Monthly Price ($ USD)',
-          defaultValue: 3.99,
+          label: 'Old monthly price (USD, unused)',
+          admin: { hidden: true },
         },
         {
           name: 'yearlyPriceUsd',
           type: 'number',
-          required: true,
-          label: 'Yearly Price ($ USD)',
-          defaultValue: 39.9,
+          label: 'Old yearly price (USD, unused)',
+          admin: { hidden: true },
         },
       ],
     },

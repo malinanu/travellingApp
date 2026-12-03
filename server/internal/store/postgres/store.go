@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -132,7 +133,7 @@ func scanUser(row pgx.Row) (domain.User, error) {
 		&travelStyle, &interests, &u.VendorID, &u.Extra, &u.CreatedAt,
 		&u.TOTPSecret, &u.TOTPPendingSecret, &u.TOTPEnabled, &u.TokenVersion,
 		&u.ShareLocation, &u.Lat, &u.Lng, &u.LocationUpdatedAt,
-		&u.Phone, &u.VendorRole, &u.NotifyRedemptions, &u.NotifyReviews, &u.NotifyPayouts, &u.NotifyGrowthTips,
+		&u.Phone, &u.VendorRole, &u.NotifyRedemptions, &u.NotifyReviews, &u.NotifyPayouts, &u.NotifyGrowthTips, &u.NotifyWeeklyReport,
 		&u.GoogleID, &u.AvatarURL, &u.PhoneVerified, &u.UsageAnalytics, &u.Publisher,
 		&u.VisibleToGroup, &u.CountVibeVotes, &u.PersonalisedOffers,
 		&u.DemoPrivilege, &u.DemoLocation, &u.DemoLat, &u.DemoLng, &u.AdminGroupID)
@@ -147,7 +148,7 @@ func scanUser(row pgx.Row) (domain.User, error) {
 	return u, nil
 }
 
-const userCols = `id, email, password_hash, role, name, country, travel_style, interests, vendor_id, extra, created_at, totp_secret, totp_pending_secret, totp_enabled, token_version, share_location, lat, lng, location_updated_at, phone, vendor_role, notify_redemptions, notify_reviews, notify_payouts, notify_growth_tips, google_id, avatar_url, phone_verified_at IS NOT NULL, usage_analytics, publisher, visible_to_group, count_vibe_votes, personalised_offers, COALESCE(demo_privilege, false), COALESCE(demo_location, ''), demo_lat, demo_lng, admin_group_id`
+const userCols = `id, email, password_hash, role, name, country, travel_style, interests, vendor_id, extra, created_at, totp_secret, totp_pending_secret, totp_enabled, token_version, share_location, lat, lng, location_updated_at, phone, vendor_role, notify_redemptions, notify_reviews, notify_payouts, notify_growth_tips, notify_weekly_report, google_id, avatar_url, phone_verified_at IS NOT NULL, usage_analytics, publisher, visible_to_group, count_vibe_votes, personalised_offers, COALESCE(demo_privilege, false), COALESCE(demo_location, ''), demo_lat, demo_lng, admin_group_id`
 
 func (s *Store) UserByEmail(ctx context.Context, email string) (domain.User, error) {
 	return scanUser(s.Pool.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE lower(email)=lower($1)`, email))
@@ -648,10 +649,13 @@ func (s *Store) UpdateUserContact(ctx context.Context, id, name, email, phone st
 }
 
 // UpdateNotificationPrefs saves the account page's notification toggles.
-func (s *Store) UpdateNotificationPrefs(ctx context.Context, id string, redemptions, reviews, payouts, growthTips bool) error {
+// weeklyReport is optional so clients that predate the toggle don't switch
+// the report off by omitting it.
+func (s *Store) UpdateNotificationPrefs(ctx context.Context, id string, redemptions, reviews, payouts, growthTips bool, weeklyReport *bool) error {
 	_, err := s.Pool.Exec(ctx,
-		`UPDATE users SET notify_redemptions=$2, notify_reviews=$3, notify_payouts=$4, notify_growth_tips=$5 WHERE id=$1`,
-		id, redemptions, reviews, payouts, growthTips)
+		`UPDATE users SET notify_redemptions=$2, notify_reviews=$3, notify_payouts=$4, notify_growth_tips=$5,
+			notify_weekly_report=COALESCE($6, notify_weekly_report) WHERE id=$1`,
+		id, redemptions, reviews, payouts, growthTips, weeklyReport)
 	return err
 }
 
@@ -1073,6 +1077,12 @@ func upsertVendor(ctx context.Context, q execer, v domain.Vendor) error {
 		// the correct default.
 		v.Country = "LK"
 	}
+	if strings.TrimSpace(v.Category) == "" {
+		// Same normalisation migration 032 applied to existing rows: the
+		// fk_vendors_category constraint has no "" row, so an unset category
+		// would otherwise fail the whole insert.
+		v.Category = "uncategorized"
+	}
 	_, err := q.Exec(ctx, `
 		INSERT INTO vendors (id, name, category, town, country, region_id, owner, status, priority, docs, photos, wifi_score, flags, note, tier, profile, menu, submitted_at, lat, lng,
 			br_cert_number, br_cert_ocr_status, br_cert_verify_status, br_cert_company_name, br_cert_message, br_cert_attempts, br_cert_verified_at, google_place_id, kind)
@@ -1227,8 +1237,9 @@ type AdminVendorStats struct {
 	TeamManagers   int `json:"teamManagers"`
 	TeamStaff      int `json:"teamStaff"`
 	PendingInvites int `json:"pendingInvites"`
-	// Subscription fields are nil for a vendor that has never had a
-	// subscriptions row (the common case for Free-tier vendors).
+	// Subscription fields are nil for a vendor that has never had a paid
+	// plan (vendor_subscriptions row) — the common case. SubMRR is the
+	// monthly-equivalent LKR amount; SubState is vendor_subscriptions.status.
 	SubTier     *string    `json:"subTier,omitempty"`
 	SubMRR      *int       `json:"subMrr,omitempty"`
 	SubState    *string    `json:"subState,omitempty"`
@@ -1266,7 +1277,10 @@ func (s *Store) VendorStats(ctx context.Context, vendorID string) (AdminVendorSt
 			sub.tier, sub.mrr, sub.state, sub.renews_at
 		FROM vendors v
 		LEFT JOIN LATERAL (
-			SELECT tier, mrr, state, renews_at FROM subscriptions WHERE vendor_id = v.id LIMIT 1
+			SELECT package_slug AS tier,
+			       CASE WHEN billing_interval = 'yearly' THEN amount / 12 ELSE amount END AS mrr,
+			       status AS state, current_period_end AS renews_at
+			FROM vendor_subscriptions WHERE vendor_id = v.id
 		) sub ON true
 		WHERE v.id = $1`, vendorID).Scan(
 		&st.Claimed, &st.Redeemed, &st.Redeemed30d,
@@ -1346,8 +1360,11 @@ func (s *Store) VendorSummary(ctx context.Context) (AdminVendorSummary, error) {
 			(SELECT count(*) FROM offers),
 			(SELECT count(*) FROM offers WHERE status = 'live'),
 			(SELECT count(*) FROM offers WHERE status = 'draft'),
-			(SELECT count(*) FROM subscriptions WHERE state = 'active'),
-			(SELECT COALESCE(sum(mrr), 0) FROM subscriptions WHERE state = 'active')`,
+			(SELECT count(*) FROM vendor_subscriptions
+				WHERE provider = 'payhere' AND status IN ('active','past_due')),
+			(SELECT COALESCE(sum(CASE WHEN billing_interval = 'yearly' THEN amount / 12 ELSE amount END), 0)
+				FROM vendor_subscriptions
+				WHERE provider = 'payhere' AND status IN ('active','past_due') AND NOT cancel_at_period_end)`,
 		BadReviewFlagThreshold).Scan(
 		&sm.Total, &sm.Pending, &sm.Approved, &sm.Edits, &sm.Suspended, &sm.Rejected,
 		&sm.Flagged,
@@ -2616,47 +2633,6 @@ func (s *Store) Regions(ctx context.Context) ([]domain.Region, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) UpsertSubscription(ctx context.Context, sub domain.Subscription) error {
-	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO subscriptions (id, vendor_id, vendor, town, tier, mrr, renews_at, state, since)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-		ON CONFLICT (id) DO UPDATE SET vendor_id=EXCLUDED.vendor_id, vendor=EXCLUDED.vendor,
-			town=EXCLUDED.town, tier=EXCLUDED.tier, mrr=EXCLUDED.mrr,
-			renews_at=EXCLUDED.renews_at, state=EXCLUDED.state, since=EXCLUDED.since`,
-		sub.ID, sub.VendorID, sub.Vendor, sub.Town, sub.Tier, sub.MRR, sub.RenewsAt, sub.State, sub.Since)
-	return err
-}
-
-func (s *Store) Subscriptions(ctx context.Context) ([]domain.Subscription, error) {
-	rows, err := s.Pool.Query(ctx,
-		`SELECT id, vendor_id, vendor, town, tier, mrr, renews_at, state, since FROM subscriptions ORDER BY id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []domain.Subscription
-	for rows.Next() {
-		var sub domain.Subscription
-		if err := rows.Scan(&sub.ID, &sub.VendorID, &sub.Vendor, &sub.Town, &sub.Tier,
-			&sub.MRR, &sub.RenewsAt, &sub.State, &sub.Since); err != nil {
-			return nil, err
-		}
-		out = append(out, sub)
-	}
-	return out, rows.Err()
-}
-
-func (s *Store) UpgradeSubscription(ctx context.Context, id string, mrr int) error {
-	tag, err := s.Pool.Exec(ctx, `
-		UPDATE subscriptions SET tier='Premium', state='active', mrr=$2,
-			renews_at=now() + interval '30 days'
-		WHERE id=$1`, id, mrr)
-	if err == nil && tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return err
-}
-
 // ---- reviews ----
 
 const reviewCols = `r.id, r.place_id, r.vendor_id, r.traveller_id, r.rating, r.text, r.created_at, COALESCE(u.name,'')`
@@ -3484,22 +3460,12 @@ func (s *Store) AdminSearch(ctx context.Context, q string, limit int) (AdminSear
 		return out, err
 	}
 
-	subRows, err := s.Pool.Query(ctx,
-		`SELECT id, vendor_id, vendor, town, tier, mrr, renews_at, state, since FROM subscriptions
-		WHERE vendor ILIKE $1 ORDER BY vendor LIMIT $2`, pattern, limit)
+	subs, err := s.adminSubscriptions(ctx, `WHERE v.name ILIKE $1 ORDER BY v.name LIMIT $2`, pattern, limit)
 	if err != nil {
 		return out, err
 	}
-	defer subRows.Close()
-	for subRows.Next() {
-		var sub domain.Subscription
-		if err := subRows.Scan(&sub.ID, &sub.VendorID, &sub.Vendor, &sub.Town, &sub.Tier,
-			&sub.MRR, &sub.RenewsAt, &sub.State, &sub.Since); err != nil {
-			return out, err
-		}
-		out.Subscriptions = append(out.Subscriptions, sub)
-	}
-	return out, subRows.Err()
+	out.Subscriptions = subs
+	return out, nil
 }
 
 // ---- admin notifications ----
@@ -3629,7 +3595,7 @@ func (s *Store) phoneCodeNotification(ctx context.Context, lastRead time.Time) (
 func (s *Store) Wipe(ctx context.Context) error {
 	_, err := s.Pool.Exec(ctx, `
 		TRUNCATE users, offers, claims, trips, groups,
-			regions, subscriptions, content_items, vibe_checkins, checkins,
+			regions, vendor_subscriptions, payment_orders, payment_transactions, payment_methods, content_items, vibe_checkins, checkins,
 			vendor_notifications, vendor_blobs, reviews, vendor_invites, admin_audit_log,
 			admin_notification_reads`)
 	return err
@@ -3674,66 +3640,6 @@ func (s *Store) UserPushTokens(ctx context.Context, userID string) ([]string, er
 		}
 	}
 	return tokens, nil
-}
-
-// ---- payment methods & transactions ----
-
-func (s *Store) CreatePaymentMethod(ctx context.Context, pm domain.PaymentMethod) error {
-	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO payment_methods (id, user_id, brand, last4, exp_month, exp_year, holder_name, is_default, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())`,
-		pm.ID, pm.UserID, pm.Brand, pm.Last4, pm.ExpMonth, pm.ExpYear, pm.HolderName, pm.IsDefault,
-	)
-	return err
-}
-
-func (s *Store) PaymentMethodsByUser(ctx context.Context, userID string) ([]domain.PaymentMethod, error) {
-	rows, err := s.Pool.Query(ctx, `
-		SELECT id, user_id, brand, last4, exp_month, exp_year, holder_name, is_default, created_at
-		FROM payment_methods WHERE user_id = $1 ORDER BY is_default DESC, created_at DESC`, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var methods []domain.PaymentMethod
-	for rows.Next() {
-		var pm domain.PaymentMethod
-		if err := rows.Scan(&pm.ID, &pm.UserID, &pm.Brand, &pm.Last4, &pm.ExpMonth, &pm.ExpYear, &pm.HolderName, &pm.IsDefault, &pm.CreatedAt); err == nil {
-			methods = append(methods, pm)
-		}
-	}
-	return methods, nil
-}
-
-func (s *Store) DeletePaymentMethod(ctx context.Context, userID, id string) error {
-	_, err := s.Pool.Exec(ctx, `DELETE FROM payment_methods WHERE id = $1 AND user_id = $2`, id, userID)
-	return err
-}
-
-func (s *Store) SetDefaultPaymentMethod(ctx context.Context, userID, id string) error {
-	tx, err := s.Pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-
-	if _, err := tx.Exec(ctx, `UPDATE payment_methods SET is_default = false WHERE user_id = $1`, userID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE payment_methods SET is_default = true WHERE id = $1 AND user_id = $2`, id, userID); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
-}
-
-func (s *Store) CreatePaymentTransaction(ctx context.Context, tx domain.PaymentTransaction) error {
-	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO payment_transactions (id, user_id, vendor_id, amount_cents, currency, status, description, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, now())`,
-		tx.ID, tx.UserID, tx.VendorID, tx.AmountCents, tx.Currency, tx.Status, tx.Description,
-	)
-	return err
 }
 
 func (s *Store) GetVendorSponsorship(ctx context.Context, idOrVendorID string) (domain.VendorSponsorship, error) {

@@ -42,7 +42,7 @@ func TestVendorMenuPresetsAndAvailability(t *testing.T) {
 
 	now := time.Now()
 	pw, _ := auth.HashPassword("testpass123")
-	vendor := domain.Vendor{ID: "ven_menu_test", Name: "Menu Test Vendor", Category: "cafe", Status: domain.VendorApproved, Tier: "Free", Flags: []string{}, SubmittedAt: now}
+	vendor := domain.Vendor{ID: "ven_menu_test", Name: "Menu Test Vendor", Category: "coffee", Status: domain.VendorApproved, Tier: "Free", Flags: []string{}, SubmittedAt: now}
 	must(t, store.UpsertVendor(ctx, vendor))
 	must(t, store.CreateUser(ctx, domain.User{ID: "usr_menu_owner", Email: "owner@menutest.dev", PasswordHash: pw, Role: domain.RoleVendor, VendorID: &vendor.ID, VendorRole: domain.VendorRoleOwner, CreatedAt: now}))
 	ownerToken := loginAs(t, srv, "owner@menutest.dev", "testpass123")

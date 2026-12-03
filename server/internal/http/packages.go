@@ -52,8 +52,17 @@ func (s *Server) handleAdminSavePackages(w http.ResponseWriter, r *http.Request)
 		}
 		seenSlugs[pkg.Slug] = true
 
-		if pkg.MonthlyPriceUSD < 0 || pkg.YearlyPriceUSD < 0 {
+		if pkg.MonthlyPrice < 0 || pkg.YearlyPrice < 0 {
 			writeErr(w, http.StatusBadRequest, "package prices cannot be negative")
+			return
+		}
+		pkg.Currency = domain.PackageCurrency
+		if pkg.Slug == domain.FreePackageSlug && (pkg.MonthlyPrice != 0 || pkg.YearlyPrice != 0) {
+			writeErr(w, http.StatusBadRequest, "the starter package must stay free: lapsed paid plans fall back to it")
+			return
+		}
+		if pkg.Slug != domain.FreePackageSlug && pkg.MonthlyPrice == 0 && pkg.YearlyPrice == 0 {
+			writeErr(w, http.StatusBadRequest, "only the starter package can be free")
 			return
 		}
 		if pkg.ActiveOffers < -1 {
@@ -85,6 +94,11 @@ func (s *Server) handleAdminSavePackages(w http.ResponseWriter, r *http.Request)
 			}
 			pkg.ExcludedFeatures = cleanExcluded
 		}
+	}
+
+	if !seenSlugs[domain.FreePackageSlug] {
+		writeErr(w, http.StatusBadRequest, "the free starter package can't be removed: vendors without a paid plan use it")
+		return
 	}
 
 	if len(req.FeaturePool) == 0 {

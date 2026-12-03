@@ -87,6 +87,12 @@ services:
       # Audio guide transcripts: shared with the transcriber service below.
       # Unset, the API queues no transcripts.
       TRANSCRIBER_TOKEN: ${TRANSCRIBER_TOKEN:-}
+      PAYHERE_MERCHANT_ID: ${PAYHERE_MERCHANT_ID:-}
+      PAYHERE_MERCHANT_SECRET: ${PAYHERE_MERCHANT_SECRET:-}
+      PAYHERE_APP_MERCHANT_SECRET: ${PAYHERE_APP_MERCHANT_SECRET:-}
+      PAYHERE_SANDBOX: ${PAYHERE_SANDBOX:-true}
+      PAYHERE_APP_ID: ${PAYHERE_APP_ID:-}
+      PAYHERE_APP_SECRET: ${PAYHERE_APP_SECRET:-}
     # Instagram rate-limits anonymous yt-dlp requests from server IPs almost
     # immediately, so reel extraction needs a logged-in session. Drop a
     # Netscape cookies.txt (from a throwaway Instagram account) into

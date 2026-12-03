@@ -5,15 +5,15 @@
 // auth, notification preferences, plan & team (real invite-based team
 // management, now emailed via the server's mailer with a staff/manager
 // role picker, falling back to a copy-link if email isn't configured or
-// bounces), sign out. Billing management stays a disabled "coming soon"
-// stub — see SKIPPED.md for why.
+// bounces), sign out. Manage opens Plan & billing (PayHere) for owners.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  BadgeCheck, Bell, Camera, Check, Clock, Copy, Crown, KeyRound, Lightbulb, Lock,
+  BadgeCheck, BarChart3, Bell, Camera, Check, Clock, Copy, Crown, KeyRound, Lightbulb, Lock,
   LogOut, Mail, MapPin, MessageCircle, MessageSquare, Phone, QrCode, Send, Settings2, ShieldCheck, Star, Store,
   Ticket, Trash2, User as UserIcon, UserPlus, Wallet, X, LucideIcon,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useRef, useState } from 'react';
@@ -221,18 +221,19 @@ export default function AccountPage() {
             <div className="rounded-xl bg-accent-tint p-3.5 flex items-center gap-3 mb-3">
               <span className="w-10 h-10 rounded-xl bg-accent text-white flex items-center justify-center shrink-0"><Crown size={19} /></span>
               <div className="flex-1 min-w-0">
-                <p className="font-extrabold text-[14px]">{business?.tier === 'Premium' ? 'Premium plan' : 'Free plan'}</p>
+                <p className="font-extrabold text-[14px]">{PLAN_NAMES[business?.tier ?? 'starter'] ?? 'Free'} plan</p>
                 <p className="text-[12.5px] text-ink-soft font-semibold">
-                  {business?.tier === 'Premium' ? 'Priority placement, growth tools, boosted events' : 'Upgrade for priority placement and growth tools'}
+                  {business?.tier && business.tier !== 'starter' ? 'More offers, flash sales and growth tools' : 'Upgrade for more offers, flash sales and growth tools'}
                 </p>
               </div>
-              <button
-                className="rounded-lg px-3 py-1.5 text-[12.5px] font-extrabold text-white bg-accent opacity-50 cursor-not-allowed shrink-0"
-                disabled
-                title="Billing management is coming soon — see SKIPPED.md"
-              >
-                <span className="flex items-center gap-1.5"><Wallet size={14} /> Manage</span>
-              </button>
+              {me?.vendorRole === 'owner' && (
+                <Link
+                  href="/subscription"
+                  className="rounded-lg px-3 py-1.5 text-[12.5px] font-extrabold text-white bg-accent shrink-0"
+                >
+                  <span className="flex items-center gap-1.5"><Wallet size={14} /> Manage</span>
+                </Link>
+              )}
             </div>
 
             <TeamSection isOwner={me?.vendorRole !== 'staff' && me?.vendorRole !== 'manager'} />
@@ -593,10 +594,15 @@ function TwoFactorSection({ enabled }: { enabled: boolean }) {
   );
 }
 
-const NOTIF_TOGGLES: { key: keyof Pick<User, 'notifyRedemptions' | 'notifyReviews' | 'notifyPayouts' | 'notifyGrowthTips'>; title: string; sub: string; icon: LucideIcon }[] = [
+// Display names for package slugs (vendors.tier). The price list itself
+// lives on the Plan & billing page.
+const PLAN_NAMES: Record<string, string> = { starter: 'Free', growth: 'Growth', pro: 'Pro' };
+
+const NOTIF_TOGGLES: { key: keyof Pick<User, 'notifyRedemptions' | 'notifyReviews' | 'notifyPayouts' | 'notifyGrowthTips' | 'notifyWeeklyReport'>; title: string; sub: string; icon: LucideIcon }[] = [
   { key: 'notifyRedemptions', title: 'Redemption alerts', sub: 'When a traveler claims an offer', icon: Ticket },
   { key: 'notifyReviews', title: 'New reviews', sub: 'When someone rates your spot', icon: Star },
   { key: 'notifyPayouts', title: 'Payout updates', sub: 'Subscription & billing changes', icon: Wallet },
+  { key: 'notifyWeeklyReport', title: 'Weekly report', sub: 'Your numbers every Monday morning', icon: BarChart3 },
   { key: 'notifyGrowthTips', title: 'Growth tips', sub: 'Occasional marketing ideas', icon: Lightbulb },
 ];
 
@@ -614,6 +620,7 @@ function NotificationsCard({ me }: { me?: User }) {
       notifyReviews: me.notifyReviews,
       notifyPayouts: me.notifyPayouts,
       notifyGrowthTips: me.notifyGrowthTips,
+      notifyWeeklyReport: me.notifyWeeklyReport,
       [key]: value,
     });
   };
