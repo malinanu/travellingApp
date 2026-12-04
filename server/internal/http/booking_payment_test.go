@@ -345,13 +345,12 @@ func TestBookingChargeSavedCard(t *testing.T) {
 
 	// Seed a saved card for travA.
 	pmID := "pm_test_" + f.suffix
-	ordID := "ord_seed_" + f.suffix
 	enc, err := auth.EncryptSecret(f.api.TOTPKey, "cust_tok_saved")
 	must(t, err)
 	_, err = f.store.Pool.Exec(f.ctx, `
-		INSERT INTO payment_methods (id, user_id, provider, method, brand, last4, exp_month, exp_year, holder_name, is_default, token_enc, order_id)
-		VALUES ($1, $2, 'payhere', 'VISA', 'Visa', '4242', 12, 2030, 'Trav A', true, $3, $4)`,
-		pmID, f.travAID, enc, ordID)
+		INSERT INTO payment_methods (id, user_id, provider, method, brand, last4, exp_month, exp_year, holder_name, is_default, token_enc)
+		VALUES ($1, $2, 'payhere', 'VISA', 'Visa', '4242', 12, 2030, 'Trav A', true, $3)`,
+		pmID, f.travAID, enc)
 	must(t, err)
 	t.Cleanup(func() {
 		_, _ = f.store.Pool.Exec(f.ctx, `DELETE FROM payment_methods WHERE id = $1`, pmID)
