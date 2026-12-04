@@ -288,6 +288,7 @@ class Place {
   final List<MenuSection> menu;
   final VibeAggregate vibe; // place's current vibe reading, from the server
   final VibeCheckin? myVibe; // caller's own latest check-in — handlePlace only
+  final List<PlaceSubRating> subRatings; // per-dimension averages — handlePlace only
   // Trip-planner fields — only meaningful for stops surfaced in the trip
   // catalog (see TripCatalogItem.fromPlace in data/catalog/trip_catalog.dart).
   final int cost; // suggested visit cost, Rs
@@ -340,6 +341,7 @@ class Place {
     this.menu = const [],
     this.vibe = const VibeAggregate(),
     this.myVibe,
+    this.subRatings = const [],
     this.cost = 0,
     this.styles = const [],
     this.hint = '',
@@ -419,6 +421,12 @@ class Place {
       myVibe: json['myVibe'] is Map
           ? VibeCheckin.fromJson((json['myVibe'] as Map).cast<String, dynamic>())
           : null,
+      subRatings: json['subRatings'] is List
+          ? [
+              for (final s in (json['subRatings'] as List))
+                if (s is Map) PlaceSubRating.fromJson(s.cast<String, dynamic>()),
+            ]
+          : const [],
       cost: numericCost,
       styles: _parseStringList(json['styles']),
       hint: json['hint'] as String? ?? '',
@@ -549,12 +557,31 @@ class NearbyTraveller {
       );
 }
 
+class PlaceSubRating {
+  final String dimension;
+  final double avg;
+  final int count;
+
+  const PlaceSubRating({
+    required this.dimension,
+    required this.avg,
+    required this.count,
+  });
+
+  factory PlaceSubRating.fromJson(Map<String, dynamic> json) => PlaceSubRating(
+        dimension: json['dimension'] as String? ?? '',
+        avg: (json['avg'] as num?)?.toDouble() ?? 0,
+        count: (json['count'] as num?)?.toInt() ?? 0,
+      );
+}
+
 /// A traveller's rating (1-5) + text for a place. 1-2 star reviews count
 /// against the vendor for the admin map's red-flag threshold.
 class Review {
   final String id;
   final String placeId;
   final int rating;
+  final Map<String, int> subRatings;
   final String text;
   final String createdAt;
   final String? travellerName;
@@ -564,6 +591,7 @@ class Review {
     required this.id,
     required this.placeId,
     required this.rating,
+    this.subRatings = const {},
     required this.text,
     required this.createdAt,
     this.travellerName,
@@ -574,6 +602,12 @@ class Review {
         id: json['id'] as String? ?? '',
         placeId: json['placeId'] as String? ?? '',
         rating: (json['rating'] as num?)?.toInt() ?? 0,
+        subRatings: json['subRatings'] is Map
+            ? {
+                for (final e in (json['subRatings'] as Map).entries)
+                  if (e.value is num) e.key.toString(): (e.value as num).toInt(),
+              }
+            : const {},
         text: json['text'] as String? ?? '',
         createdAt: json['createdAt'] as String? ?? '',
         travellerName: json['travellerName'] as String?,

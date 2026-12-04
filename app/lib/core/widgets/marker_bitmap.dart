@@ -2,6 +2,7 @@
 // google_maps_flutter markers (which render native bitmaps, not live widget
 // trees), with an in-memory cache so identical markers are never re-rendered.
 
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -59,11 +60,29 @@ class MarkerBitmapCache {
 
       try {
         await SchedulerBinding.instance.endOfFrame;
-        final boundary = repaintKey.currentContext?.findRenderObject()
+        var boundary = repaintKey.currentContext?.findRenderObject()
             as RenderRepaintBoundary?;
         if (boundary == null) return;
+        // If the overlay entry wasn't painted on the first frame yet, wait
+        // up to two more frames so we never capture a blank/partial bitmap.
+        var attempts = 0;
+        while (boundary!.debugNeedsPaint && attempts < 2) {
+          attempts++;
+          SchedulerBinding.instance.scheduleFrame();
+          await SchedulerBinding.instance.endOfFrame;
+          if (!context.mounted) return;
+          boundary = repaintKey.currentContext?.findRenderObject()
+              as RenderRepaintBoundary?;
+          if (boundary == null) return;
+        }
+        if (boundary.debugNeedsPaint) return;
         final image = await boundary.toImage(pixelRatio: pixelRatio);
-        final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+        final ByteData? byteData;
+        try {
+          byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+        } finally {
+          image.dispose();
+        }
         if (byteData == null) return;
         _cache[key] = BitmapDescriptor.bytes(
           byteData.buffer.asUint8List(),

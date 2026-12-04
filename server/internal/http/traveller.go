@@ -328,6 +328,9 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 	if mine, err := s.Store.MyLatestVibeCheckin(r.Context(), p.ID, auth.FromContext(r.Context()).Subject); err == nil {
 		m["myVibe"] = mine
 	}
+	if subs, err := s.Store.PlaceSubRatings(r.Context(), p.ID); err == nil && len(subs) > 0 {
+		m["subRatings"] = subs
+	}
 	// Only the single-place fetch enriches with live Places details, not
 	// the bulk handlePlaces list above â€” Google bills per Details call, so
 	// this only runs for the one place a traveller actually opened.

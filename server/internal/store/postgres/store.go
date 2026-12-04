@@ -2786,17 +2786,27 @@ func (s *Store) Regions(ctx context.Context) ([]domain.Region, error) {
 
 // ---- reviews ----
 
-const reviewCols = `r.id, r.place_id, r.vendor_id, r.traveller_id, r.rating, r.text, r.created_at, COALESCE(u.name,'')`
+const reviewCols = `r.id, r.place_id, r.vendor_id, r.traveller_id, r.rating, r.sub_ratings, r.text, r.created_at, COALESCE(u.name,'')`
 const reviewFrom = ` FROM reviews r LEFT JOIN users u ON u.id = r.traveller_id `
 
 func scanReview(row pgx.Row) (domain.Review, error) {
 	var rv domain.Review
-	err := row.Scan(&rv.ID, &rv.PlaceID, &rv.VendorID, &rv.TravellerID, &rv.Rating, &rv.Text,
+	var subRaw []byte
+	err := row.Scan(&rv.ID, &rv.PlaceID, &rv.VendorID, &rv.TravellerID, &rv.Rating, &subRaw, &rv.Text,
 		&rv.CreatedAt, &rv.TravellerName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return rv, ErrNotFound
 	}
-	return rv, err
+	if err != nil {
+		return rv, err
+	}
+	if len(subRaw) > 0 && string(subRaw) != "{}" {
+		var m map[string]int
+		if json.Unmarshal(subRaw, &m) == nil && len(m) > 0 {
+			rv.SubRatings = m
+		}
+	}
+	return rv, nil
 }
 
 // ReviewIDForTravellerPlace returns the stored review id for a traveller's
@@ -2907,6 +2917,35 @@ func (s *Store) VendorSubRatings(ctx context.Context, vendorID, category string)
 		}
 		b.Low = b.VendorAvg < 3.5 || (b.CategoryMedian != nil && b.VendorAvg < *b.CategoryMedian)
 		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// PlaceSubRatings returns per-dimension average sub-ratings and counts for
+// a single place (public aggregate shown on GET /places/{id}).
+func (s *Store) PlaceSubRatings(ctx context.Context, placeID string) ([]domain.PlaceSubRating, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT kv.key AS dim,
+		       round(avg((kv.value)::double precision)::numeric, 1)::double precision AS avg,
+		       count(*)::int AS cnt
+		FROM reviews r,
+		     jsonb_each_text(r.sub_ratings) AS kv
+		WHERE r.place_id = $1
+		  AND kv.value ~ '^[1-5]$'
+		GROUP BY kv.key
+		ORDER BY cnt DESC, dim ASC`,
+		placeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.PlaceSubRating
+	for rows.Next() {
+		var sr domain.PlaceSubRating
+		if err := rows.Scan(&sr.Dimension, &sr.Avg, &sr.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, sr)
 	}
 	return out, rows.Err()
 }

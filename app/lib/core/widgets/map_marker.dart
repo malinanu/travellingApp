@@ -43,8 +43,7 @@ class SpotBannerMarker extends StatelessWidget {
                 ? Colors.pinkAccent
                 : (isHighPriority ? color : Colors.white)));
 
-    return AnimatedOpacity(
-      duration: const Duration(milliseconds: 200),
+    return Opacity(
       opacity: opacity,
       child: Container(
         padding: const EdgeInsets.fromLTRB(4, 4, 10, 4),
@@ -196,8 +195,7 @@ class PlacePinMarker extends StatelessWidget {
     final glow = music ? _musicGlow : _dealGlow;
     // Halo grows and fades across the three frames, like a ripple.
     final spread = 5.0 + frame * 5.0;
-    return AnimatedOpacity(
-      duration: const Duration(milliseconds: 200),
+    return Opacity(
       opacity: emphasized || spotlight ? 1.0 : 0.55,
       child: Stack(
         alignment: Alignment.center,

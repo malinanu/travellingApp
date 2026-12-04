@@ -473,6 +473,14 @@ type SubRatingBreakdown struct {
 	Low            bool     `json:"low"`
 }
 
+// PlaceSubRating is one dimension's public aggregate score for a place
+// (returned on GET /places/{id}).
+type PlaceSubRating struct {
+	Dimension string  `json:"dimension"`
+	Avg       float64 `json:"avg"`
+	Count     int     `json:"count"`
+}
+
 // ReviewPhoto is one attached review photo. ThumbKey/ThumbURL mirror
 // Media's own split (see Media.ThumbKey/ThumbURL): ThumbKey is the raw R2
 // key for a small derivative, never serialized directly — handlePlaceReviews

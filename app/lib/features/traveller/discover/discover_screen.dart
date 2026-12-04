@@ -43,10 +43,10 @@ enum _LocationMode { idle, following, heading }
 const _kDefaultMapCenter = LatLng(kFallbackLat, kFallbackLng);
 const _kDefaultMapZoom = 14.5;
 
-const _kPinSlotSize = Size(58, 58);
+const _kPinSlotSize = Size(64, 64);
 // Room for a spotlight pin's halo at its widest frame.
-const _kSpotlightPinSlotSize = Size(84, 84);
-const _kBannerSlotSize = Size(175, 62);
+const _kSpotlightPinSlotSize = Size(88, 88);
+const _kBannerSlotSize = Size(184, 68);
 const _kAvatarSlotSize = Size(48, 48);
 const _kLocationDotSlotSize = Size(34, 34);
 
@@ -487,7 +487,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
             '${p.deal.active}|$isFavorite|$inTripCalendar|$matchesInterest|$emphasized';
         icon_ = _resolveBitmap(
           key: key,
-          slotSize: isSponsoredMatch ? const Size(190, 64) : _kBannerSlotSize,
+          slotSize: isSponsoredMatch ? const Size(204, 80) : _kBannerSlotSize,
           placeholderHue: isSponsoredMatch ? BitmapDescriptor.hueYellow : BitmapDescriptor.hueAzure,
           build: () => SpotBannerMarker(
             name: p.name,

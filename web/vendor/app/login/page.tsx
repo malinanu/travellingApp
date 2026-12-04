@@ -229,6 +229,7 @@ function LoginPageInner() {
   // the pin picker pans there — see LocationPickerAuto's recenterToken prop.
   const [pinSeq, setPinSeq] = useState(0);
   const [foundPlace, setFoundPlace] = useState<{ name: string; address: string } | null>(null);
+  const [editingBusinessName, setEditingBusinessName] = useState(false);
   const [businessContact, setBusinessContact] = useState<{ phone: string; website: string } | null>(null);
   const [businessHours, setBusinessHours] = useState<Record<string, { open: string; close: string }> | null>(null);
   const [businessCountry, setBusinessCountry] = useState('');
@@ -358,6 +359,7 @@ function LoginPageInner() {
         setPlaceLng(lng);
         setFoundPlace({ name: place.name ?? '', address: place.formatted_address ?? '' });
         setBusinessName(place.name ?? '');
+        setEditingBusinessName(false);
         const foundTown = townFromLegacyAddressComponents(place.address_components);
         if (foundTown) setTown(foundTown);
         setBusinessCountry(countryFromLegacyAddressComponents(place.address_components));
@@ -410,6 +412,7 @@ function LoginPageInner() {
   // category) stay, since the owner can see and edit those.
   const clearFoundPlace = () => {
     setFoundPlace(null);
+    setEditingBusinessName(false);
     setPlaceLat(null);
     setPlaceLng(null);
     setBusinessContact(null);
@@ -805,9 +808,25 @@ function LoginPageInner() {
                 </button>
               ))}
             </div>
-            <Field label={isHost ? 'Your name or brand' : 'Business name'} value={businessName} icon={Store}
-              placeholder={isHost ? 'e.g. Nimal’s lagoon tours' : 'e.g. Driftwood Coffee & Co-Work'} autoFocus
-              onChange={(v) => { setBusinessName(v); if (!businessNameRule(v)) clear('businessName'); }} {...f('businessName')} />
+            {foundPlace && businessName.trim() && !editingBusinessName ? (
+              <div className="rounded-2xl border-[1.5px] border-line bg-sand px-3.5 py-2.5 flex items-center gap-2.5">
+                <Store size={18} className="text-accent shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <span className="block text-[11px] font-extrabold uppercase tracking-wider text-muted">
+                    {isHost ? 'Your name or brand' : 'Business name'}
+                  </span>
+                  <span className="block font-extrabold text-[14px] text-ink truncate">{businessName}</span>
+                </div>
+                <button type="button" onClick={() => setEditingBusinessName(true)}
+                  className="text-[12.5px] font-extrabold text-accent shrink-0">
+                  Edit
+                </button>
+              </div>
+            ) : (
+              <Field label={isHost ? 'Your name or brand' : 'Business name'} value={businessName} icon={Store}
+                placeholder={isHost ? 'e.g. Nimal’s lagoon tours' : 'e.g. Driftwood Coffee & Co-Work'} autoFocus={!foundPlace || editingBusinessName}
+                onChange={(v) => { setBusinessName(v); if (!businessNameRule(v)) clear('businessName'); }} {...f('businessName')} />
+            )}
             <div>
               <span className="block text-[12.5px] font-extrabold mb-2 text-ink-soft">Category</span>
               <div data-field="category" aria-describedby={fieldProps('category')['aria-describedby']}

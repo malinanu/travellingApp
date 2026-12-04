@@ -2018,8 +2018,19 @@ final placeDetailsProvider = FutureProvider.family<Place, String>((ref, placeId)
 
 /// Submits (or edits) the current traveller's review for a place, then
 /// refreshes [placeReviewsProvider] for that place.
-Future<String> submitReview(WidgetRef ref, String placeId, int rating, String text) async {
-  final res = await ref.read(apiProvider).dio.post('/places/$placeId/reviews', data: {'rating': rating, 'text': text});
+Future<String> submitReview(
+  WidgetRef ref,
+  String placeId,
+  int rating,
+  String text, {
+  Map<String, int>? subRatings,
+}) async {
+  final payload = <String, dynamic>{'rating': rating, 'text': text};
+  if (subRatings != null && subRatings.isNotEmpty) {
+    payload['subRatings'] = subRatings;
+  }
+  final res = await ref.read(apiProvider).dio.post('/places/$placeId/reviews', data: payload);
   ref.invalidate(placeReviewsProvider(placeId));
+  ref.invalidate(placeDetailsProvider(placeId));
   return (res.data as Map)['id'] as String? ?? '';
 }

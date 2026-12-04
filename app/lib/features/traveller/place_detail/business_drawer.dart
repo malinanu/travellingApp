@@ -24,6 +24,7 @@ import '../../../core/theme/palette.dart';
 import '../../../core/utils/debounced_saver.dart';
 import '../../../core/utils/money.dart';
 import '../../../core/utils/required_fields.dart';
+import '../../../core/utils/review_subratings.dart';
 import '../../../core/widgets/field_glow.dart';
 import '../../../core/widgets/illustration.dart';
 import '../../../core/widgets/pill.dart';
@@ -2155,6 +2156,7 @@ class _ReviewsSection extends ConsumerStatefulWidget {
 
 class _ReviewsSectionState extends ConsumerState<_ReviewsSection> with RequiredFields {
   int _draftRating = 0;
+  final Map<String, int> _draftSubRatings = {};
   final _textController = TextEditingController();
   bool _submitting = false;
   final List<_PickedImage> _photos = [];
@@ -2197,7 +2199,13 @@ class _ReviewsSectionState extends ConsumerState<_ReviewsSection> with RequiredF
     setState(() => _submitting = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final reviewId = await submitReview(ref, widget.place.id, _draftRating, _textController.text.trim());
+      final reviewId = await submitReview(
+        ref,
+        widget.place.id,
+        _draftRating,
+        _textController.text.trim(),
+        subRatings: _draftSubRatings,
+      );
       // Attach any picked photos to the review just created/edited.
       for (final photo in _photos) {
         await ref
@@ -2214,6 +2222,7 @@ class _ReviewsSectionState extends ConsumerState<_ReviewsSection> with RequiredF
       _textController.clear();
       setState(() {
         _draftRating = 0;
+        _draftSubRatings.clear();
         _photos.clear();
       });
     } catch (e) {
@@ -2227,12 +2236,19 @@ class _ReviewsSectionState extends ConsumerState<_ReviewsSection> with RequiredF
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final reviewsAsync = ref.watch(placeReviewsProvider(widget.place.id));
+    final subRatings = ref.watch(placeDetailsProvider(widget.place.id)).value?.subRatings ?? widget.place.subRatings;
+    final catId = widget.place.categoryId.isNotEmpty ? widget.place.categoryId : widget.place.type;
+    final dimensions = subRatingDimensionsForCategory(catId);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('Reviews', style: text.titleMedium),
         const SizedBox(height: 10),
+        if (subRatings.isNotEmpty) ...[
+          _SubRatingsBreakdown(subRatings: subRatings),
+          const SizedBox(height: 12),
+        ],
 
         // write/edit form
         Container(
@@ -2274,6 +2290,44 @@ class _ReviewsSectionState extends ConsumerState<_ReviewsSection> with RequiredF
               ),
                 ),
               ),
+              if (dimensions.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text('Rate specifics (optional)', style: text.labelSmall?.copyWith(color: SpottoColors.muted)),
+                const SizedBox(height: 6),
+                for (final dim in dimensions)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      children: [
+                        Icon(dim.icon, size: 15, color: SpottoColors.muted),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(dim.label, style: text.labelMedium),
+                        ),
+                        for (var i = 1; i <= 5; i++)
+                          GestureDetector(
+                            onTap: () {
+                              setState(() {
+                                if (_draftSubRatings[dim.id] == i) {
+                                  _draftSubRatings.remove(dim.id);
+                                } else {
+                                  _draftSubRatings[dim.id] = i;
+                                }
+                              });
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 2),
+                              child: Icon(
+                                i <= (_draftSubRatings[dim.id] ?? 0) ? Icons.star : Icons.star_border,
+                                color: SpottoColors.sun,
+                                size: 18,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
               const SizedBox(height: 10),
               TextField(
                 controller: _textController,
@@ -2367,6 +2421,59 @@ class _ReviewsSectionState extends ConsumerState<_ReviewsSection> with RequiredF
   }
 }
 
+class _SubRatingsBreakdown extends StatelessWidget {
+  final List<PlaceSubRating> subRatings;
+  const _SubRatingsBreakdown({required this.subRatings});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: SpottoColors.sand,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < subRatings.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            Row(
+              children: [
+                SizedBox(
+                  width: 96,
+                  child: Text(
+                    subRatingLabel(subRatings[i].dimension),
+                    style: text.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: (subRatings[i].avg / 5.0).clamp(0.0, 1.0),
+                      minHeight: 7,
+                      backgroundColor: SpottoColors.ink.withValues(alpha: 0.08),
+                      valueColor: const AlwaysStoppedAnimation<Color>(SpottoColors.accent),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  subRatings[i].avg.toStringAsFixed(1),
+                  style: text.labelMedium?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _ReviewTile extends StatelessWidget {
   final Review review;
   const _ReviewTile({required this.review});
@@ -2400,6 +2507,27 @@ class _ReviewTile extends StatelessWidget {
             ],
           ),
           if (review.text.isNotEmpty) ...[const SizedBox(height: 6), Text(review.text, style: text.bodySmall)],
+          if (review.subRatings.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final entry in review.subRatings.entries)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: SpottoColors.sand,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '${subRatingLabel(entry.key)} ${entry.value}/5',
+                      style: text.labelSmall?.copyWith(color: SpottoColors.ink, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+              ],
+            ),
+          ],
           if (review.photos.isNotEmpty) ...[
             const SizedBox(height: 8),
             Builder(
