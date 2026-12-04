@@ -9,6 +9,7 @@ import (
 
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/config"
+	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/payhere"
 )
 
@@ -127,5 +128,60 @@ func TestSavedCardsMethodNotAllowedUnit(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST /me/payment-methods: got %d (%s), want 405", rec.Code, rec.Body.String())
+	}
+}
+
+// TestPayHereLKRSignAndNotifyUnit verifies single LKR price catalogue defaults,
+// recurring checkout hash signing, and md5sig webhook verification.
+func TestPayHereLKRSignAndNotifyUnit(t *testing.T) {
+	cfg := domain.DefaultPackagesConfig()
+	if len(cfg.Packages) == 0 {
+		t.Fatal("DefaultPackagesConfig returned no packages")
+	}
+	for _, pkg := range cfg.Packages {
+		if pkg.Currency != "LKR" {
+			t.Fatalf("package %s currency: got %q, want LKR", pkg.Slug, pkg.Currency)
+		}
+	}
+
+	ph := payhere.New(payhere.Config{
+		MerchantID:     "1211149",
+		MerchantSecret: "test-secret-123",
+		Sandbox:        true,
+	})
+	if !strings.Contains(ph.CheckoutURL(), "sandbox.payhere.lk") {
+		t.Fatalf("expected sandbox PayHere URL, got %s", ph.CheckoutURL())
+	}
+	hash := ph.CheckoutHash("sub_order_1", 290000, "LKR")
+	if len(hash) != 32 {
+		t.Fatalf("expected 32-char md5 hex hash, got %q", hash)
+	}
+
+	form := url.Values{
+		"merchant_id":      {"1211149"},
+		"order_id":         {"sub_order_1"},
+		"payment_id":       {"320025120001"},
+		"payhere_amount":   {"2900.00"},
+		"payhere_currency": {"LKR"},
+		"status_code":      {"2"},
+		"subscription_id":  {"ph_sub_001"},
+	}
+	form.Set("md5sig", ph.SignForTest(form))
+
+	n, err := payhere.ParseNotification(form)
+	if err != nil {
+		t.Fatalf("ParseNotification: %v", err)
+	}
+	if err := ph.VerifyNotify(n); err != nil {
+		t.Fatalf("VerifyNotify valid sig: %v", err)
+	}
+
+	form.Set("md5sig", "00000000000000000000000000000000")
+	tampered, err := payhere.ParseNotification(form)
+	if err != nil {
+		t.Fatalf("ParseNotification tampered: %v", err)
+	}
+	if err := ph.VerifyNotify(tampered); err == nil {
+		t.Fatal("VerifyNotify accepted tampered md5sig")
 	}
 }
