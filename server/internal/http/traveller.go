@@ -238,6 +238,13 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 
 	// Promote the first sponsored place (if any) into the labelled sponsored slot
 	// at index 0 while preserving relative order of all remaining organic results.
+	PromoteSponsoredSlot(out)
+	writeJSON(w, http.StatusOK, out)
+}
+
+// PromoteSponsoredSlot promotes the first sponsored place into index 0 with
+// sponsoredSlot=true while preserving the relative order of all organic results.
+func PromoteSponsoredSlot(out []map[string]any) {
 	for i, m := range out {
 		sp, _ := m["isSponsored"].(bool)
 		if !sp {
@@ -253,8 +260,6 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-
-	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleSearchPlaces(w http.ResponseWriter, r *http.Request) {

@@ -20,14 +20,19 @@ type VendorEntitlements struct {
 }
 
 func (s *Server) resolveVendorEntitlements(ctx context.Context, v domain.Vendor) VendorEntitlements {
-	tier := strings.ToLower(strings.TrimSpace(string(v.Tier)))
-	if tier == "" {
-		tier = "starter"
-	}
-
 	cfg := domain.DefaultPackagesConfig()
 	if loaded, err := s.Store.GetVendorPackages(ctx); err == nil && len(loaded.Packages) > 0 {
 		cfg = loaded
+	}
+	return ResolveEntitlementsForPackages(string(v.Tier), cfg)
+}
+
+// ResolveEntitlementsForPackages resolves a vendor's tier limits and sponsored-slot
+// eligibility from the given package catalogue.
+func ResolveEntitlementsForPackages(rawTier string, cfg domain.PackagesConfig) VendorEntitlements {
+	tier := strings.ToLower(strings.TrimSpace(rawTier))
+	if tier == "" {
+		tier = "starter"
 	}
 
 	var matched *domain.VendorPackage
