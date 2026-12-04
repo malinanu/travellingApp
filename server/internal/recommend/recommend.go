@@ -87,7 +87,12 @@ type facts struct {
 	Tags       []string `json:"tags"`
 	Styles     []string `json:"styles"`
 	Region     string   `json:"region"`
-	Blurb      string   `json:"blurb"`
+	Blurb           string   `json:"blurb"`
+	Special         string   `json:"special"`
+	PopularFor      string   `json:"popularFor"`
+	TargetCustomer  string   `json:"targetCustomer"`
+	PriceRange      string   `json:"priceRange"`
+	ReservationNote string   `json:"reservationNote"`
 	PriceLevel string   `json:"priceLevel"`
 	OpenNow    bool     `json:"openNow"`
 	SeaView    bool     `json:"seaView"`
@@ -151,6 +156,22 @@ func SummarizeForEmbedding(p domain.Place) string {
 			b = string(r[:240])
 		}
 		parts = append(parts, b)
+	}
+	for _, extra := range []struct {
+		prefix string
+		val    string
+	}{
+		{"Special for: ", f.Special},
+		{"Popular for: ", f.PopularFor},
+		{"Great for: ", f.TargetCustomer},
+		{"Reservations: ", f.ReservationNote},
+	} {
+		if v := strings.TrimSpace(extra.val); v != "" {
+			if r := []rune(v); len(r) > 240 {
+				v = string(r[:240])
+			}
+			parts = append(parts, extra.prefix+v)
+		}
 	}
 	return strings.Join(parts, ". ")
 }

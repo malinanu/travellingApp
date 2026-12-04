@@ -254,3 +254,16 @@ func TestCalculateVibeMatchAndReasons(t *testing.T) {
 		t.Errorf("expected reasons to include nomad-specific vibe reason, got %v", ranked[0].Reasons)
 	}
 }
+
+func TestSummarizeForEmbeddingIncludesStorytelling(t *testing.T) {
+	p := domain.Place{
+		Name: "Sunset Rooftop",
+		Data: []byte(`{"type":"Bar","special":"Panoramic ocean sunset","popularFor":"Sunset cocktails","targetCustomer":"Couples and digital nomads","reservationNote":"Recommended"}`),
+	}
+	summary := SummarizeForEmbedding(p)
+	for _, want := range []string{"Panoramic ocean sunset", "Sunset cocktails", "Couples and digital nomads", "Recommended"} {
+		if !strings.Contains(summary, want) {
+			t.Fatalf("SummarizeForEmbedding(%q) missing %q", summary, want)
+		}
+	}
+}

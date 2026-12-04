@@ -453,9 +453,14 @@ type vendorProfileDoc struct {
 	// is closed that day. vendorHoursDoc's UnmarshalJSON transparently
 	// migrates the pre-per-day {open,close} shape on read.
 	Hours     vendorHoursDoc `json:"hours"`
-	Amenities []string       `json:"amenities"`
-	Blurb     string         `json:"blurb"`
-	Contact   *struct {
+	Amenities       []string `json:"amenities"`
+	Blurb           string   `json:"blurb"`
+	Special         string   `json:"special,omitempty"`
+	PopularFor      string   `json:"popularFor,omitempty"`
+	TargetCustomer  string   `json:"targetCustomer,omitempty"`
+	PriceRange      string   `json:"priceRange,omitempty"`
+	ReservationNote string   `json:"reservationNote,omitempty"`
+	Contact         *struct {
 		Phone     string `json:"phone"`
 		Website   string `json:"website"`
 		Instagram string `json:"instagram"`
@@ -768,6 +773,25 @@ func (s *Server) syncVendorPlace(ctx context.Context, v domain.Vendor) error {
 	}
 	data["tags"] = tags
 	data["blurb"] = profile.Blurb
+	setStoryField := func(key, val string) {
+		val = strings.TrimSpace(val)
+		if r := []rune(val); len(r) > 240 {
+			val = string(r[:240])
+		}
+		if val != "" {
+			data[key] = val
+		} else {
+			delete(data, key)
+		}
+	}
+	setStoryField("special", profile.Special)
+	setStoryField("popularFor", profile.PopularFor)
+	setStoryField("targetCustomer", profile.TargetCustomer)
+	setStoryField("priceRange", profile.PriceRange)
+	setStoryField("reservationNote", profile.ReservationNote)
+	if pr := strings.TrimSpace(profile.PriceRange); pr == "$" || pr == "$$" || pr == "$$$" {
+		data["priceLevel"] = pr
+	}
 
 	data["hours"], data["openNow"] = todayHoursAndOpenNow(profile, time.Now())
 

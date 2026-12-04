@@ -84,6 +84,27 @@ class BusinessDrawerBody extends ConsumerWidget {
   final Place place;
   const BusinessDrawerBody({super.key, required this.place});
 
+  Widget _storyRow(TextTheme text, IconData icon, String label, String value) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 15, color: SpottoColors.accent),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: '$label: ', style: text.bodySmall?.copyWith(fontWeight: FontWeight.w800)),
+                    TextSpan(text: value, style: text.bodySmall?.copyWith(color: SpottoColors.inkSoft)),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
@@ -320,6 +341,44 @@ class BusinessDrawerBody extends ConsumerWidget {
               Wrap(spacing: 8, runSpacing: 8, children: [for (final t in place.tags) Pill(label: t)]),
               const SizedBox(height: 14),
               Text(place.blurb, style: text.bodyLarge),
+              if (place.special.isNotEmpty ||
+                  place.popularFor.isNotEmpty ||
+                  place.targetCustomer.isNotEmpty ||
+                  place.priceRange.isNotEmpty ||
+                  place.reservationNote.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: SpottoColors.sand,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (place.special.isNotEmpty)
+                        _storyRow(text, Icons.auto_awesome_outlined, 'Special', place.special),
+                      if (place.popularFor.isNotEmpty)
+                        _storyRow(text, Icons.local_fire_department_outlined, 'Popular for', place.popularFor),
+                      if (place.targetCustomer.isNotEmpty)
+                        _storyRow(text, Icons.groups_outlined, 'Great for', place.targetCustomer),
+                      if (place.priceRange.isNotEmpty || place.reservationNote.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              if (place.priceRange.isNotEmpty) Pill(label: 'Price ${place.priceRange}'),
+                              if (place.reservationNote.isNotEmpty) Pill(label: place.reservationNote),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
 
               // traveller-contributed photos
               const SizedBox(height: 18),

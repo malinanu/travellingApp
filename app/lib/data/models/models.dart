@@ -262,6 +262,11 @@ class Place {
   final Deal deal;
   final List<String> tags;
   final String blurb;
+  final String special;
+  final String popularFor;
+  final String targetCustomer;
+  final String priceRange;
+  final String reservationNote;
   final ContactInfo contact;
   final bool? wheelchairAccessible; // null = unknown, from live Google Places details
   final bool seaView;
@@ -325,6 +330,11 @@ class Place {
     required this.deal,
     required this.tags,
     required this.blurb,
+    this.special = '',
+    this.popularFor = '',
+    this.targetCustomer = '',
+    this.priceRange = '',
+    this.reservationNote = '',
     this.contact = ContactInfo.none,
     this.wheelchairAccessible,
     required this.seaView,
@@ -395,6 +405,11 @@ class Place {
           : Deal.none,
       tags: _parseStringList(json['tags']),
       blurb: json['blurb'] as String? ?? '',
+      special: json['special'] as String? ?? '',
+      popularFor: json['popularFor'] as String? ?? '',
+      targetCustomer: json['targetCustomer'] as String? ?? '',
+      priceRange: json['priceRange'] as String? ?? '',
+      reservationNote: json['reservationNote'] as String? ?? '',
       contact: json['contact'] is Map
           ? ContactInfo.fromJson((json['contact'] as Map).cast<String, dynamic>())
           : ContactInfo.none,

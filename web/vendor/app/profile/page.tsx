@@ -618,6 +618,46 @@ export default function ProfilePage() {
             <textarea className="input min-h-[90px] resize-y mb-4" rows={3} value={p.blurb ?? ''}
               onChange={(e) => set({ blurb: e.target.value })} onBlur={profileAutoSave.flush} />
 
+            <div className="grid gap-3 grid-cols-1 md:grid-cols-2 mb-4">
+              <label className="block">
+                <span className="block text-[12.5px] font-extrabold mb-1 text-muted">What makes you special</span>
+                <input className="input" maxLength={240} placeholder="e.g. Wood-fired sourdough & oceanfront deck"
+                  value={p.special ?? ''} onChange={(e) => set({ special: e.target.value })} onBlur={profileAutoSave.flush} />
+              </label>
+              <label className="block">
+                <span className="block text-[12.5px] font-extrabold mb-1 text-muted">Popular for</span>
+                <input className="input" maxLength={240} placeholder="e.g. Sunset cocktails, specialty flat whites"
+                  value={p.popularFor ?? ''} onChange={(e) => set({ popularFor: e.target.value })} onBlur={profileAutoSave.flush} />
+              </label>
+              <label className="block">
+                <span className="block text-[12.5px] font-extrabold mb-1 text-muted">Great for (target customer)</span>
+                <input className="input" maxLength={240} placeholder="e.g. Digital nomads, couples, solo travellers"
+                  value={p.targetCustomer ?? ''} onChange={(e) => set({ targetCustomer: e.target.value })} onBlur={profileAutoSave.flush} />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="block text-[12.5px] font-extrabold mb-1 text-muted">Price range</span>
+                  <select className="input" value={p.priceRange ?? ''}
+                    onChange={(e) => { set({ priceRange: e.target.value }); profileAutoSave.flush(); }}>
+                    <option value="">Not set</option>
+                    <option value="$">$ (Budget)</option>
+                    <option value="$$">$$ (Moderate)</option>
+                    <option value="$$$">$$$ (Upscale)</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="block text-[12.5px] font-extrabold mb-1 text-muted">Reservations</span>
+                  <select className="input" value={p.reservationNote ?? ''}
+                    onChange={(e) => { set({ reservationNote: e.target.value }); profileAutoSave.flush(); }}>
+                    <option value="">Not set</option>
+                    <option value="Walk-ins welcome">Walk-ins welcome</option>
+                    <option value="Recommended">Recommended</option>
+                    <option value="Required">Required</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
             <div className="flex flex-wrap gap-2 mb-3">
               {amenities.map((a) => (
                 <span key={a} className="rounded-full bg-sand text-ink px-3.5 py-1.5 font-bold text-[12.5px] flex items-center gap-1.5">

@@ -245,6 +245,11 @@ export interface VendorProfile {
   holidayOverrides?: HolidayOverride[];
   amenities?: string[];
   blurb?: string;
+  special?: string;
+  popularFor?: string;
+  targetCustomer?: string;
+  priceRange?: string;
+  reservationNote?: string;
   contact?: { phone?: string; website?: string; instagram?: string; facebook?: string };
 }
 
