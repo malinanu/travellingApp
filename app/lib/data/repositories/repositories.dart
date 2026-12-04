@@ -1040,6 +1040,20 @@ class TripNotifier extends Notifier<Trip> {
     update(state.copyWith(days: days));
   }
 
+  void toggleSkipStop(int dayIndex, String stopId) {
+    final days = [...state.days];
+    days[dayIndex] = days[dayIndex].copyWith(
+      stops: [for (final s in days[dayIndex].stops) s.id == stopId ? s.copyWith(skipped: !s.skipped) : s],
+    );
+    update(state.copyWith(days: days));
+  }
+
+  void toggleSkipDay(int dayIndex) {
+    final days = [...state.days];
+    days[dayIndex] = days[dayIndex].copyWith(skipped: !days[dayIndex].skipped);
+    update(state.copyWith(days: days));
+  }
+
   void setStopTime(int dayIndex, String stopId, int mins) {
     final days = [...state.days];
     days[dayIndex] = days[dayIndex].copyWith(

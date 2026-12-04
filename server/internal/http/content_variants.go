@@ -1,0 +1,156 @@
+package httpapi
+
+import (
+	"bytes"
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/domain"
+)
+
+func (s *Server) signAudioVariants(variants []domain.AudioVariant) []domain.AudioVariant {
+	if len(variants) == 0 {
+		return variants
+	}
+	out := make([]domain.AudioVariant, len(variants))
+	for i, v := range variants {
+		v.AudioURL = s.signMediaPath(v.AudioURL)
+		out[i] = v
+	}
+	return out
+}
+
+// handleAdminContentVariants lists all audio language variants for a content item.
+func (s *Server) handleAdminContentVariants(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	variants, err := s.Store.ListAudioVariants(r.Context(), id, false)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.signAudioVariants(variants))
+}
+
+// handleAdminContentGenerateTTS generates an AI-voiced TTS audio variant for a
+// missing language from the content item's transcript (or body/summary) and
+// stores it with is_ai_voice=true and status='pending_review'.
+func (s *Server) handleAdminContentGenerateTTS(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var req struct {
+		Language string `json:"language"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	lang := strings.ToLower(strings.TrimSpace(req.Language))
+	if lang == "" {
+		writeErr(w, http.StatusBadRequest, "language is required")
+		return
+	}
+
+	item, err := s.Store.ContentByID(r.Context(), id)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	if strings.EqualFold(item.Language, lang) && item.AudioURL != "" {
+		writeErr(w, http.StatusConflict, "human audio already exists for this language")
+		return
+	}
+
+	existing, err := s.Store.ListAudioVariants(r.Context(), id, false)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	for _, v := range existing {
+		if strings.EqualFold(v.Language, lang) && !v.IsAIVoice && v.AudioURL != "" {
+			writeErr(w, http.StatusConflict, "human audio variant already exists for this language")
+			return
+		}
+	}
+
+	sourceText := strings.TrimSpace(item.Body)
+	if tr, err := s.Store.Transcript(r.Context(), id); err == nil && tr != nil && len(tr.Segments) > 0 {
+		parts := make([]string, 0, len(tr.Segments))
+		for _, seg := range tr.Segments {
+			if t := strings.TrimSpace(seg.Text); t != "" {
+				parts = append(parts, t)
+			}
+		}
+		if len(parts) > 0 {
+			sourceText = strings.Join(parts, " ")
+		}
+	}
+	if sourceText == "" {
+		sourceText = strings.TrimSpace(item.Summary)
+	}
+	if sourceText == "" {
+		writeErr(w, http.StatusBadRequest, "content has no transcript or text to synthesize")
+		return
+	}
+	if s.Media == nil {
+		writeErr(w, http.StatusServiceUnavailable, "media storage not configured")
+		return
+	}
+
+	audioBytes, mime, err := s.Gemini.GenerateTTS(r.Context(), sourceText, lang)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "TTS generation failed: "+err.Error())
+		return
+	}
+
+	ext := ".wav"
+	if strings.Contains(mime, "mpeg") || strings.Contains(mime, "mp3") {
+		ext = ".mp3"
+	} else if strings.Contains(mime, "ogg") {
+		ext = ".ogg"
+	}
+	key := "content/" + id + "/tts-" + lang + ext
+	if err := s.Media.Put(r.Context(), key, mime, bytes.NewReader(audioBytes)); err != nil {
+		writeErr(w, http.StatusInternalServerError, "failed to store generated audio")
+		return
+	}
+
+	saved, err := s.Store.UpsertAudioVariant(r.Context(), domain.AudioVariant{
+		ContentID: id,
+		Language:  lang,
+		AudioURL:  "/media/raw/" + key,
+		IsAIVoice: true,
+		Status:    "pending_review",
+	})
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	saved.AudioURL = s.signMediaPath(saved.AudioURL)
+	writeJSON(w, http.StatusCreated, saved)
+}
+
+// handleAdminReviewAudioVariant approves or rejects an AI-voiced audio variant
+// before it becomes visible to travellers.
+func (s *Server) handleAdminReviewAudioVariant(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	variantID := chi.URLParam(r, "variantId")
+	var req struct {
+		Status string `json:"status"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.Status != "approved" && req.Status != "rejected" {
+		writeErr(w, http.StatusBadRequest, "status must be approved or rejected")
+		return
+	}
+	reviewerID := auth.FromContext(r.Context()).Subject
+	updated, err := s.Store.ReviewAudioVariant(r.Context(), id, variantID, reviewerID, req.Status)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	updated.AudioURL = s.signMediaPath(updated.AudioURL)
+	writeJSON(w, http.StatusOK, updated)
+}

@@ -58,9 +58,9 @@ func (s *Store) PaymentOrder(ctx context.Context, orderID string) (domain.Paymen
 	return o, err
 }
 
-// PaymentEvent is a verified PayHere notification, already matched to its
+// BillingPaymentEvent is a verified PayHere notification, already matched to its
 // order, ready to apply.
-type PaymentEvent struct {
+type BillingPaymentEvent struct {
 	Order             domain.PaymentOrder
 	ProviderPaymentID string // empty for notifications with no payment (e.g. a cancellation)
 	SubscriptionID    string
@@ -74,8 +74,8 @@ type PaymentEvent struct {
 	Method, CardNo, CardExpiry, HolderName, TokenEnc string
 }
 
-// PaymentOutcome says what applying an event did.
-type PaymentOutcome struct {
+// BillingPaymentOutcome says what applying an event did.
+type BillingPaymentOutcome struct {
 	Duplicate bool // this payment_id was already processed
 	Activated bool // a plan is now active (new, renewed or switched)
 	// Stale: a payment for a recurring plan the vendor has since replaced.
@@ -91,7 +91,7 @@ var txStatusByCode = map[int]string{2: "succeeded", 0: "pending", -1: "cancelled
 
 // recordTransaction writes the ledger row; false means this PayHere payment
 // was already recorded (PayHere retries notify until it gets a 200).
-func recordTransaction(ctx context.Context, tx pgx.Tx, ev PaymentEvent) (bool, error) {
+func recordTransaction(ctx context.Context, tx pgx.Tx, ev BillingPaymentEvent) (bool, error) {
 	raw, _ := json.Marshal(ev.Raw)
 	status := txStatusByCode[ev.StatusCode]
 	if status == "" {
@@ -117,8 +117,8 @@ func recordTransaction(ctx context.Context, tx pgx.Tx, ev PaymentEvent) (bool, e
 // ApplySubscriptionPayment records a verified notification for a vendor
 // subscription order and moves the plan accordingly, all in one
 // transaction (the vendor row is locked, so two notifies can't race).
-func (s *Store) ApplySubscriptionPayment(ctx context.Context, ev PaymentEvent, now time.Time) (PaymentOutcome, error) {
-	var out PaymentOutcome
+func (s *Store) ApplySubscriptionPayment(ctx context.Context, ev BillingPaymentEvent, now time.Time) (BillingPaymentOutcome, error) {
+	var out BillingPaymentOutcome
 	if ev.Order.VendorID == nil {
 		return out, errors.New("subscription order without vendor")
 	}
@@ -257,7 +257,7 @@ func expireInTx(ctx context.Context, tx pgx.Tx, vendorID string) error {
 // ApplyCardPreapproval records a verified preapproval notification and, on
 // success, saves the tokenised card (the first card becomes the default).
 // Returns false for a duplicate notification.
-func (s *Store) ApplyCardPreapproval(ctx context.Context, ev PaymentEvent, pm domain.PaymentMethod) (bool, error) {
+func (s *Store) ApplyCardPreapproval(ctx context.Context, ev BillingPaymentEvent, pm domain.PaymentMethod) (bool, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return false, err

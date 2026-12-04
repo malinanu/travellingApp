@@ -660,6 +660,13 @@ export interface DashboardBlob {
   previousTotals?: VendorPeriodTotals;
   questClaimsToday?: number;
   questCompletionsToday?: number;
+  subRatings?: {
+    dimension: string;
+    vendorAvg: number;
+    categoryMedian?: number | null;
+    count: number;
+    low: boolean;
+  }[];
 }
 
 /** A traveller finishing one day's quest (GET /admin/quests/completions,

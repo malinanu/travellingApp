@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1902,14 +1904,14 @@ func (s *Store) PlaceByName(ctx context.Context, name string) (domain.Place, err
 }
 
 // PlacesMissingEmbedding returns up to limit places whose semantic-search
-// embedding hasn't been computed yet, or was computed with a different
-// model than the current one (vectors from different models aren't
-// comparable) — used by the background embedding worker
+// embedding hasn't been computed yet, hasn't been stored in embedding_vec, or
+// was computed with a different model than the current one (vectors from
+// different models aren't comparable) — used by the background embedding worker
 // (internal/http/embedding_worker.go) to backfill in small batches.
 func (s *Store) PlacesMissingEmbedding(ctx context.Context, model string, limit int) ([]domain.Place, error) {
 	rows, err := s.Pool.Query(ctx,
 		`SELECT id, name, vendor_id, data FROM places
-		 WHERE embedding IS NULL OR embedding_model IS DISTINCT FROM $1
+		 WHERE embedding IS NULL OR embedding_vec IS NULL OR embedding_model IS DISTINCT FROM $1
 		 LIMIT $2`, model, limit)
 	if err != nil {
 		return nil, err
@@ -1926,15 +1928,94 @@ func (s *Store) PlacesMissingEmbedding(ctx context.Context, model string, limit 
 	return out, rows.Err()
 }
 
-// SetPlaceEmbedding stores a place's semantic-search embedding and the
-// model that produced it.
+// FormatVectorLiteral formats a float64 slice as a pgvector text literal
+// ("[v1,v2,...]"). Returns "" if vec is empty.
+func FormatVectorLiteral(vec []float64) string {
+	if len(vec) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(vec)*12 + 2)
+	b.WriteByte('[')
+	for i, v := range vec {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	b.WriteByte(']')
+	return b.String()
+}
+
+// SetPlaceEmbedding stores a place's semantic-search embedding (both JSONB and
+// pgvector vector(768) when 768-dim) and the model that produced it.
 func (s *Store) SetPlaceEmbedding(ctx context.Context, id string, embedding []float64, model string) error {
 	b, err := json.Marshal(embedding)
 	if err != nil {
 		return err
 	}
-	_, err = s.Pool.Exec(ctx, `UPDATE places SET embedding=$2, embedding_model=$3 WHERE id=$1`, id, b, model)
+	if len(embedding) == 768 {
+		vecLit := FormatVectorLiteral(embedding)
+		_, err = s.Pool.Exec(ctx,
+			`UPDATE places SET embedding=$2, embedding_model=$3, embedding_vec=$4::vector WHERE id=$1`,
+			id, b, model, vecLit)
+		return err
+	}
+	_, err = s.Pool.Exec(ctx,
+		`UPDATE places SET embedding=$2, embedding_model=$3, embedding_vec=NULL WHERE id=$1`,
+		id, b, model)
 	return err
+}
+
+// NearestPlaces returns up to limit visible places ordered by pgvector cosine
+// distance to queryEmbedding (with an optional geo bounding-box prefilter when
+// maxDistKm > 0 and lat/lng are known). Falls back to Places() if
+// queryEmbedding is not 768-dim or no vectorized places match yet.
+func (s *Store) NearestPlaces(ctx context.Context, queryEmbedding []float64, lat, lng float64, maxDistKm *float64, limit int) ([]domain.Place, error) {
+	if len(queryEmbedding) != 768 || limit <= 0 {
+		return s.Places(ctx)
+	}
+	vecLit := FormatVectorLiteral(queryEmbedding)
+	args := []any{vecLit, limit}
+	where := placeVisibleWhere + ` AND p.embedding_vec IS NOT NULL`
+
+	if maxDistKm != nil && *maxDistKm > 0 && (lat != 0 || lng != 0) {
+		latDelta := *maxDistKm / 111.0
+		cosLat := math.Cos(lat * math.Pi / 180.0)
+		if cosLat < 0.1 {
+			cosLat = 0.1
+		}
+		lngDelta := *maxDistKm / (111.0 * cosLat)
+		where += fmt.Sprintf(
+			` AND (p.data->>'lat')::double precision BETWEEN $3 AND $4 AND (p.data->>'lng')::double precision BETWEEN $5 AND $6`,
+		)
+		args = append(args, lat-latDelta, lat+latDelta, lng-lngDelta, lng+lngDelta)
+	}
+
+	q := `SELECT p.id, p.name, p.vendor_id, p.data, p.embedding FROM places p WHERE ` +
+		where + ` ORDER BY p.embedding_vec <=> $1::vector LIMIT $2`
+	rows, err := s.Pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.Place
+	for rows.Next() {
+		var p domain.Place
+		var embedding []byte
+		if err := rows.Scan(&p.ID, &p.Name, &p.VendorID, &p.Data, &embedding); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(embedding, &p.Embedding)
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return s.Places(ctx)
+	}
+	return out, nil
 }
 
 // PlaceByVendorID looks up the (at most one, enforced by a partial unique
@@ -2692,13 +2773,72 @@ func (s *Store) ReviewPhotos(ctx context.Context, reviewIDs []string) (map[strin
 
 // UpsertReview is idempotent per traveller+place (one review each, editable).
 func (s *Store) UpsertReview(ctx context.Context, rv domain.Review) error {
-	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO reviews (id, place_id, vendor_id, traveller_id, rating, text, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)
+	subJSON, err := json.Marshal(rv.SubRatings)
+	if err != nil || rv.SubRatings == nil {
+		subJSON = []byte("{}")
+	}
+	_, err = s.Pool.Exec(ctx, `
+		INSERT INTO reviews (id, place_id, vendor_id, traveller_id, rating, sub_ratings, text, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
 		ON CONFLICT (place_id, traveller_id) DO UPDATE SET
-			rating=EXCLUDED.rating, text=EXCLUDED.text, created_at=EXCLUDED.created_at`,
-		rv.ID, rv.PlaceID, rv.VendorID, rv.TravellerID, rv.Rating, rv.Text, rv.CreatedAt)
+			rating=EXCLUDED.rating, sub_ratings=EXCLUDED.sub_ratings, text=EXCLUDED.text, created_at=EXCLUDED.created_at`,
+		rv.ID, rv.PlaceID, rv.VendorID, rv.TravellerID, rv.Rating, subJSON, rv.Text, rv.CreatedAt)
 	return err
+}
+
+// VendorSubRatings returns per-dimension average sub-ratings for a vendor
+// alongside the category median across vendors in the same category.
+func (s *Store) VendorSubRatings(ctx context.Context, vendorID, category string) ([]domain.SubRatingBreakdown, error) {
+	rows, err := s.Pool.Query(ctx, `
+		WITH vendor_scores AS (
+			SELECT kv.key AS dim,
+			       avg((kv.value)::double precision) AS vendor_avg,
+			       count(*)::int AS cnt
+			FROM reviews r,
+			     jsonb_each_text(r.sub_ratings) AS kv
+			WHERE r.vendor_id = $1
+			  AND kv.value ~ '^[1-5]$'
+			GROUP BY kv.key
+		),
+		cat_vendor_avgs AS (
+			SELECT r.vendor_id,
+			       kv.key AS dim,
+			       avg((kv.value)::double precision) AS v_avg
+			FROM reviews r
+			JOIN vendors v ON v.id = r.vendor_id,
+			     jsonb_each_text(r.sub_ratings) AS kv
+			WHERE $2 <> '' AND lower(v.category) = lower($2)
+			  AND kv.value ~ '^[1-5]$'
+			GROUP BY r.vendor_id, kv.key
+		),
+		cat_medians AS (
+			SELECT dim,
+			       percentile_cont(0.5) WITHIN GROUP (ORDER BY v_avg) AS med
+			FROM cat_vendor_avgs
+			GROUP BY dim
+		)
+		SELECT vs.dim,
+		       round(vs.vendor_avg::numeric, 1)::double precision,
+		       round(cm.med::numeric, 1)::double precision,
+		       vs.cnt
+		FROM vendor_scores vs
+		LEFT JOIN cat_medians cm ON cm.dim = vs.dim
+		ORDER BY vs.vendor_avg ASC, vs.dim ASC`,
+		vendorID, category)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.SubRatingBreakdown{}
+	for rows.Next() {
+		var b domain.SubRatingBreakdown
+		if err := rows.Scan(&b.Dimension, &b.VendorAvg, &b.CategoryMedian, &b.Count); err != nil {
+			return nil, err
+		}
+		b.Low = b.VendorAvg < 3.5 || (b.CategoryMedian != nil && b.VendorAvg < *b.CategoryMedian)
+		out = append(out, b)
+	}
+	return out, rows.Err()
 }
 
 // DeleteReview deletes a review by ID (e.g. for content moderation).

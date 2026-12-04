@@ -1,6 +1,8 @@
 allprojects {
     repositories {
         google()
+        // Google's Maven Central mirror avoids 429 rate-limits on shared CI runners.
+        maven("https://maven-central.storage-download.googleapis.com/maven2")
         mavenCentral()
         // The PayHere Android SDK behind payhere_mobilesdk_flutter.
         maven("https://jitpack.io")

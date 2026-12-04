@@ -261,6 +261,52 @@ export default function DashboardPage() {
           </div>
         </div>
 
+        {dash?.subRatings && dash.subRatings.length > 0 && (
+          <div className="card p-5">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h3 className="font-extrabold text-[16px]">Review sub-ratings</h3>
+                <p className="text-[12.5px] text-muted font-semibold">
+                  Your scores compared with the category median
+                </p>
+              </div>
+            </div>
+            <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+              {dash.subRatings.map((sr) => (
+                <div key={sr.dimension} className="rounded-xl border border-line p-3.5 bg-sand/40">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-extrabold text-[13.5px] capitalize">{sr.dimension.replace(/_/g, ' ')}</span>
+                    <span
+                      className="rounded-full px-2 py-0.5 text-[11px] font-extrabold"
+                      style={{
+                        background: sr.low ? '#fde8e4' : '#e7f6ec',
+                        color: sr.low ? '#dc4a2d' : '#16a34a',
+                      }}
+                    >
+                      {sr.vendorAvg.toFixed(1)} / 5
+                    </span>
+                  </div>
+                  <div className="mt-2 h-1.5 rounded-full bg-line overflow-hidden">
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${Math.min(100, (sr.vendorAvg / 5) * 100)}%`,
+                        background: sr.low ? '#f0682f' : ACCENT,
+                      }}
+                    />
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between text-[11.5px] text-muted font-semibold">
+                    <span>{sr.count} {sr.count === 1 ? 'review' : 'reviews'}</span>
+                    {sr.categoryMedian != null && (
+                      <span>Category median: {sr.categoryMedian.toFixed(1)}</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="card p-5">
           <div className="flex items-center justify-between mb-1">
             <h3 className="font-extrabold text-[16px]">Active offers</h3>

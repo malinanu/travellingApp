@@ -21,6 +21,7 @@ class StopCard extends StatelessWidget {
   final VoidCallback onUp;
   final VoidCallback onDown;
   final VoidCallback onRemove;
+  final VoidCallback? onToggleSkip;
   final VoidCallback? onOpen; // null when not a Spotto place
   final VoidCallback? onMoveToDay; // null when there's only one day to move to
 
@@ -35,6 +36,7 @@ class StopCard extends StatelessWidget {
     required this.onUp,
     required this.onDown,
     required this.onRemove,
+    this.onToggleSkip,
     this.onOpen,
     this.onMoveToDay,
   });
@@ -68,64 +70,82 @@ class StopCard extends StatelessWidget {
           ),
         );
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: const [BoxShadow(color: Color(0x40103D3A), blurRadius: 14, offset: Offset(0, 2), spreadRadius: -8)],
-      ),
-      child: Row(
-        children: [
-          PressScale(
-            scale: 0.95,
-            onTap: onOpen,
-            child: Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: SpottoColors.accentTint,
-                borderRadius: BorderRadius.circular(16),
+    final skipped = stop.skipped;
+    return Opacity(
+      opacity: skipped ? 0.58 : 1,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: const [BoxShadow(color: Color(0x40103D3A), blurRadius: 14, offset: Offset(0, 2), spreadRadius: -8)],
+        ),
+        child: Row(
+          children: [
+            PressScale(
+              scale: 0.95,
+              onTap: onOpen,
+              child: Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: SpottoColors.accentTint,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Icon(spottoIcon(place.icon), size: 22, color: SpottoColors.accent),
               ),
-              child: Icon(spottoIcon(place.icon), size: 22, color: SpottoColors.accent),
             ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(place.name,
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: text.titleSmall),
-                Text('${place.type} · ${tripFmtRs(place.cost)}',
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    place.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: text.bodySmall?.copyWith(color: SpottoColors.muted)),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    GestureDetector(
-                      onTap: () => _pickTime(context),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: SpottoColors.accentTint,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.schedule, size: 12, color: SpottoColors.accent),
-                            const SizedBox(width: 4),
-                            Text(tripFmtTime(stop.time),
-                                style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
-                                    color: SpottoColors.accent)),
-                          ],
+                    style: text.titleSmall?.copyWith(
+                      decoration: skipped ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                  Text(
+                    skipped ? 'Skipped · ${place.type}' : '${place.type} · ${tripFmtRs(place.cost)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodySmall?.copyWith(
+                      color: SpottoColors.muted,
+                      decoration: skipped ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      GestureDetector(
+                        onTap: () => _pickTime(context),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: SpottoColors.accentTint,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.schedule, size: 12, color: SpottoColors.accent),
+                              const SizedBox(width: 4),
+                              Text(
+                                tripFmtTime(stop.time),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: SpottoColors.accent,
+                                  decoration: skipped ? TextDecoration.lineThrough : null,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
                     if (credit != null) ...[
                       const SizedBox(width: 8),
                       Flexible(
@@ -195,6 +215,29 @@ class StopCard extends StatelessWidget {
               ),
             ),
           ],
+          if (onToggleSkip != null) ...[
+            const SizedBox(width: 4),
+            Tooltip(
+              message: skipped ? 'Restore stop' : 'Skip stop',
+              child: PressScale(
+                scale: 0.9,
+                onTap: onToggleSkip,
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: skipped ? SpottoColors.accentTint : SpottoColors.sand,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    skipped ? Icons.undo_rounded : Icons.visibility_off_outlined,
+                    size: 15,
+                    color: skipped ? SpottoColors.accent : SpottoColors.inkSoft,
+                  ),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(width: 4),
           PressScale(
             scale: 0.9,
@@ -207,6 +250,7 @@ class StopCard extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 }

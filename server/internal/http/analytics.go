@@ -161,12 +161,14 @@ func (s *Server) handleVendorDashboard(w http.ResponseWriter, r *http.Request) {
 	dateStr := colomboToday(time.Now()).Format("2006-01-02")
 	questClaims, _ := s.Store.GetQuestClaimsCount(ctx, v.ID, dateStr)
 	questDone, _ := s.Store.QuestCompletionsCount(ctx, v.ID, dateStr)
+	subRatings, _ := s.Store.VendorSubRatings(ctx, v.ID, v.Category)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"kpis":                  kpis,
 		"week":                  weekPoints(curDays),
 		"hasActivity":           cur.Impressions+cur.ProfileViews+cur.Claims+cur.Redemptions+cur.Bookings > 0,
 		"questClaimsToday":      questClaims,
 		"questCompletionsToday": questDone,
+		"subRatings":            subRatings,
 	})
 }
 

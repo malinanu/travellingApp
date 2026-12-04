@@ -23,6 +23,8 @@ import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/utils/debounced_saver.dart';
 import '../../../core/utils/money.dart';
+import '../../../core/utils/required_fields.dart';
+import '../../../core/widgets/field_glow.dart';
 import '../../../core/widgets/illustration.dart';
 import '../../../core/widgets/pill.dart';
 import '../../../core/widgets/press_scale.dart';
@@ -1596,7 +1598,6 @@ class _BookingForm extends ConsumerWidget {
     required this.onPartySize,
     required this.submitting,
     required this.onSubmit,
-    required this.onSubmit,
     this.gateway,
     required this.onGateway,
   });
@@ -1606,7 +1607,6 @@ class _BookingForm extends ConsumerWidget {
     final l10n = ref.watch(l10nProvider);
     final text = Theme.of(context).textTheme;
     final isStay = selected.type == 'stay';
-    final isRental = selected.type == 'rental';
     final isRental = selected.type == 'rental';
     final canSubmit = isStay
         ? (checkIn != null && checkOut != null)
@@ -1771,13 +1771,13 @@ class _BookingForm extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 10),
-            _glow('slot', _SlotPicker(
+            _SlotPicker(
               place: place,
               service: selected,
               date: selectedDate,
               selected: selectedSlotStart,
               onSelect: onSelectSlot,
-            )),
+            ),
           ],
           const SizedBox(height: 10),
           Row(

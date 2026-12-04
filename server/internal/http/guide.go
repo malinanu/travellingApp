@@ -881,11 +881,6 @@ func (s *Server) runGuideTool(ctx context.Context, tc gemini.ToolCall, loc guide
 		args.DesiredLoud = clampVibe(args.DesiredLoud)
 		args.DesiredCrowded = clampVibe(args.DesiredCrowded)
 
-		places, err := s.Store.Places(ctx)
-		if err != nil {
-			return `{"error":"could not load places"}`, nil, false
-		}
-
 		var queryEmbedding []float64
 		if q := strings.TrimSpace(args.Query); q != "" {
 			if vecs, err := s.aiEmbed(ctx, aiFeatureGuideEmbed, []string{q}); err != nil {
@@ -893,6 +888,17 @@ func (s *Server) runGuideTool(ctx context.Context, tc gemini.ToolCall, loc guide
 			} else {
 				queryEmbedding = vecs[0]
 			}
+		}
+
+		var places []domain.Place
+		var err error
+		if len(queryEmbedding) > 0 {
+			places, err = s.Store.NearestPlaces(ctx, queryEmbedding, effectiveLoc.Lat, effectiveLoc.Lng, args.MaxDistanceKm, 200)
+		} else {
+			places, err = s.Store.Places(ctx)
+		}
+		if err != nil {
+			return `{"error":"could not load places"}`, nil, false
 		}
 
 		targetRegionName := ""

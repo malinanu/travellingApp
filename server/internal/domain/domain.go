@@ -452,14 +452,25 @@ type Review struct {
 	PlaceID     string    `json:"placeId"`
 	VendorID    *string   `json:"vendorId,omitempty"`
 	TravellerID string    `json:"travellerId"`
-	Rating      int       `json:"rating"`
-	Text        string    `json:"text"`
-	CreatedAt   time.Time `json:"createdAt"`
+	Rating      int            `json:"rating"`
+	SubRatings  map[string]int `json:"subRatings,omitempty"`
+	Text        string         `json:"text"`
+	CreatedAt   time.Time      `json:"createdAt"`
 	// Joined display field (not a column).
 	TravellerName string `json:"travellerName,omitempty"`
 	// Photos are the review's attached photos (media role "review"), filled
 	// in by handlePlaceReviews — not a column on reviews.
 	Photos []ReviewPhoto `json:"photos,omitempty"`
+}
+
+// SubRatingBreakdown is one sub-rating dimension on the vendor dashboard,
+// comparing the vendor's average score with the category median.
+type SubRatingBreakdown struct {
+	Dimension      string   `json:"dimension"`
+	VendorAvg      float64  `json:"vendorAvg"`
+	CategoryMedian *float64 `json:"categoryMedian,omitempty"`
+	Count          int      `json:"count"`
+	Low            bool     `json:"low"`
 }
 
 // ReviewPhoto is one attached review photo. ThumbKey/ThumbURL mirror

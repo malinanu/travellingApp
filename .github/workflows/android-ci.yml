@@ -26,6 +26,9 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Cache Gradle packages
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Set up Flutter (stable)
         uses: subosito/flutter-action@v2
         with:
@@ -66,9 +69,14 @@ jobs:
         env:
           GOOGLE_SERVER_CLIENT_ID: ${{ secrets.GOOGLE_SERVER_CLIENT_ID }}
         run: |
-          flutter build apk --release \
-            --android-skip-build-dependency-validation \
-            --dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID"
+          for attempt in 1 2; do
+            flutter build apk --release \
+              --android-skip-build-dependency-validation \
+              --dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID" && break
+            if [ "$attempt" -eq 2 ]; then exit 1; fi
+            echo "Gradle build failed (attempt $attempt); retrying in 15s..."
+            sleep 15
+          done
 
       # Published as a single rolling "android-testing" pre-release rather
       # than an Actions artifact — release assets don't count against the

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/l10n/l10n_provider.dart';
 import '../core/l10n/language_selection_screen.dart';
 import '../core/storage/local_store.dart';
 import '../data/repositories/repositories.dart';

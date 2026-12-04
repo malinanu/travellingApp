@@ -283,6 +283,7 @@ func (s *Server) signContent(c domain.ContentItem) domain.ContentItem {
 	for i := range c.Places {
 		c.Places[i].Cover = s.signMediaPath(c.Places[i].Cover)
 	}
+	c.AudioVariants = s.signAudioVariants(c.AudioVariants)
 	return c
 }
 
@@ -664,6 +665,9 @@ func (s *Server) handleContentDetail(w http.ResponseWriter, r *http.Request) {
 	if item.Places, err = s.Store.ContentPlaces(r.Context(), ids); err != nil {
 		storeErr(w, err)
 		return
+	}
+	if variants, err := s.Store.ListAudioVariants(r.Context(), item.ID, true); err == nil && len(variants) > 0 {
+		item.AudioVariants = variants
 	}
 	if err := s.Store.CountContentView(r.Context(), item.ID); err != nil {
 		log.Printf("content view id=%s: %v", item.ID, err)

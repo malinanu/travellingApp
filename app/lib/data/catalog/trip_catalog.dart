@@ -85,14 +85,23 @@ class TripStop {
   final int time; // minutes since midnight
   final String? by; // collaborator who added it
   final CustomStopInfo? custom;
-  const TripStop({required this.id, required this.placeId, required this.time, this.by, this.custom});
+  final bool skipped;
+  const TripStop({
+    required this.id,
+    required this.placeId,
+    required this.time,
+    this.by,
+    this.custom,
+    this.skipped = false,
+  });
 
-  TripStop copyWith({String? id, String? placeId, int? time, String? by}) => TripStop(
+  TripStop copyWith({String? id, String? placeId, int? time, String? by, bool? skipped}) => TripStop(
       id: id ?? this.id,
       placeId: placeId ?? this.placeId,
       time: time ?? this.time,
       by: by ?? this.by,
-      custom: custom);
+      custom: custom,
+      skipped: skipped ?? this.skipped);
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -100,6 +109,7 @@ class TripStop {
         'time': time,
         if (by != null) 'by': by,
         if (custom != null) 'custom': custom!.toJson(),
+        if (skipped) 'skipped': true,
       };
   factory TripStop.fromJson(Map<String, dynamic> json) => TripStop(
         id: json['id'] as String,
@@ -109,6 +119,7 @@ class TripStop {
         custom: json['custom'] == null
             ? null
             : CustomStopInfo.fromJson(json['custom'] as Map<String, dynamic>),
+        skipped: json['skipped'] as bool? ?? false,
       );
 }
 
@@ -117,12 +128,14 @@ class TripDay {
   final List<TripStop> stops;
   final String? location; // e.g. "Ella"
   final String? regionId; // e.g. "ella"
+  final bool skipped;
 
   const TripDay({
     required this.id,
     required this.stops,
     this.location,
     this.regionId,
+    this.skipped = false,
   });
 
   TripDay copyWith({
@@ -130,12 +143,14 @@ class TripDay {
     String? location,
     String? regionId,
     bool clearLocation = false,
+    bool? skipped,
   }) =>
       TripDay(
         id: id,
         stops: stops ?? this.stops,
         location: clearLocation ? null : (location ?? this.location),
         regionId: clearLocation ? null : (regionId ?? this.regionId),
+        skipped: skipped ?? this.skipped,
       );
 
   Map<String, dynamic> toJson() => {
@@ -143,6 +158,7 @@ class TripDay {
         'stops': stops.map((s) => s.toJson()).toList(),
         if (location != null) 'location': location,
         if (regionId != null) 'regionId': regionId,
+        if (skipped) 'skipped': true,
       };
 
   factory TripDay.fromJson(Map<String, dynamic> json) => TripDay(
@@ -150,6 +166,7 @@ class TripDay {
         stops: (json['stops'] as List).map((s) => TripStop.fromJson(s as Map<String, dynamic>)).toList(),
         location: json['location'] as String?,
         regionId: json['regionId'] as String?,
+        skipped: json['skipped'] as bool? ?? false,
       );
 }
 

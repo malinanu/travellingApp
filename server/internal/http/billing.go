@@ -284,7 +284,7 @@ func (s *Server) handlePayHereNotify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "mismatch"})
 		return
 	}
-	ev := postgres.PaymentEvent{
+	ev := postgres.BillingPaymentEvent{
 		Order: order, ProviderPaymentID: n.PaymentID, SubscriptionID: n.SubscriptionID,
 		StatusCode: n.StatusCode, ItemRecStatus: n.ItemRecStatus, AmountCents: amount, Currency: n.Currency,
 		Raw: n.Raw, Method: n.Method, CardNo: n.CardNo, CardExpiry: n.CardExpiry, HolderName: n.CardHolderName,
@@ -299,7 +299,7 @@ func (s *Server) handlePayHereNotify(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) applyVendorPayment(ctx context.Context, w http.ResponseWriter, ev postgres.PaymentEvent) {
+func (s *Server) applyVendorPayment(ctx context.Context, w http.ResponseWriter, ev postgres.BillingPaymentEvent) {
 	ev.Description = fmt.Sprintf("Spotto %s plan (%s)", ev.Order.PackageSlug, ev.Order.Interval)
 	out, err := s.Store.ApplySubscriptionPayment(ctx, ev, time.Now())
 	if err != nil {
@@ -330,7 +330,7 @@ func (s *Server) applyVendorPayment(ctx context.Context, w http.ResponseWriter, 
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "duplicate": out.Duplicate})
 }
 
-func (s *Server) applyCardPreapproval(ctx context.Context, w http.ResponseWriter, ev postgres.PaymentEvent, customerToken string) {
+func (s *Server) applyCardPreapproval(ctx context.Context, w http.ResponseWriter, ev postgres.BillingPaymentEvent, customerToken string) {
 	ev.Description = "Card saved for in-app payments"
 	pm := domain.PaymentMethod{ID: newID("pm")}
 	if ev.Order.UserID != nil {
@@ -538,7 +538,7 @@ func (s *Server) handleAdminGrantPlan(w http.ResponseWriter, r *http.Request) {
 
 // ---- emails ----
 
-func billingActiveEmail(ev postgres.PaymentEvent) string {
+func billingActiveEmail(ev postgres.BillingPaymentEvent) string {
 	return renderEmail(mailEmail(
 		"Your plan is active",
 		fmt.Sprintf("Thanks! Your Spotto %s plan is active and renews %s. You can change or cancel it any time from Plan & billing in your vendor portal.",

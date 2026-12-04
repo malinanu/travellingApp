@@ -337,6 +337,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
           ),
         );
 
+    final day = trip.days[_dayIx];
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Row(
@@ -352,14 +353,30 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                   child: Text(DateFormat('EEEE, MMM d').format(dt),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: text.titleMedium?.copyWith(fontSize: 16)),
+                      style: text.titleMedium?.copyWith(
+                        fontSize: 16,
+                        color: day.skipped ? SpottoColors.muted : null,
+                        decoration: day.skipped ? TextDecoration.lineThrough : null,
+                      )),
                 ),
                 const SizedBox(width: 8),
-                Text('Day ${_dayIx + 1}',
-                    style: text.labelMedium?.copyWith(color: SpottoColors.accent)),
+                Text(day.skipped ? 'Day ${_dayIx + 1} · Skipped' : 'Day ${_dayIx + 1}',
+                    style: text.labelMedium?.copyWith(
+                      color: day.skipped ? SpottoColors.muted : SpottoColors.accent,
+                      decoration: day.skipped ? TextDecoration.lineThrough : null,
+                    )),
               ],
             ),
           ),
+          Tooltip(
+            message: day.skipped ? 'Restore day' : 'Skip day',
+            child: nav(
+              day.skipped ? Icons.undo_rounded : Icons.event_busy_outlined,
+              false,
+              () => ref.read(tripProvider.notifier).toggleSkipDay(_dayIx),
+            ),
+          ),
+          const SizedBox(width: 6),
           nav(Icons.chevron_left, _dayIx == 0, () => _goDay(-1)),
           const SizedBox(width: 6),
           nav(Icons.chevron_right, _dayIx == ref.read(tripProvider).days.length - 1,
@@ -758,6 +775,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                   onUp: () => ref.read(tripProvider.notifier).moveStop(_dayIx, i, -1),
                   onDown: () => ref.read(tripProvider.notifier).moveStop(_dayIx, i, 1),
                   onRemove: () => _removeStop(s, place.name),
+                  onToggleSkip: () => ref.read(tripProvider.notifier).toggleSkipStop(_dayIx, s.id),
                   onMoveToDay: ref.read(tripProvider).days.length > 1
                       ? () => _showMoveToDaySheet(i)
                       : null,
@@ -971,13 +989,14 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   }
 
   Widget _daySummary(TextTheme text, List<TripStop> stops) {
-    final places = stops.map(tripPlace).nonNulls.toList();
+    final activeStops = stops.where((s) => !s.skipped).toList();
+    final places = activeStops.map(tripPlace).nonNulls.toList();
     final legs = <Leg>[
       for (var i = 1; i < places.length; i++) tripLeg(places[i - 1], places[i]),
     ];
     final totalCost = places.fold(0, (a, p) => a + p.cost);
     final totalTravel = legs.fold(0, (a, l) => a + l.mins);
-    final dayRoute = tripDayGmaps(stops);
+    final dayRoute = tripDayGmaps(activeStops);
 
     Widget stat(IconData icon, String label) => Row(
           mainAxisSize: MainAxisSize.min,

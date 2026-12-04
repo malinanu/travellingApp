@@ -105,6 +105,24 @@ type ContentItem struct {
 	// Transcript of an audio post's recording, when there is one (single
 	// post responses only).
 	Transcript *ContentTranscript `json:"transcript,omitempty"`
+	// AudioVariants lists approved translated/TTS audio tracks (or all tracks
+	// for admin views).
+	AudioVariants []AudioVariant `json:"audioVariants,omitempty"`
+}
+
+// AudioVariant is a language-specific audio track for a content item.
+// AI-generated TTS variants carry IsAIVoice=true and require admin approval
+// (status='approved') before being served to travellers.
+type AudioVariant struct {
+	ID         string     `json:"id"`
+	ContentID  string     `json:"contentId"`
+	Language   string     `json:"language"`
+	AudioURL   string     `json:"audioUrl"`
+	IsAIVoice  bool       `json:"isAiVoice"`
+	Status     string     `json:"status"`
+	ReviewedBy *string    `json:"reviewedBy,omitempty"`
+	ReviewedAt *time.Time `json:"reviewedAt,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
 }
 
 // Transcript states (migration 050). A transcript is queued when audio is

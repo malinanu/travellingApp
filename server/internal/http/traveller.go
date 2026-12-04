@@ -258,7 +258,7 @@ func (s *Server) handleSearchPlaces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	places, err := s.Store.Places(r.Context())
+	places, err := s.Store.NearestPlaces(r.Context(), emb[0], 0, 0, nil, 200)
 	if err != nil {
 		storeErr(w, err)
 		return
@@ -553,8 +553,9 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 	c := auth.FromContext(r.Context())
 	placeID := chi.URLParam(r, "id")
 	var req struct {
-		Rating int    `json:"rating"`
-		Text   string `json:"text"`
+		Rating     int            `json:"rating"`
+		SubRatings map[string]int `json:"subRatings"`
+		Text       string         `json:"text"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -562,6 +563,18 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 	if req.Rating < 1 || req.Rating > 5 {
 		writeErr(w, http.StatusBadRequest, "rating must be between 1 and 5")
 		return
+	}
+	var cleanSub map[string]int
+	if len(req.SubRatings) > 0 {
+		cleanSub = make(map[string]int, len(req.SubRatings))
+		for k, val := range req.SubRatings {
+			key := strings.ToLower(strings.TrimSpace(k))
+			if key == "" || val < 1 || val > 5 {
+				writeErr(w, http.StatusBadRequest, "subRatings values must be between 1 and 5")
+				return
+			}
+			cleanSub[key] = val
+		}
 	}
 	req.Text = sanitizeText(req.Text, 2000)
 	if !validateTextLength(w, "Review text", req.Text, 2000) {
@@ -578,6 +591,7 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 		VendorID:    place.VendorID,
 		TravellerID: c.Subject,
 		Rating:      req.Rating,
+		SubRatings:  cleanSub,
 		Text:        req.Text,
 		CreatedAt:   time.Now(),
 	}
