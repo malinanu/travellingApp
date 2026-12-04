@@ -166,3 +166,78 @@ export function allowedBookingTypes(category: string | undefined): BookingType[]
   if (!c?.bookingType) return [];
   return c.allowedBookingTypes?.length ? c.allowedBookingTypes : [c.bookingType];
 }
+
+/** True for categories that represent hostable experiences or events. */
+export function isExperienceCategory(c: VendorCategory): boolean {
+  return (
+    c.bookingType === 'experience' ||
+    c.bookingType === 'event' ||
+    !!c.allowedBookingTypes?.includes('experience')
+  );
+}
+
+/** Deduplicates and normalizes a vendor's selected categories, keeping the
+ * primary category first for backward compatibility with single-category APIs. */
+export function normalizeCategories(
+  primary: string | undefined,
+  categories?: string[] | null,
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (id: string | undefined) => {
+    const norm = (id ?? '').toLowerCase().trim();
+    if (!norm || seen.has(norm)) return;
+    const canonical = categoryById(norm)?.id ?? norm;
+    if (seen.has(canonical)) return;
+    seen.add(canonical);
+    out.push(canonical);
+  };
+  push(primary);
+  if (categories) {
+    for (const c of categories) push(c);
+  }
+  return out;
+}
+
+export function categoriesByIds(ids: string[] | undefined | null): VendorCategory[] {
+  if (!ids?.length) return [];
+  return ids.map((id) => categoryById(id)).filter((c): c is VendorCategory => !!c);
+}
+
+export function isAnyBookableCategory(categories: (string | undefined)[] | undefined | null): boolean {
+  return !!categories?.some((c) => isBookableCategory(c));
+}
+
+export function allowedBookingTypesForCategories(
+  categories: (string | undefined)[] | undefined | null,
+): BookingType[] {
+  const seen = new Set<BookingType>();
+  const out: BookingType[] = [];
+  for (const cat of categories ?? []) {
+    for (const bt of allowedBookingTypes(cat)) {
+      if (!seen.has(bt)) {
+        seen.add(bt);
+        out.push(bt);
+      }
+    }
+  }
+  return out;
+}
+
+/** Segments shown during onboarding based on whether the business is a venue or experience host. */
+export function segmentsForKind(kind: 'venue' | 'host'): VendorSegmentInfo[] {
+  if (kind === 'host') {
+    return [{ id: 'things_to_do', label: 'Experiences & Events' }];
+  }
+  return VENDOR_SEGMENTS;
+}
+
+/** Categories shown for a segment during onboarding, tailored to venue vs host. */
+export function categoriesForSegmentAndKind(
+  segment: VendorSegment,
+  kind: 'venue' | 'host',
+): VendorCategory[] {
+  const items = categoriesBySegment(segment);
+  if (kind === 'host') return items.filter(isExperienceCategory);
+  return items;
+}

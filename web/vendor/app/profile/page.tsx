@@ -15,7 +15,7 @@ import {
   KeyRound, Laptop, Lock, MapPin, Monitor, Phone, Plus, Save, ShieldCheck, Store, Sun,
   Mountain, Sunrise, Sunset, UtensilsCrossed, Users, Volume2, Wifi, X, LucideIcon,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { DayHours, UpcomingHoliday, Vendor, VendorProfile, VendorProfileGrant, Weekday } from '@spotto/shared';
 import { ApiError, FieldError, fieldErrorId, requiredRule, useAutoSave, useRequiredFields, WEEKDAYS } from '@spotto/shared';
@@ -27,7 +27,10 @@ import VendorDocs from '../../components/vendor-docs';
 import VendorBRCertificate from '../../components/vendor-br-certificate';
 import { api } from '../../lib/api';
 import { useDebounced } from '../../lib/use-debounced';
-import { VENDOR_SEGMENTS, categoriesBySegment, categoryById, isSelectedCategory, categoryIconComponent } from '../../lib/business-categories';
+import {
+  VENDOR_SEGMENTS, categoriesByIds, categoriesBySegment, categoryById,
+  categoryIconComponent, normalizeCategories, type VendorCategory,
+} from '../../lib/business-categories';
 
 const VIBE_DIMENSIONS: { id: 'productive' | 'loud' | 'crowded'; label: string; icon: LucideIcon }[] = [
   { id: 'productive', label: 'Work-friendly', icon: Laptop },
@@ -187,6 +190,8 @@ export default function ProfilePage() {
   const [p, setP] = useState<VendorProfile>({});
   const [dirty, setDirty] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  const profileVersionRef = useRef(0);
+  const justSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [newAmenity, setNewAmenity] = useState('');
   const [addingAmenity, setAddingAmenity] = useState(false);
   const [activeSegment, setActiveSegment] = useState<string | null>(null);
@@ -194,9 +199,16 @@ export default function ProfilePage() {
   const [identity, setIdentity] = useState({ name: '', town: '', lat: 0, lng: 0 });
   const [identityDirty, setIdentityDirty] = useState(false);
   const [identitySaved, setIdentitySaved] = useState(false);
+  const identityVersionRef = useRef(0);
+  const identitySavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Bumped whenever the Address search resolves a new location, so the map
   // pans/jumps there — see LocationPickerAuto's recenterToken prop.
   const [pinSeq, setPinSeq] = useState(0);
+
+  useEffect(() => () => {
+    if (justSavedTimerRef.current) clearTimeout(justSavedTimerRef.current);
+    if (identitySavedTimerRef.current) clearTimeout(identitySavedTimerRef.current);
+  }, []);
 
   useEffect(() => {
     if (business?.profile && !dirty) setP(business.profile);
@@ -216,39 +228,55 @@ export default function ProfilePage() {
     err instanceof ApiError || err instanceof Error ? `Couldn’t save ${what}: ${err.message}` : `Couldn’t save ${what}. Try again in a moment.`;
 
   const save = useMutation({
-    mutationFn: () => api.put('/vendor/business', p),
+    mutationFn: async () => {
+      const version = profileVersionRef.current;
+      const vendor = await api.put<Vendor>('/vendor/business', p);
+      return { vendor, version };
+    },
     onMutate: () => setSaveError(null),
     onError: (err) => setSaveError(saveErrorMessage(err, 'your profile')),
-    onSuccess: () => {
-      setDirty(false);
-      setJustSaved(true);
-      setTimeout(() => setJustSaved(false), 2400);
-      qc.invalidateQueries({ queryKey: ['business'] });
+    onSuccess: ({ vendor, version }) => {
+      qc.setQueryData(['business'], vendor);
+      if (profileVersionRef.current === version) {
+        setDirty(false);
+        setJustSaved(true);
+        if (justSavedTimerRef.current) clearTimeout(justSavedTimerRef.current);
+        justSavedTimerRef.current = setTimeout(() => setJustSaved(false), 2400);
+      }
     },
   });
 
   const updateCategory = useMutation({
     mutationFn: (category: string) => api.patch<Vendor>('/vendor/business/category', { category }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['business'] }),
+    onSuccess: (vendor) => qc.setQueryData(['business'], vendor),
   });
 
   const saveIdentity = useMutation({
-    mutationFn: () => api.patch<Vendor>('/vendor/business/identity', identity),
+    mutationFn: async () => {
+      const version = identityVersionRef.current;
+      const vendor = await api.patch<Vendor>('/vendor/business/identity', identity);
+      return { vendor, version };
+    },
     onMutate: () => setIdentityError(null),
     onError: (err) => setIdentityError(saveErrorMessage(err, 'your business name and location')),
-    onSuccess: () => {
-      setIdentityDirty(false);
-      setIdentitySaved(true);
-      setTimeout(() => setIdentitySaved(false), 2400);
-      qc.invalidateQueries({ queryKey: ['business'] });
+    onSuccess: ({ vendor, version }) => {
+      qc.setQueryData(['business'], vendor);
+      if (identityVersionRef.current === version) {
+        setIdentityDirty(false);
+        setIdentitySaved(true);
+        if (identitySavedTimerRef.current) clearTimeout(identitySavedTimerRef.current);
+        identitySavedTimerRef.current = setTimeout(() => setIdentitySaved(false), 2400);
+      }
     },
   });
   const setIdentityField = (patch: Partial<typeof identity>) => {
+    identityVersionRef.current += 1;
     setIdentity((prev) => ({ ...prev, ...patch }));
     setIdentityDirty(true);
   };
 
   const set = (patch: Partial<VendorProfile>) => {
+    profileVersionRef.current += 1;
     setP((prev) => ({ ...prev, ...patch }));
     setDirty(true);
   };
@@ -384,53 +412,100 @@ export default function ProfilePage() {
           </div>
 
           <div className="card p-6">
-            <CardHeader icon={Store} title="Business type" sub="What kind of spot are you?" />
-            <div className="mb-4">
-              <div className="flex overflow-x-auto gap-2 pb-2 mb-3 -mx-2 px-2" style={{ scrollbarWidth: 'none' }}>
-                {VENDOR_SEGMENTS.map((segment) => {
-                  const currentSegmentId = activeSegment ?? (business?.category ? categoryById(business.category)?.segment : VENDOR_SEGMENTS[0].id) ?? VENDOR_SEGMENTS[0].id;
-                  const isActive = currentSegmentId === segment.id;
-                  return (
-                    <button type="button" key={segment.id}
-                      onClick={() => setActiveSegment(segment.id)}
-                      className={`whitespace-nowrap rounded-full px-3.5 py-1.5 font-extrabold text-[12px] transition-colors border shrink-0 ${
-                        isActive ? 'border-accent bg-accent text-white' : 'border-line bg-sand text-muted hover:border-accent hover:text-accent'
-                      }`}>
-                      {segment.label}
-                    </button>
-                  );
-                })}
-              </div>
+            <CardHeader icon={Store} title="Business type" sub="Pick all categories that fit your spot" />
+            {(() => {
+              const selectedCategories = normalizeCategories(business?.category, p.categories);
+              const currentSegmentId = activeSegment ?? (business?.category ? categoryById(business.category)?.segment : VENDOR_SEGMENTS[0].id) ?? VENDOR_SEGMENTS[0].id;
+              const applyCategories = (next: string[]) => {
+                if (next.length === 0) return;
+                const nextPrimary = next[0];
+                set({ categories: next });
+                if (nextPrimary && nextPrimary !== business?.category) {
+                  updateCategory.mutate(nextPrimary);
+                }
+              };
+              const toggleCategory = (t: VendorCategory) => {
+                const exists = selectedCategories.includes(t.id);
+                if (exists) {
+                  if (selectedCategories.length <= 1) return;
+                  applyCategories(selectedCategories.filter((id) => id !== t.id));
+                } else {
+                  applyCategories([...selectedCategories, t.id]);
+                }
+              };
+              return (
+                <>
+                  {selectedCategories.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mb-3">
+                      {categoriesByIds(selectedCategories).map((c, idx) => (
+                        <span key={c.id}
+                          className={`inline-flex items-center gap-1.5 rounded-full pl-2.5 pr-1.5 py-1 text-[12px] font-extrabold border ${
+                            idx === 0 ? 'bg-accent text-white border-accent' : 'bg-accent-tint text-accent border-accent/25'
+                          }`}>
+                          <button type="button"
+                            title={idx === 0 ? 'Primary category' : 'Set as primary category'}
+                            onClick={() => {
+                              if (idx !== 0) applyCategories([c.id, ...selectedCategories.filter((id) => id !== c.id)]);
+                            }}
+                            className="flex items-center gap-1 text-left">
+                            <span>{c.label}</span>
+                            {idx === 0 && <span className="text-[10px] uppercase tracking-wider opacity-85">· Primary</span>}
+                          </button>
+                          {selectedCategories.length > 1 && (
+                            <button type="button" aria-label={`Remove ${c.label}`}
+                              onClick={() => applyCategories(selectedCategories.filter((id) => id !== c.id))}
+                              className={`rounded-full p-0.5 transition-colors ${idx === 0 ? 'hover:bg-white/20' : 'hover:bg-accent/15'}`}>
+                              <X size={12} />
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="mb-4">
+                    <div className="flex overflow-x-auto gap-2 pb-2 mb-3 -mx-2 px-2" style={{ scrollbarWidth: 'none' }}>
+                      {VENDOR_SEGMENTS.map((segment) => {
+                        const isActive = currentSegmentId === segment.id;
+                        return (
+                          <button type="button" key={segment.id}
+                            onClick={() => setActiveSegment(segment.id)}
+                            className={`whitespace-nowrap rounded-full px-3.5 py-1.5 font-extrabold text-[12px] transition-colors border shrink-0 ${
+                              isActive ? 'border-accent bg-accent text-white' : 'border-line bg-sand text-muted hover:border-accent hover:text-accent'
+                            }`}>
+                            {segment.label}
+                          </button>
+                        );
+                      })}
+                    </div>
 
-              <div className="grid grid-cols-3 gap-2">
-                {(() => {
-                  const currentSegmentId = activeSegment ?? (business?.category ? categoryById(business.category)?.segment : VENDOR_SEGMENTS[0].id) ?? VENDOR_SEGMENTS[0].id;
-                  // @ts-ignore - in case categoriesBySegment requires a specific enum type, but string is fine
-                  return categoriesBySegment(currentSegmentId).map((t) => {
-                    const Icon = categoryIconComponent(t);
-                    const on = isSelectedCategory(business?.category, t);
-                    return (
-                      <button type="button" key={t.id} disabled={updateCategory.isPending}
-                        onClick={() => updateCategory.mutate(t.id)}
-                        className={`rounded-xl border px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-[12px] font-extrabold text-center leading-tight transition-colors disabled:opacity-60 ${
-                          on ? 'border-accent bg-accent-tint text-accent' : 'border-line bg-sand hover:border-accent'
-                        }`}>
-                        <Icon size={17} className="mb-0.5" />
-                        {t.label}
-                      </button>
-                    );
-                  });
-                })()}
-              </div>
-            </div>
-            <div className="flex items-start gap-2 rounded-xl bg-sand p-3">
-              <UtensilsCrossed size={15} className="text-accent shrink-0 mt-0.5" />
-              <p className="text-[12.5px] text-muted font-semibold">
-                Restaurants, cafés and bars get a <span className="font-extrabold text-ink">Menu</span> tab — upload
-                dishes with photos and prices.
-                {isFoodCategory(business?.category) && <span className="text-accent font-extrabold"> Yours is enabled.</span>}
-              </p>
-            </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {categoriesBySegment(currentSegmentId as VendorCategory['segment']).map((t) => {
+                        const Icon = categoryIconComponent(t);
+                        const on = selectedCategories.includes(t.id);
+                        return (
+                          <button type="button" key={t.id} disabled={updateCategory.isPending}
+                            onClick={() => toggleCategory(t)}
+                            className={`rounded-xl border px-2 py-2.5 flex flex-col items-center justify-center gap-1 text-[12px] font-extrabold text-center leading-tight transition-colors disabled:opacity-60 ${
+                              on ? 'border-accent bg-accent-tint text-accent' : 'border-line bg-sand hover:border-accent'
+                            }`}>
+                            <Icon size={17} className="mb-0.5" />
+                            {t.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-2 rounded-xl bg-sand p-3">
+                    <UtensilsCrossed size={15} className="text-accent shrink-0 mt-0.5" />
+                    <p className="text-[12.5px] text-muted font-semibold">
+                      Restaurants, cafés and bars get a <span className="font-extrabold text-ink">Menu</span> tab — upload
+                      dishes with photos and prices.
+                      {isFoodCategory(business?.category, selectedCategories) && <span className="text-accent font-extrabold"> Yours is enabled.</span>}
+                    </p>
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           {business?.id && <VendorBRCertificate vendorId={business.id} />}
@@ -638,7 +713,8 @@ export default function ProfilePage() {
                 <label className="block">
                   <span className="block text-[12.5px] font-extrabold mb-1 text-muted">Price range</span>
                   <select className="input" value={p.priceRange ?? ''}
-                    onChange={(e) => { set({ priceRange: e.target.value }); profileAutoSave.flush(); }}>
+                    onChange={(e) => set({ priceRange: e.target.value })}
+                    onBlur={profileAutoSave.flush}>
                     <option value="">Not set</option>
                     <option value="$">$ (Budget)</option>
                     <option value="$$">$$ (Moderate)</option>
@@ -648,7 +724,8 @@ export default function ProfilePage() {
                 <label className="block">
                   <span className="block text-[12.5px] font-extrabold mb-1 text-muted">Reservations</span>
                   <select className="input" value={p.reservationNote ?? ''}
-                    onChange={(e) => { set({ reservationNote: e.target.value }); profileAutoSave.flush(); }}>
+                    onChange={(e) => set({ reservationNote: e.target.value })}
+                    onBlur={profileAutoSave.flush}>
                     <option value="">Not set</option>
                     <option value="Walk-ins welcome">Walk-ins welcome</option>
                     <option value="Recommended">Recommended</option>

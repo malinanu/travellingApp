@@ -15,7 +15,7 @@ import {
 import {
   ArrowLeft, ArrowRight, Check, ChevronDown, Clock, Eye, EyeOff, Lock, Mail, MapPin,
   MailCheck, PartyPopper, Phone, QrCode, Search, Send, Store, Tag,
-  TrendingUp, User as UserIcon, Users, LucideIcon,
+  TrendingUp, User as UserIcon, Users, X, LucideIcon,
 } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
@@ -24,7 +24,10 @@ import AddressSearchField from '../../components/address-search-field';
 import LocationPickerAuto, { preloadLocationPicker } from '../../components/location-picker-auto';
 import { SpottoMark } from '../../components/shell';
 import { api } from '../../lib/api';
-import { VENDOR_SEGMENTS, categoriesBySegment, categoryById, categoryIconComponent } from '../../lib/business-categories';
+import {
+  VENDOR_SEGMENTS, categoriesByIds, categoryById, categoriesForSegmentAndKind,
+  categoryIconComponent, isExperienceCategory, segmentsForKind,
+} from '../../lib/business-categories';
 import { hasGoogleMapsKey, loadGoogleMaps } from '../../lib/google-maps';
 
 const REGISTER_STEPS = ['Find your business', 'Your account', 'Your business', 'A few details'];
@@ -209,14 +212,17 @@ function LoginPageInner() {
 
   const [name, setName] = useState('');
   const [businessName, setBusinessName] = useState('');
-  const [category, setCategory] = useState('coffee');
+  const [categories, setCategories] = useState<string[]>(['coffee']);
+  const primaryCategory = categories[0] ?? '';
   // A local host runs experiences from a meeting point and has no venue.
   const [isHost, setIsHost] = useState(false);
   // Which category segment is expanded on the "Your business" step. null
-  // follows the chosen category (including one auto-filled from the
+  // follows the primary category (including one auto-filled from the
   // Google business search); '' means the owner collapsed them all.
   const [openSegment, setOpenSegment] = useState<string | null>(null);
-  const shownSegment = openSegment ?? categoryById(category)?.segment ?? VENDOR_SEGMENTS[0].id;
+  const availableSegments = segmentsForKind(isHost ? 'host' : 'venue');
+  const defaultSegment = (primaryCategory && categoryById(primaryCategory)?.segment) || availableSegments[0]?.id || VENDOR_SEGMENTS[0].id;
+  const shownSegment = openSegment ?? (availableSegments.some((s) => s.id === defaultSegment) ? defaultSegment : availableSegments[0]?.id ?? VENDOR_SEGMENTS[0].id);
   const [phone, setPhone] = useState('');
   const [town, setTown] = useState('');
   const [description, setDescription] = useState('');
@@ -363,7 +369,7 @@ function LoginPageInner() {
         const foundTown = townFromLegacyAddressComponents(place.address_components);
         if (foundTown) setTown(foundTown);
         setBusinessCountry(countryFromLegacyAddressComponents(place.address_components));
-        setCategory(categoryFromGoogleTypes(place.types));
+        setCategories([categoryFromGoogleTypes(place.types)]);
         setBusinessContact(
           place.international_phone_number || place.website
             ? { phone: place.international_phone_number ?? '', website: place.website ?? '' }
@@ -501,7 +507,7 @@ function LoginPageInner() {
     setError(null);
     try {
       const res = await api.post<AuthResponse | TwoFactorRequiredResponse>('/auth/register', {
-        email, password, name, role: 'vendor', businessName, category, kind: isHost ? 'host' : 'venue',
+        email, password, name, role: 'vendor', businessName, category: primaryCategory, categories, kind: isHost ? 'host' : 'venue',
         phone: sriLankanPhone(phone), town, description,
         ...(placeLat != null && placeLng != null ? { lat: placeLat, lng: placeLng } : {}),
         ...(businessContact ? { contact: businessContact } : {}),
@@ -799,7 +805,20 @@ function LoginPageInner() {
             <div className="grid grid-cols-2 gap-2">
               {([false, true] as const).map((host) => (
                 <button key={String(host)} type="button"
-                  onClick={() => { setIsHost(host); if (host && !categoryById(category)?.allowedBookingTypes?.includes('experience')) setCategory('city-tours'); }}
+                  onClick={() => {
+                    setIsHost(host);
+                    if (host) {
+                      const expCats = categories.filter((id) => {
+                        const c = categoryById(id);
+                        return c ? isExperienceCategory(c) : false;
+                      });
+                      setCategories(expCats.length > 0 ? expCats : ['city-tours']);
+                      setOpenSegment('things_to_do');
+                    } else if (categories.length === 0) {
+                      setCategories(['coffee']);
+                      setOpenSegment(null);
+                    }
+                  }}
                   className={`rounded-2xl border-[1.5px] px-3 py-3 text-left transition-colors ${isHost === host ? 'border-accent bg-accent-tint' : 'border-line bg-white'}`}>
                   <span className="block font-extrabold text-[13px] text-ink">{host ? 'I host experiences' : 'I run a venue'}</span>
                   <span className="block text-[11.5px] font-semibold text-muted mt-0.5 leading-snug">
@@ -828,13 +847,42 @@ function LoginPageInner() {
                 onChange={(v) => { setBusinessName(v); if (!businessNameRule(v)) clear('businessName'); }} {...f('businessName')} />
             )}
             <div>
-              <span className="block text-[12.5px] font-extrabold mb-2 text-ink-soft">Category</span>
+              <div className="flex items-baseline justify-between mb-2">
+                <span className="block text-[12.5px] font-extrabold text-ink-soft">Categories</span>
+                <span className="text-[11.5px] font-semibold text-muted">Select all that apply</span>
+              </div>
+              {categories.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mb-2.5">
+                  {categoriesByIds(categories).map((c, idx) => (
+                    <span key={c.id}
+                      className={`inline-flex items-center gap-1.5 rounded-full pl-2.5 pr-1.5 py-1 text-[12px] font-extrabold border ${
+                        idx === 0 ? 'bg-accent text-white border-accent' : 'bg-accent-tint text-accent border-accent/25'
+                      }`}>
+                      <button type="button"
+                        title={idx === 0 ? 'Primary category' : 'Set as primary category'}
+                        onClick={() => {
+                          if (idx !== 0) setCategories([c.id, ...categories.filter((x) => x !== c.id)]);
+                        }}
+                        className="flex items-center gap-1 text-left">
+                        <span>{c.label}</span>
+                        {idx === 0 && <span className="text-[10px] uppercase tracking-wider opacity-85">· Primary</span>}
+                      </button>
+                      <button type="button" aria-label={`Remove ${c.label}`}
+                        onClick={() => setCategories(categories.filter((x) => x !== c.id))}
+                        className={`rounded-full p-0.5 transition-colors ${idx === 0 ? 'hover:bg-white/20' : 'hover:bg-accent/15'}`}>
+                        <X size={12} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
               <div data-field="category" aria-describedby={fieldProps('category')['aria-describedby']}
                 className={`space-y-2.5 rounded-2xl ${fieldErrors.category ? 'is-invalid' : ''}`}>
-                {VENDOR_SEGMENTS.map((segment) => {
-                  const items = categoriesBySegment(segment.id);
+                {availableSegments.map((segment) => {
+                  const items = categoriesForSegmentAndKind(segment.id, isHost ? 'host' : 'venue');
+                  if (items.length === 0) return null;
                   const open = shownSegment === segment.id;
-                  const picked = items.find((t) => t.id === category);
+                  const pickedCount = items.filter((t) => categories.includes(t.id)).length;
                   return (
                     <div key={segment.id} className="rounded-2xl bg-white border-[1.5px] border-line overflow-hidden">
                       <button type="button" aria-expanded={open}
@@ -842,9 +890,9 @@ function LoginPageInner() {
                         className="w-full flex items-center gap-2 px-3.5 py-3 text-left">
                         <span className="font-extrabold text-[13px] text-ink">{segment.label}</span>
                         <span className="text-[11.5px] font-bold text-muted">{items.length}</span>
-                        {picked && !open && (
-                          <span className="ml-1 rounded-full px-2 py-0.5 text-[11px] font-extrabold bg-accent-tint text-accent truncate">
-                            {picked.label}
+                        {pickedCount > 0 && (
+                          <span className="ml-1 rounded-full px-2 py-0.5 text-[11px] font-extrabold bg-accent-tint text-accent">
+                            {pickedCount} selected
                           </span>
                         )}
                         <ChevronDown size={17}
@@ -854,14 +902,22 @@ function LoginPageInner() {
                         <div className="grid grid-cols-2 gap-2.5 px-3 pb-3">
                           {items.map((t) => {
                             const Icon = categoryIconComponent(t);
-                            const on = category === t.id;
+                            const on = categories.includes(t.id);
                             return (
-                              <button key={t.id} type="button" onClick={() => { setCategory(t.id); clear('category'); }}
+                              <button key={t.id} type="button"
+                                onClick={() => {
+                                  const next = on
+                                    ? categories.filter((x) => x !== t.id)
+                                    : [...categories, t.id];
+                                  setCategories(next);
+                                  if (next.length > 0) clear('category');
+                                }}
                                 className={`flex items-center gap-2.5 rounded-2xl px-3 py-3 text-left transition-all active:scale-[0.98] border-[1.5px] ${
-                                  on ? 'bg-accent border-accent text-white' : 'bg-white border-line text-ink'
+                                  on ? 'bg-accent border-accent text-white' : 'bg-white border-line text-ink hover:border-accent/50'
                                 }`}>
-                                <Icon size={18} />
-                                <span className="font-extrabold text-[12.5px] leading-tight">{t.label}</span>
+                                <Icon size={18} className="shrink-0" />
+                                <span className="font-extrabold text-[12.5px] leading-tight flex-1">{t.label}</span>
+                                {on && <Check size={15} className="shrink-0" />}
                               </button>
                             );
                           })}
@@ -982,7 +1038,7 @@ function LoginPageInner() {
                 if (registerStep === 1) return continueFromAccount();
                 if (registerStep === 2 && !check({
                   businessName: businessNameRule(businessName),
-                  category: category ? null : 'Pick at least one category',
+                  category: categories.length > 0 ? null : 'Pick at least one category',
                 })) return;
                 setError(null);
                 setRegisterStep((s) => s + 1);

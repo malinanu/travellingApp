@@ -238,6 +238,9 @@ export interface UpcomingHoliday {
 }
 
 export interface VendorProfile {
+  /** Full ordered list of selected category IDs when a business spans multiple
+   * categories; `Vendor.category` remains the primary category. */
+  categories?: string[];
   wifi?: { enabled: boolean; score: number; speed: number };
   bestTimes?: string[];
   seaView?: boolean;

@@ -43,6 +43,8 @@ export function useAutoSave({
 }): { flush: () => void } {
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -67,6 +69,7 @@ export function useAutoSave({
         clearTimeout(timeoutRef.current);
         timeoutRef.current = null;
       }
+      if (!dirtyRef.current) return;
       onSaveRef.current();
     },
   };

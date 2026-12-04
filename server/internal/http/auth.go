@@ -78,8 +78,9 @@ type registerReq struct {
 	Name     string `json:"name"`
 	Role     string `json:"role"` // traveller (default) or vendor
 	// Vendor registration extras
-	BusinessName string `json:"businessName,omitempty"`
-	Category     string `json:"category,omitempty"`
+	BusinessName string   `json:"businessName,omitempty"`
+	Category     string   `json:"category,omitempty"`
+	Categories   []string `json:"categories,omitempty"`
 	// Kind is "venue" (default) or "host": a local running experiences
 	// from a meeting point (Lat/Lng), with no storefront or opening hours.
 	Kind        string `json:"kind,omitempty"`
@@ -236,9 +237,26 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			u.VendorRole = domain.VendorRoleStaff
 		}
 	} else if role == domain.RoleVendor {
+		if req.Category == "" && len(req.Categories) > 0 {
+			req.Category = req.Categories[0]
+		}
 		if !domain.ValidCategoryID(req.Category) {
 			writeErr(w, http.StatusBadRequest, "unknown business category")
 			return
+		}
+		var validCategories []string
+		seenCats := map[string]bool{req.Category: true}
+		validCategories = append(validCategories, req.Category)
+		for _, c := range req.Categories {
+			if c == "" || seenCats[c] {
+				continue
+			}
+			if !domain.ValidCategoryID(c) {
+				writeErr(w, http.StatusBadRequest, "unknown business category")
+				return
+			}
+			seenCats[c] = true
+			validCategories = append(validCategories, c)
 		}
 		// Vendor registration creates a pending vendor gated until admin approval.
 		var googlePlaceID *string
@@ -279,6 +297,9 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			v.Name = req.Name
 		}
 		profile := map[string]any{}
+		if len(validCategories) > 1 {
+			profile["categories"] = validCategories
+		}
 		if req.Description != "" {
 			profile["blurb"] = req.Description
 		}

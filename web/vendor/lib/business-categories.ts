@@ -12,11 +12,16 @@ import {
 } from 'lucide-react';
 import {
   VendorCategory, VENDOR_SEGMENTS, VENDOR_CATEGORIES,
-  categoryById, categoriesBySegment, onboardableCategories,
+  categoryById, categoriesByIds, categoriesBySegment, categoriesForSegmentAndKind,
+  isExperienceCategory, normalizeCategories, onboardableCategories, segmentsForKind,
 } from '@spotto/shared';
 
 export type { VendorCategory };
-export { VENDOR_SEGMENTS, VENDOR_CATEGORIES, categoryById, categoriesBySegment, onboardableCategories };
+export {
+  VENDOR_SEGMENTS, VENDOR_CATEGORIES, categoryById, categoriesByIds,
+  categoriesBySegment, categoriesForSegmentAndKind, isExperienceCategory,
+  normalizeCategories, onboardableCategories, segmentsForKind,
+};
 
 /** Re-export under the old name for existing call sites during rollout. */
 export const BUSINESS_CATEGORIES = onboardableCategories();

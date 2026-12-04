@@ -13,7 +13,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
-import { ApiError, isBookableCategory, resolveMediaUrl, type User, type Vendor, type VendorNotification } from '@spotto/shared';
+import { ApiError, isAnyBookableCategory, isBookableCategory, normalizeCategories, resolveMediaUrl, type User, type Vendor, type VendorNotification } from '@spotto/shared';
 import { api } from '../lib/api';
 
 // staffHidden marks nav items staff has zero access to on the backend
@@ -56,9 +56,12 @@ const NAV: NavItem[] = [
 // capitalized "Restaurant", cmd/gendata's "Cafe"/"Bakery"/"Street Food")
 // and none of them are guaranteed to equal one of these exactly.
 const FOOD_KEYWORDS = ['restaurant', 'cafe', 'café', 'bar', 'bakery', 'food', 'coffee', 'takeout', 'delivery'];
-export function isFoodCategory(category?: string) {
-  const c = (category ?? '').toLowerCase();
-  return FOOD_KEYWORDS.some((k) => c.includes(k));
+export function isFoodCategory(category?: string, categories?: string[]) {
+  const list = categories?.length ? categories : category ? [category] : [];
+  return list.some((cat) => {
+    const c = (cat ?? '').toLowerCase();
+    return FOOD_KEYWORDS.some((k) => c.includes(k));
+  });
 }
 
 const NOTIF_ICONS: Record<string, LucideIcon> = {
@@ -245,8 +248,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   }
 
   const isApproved = !me?.vendorStatus || me.vendorStatus === 'approved';
-  const isFood = isFoodCategory(business?.category);
-  const isBookable = isBookableCategory(business?.category);
+  const allCategories = normalizeCategories(business?.category, business?.profile?.categories);
+  const isFood = isFoodCategory(business?.category, allCategories);
+  const isBookable = allCategories.length > 0 ? isAnyBookableCategory(allCategories) : isBookableCategory(business?.category);
   const isStaff = me?.vendorRole === 'staff';
   const isHost = business?.kind === 'host';
   const isOwner = me?.vendorRole === 'owner';
