@@ -9,8 +9,10 @@
 // SKIPPED.md.
 
 import {
-  API_URL, ApiError, FieldError, codeRule, emailRule, fieldErrorId, isTwoFactorRequired, minLengthRule, requiredRule,
+  API_URL, ApiError, FieldError, VENDOR_BUSINESS_MODES, VENDOR_FACT_VERIFICATION_ITEMS,
+  codeRule, emailRule, fieldErrorId, isTwoFactorRequired, minLengthRule, requiredRule,
   useRequiredFields, type AuthResponse, type FieldProps, type TwoFactorRequiredResponse,
+  type VendorBusinessMode, type VendorFactVerification, type VendorFactVerificationKey,
 } from '@spotto/shared';
 import {
   ArrowLeft, ArrowRight, Check, ChevronDown, Clock, Eye, EyeOff, Lock, Mail, MapPin,
@@ -214,6 +216,28 @@ function LoginPageInner() {
   const [businessName, setBusinessName] = useState('');
   const [categories, setCategories] = useState<string[]>(['coffee']);
   const primaryCategory = categories[0] ?? '';
+  const [vendorModes, setVendorModes] = useState<VendorBusinessMode[]>(['dine_in']);
+  const [factVerification, setFactVerification] = useState<VendorFactVerification>({
+    businessNameConfirmed: false,
+    locationPinConfirmed: false,
+    hoursConfirmed: false,
+    contactConfirmed: false,
+    pricingAccurate: false,
+  });
+  const toggleVendorMode = (modeId: VendorBusinessMode) => {
+    setVendorModes((prev) => {
+      const next = prev.includes(modeId) ? prev.filter((m) => m !== modeId) : [...prev, modeId];
+      if (next.length > 0) clear('modes');
+      return next;
+    });
+  };
+  const toggleFactCheck = (key: VendorFactVerificationKey) => {
+    setFactVerification((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      if (next.businessNameConfirmed && next.locationPinConfirmed) clear('factCheck');
+      return next;
+    });
+  };
   // A local host runs experiences from a meeting point and has no venue.
   const [isHost, setIsHost] = useState(false);
   // Which category segment is expanded on the "Your business" step. null
@@ -499,15 +523,18 @@ function LoginPageInner() {
   };
 
   const submitRegister = async () => {
+    const factsConfirmed = !!(factVerification.businessNameConfirmed && factVerification.locationPinConfirmed);
     if (!check({
       pin: placeLat == null ? 'Drop a pin on the map' : null,
+      factCheck: factsConfirmed ? null : 'Confirm your business name and map pin accuracy to continue',
       terms: agreeTos ? null : 'Agree to the Terms of Service and Privacy Policy to continue',
     })) return;
     setBusy(true);
     setError(null);
     try {
       const res = await api.post<AuthResponse | TwoFactorRequiredResponse>('/auth/register', {
-        email, password, name, role: 'vendor', businessName, category: primaryCategory, categories, kind: isHost ? 'host' : 'venue',
+        email, password, name, role: 'vendor', businessName, category: primaryCategory, categories,
+        modes: vendorModes, factVerification, kind: isHost ? 'host' : 'venue',
         phone: sriLankanPhone(phone), town, description,
         ...(placeLat != null && placeLng != null ? { lat: placeLat, lng: placeLng } : {}),
         ...(businessContact ? { contact: businessContact } : {}),
@@ -814,9 +841,16 @@ function LoginPageInner() {
                       });
                       setCategories(expCats.length > 0 ? expCats : ['city-tours']);
                       setOpenSegment('things_to_do');
-                    } else if (categories.length === 0) {
-                      setCategories(['coffee']);
-                      setOpenSegment(null);
+                      setVendorModes((prev) => {
+                        const hostModes = prev.filter((m) => m === 'experience' || m === 'tour' || m === 'wellness' || m === 'rental');
+                        return hostModes.length > 0 ? hostModes : ['experience', 'tour'];
+                      });
+                    } else {
+                      if (categories.length === 0) {
+                        setCategories(['coffee']);
+                        setOpenSegment(null);
+                      }
+                      if (vendorModes.length === 0) setVendorModes(['dine_in']);
                     }
                   }}
                   className={`rounded-2xl border-[1.5px] px-3 py-3 text-left transition-colors ${isHost === host ? 'border-accent bg-accent-tint' : 'border-line bg-white'}`}>
@@ -929,6 +963,31 @@ function LoginPageInner() {
               </div>
               <FieldError id={fieldErrorId('category')} message={fieldErrors.category} />
             </div>
+            <div>
+              <div className="flex items-baseline justify-between mb-2">
+                <span className="block text-[12.5px] font-extrabold text-ink-soft">Operating modes</span>
+                <span className="text-[11.5px] font-semibold text-muted">How travelers engage with you</span>
+              </div>
+              <div data-field="modes" aria-describedby={fieldProps('modes')['aria-describedby']}
+                className={`grid grid-cols-2 gap-2 rounded-2xl ${fieldErrors.modes ? 'is-invalid' : ''}`}>
+                {VENDOR_BUSINESS_MODES.map((m) => {
+                  const active = vendorModes.includes(m.id);
+                  return (
+                    <button key={m.id} type="button" onClick={() => toggleVendorMode(m.id)}
+                      className={`rounded-2xl border-[1.5px] px-3 py-2.5 text-left transition-colors ${
+                        active ? 'border-accent bg-accent-tint' : 'border-line bg-white hover:border-accent/50'
+                      }`}>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className={`font-extrabold text-[12.5px] ${active ? 'text-accent' : 'text-ink'}`}>{m.label}</span>
+                        {active && <Check size={14} className="text-accent shrink-0" />}
+                      </div>
+                      <span className="block text-[11px] font-semibold text-muted mt-0.5 leading-snug">{m.description}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <FieldError id={fieldErrorId('modes')} message={fieldErrors.modes} />
+            </div>
           </div>
         )}
 
@@ -992,6 +1051,31 @@ function LoginPageInner() {
                 placeholder="One or two lines on what makes it special…"
                 className="w-full rounded-2xl px-3.5 py-3 bg-white border-[1.5px] border-line outline-none text-[15px] font-bold resize-none text-ink" />
             </label>
+            <div className="rounded-2xl border-[1.5px] border-line bg-sand/60 p-3.5">
+              <div className="flex items-baseline justify-between mb-2">
+                <span className="block text-[12.5px] font-extrabold text-ink-soft">Fact verification checklist</span>
+                <span className="text-[11px] font-bold text-muted">Required items marked *</span>
+              </div>
+              <div data-field="factCheck" aria-describedby={fieldProps('factCheck')['aria-describedby']}
+                className={`space-y-2 rounded-xl ${fieldErrors.factCheck ? 'is-invalid p-1 -m-1' : ''}`}>
+                {VENDOR_FACT_VERIFICATION_ITEMS.slice(0, 5).map((item) => {
+                  const checked = !!factVerification[item.key];
+                  return (
+                    <label key={item.key} className="flex items-start gap-2.5 cursor-pointer">
+                      <input type="checkbox" checked={checked} onChange={() => toggleFactCheck(item.key)}
+                        className="mt-0.5 rounded border-line accent-accent w-4 h-4 shrink-0" />
+                      <span className="text-[12.5px] leading-snug">
+                        <span className="font-extrabold text-ink">
+                          {item.label}{item.required ? ' *' : ''}
+                        </span>
+                        <span className="block text-[11.5px] font-semibold text-muted">{item.description}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+              <FieldError id={fieldErrorId('factCheck')} message={fieldErrors.factCheck} className="mt-2" />
+            </div>
             <div className="mt-4">
               <label data-field="terms"
                 className={`flex items-start gap-2.5 cursor-pointer rounded-xl p-2 -m-2 ${fieldErrors.terms ? 'is-invalid' : ''}`}>
@@ -1039,6 +1123,7 @@ function LoginPageInner() {
                 if (registerStep === 2 && !check({
                   businessName: businessNameRule(businessName),
                   category: categories.length > 0 ? null : 'Pick at least one category',
+                  modes: vendorModes.length > 0 ? null : 'Pick at least one business mode',
                 })) return;
                 setError(null);
                 setRegisterStep((s) => s + 1);

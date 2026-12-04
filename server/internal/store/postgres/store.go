@@ -1710,7 +1710,7 @@ func (s *Store) VendorBlob(ctx context.Context, vendorID, kind string) (json.Raw
 
 // ---- offers ----
 
-const offerCols = `id, vendor_id, title, type, value, status, start_at, end_at, lim, views, updated_at`
+const offerCols = `id, vendor_id, title, type, value, status, start_at, end_at, starts_at, ends_at, terms, category, reservation_required, lim, views, updated_at`
 
 // scanOffer does NOT populate Claimed/Redeemed — those are live-computed
 // from the claims table (see ClaimCountsByOfferIDs) and merged in by
@@ -1718,7 +1718,8 @@ const offerCols = `id, vendor_id, title, type, value, status, start_at, end_at, 
 func scanOffer(row pgx.Row) (domain.Offer, error) {
 	var o domain.Offer
 	err := row.Scan(&o.ID, &o.VendorID, &o.Title, &o.Type, &o.Value, &o.Status,
-		&o.StartAt, &o.EndAt, &o.Limit, &o.Views, &o.UpdatedAt)
+		&o.StartAt, &o.EndAt, &o.StartsAt, &o.EndsAt, &o.Terms, &o.Category, &o.ReservationRequired,
+		&o.Limit, &o.Views, &o.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return o, ErrNotFound
 	}
@@ -1730,13 +1731,17 @@ func scanOffer(row pgx.Row) (domain.Offer, error) {
 // reset a offer's real view count).
 func (s *Store) UpsertOffer(ctx context.Context, o domain.Offer) error {
 	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO offers (id, vendor_id, title, type, value, status, start_at, end_at, lim, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, now())
+		INSERT INTO offers (id, vendor_id, title, type, value, status, start_at, end_at, starts_at, ends_at, terms, category, reservation_required, lim, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14, now())
 		ON CONFLICT (id) DO UPDATE SET
 			title=EXCLUDED.title, type=EXCLUDED.type, value=EXCLUDED.value,
 			status=EXCLUDED.status, start_at=EXCLUDED.start_at, end_at=EXCLUDED.end_at,
+			starts_at=EXCLUDED.starts_at, ends_at=EXCLUDED.ends_at,
+			terms=EXCLUDED.terms, category=EXCLUDED.category,
+			reservation_required=EXCLUDED.reservation_required,
 			lim=EXCLUDED.lim, updated_at=now()`,
-		o.ID, o.VendorID, o.Title, o.Type, o.Value, o.Status, o.StartAt, o.EndAt, o.Limit)
+		o.ID, o.VendorID, o.Title, o.Type, o.Value, o.Status, o.StartAt, o.EndAt,
+		o.StartsAt, o.EndsAt, o.Terms, o.Category, o.ReservationRequired, o.Limit)
 	return err
 }
 

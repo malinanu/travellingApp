@@ -43,6 +43,8 @@ abstract final class StoreKeys {
   static const installed = 'spotto_installed'; // set on first launch, see LocalStore.init
   static const onboarded = 'spotto_onboarded'; // onboarding finished on this device; survives sign-out
   static const pendingPrivacy = 'spotto_pending_privacy'; // privacy choices made before sign-in, pushed after it
+  static const userProfile = 'spotto_user_profile'; // Core Engine UserProfile JSON
+  static const preferredAreas = 'spotto_preferred_areas'; // selected SriLankaArea IDs from onboarding
 }
 
 class LocalStore {

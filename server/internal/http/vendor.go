@@ -335,10 +335,17 @@ func (s *Server) handleCreateOffer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "title required")
 		return
 	}
+	if o.StartsAt != nil && o.EndsAt != nil && !o.EndsAt.After(*o.StartsAt) {
+		writeErr(w, http.StatusBadRequest, "endsAt must be after startsAt")
+		return
+	}
 	o.ID = newID("off")
 	o.VendorID = v.ID
 	if o.Status == "" {
 		o.Status = domain.OfferDraft
+	}
+	if o.StartsAt != nil && o.StartsAt.After(time.Now()) && o.Status == domain.OfferLive {
+		o.Status = domain.OfferScheduled
 	}
 	if err := s.Store.UpsertOffer(r.Context(), o); err != nil {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
@@ -362,8 +369,15 @@ func (s *Server) handleUpdateOffer(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &o) {
 		return
 	}
+	if o.StartsAt != nil && o.EndsAt != nil && !o.EndsAt.After(*o.StartsAt) {
+		writeErr(w, http.StatusBadRequest, "endsAt must be after startsAt")
+		return
+	}
 	o.ID = existing.ID
 	o.VendorID = v.ID
+	if o.StartsAt != nil && o.StartsAt.After(time.Now()) && o.Status == domain.OfferLive {
+		o.Status = domain.OfferScheduled
+	}
 	if err := s.Store.UpsertOffer(r.Context(), o); err != nil {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 		return
@@ -741,10 +755,32 @@ func (s *Server) syncVendorPlace(ctx context.Context, v domain.Vendor) error {
 	}
 
 	if headline != nil {
-		data["deal"] = map[string]any{
-			"id": headline.ID, "active": true,
-			"label": headline.Title, "tag": headline.Value,
+		deal := map[string]any{
+			"id":                  headline.ID,
+			"active":              true,
+			"label":               headline.Title,
+			"tag":                 headline.Value,
+			"reservationRequired": headline.ReservationRequired,
 		}
+		if headline.Terms != "" {
+			deal["terms"] = headline.Terms
+		}
+		if headline.Category != "" {
+			deal["category"] = headline.Category
+		}
+		if headline.StartsAt != nil {
+			deal["startsAt"] = headline.StartsAt.UTC().Format(time.RFC3339)
+		}
+		if headline.EndsAt != nil {
+			deal["endsAt"] = headline.EndsAt.UTC().Format(time.RFC3339)
+		}
+		if headline.StartAt != "" {
+			deal["start"] = headline.StartAt
+		}
+		if headline.EndAt != "" {
+			deal["end"] = headline.EndAt
+		}
+		data["deal"] = deal
 	} else {
 		data["deal"] = map[string]any{"id": nil, "active": false, "label": "", "tag": ""}
 	}

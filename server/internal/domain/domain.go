@@ -348,22 +348,28 @@ type QuestClaim struct {
 type OfferStatus string
 
 const (
-	OfferDraft  OfferStatus = "draft"
-	OfferLive   OfferStatus = "live"
-	OfferEnding OfferStatus = "ending"
-	OfferEnded  OfferStatus = "ended"
+	OfferDraft     OfferStatus = "draft"
+	OfferScheduled OfferStatus = "scheduled"
+	OfferLive      OfferStatus = "live"
+	OfferEnding    OfferStatus = "ending"
+	OfferEnded     OfferStatus = "ended"
 )
 
 type Offer struct {
-	ID       string      `json:"id"`
-	VendorID string      `json:"vendorId"`
-	Title    string      `json:"title"`
-	Type     string      `json:"type"` // Percentage/Amount/Freebie/Bundle
-	Value    string      `json:"value"`
-	Status   OfferStatus `json:"status"`
-	StartAt  string      `json:"start"` // display strings kept from prototype
-	EndAt    string      `json:"end"`
-	Limit    int         `json:"limit"`
+	ID                  string      `json:"id"`
+	VendorID            string      `json:"vendorId"`
+	Title               string      `json:"title"`
+	Type                string      `json:"type"` // Percentage/Amount/Freebie/Bundle
+	Value               string      `json:"value"`
+	Status              OfferStatus `json:"status"`
+	StartAt             string      `json:"start"` // display strings kept from prototype
+	EndAt               string      `json:"end"`
+	StartsAt            *time.Time  `json:"startsAt,omitempty"`
+	EndsAt              *time.Time  `json:"endsAt,omitempty"`
+	Terms               string      `json:"terms,omitempty"`
+	Category            string      `json:"category,omitempty"`
+	ReservationRequired bool        `json:"reservationRequired"`
+	Limit               int         `json:"limit"`
 	// Claimed/Redeemed are live-computed from the claims table (see
 	// Store.ClaimCountsByOfferIDs), not stored columns — never set these
 	// directly when writing an Offer.
