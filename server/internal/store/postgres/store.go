@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -30,7 +31,28 @@ var ErrNotFound = errors.New("not found")
 const BadReviewFlagThreshold = 5
 
 type Store struct {
-	Pool *pgxpool.Pool
+	Pool             *pgxpool.Pool
+	embeddingVecOnce sync.Once
+	embeddingVecOK   bool
+}
+
+func (s *Store) hasEmbeddingVec(ctx context.Context) bool {
+	if s.Pool == nil {
+		return false
+	}
+	s.embeddingVecOnce.Do(func() {
+		var ok bool
+		if err := s.Pool.QueryRow(ctx,
+			`SELECT EXISTS (
+				SELECT 1 FROM information_schema.columns
+				WHERE table_schema = current_schema()
+				  AND table_name = 'places'
+				  AND column_name = 'embedding_vec'
+			)`).Scan(&ok); err == nil {
+			s.embeddingVecOK = ok
+		}
+	})
+	return s.embeddingVecOK
 }
 
 func Connect(ctx context.Context, url string) (*Store, error) {
@@ -1909,9 +1931,13 @@ func (s *Store) PlaceByName(ctx context.Context, name string) (domain.Place, err
 // different models aren't comparable) — used by the background embedding worker
 // (internal/http/embedding_worker.go) to backfill in small batches.
 func (s *Store) PlacesMissingEmbedding(ctx context.Context, model string, limit int) ([]domain.Place, error) {
+	where := `embedding IS NULL OR embedding_model IS DISTINCT FROM $1`
+	if s.hasEmbeddingVec(ctx) {
+		where = `embedding IS NULL OR embedding_vec IS NULL OR embedding_model IS DISTINCT FROM $1`
+	}
 	rows, err := s.Pool.Query(ctx,
 		`SELECT id, name, vendor_id, data FROM places
-		 WHERE embedding IS NULL OR embedding_vec IS NULL OR embedding_model IS DISTINCT FROM $1
+		 WHERE `+where+`
 		 LIMIT $2`, model, limit)
 	if err != nil {
 		return nil, err
@@ -1957,6 +1983,12 @@ func (s *Store) SetPlaceEmbedding(ctx context.Context, id string, embedding []fl
 	if err != nil {
 		return err
 	}
+	if !s.hasEmbeddingVec(ctx) {
+		_, err = s.Pool.Exec(ctx,
+			`UPDATE places SET embedding=$2, embedding_model=$3 WHERE id=$1`,
+			id, b, model)
+		return err
+	}
 	if len(embedding) == 768 {
 		if vecLit := FormatVectorLiteral(embedding); vecLit != "" {
 			_, err = s.Pool.Exec(ctx,
@@ -1973,11 +2005,11 @@ func (s *Store) SetPlaceEmbedding(ctx context.Context, id string, embedding []fl
 
 // NearestPlaces returns up to limit visible places ordered by pgvector cosine
 // distance to queryEmbedding (with an optional geo bounding-box prefilter when
-// maxDistKm > 0 and lat/lng are known). Falls back to Places() if
-// queryEmbedding is not 768-dim, contains non-finite values, or no vectorized
-// places match yet.
+// maxDistKm > 0 and lat/lng are known). Falls back to Places() if pgvector
+// is unavailable, queryEmbedding is not 768-dim, contains non-finite values, or
+// no vectorized places match yet.
 func (s *Store) NearestPlaces(ctx context.Context, queryEmbedding []float64, lat, lng float64, maxDistKm *float64, limit int) ([]domain.Place, error) {
-	if len(queryEmbedding) != 768 || limit <= 0 {
+	if !s.hasEmbeddingVec(ctx) || len(queryEmbedding) != 768 || limit <= 0 {
 		return s.Places(ctx)
 	}
 	vecLit := FormatVectorLiteral(queryEmbedding)
