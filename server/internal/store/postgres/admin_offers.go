@@ -42,6 +42,7 @@ func (s *Store) ListAdminOffers(ctx context.Context, status, q string) ([]domain
 	}
 
 	sql := `SELECT o.id, o.vendor_id, o.title, o.type, o.value, o.status, o.start_at, o.end_at,
+		       o.starts_at, o.ends_at, o.terms, o.category, o.reservation_required,
 		       o.offer_limit, o.views, o.updated_at,
 		       v.name, v.category, COALESCE(v.region, ''), v.status
 		FROM offers o
@@ -63,7 +64,8 @@ func (s *Store) ListAdminOffers(ctx context.Context, status, q string) ([]domain
 		var row domain.AdminOffer
 		if err := rows.Scan(
 			&row.ID, &row.VendorID, &row.Title, &row.Type, &row.Value, &row.Status,
-			&row.StartAt, &row.EndAt, &row.Limit, &row.Views, &row.UpdatedAt,
+			&row.StartAt, &row.EndAt, &row.StartsAt, &row.EndsAt, &row.Terms, &row.Category, &row.ReservationRequired,
+			&row.Limit, &row.Views, &row.UpdatedAt,
 			&row.VendorName, &row.VendorCategory, &row.VendorRegion, &row.VendorStatus,
 		); err != nil {
 			return nil, nil, err

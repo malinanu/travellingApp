@@ -98,6 +98,7 @@ func main() {
 	startWorker(srv.StartBRCertScheduler)
 	startWorker(srv.StartBookingReminderScheduler)
 	startWorker(srv.StartBookingHoldScheduler)
+	startWorker(srv.StartOfferScheduler)
 	startWorker(srv.StartPayoutScheduler)
 	startWorker(srv.StartVendorReportScheduler)
 	startWorker(srv.StartBillingScheduler)
