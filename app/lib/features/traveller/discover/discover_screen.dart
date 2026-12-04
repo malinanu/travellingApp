@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../core/analytics/place_events.dart';
+import '../../../core_engine/core_engine.dart';
 import '../../../core/utils/required_fields.dart';
 import '../../../core/widgets/field_glow.dart';
 import '../../../core/api/google_places_service.dart';
@@ -799,6 +800,53 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                       ],
                     ),
                   ),
+                ),
+                const SizedBox(height: 8),
+                Builder(
+                  builder: (context) {
+                    final predictedMoments = ref.watch(predictedMomentsProvider);
+                    final overrideState = ref.watch(momentOverrideProvider);
+                    final activeMoment = overrideState.activeMoment ?? predictedMoments.first;
+                    return MomentBar(
+                      activeMoment: activeMoment,
+                      alternatives: predictedMoments,
+                      isOverridden: overrideState.hasOverride,
+                      onSelectMoment: (m) =>
+                          ref.read(momentOverrideProvider.notifier).applyPreset(m),
+                      onClearOverride: () =>
+                          ref.read(momentOverrideProvider.notifier).clear(),
+                      onSomethingElse: () async {
+                        final result = await showSomethingElseSheet(
+                          context,
+                          currentOverride: overrideState,
+                          timeSlot: time,
+                        );
+                        if (!mounted || result == null) return;
+                        final notifier = ref.read(momentOverrideProvider.notifier);
+                        if (result.isCleared) {
+                          notifier.clear();
+                          return;
+                        }
+                        final moment = result.moment;
+                        final source = result.source;
+                        if (moment == null || source == null) return;
+                        switch (source) {
+                          case MomentOverrideSource.preset:
+                            notifier.applyPreset(moment);
+                          case MomentOverrideSource.text:
+                            notifier.applyCustomText(
+                              result.query ?? moment.title,
+                              timeSlot: time,
+                            );
+                          case MomentOverrideSource.voice:
+                            notifier.applyVoiceTranscript(
+                              result.query ?? moment.title,
+                              timeSlot: time,
+                            );
+                        }
+                      },
+                    );
+                  },
                 ),
                 const SizedBox(height: 8),
                 PressScale(
