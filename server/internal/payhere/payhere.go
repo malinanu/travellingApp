@@ -38,6 +38,10 @@ type Config struct {
 	Sandbox           bool
 	AppID             string
 	AppSecret         string
+	// BaseURL overrides the PayHere API host (used in tests).
+	BaseURL string
+	// HTTPClient overrides the default HTTP client (used in tests).
+	HTTPClient *http.Client
 }
 
 // Client is safe for concurrent use. A nil *Client means PayHere isn't
@@ -56,7 +60,11 @@ func New(cfg Config) *Client {
 	if cfg.MerchantID == "" || cfg.MerchantSecret == "" {
 		return nil
 	}
-	return &Client{cfg: cfg, httpClient: &http.Client{Timeout: 20 * time.Second}}
+	hc := cfg.HTTPClient
+	if hc == nil {
+		hc = &http.Client{Timeout: 20 * time.Second}
+	}
+	return &Client{cfg: cfg, httpClient: hc}
 }
 
 func (c *Client) Configured() bool { return c != nil }
@@ -67,10 +75,19 @@ func (c *Client) CanManageSubscriptions() bool {
 	return c != nil && c.cfg.AppID != "" && c.cfg.AppSecret != ""
 }
 
+// CanCharge reports whether the Business App credentials needed to charge
+// saved customer tokens via the PayHere Charging API are set.
+func (c *Client) CanCharge() bool {
+	return c.CanManageSubscriptions()
+}
+
 func (c *Client) MerchantID() string { return c.cfg.MerchantID }
 func (c *Client) Sandbox() bool      { return c.cfg.Sandbox }
 
 func (c *Client) baseURL() string {
+	if c.cfg.BaseURL != "" {
+		return strings.TrimRight(c.cfg.BaseURL, "/")
+	}
 	if c.cfg.Sandbox {
 		return "https://sandbox.payhere.lk"
 	}
@@ -286,4 +303,124 @@ func (c *Client) CancelSubscription(ctx context.Context, subscriptionID string) 
 		return fmt.Errorf("payhere cancel subscription %s: %s %s", subscriptionID, res.Status, out.Msg)
 	}
 	return nil
+}
+
+// ErrChargeFailed indicates PayHere's Charging API rejected or failed to
+// process a saved-card charge.
+var ErrChargeFailed = errors.New("payhere: charge failed")
+
+// ChargeItem is an optional line item in a Charging API request.
+type ChargeItem struct {
+	Name       string  `json:"name"`
+	Number     string  `json:"number,omitempty"`
+	Quantity   int     `json:"quantity"`
+	UnitAmount float64 `json:"unit_amount"`
+}
+
+// ChargeRequest describes an on-demand charge against a preapproved
+// customer_token via PayHere's Charging API.
+type ChargeRequest struct {
+	OrderID       string
+	Items         string
+	Currency      string
+	AmountCents   int64
+	CustomerToken string
+	Custom1       string
+	Custom2       string
+	NotifyURL     string
+	ItemList      []ChargeItem
+}
+
+// ChargeResult holds the parsed response from PayHere's Charging API.
+type ChargeResult struct {
+	Status   int    `json:"status"`
+	Msg      string `json:"msg"`
+	OrderID  string `json:"order_id"`
+	Items    string `json:"items"`
+	Currency string `json:"currency"`
+	Amount   string `json:"amount"`
+	Custom1  string `json:"custom_1,omitempty"`
+	Custom2  string `json:"custom_2,omitempty"`
+}
+
+// Charge executes an on-demand payment against a saved customer_token using
+// PayHere's Charging API (POST /merchant/v1/payment/charge).
+func (c *Client) Charge(ctx context.Context, req ChargeRequest) (ChargeResult, error) {
+	if !c.CanCharge() {
+		return ChargeResult{}, errors.New("payhere: PAYHERE_APP_ID/PAYHERE_APP_SECRET not set")
+	}
+	if req.OrderID == "" || req.Items == "" || req.Currency == "" || req.AmountCents <= 0 || req.CustomerToken == "" {
+		return ChargeResult{}, errors.New("payhere: missing required charge fields")
+	}
+	token, err := c.accessToken(ctx)
+	if err != nil {
+		return ChargeResult{}, err
+	}
+	payload := struct {
+		Type          string       `json:"type"`
+		OrderID       string       `json:"order_id"`
+		Items         string       `json:"items"`
+		Currency      string       `json:"currency"`
+		Amount        json.Number  `json:"amount"`
+		CustomerToken string       `json:"customer_token"`
+		Custom1       string       `json:"custom_1,omitempty"`
+		Custom2       string       `json:"custom_2,omitempty"`
+		NotifyURL     string       `json:"notify_url,omitempty"`
+		ItemList      []ChargeItem `json:"itemList,omitempty"`
+	}{
+		Type:          "PAYMENT",
+		OrderID:       req.OrderID,
+		Items:         req.Items,
+		Currency:      req.Currency,
+		Amount:        json.Number(FormatAmount(req.AmountCents)),
+		CustomerToken: req.CustomerToken,
+		Custom1:       req.Custom1,
+		Custom2:       req.Custom2,
+		NotifyURL:     req.NotifyURL,
+		ItemList:      req.ItemList,
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return ChargeResult{}, err
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL()+"/merchant/v1/payment/charge", strings.NewReader(string(b)))
+	if err != nil {
+		return ChargeResult{}, err
+	}
+	httpReq.Header.Set("Authorization", "Bearer "+token)
+	httpReq.Header.Set("Content-Type", "application/json")
+	res, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		return ChargeResult{}, err
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	var out struct {
+		Status int    `json:"status"`
+		Msg    string `json:"msg"`
+		Data   struct {
+			OrderID  string      `json:"order_id"`
+			Items    string      `json:"items"`
+			Currency string      `json:"currency"`
+			Amount   json.Number `json:"amount"`
+			Custom1  string      `json:"custom_1"`
+			Custom2  string      `json:"custom_2"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return ChargeResult{}, fmt.Errorf("payhere charge %s: %s: %w", req.OrderID, res.Status, err)
+	}
+	if res.StatusCode != http.StatusOK || out.Status != 1 {
+		return ChargeResult{}, fmt.Errorf("%w: order %s: %s %s", ErrChargeFailed, req.OrderID, res.Status, out.Msg)
+	}
+	return ChargeResult{
+		Status:   out.Status,
+		Msg:      out.Msg,
+		OrderID:  out.Data.OrderID,
+		Items:    out.Data.Items,
+		Currency: out.Data.Currency,
+		Amount:   out.Data.Amount.String(),
+		Custom1:  out.Data.Custom1,
+		Custom2:  out.Data.Custom2,
+	}, nil
 }

@@ -1,14 +1,19 @@
 package httpapi_test
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/payhere"
 	"github.com/spotto/server/internal/payments"
 	"github.com/spotto/server/internal/payments/fake"
 )
@@ -301,5 +306,82 @@ func TestPaymentPerGuestFeeOnCheckIn(t *testing.T) {
 	must(t, err)
 	if bal.PayableMinor != -7*row.FeePerGuestMinor {
 		t.Errorf("vendor owes the fees for 7 seated guests: want %d, got %d", -7*row.FeePerGuestMinor, bal.PayableMinor)
+	}
+}
+
+func TestBookingChargeSavedCard(t *testing.T) {
+	f, svc, _ := paidFixture(t, 5)
+
+	var decline atomic.Bool
+	payhereSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/merchant/v1/oauth/token" {
+			_, _ = w.Write([]byte(`{"access_token":"ph_tok_1","expires_in":3600}`))
+			return
+		}
+		if r.URL.Path != "/merchant/v1/payment/charge" {
+			t.Fatalf("unexpected PayHere path %s", r.URL.Path)
+		}
+		var body map[string]any
+		must(t, json.NewDecoder(r.Body).Decode(&body))
+		if body["customer_token"] != "cust_tok_saved" || body["currency"] != "LKR" {
+			t.Fatalf("unexpected PayHere charge body: %+v", body)
+		}
+		if decline.Load() {
+			_, _ = w.Write([]byte(`{"status":-1,"msg":"Card declined"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":1,"msg":"Automatic payment charged successfully","data":{"order_id":"` + body["order_id"].(string) + `","items":"Session","currency":"LKR","amount":4000.00}}`))
+	}))
+	defer payhereSrv.Close()
+
+	f.api.PayHere = payhere.New(payhere.Config{
+		MerchantID:     "1211149",
+		MerchantSecret: "test-secret",
+		AppID:          "app_1",
+		AppSecret:      "app_secret",
+		BaseURL:        payhereSrv.URL,
+	})
+
+	// Seed a saved card for travA.
+	pmID := "pm_test_" + f.suffix
+	ordID := "ord_seed_" + f.suffix
+	enc, err := auth.EncryptSecret(f.api.TOTPKey, "cust_tok_saved")
+	must(t, err)
+	_, err = f.store.Pool.Exec(f.ctx, `
+		INSERT INTO payment_methods (id, user_id, provider, method, brand, last4, exp_month, exp_year, holder_name, is_default, token_enc, order_id)
+		VALUES ($1, $2, 'payhere', 'VISA', 'Visa', '4242', 12, 2030, 'Trav A', true, $3, $4)`,
+		pmID, f.travAID, enc, ordID)
+	must(t, err)
+	t.Cleanup(func() {
+		_, _ = f.store.Pool.Exec(f.ctx, `DELETE FROM payment_methods WHERE id = $1`, pmID)
+	})
+
+	// 1. Unknown or other user's saved card -> 404.
+	b1, status := f.bookPaid(t, f.travATk, svc.ID, slot(5), 2)
+	if status != http.StatusCreated {
+		t.Fatalf("bookPaid: %d", status)
+	}
+	if code, _ := doJSON(t, http.MethodPost, f.url("/bookings/"+b1.id+"/charge"), f.travATk, map[string]any{"paymentMethodId": "pm_missing"}); code != http.StatusNotFound {
+		t.Errorf("missing card: want 404, got %d", code)
+	}
+
+	// 2. Declined card -> 402 and booking stays awaiting_payment.
+	decline.Store(true)
+	if code, _ := doJSON(t, http.MethodPost, f.url("/bookings/"+b1.id+"/charge"), f.travATk, map[string]any{"paymentMethodId": pmID}); code != http.StatusPaymentRequired {
+		t.Errorf("declined card: want 402, got %d", code)
+	}
+	if row := f.bookingRow(t, b1.id); row.Status != domain.BookingAwaitingPayment {
+		t.Errorf("declined charge must keep booking awaiting_payment, got %s", row.Status)
+	}
+
+	// 3. Approved card -> 200 and booking confirmed.
+	decline.Store(false)
+	code, out := doJSON(t, http.MethodPost, f.url("/bookings/"+b1.id+"/charge"), f.travATk, map[string]any{"paymentMethodId": pmID})
+	if code != http.StatusOK || out["status"] != string(domain.BookingConfirmed) || out["paidWith"] != "payhere" {
+		t.Fatalf("approved charge: code=%d out=%v", code, out)
+	}
+	if row := f.bookingRow(t, b1.id); row.Status != domain.BookingConfirmed {
+		t.Errorf("booking after saved-card charge: want confirmed, got %s", row.Status)
 	}
 }
