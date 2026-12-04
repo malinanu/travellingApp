@@ -277,10 +277,10 @@ void main() {
   group('Core Engine 7/9 — Overrides & Something else (text & voice)', () {
     test('parseIntentTagsFromText resolves natural language queries to canonical tags', () {
       final workTags = parseIntentTagsFromText('Need a quiet coffee spot with fast wifi');
-      expect(workTags, containsAll(['quiet', 'cafe', 'coworking']));
+      expect(workTags, containsAll(['quiet', 'specialty-coffee', 'coworking']));
 
       final sunsetTags = parseIntentTagsFromText('sunset drinks on the beach');
-      expect(sunsetTags, containsAll(['sunset', 'nightlife', 'beach-lounging']));
+      expect(sunsetTags, containsAll(['sunset-spot', 'nightlife', 'beach-lounging']));
     });
 
     testWidgets('SomethingElseSheet supports preset chips, text input, and voice capture', (tester) async {
@@ -317,7 +317,7 @@ void main() {
 
       expect(result, isNotNull);
       expect(result!.source, MomentOverrideSource.voice);
-      expect(result!.moment?.tags, containsAll(['local-food', 'rice-and-curry']));
+      expect(result!.moment?.tags, containsAll(['sri-lankan-local', 'rice-and-curry']));
 
       // 2. Test preset chip flow
       result = null;
@@ -369,7 +369,7 @@ void main() {
         feedback,
         placeTags: ['cafe'],
       );
-      expect(updated.tagWeights['cafe'], 0.25);
+      expect(updated.tagWeights['specialty-coffee'], 0.25);
       expect(updated.tagWeights['coworking'], 0.25);
       expect(updated.tagWeights['quiet'], 0.25);
     });
