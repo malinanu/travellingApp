@@ -239,12 +239,68 @@ class InspirationLink {
   }
 }
 
+/// A multi-day area stay within a [Trip] (e.g. Days 1-3 Colombo, Days 4-7 Galle).
+/// [startDay] and [endDay] are 1-based inclusive day numbers.
+class TripSegment {
+  final String id;
+  final String location;
+  final String? regionId;
+  final int startDay;
+  final int endDay;
+
+  const TripSegment({
+    required this.id,
+    required this.location,
+    this.regionId,
+    required this.startDay,
+    required this.endDay,
+  });
+
+  bool containsDayIndex(int dayIndex) {
+    final dayNumber = dayIndex + 1;
+    return dayNumber >= startDay && dayNumber <= endDay;
+  }
+
+  TripSegment copyWith({
+    String? id,
+    String? location,
+    String? regionId,
+    bool clearRegionId = false,
+    int? startDay,
+    int? endDay,
+  }) =>
+      TripSegment(
+        id: id ?? this.id,
+        location: location ?? this.location,
+        regionId: clearRegionId ? null : (regionId ?? this.regionId),
+        startDay: startDay ?? this.startDay,
+        endDay: endDay ?? this.endDay,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'location': location,
+        if (regionId != null) 'regionId': regionId,
+        'startDay': startDay,
+        'endDay': endDay,
+      };
+
+  factory TripSegment.fromJson(Map<String, dynamic> json) => TripSegment(
+        id: json['id'] as String? ?? 'seg_${json['startDay']}_${json['endDay']}',
+        location: json['location'] as String,
+        regionId: json['regionId'] as String?,
+        startDay: (json['startDay'] as num).toInt(),
+        endDay: (json['endDay'] as num).toInt(),
+      );
+}
+
 class Trip {
   final String name;
   final String code;
   final String startDate; // yyyy-MM-dd
   final List<String> collaborators;
   final List<TripDay> days;
+  final List<TripSegment> segments;
   final List<InspirationLink> inspirations;
   const Trip({
     required this.name,
@@ -252,14 +308,37 @@ class Trip {
     required this.startDate,
     required this.collaborators,
     required this.days,
+    this.segments = const [],
     this.inspirations = const [],
   });
+
+  TripSegment? segmentForDay(int dayIndex) {
+    for (final s in segments) {
+      if (s.containsDayIndex(dayIndex)) return s;
+    }
+    return null;
+  }
+
+  String? effectiveLocation(int dayIndex) {
+    final seg = segmentForDay(dayIndex);
+    if (seg != null && seg.location.trim().isNotEmpty) return seg.location;
+    if (dayIndex >= 0 && dayIndex < days.length) return days[dayIndex].location;
+    return null;
+  }
+
+  String? effectiveRegionId(int dayIndex) {
+    final seg = segmentForDay(dayIndex);
+    if (seg != null && (seg.regionId ?? '').trim().isNotEmpty) return seg.regionId;
+    if (dayIndex >= 0 && dayIndex < days.length) return days[dayIndex].regionId;
+    return null;
+  }
 
   Trip copyWith({
     String? name,
     String? startDate,
     List<String>? collaborators,
     List<TripDay>? days,
+    List<TripSegment>? segments,
     List<InspirationLink>? inspirations,
   }) =>
       Trip(
@@ -268,6 +347,7 @@ class Trip {
         startDate: startDate ?? this.startDate,
         collaborators: collaborators ?? this.collaborators,
         days: days ?? this.days,
+        segments: segments ?? this.segments,
         inspirations: inspirations ?? this.inspirations,
       );
 
@@ -277,6 +357,7 @@ class Trip {
         'startDate': startDate,
         'collaborators': collaborators,
         'days': days.map((d) => d.toJson()).toList(),
+        if (segments.isNotEmpty) 'segments': segments.map((s) => s.toJson()).toList(),
         'inspirations': inspirations.map((l) => l.toJson()).toList(),
       };
   factory Trip.fromJson(Map<String, dynamic> json) => Trip(
@@ -285,6 +366,11 @@ class Trip {
         startDate: json['startDate'] as String,
         collaborators: (json['collaborators'] as List).cast<String>(),
         days: (json['days'] as List).map((d) => TripDay.fromJson(d as Map<String, dynamic>)).toList(),
+        segments: json['segments'] == null
+            ? const []
+            : (json['segments'] as List)
+                .map((s) => TripSegment.fromJson(s as Map<String, dynamic>))
+                .toList(),
         inspirations: json['inspirations'] == null
             ? const []
             : (json['inspirations'] as List)
@@ -466,4 +552,49 @@ class TripContact {
     required this.initial,
     required this.color,
   });
+}
+
+/// Approximate center coordinates for Sri Lankan trip areas / regions, used to
+/// plot island-level segment routes on the trip map before stops are added.
+const Map<String, ({double lat, double lng})> kRegionCoordinates = {
+  'colombo': (lat: 6.9271, lng: 79.8612),
+  'negombo': (lat: 7.2008, lng: 79.8737),
+  'galle': (lat: 6.0535, lng: 80.2210),
+  'unawatuna': (lat: 6.0174, lng: 80.2489),
+  'ahangama': (lat: 5.9736, lng: 80.3653),
+  'weligama': (lat: 5.9750, lng: 80.4297),
+  'mirissa': (lat: 5.9483, lng: 80.4716),
+  'hiriketiya': (lat: 5.9638, lng: 80.7069),
+  'tangalle': (lat: 6.0240, lng: 80.7911),
+  'bentota': (lat: 6.4216, lng: 79.9956),
+  'hikkaduwa': (lat: 6.1395, lng: 80.1063),
+  'ella': (lat: 6.8667, lng: 81.0466),
+  'kandy': (lat: 7.2906, lng: 80.6337),
+  'nuwara-eliya': (lat: 6.9497, lng: 80.7891),
+  'sigiriya': (lat: 7.9570, lng: 80.7603),
+  'dambulla': (lat: 7.8742, lng: 80.6511),
+  'anuradhapura': (lat: 8.3114, lng: 80.4037),
+  'polonnaruwa': (lat: 7.9403, lng: 81.0188),
+  'trincomalee': (lat: 8.5874, lng: 81.2152),
+  'arugam-bay': (lat: 6.8406, lng: 81.8364),
+  'pasikudah': (lat: 7.9261, lng: 81.5614),
+  'yala': (lat: 6.3728, lng: 81.5169),
+  'udawalawe': (lat: 6.4389, lng: 80.8886),
+  'jaffna': (lat: 9.6615, lng: 80.0255),
+};
+
+({double lat, double lng})? tripRegionCoords(String? regionId, String? location) {
+  final rid = (regionId ?? '').trim().toLowerCase();
+  if (rid.isNotEmpty && kRegionCoordinates.containsKey(rid)) {
+    return kRegionCoordinates[rid];
+  }
+  final loc = (location ?? '').trim().toLowerCase();
+  if (loc.isEmpty) return null;
+  for (final entry in kRegionCoordinates.entries) {
+    final normalized = entry.key.replaceAll('-', ' ');
+    if (loc == entry.key || loc == normalized || loc.contains(normalized)) {
+      return entry.value;
+    }
+  }
+  return null;
 }

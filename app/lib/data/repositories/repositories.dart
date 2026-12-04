@@ -1027,6 +1027,75 @@ class TripNotifier extends Notifier<Trip> {
     update(state.copyWith(days: days));
   }
 
+  /// Adds or updates a multi-day area segment (1-based inclusive [startDay]..[endDay]),
+  /// resolving overlaps with existing segments and syncing [TripDay.location]/[regionId].
+  void upsertAreaSegment({
+    String? id,
+    required String location,
+    String? regionId,
+    required int startDay,
+    required int endDay,
+  }) {
+    if (state.days.isEmpty) return;
+    final maxDay = state.days.length;
+    var s = startDay.clamp(1, maxDay);
+    var e = endDay.clamp(1, maxDay);
+    if (s > e) {
+      final tmp = s;
+      s = e;
+      e = tmp;
+    }
+
+    final segId = id ?? tripNewId('seg_');
+    final nextSegments = <TripSegment>[];
+    for (final existing in state.segments) {
+      if (existing.id == segId) continue;
+      if (existing.endDay < s || existing.startDay > e) {
+        nextSegments.add(existing);
+      } else if (existing.startDay < s && existing.endDay > e) {
+        nextSegments.add(existing.copyWith(endDay: s - 1));
+        nextSegments.add(existing.copyWith(id: tripNewId('seg_'), startDay: e + 1));
+      } else if (existing.startDay < s) {
+        nextSegments.add(existing.copyWith(endDay: s - 1));
+      } else if (existing.endDay > e) {
+        nextSegments.add(existing.copyWith(startDay: e + 1));
+      }
+      // Otherwise completely covered by [s, e] -> dropped.
+    }
+
+    nextSegments.add(TripSegment(
+      id: segId,
+      location: location,
+      regionId: regionId,
+      startDay: s,
+      endDay: e,
+    ));
+    nextSegments.sort((a, b) => a.startDay.compareTo(b.startDay));
+
+    final days = [...state.days];
+    for (var i = s - 1; i <= e - 1; i++) {
+      days[i] = days[i].copyWith(location: location, regionId: regionId);
+    }
+    update(state.copyWith(days: days, segments: nextSegments));
+  }
+
+  /// Removes an area segment by [segmentId] and clears synced day locations for its range.
+  void removeAreaSegment(String segmentId) {
+    final idx = state.segments.indexWhere((s) => s.id == segmentId);
+    if (idx == -1) return;
+    final removed = state.segments[idx];
+    final nextSegments = [...state.segments]..removeAt(idx);
+    final days = [...state.days];
+    final s = removed.startDay.clamp(1, days.length);
+    final e = removed.endDay.clamp(1, days.length);
+    for (var i = s - 1; i <= e - 1; i++) {
+      if (days[i].location == removed.location) {
+        days[i] = days[i].copyWith(clearLocation: true);
+      }
+    }
+    update(state.copyWith(days: days, segments: nextSegments));
+  }
+
   void addStop(int dayIndex, TripStop stop) {
     final days = [...state.days];
     final stops = [...days[dayIndex].stops, stop]..sort((a, b) => a.time.compareTo(b.time));

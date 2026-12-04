@@ -1,6 +1,8 @@
 // Trip tab — port of TripPlanner.jsx: month calendar → single-day timeline
 // with times, budgets, walk/tuk-tuk legs and Google Maps deep-links.
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -25,6 +27,7 @@ import 'widgets/location_picker_sheet.dart';
 import 'widgets/my_trips_sheet.dart';
 import 'widgets/stop_card.dart';
 import 'widgets/trip_common.dart';
+import 'widgets/trip_map_view.dart';
 import 'widgets/trip_share_sheet.dart';
 
 class TripScreen extends ConsumerStatefulWidget {
@@ -37,6 +40,7 @@ class TripScreen extends ConsumerStatefulWidget {
 class _TripScreenState extends ConsumerState<TripScreen> {
   int _dayIx = 0;
   bool _dayView = false;
+  bool _mapView = false;
   late DateTime _calMonth;
 
   @override
@@ -174,20 +178,28 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                       ),
                       _myTripsButton(ref),
                       const SizedBox(width: 8),
+                      _mapToggleButton(),
+                      const SizedBox(width: 8),
                       _inspirationButton(trip),
                       const SizedBox(width: 8),
                       _collabButton(trip),
                     ],
                   ),
-                  if (_dayView) ...[
+                  if (_dayView && !_mapView) ...[
                     _daySubHeader(text, trip),
-                    _dayLocationChip(text, trip.days[_dayIx]),
+                    _dayLocationChip(text, trip, trip.days[_dayIx]),
                   ],
                 ],
               ),
             ),
-            Expanded(child: _dayView ? _dayBody(stops, trip.days[_dayIx]) : _calendarBody(trip)),
-            if (_dayView && stops.isNotEmpty) _daySummary(text, stops),
+            Expanded(
+              child: _mapView
+                  ? TripMapView(trip: trip, initialDayIndex: _dayView ? _dayIx : null)
+                  : (_dayView
+                      ? _dayBody(trip, stops, trip.days[_dayIx])
+                      : _calendarBody(trip)),
+            ),
+            if (_dayView && !_mapView && stops.isNotEmpty) _daySummary(text, stops),
           ],
         ),
       ),
@@ -386,8 +398,46 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     );
   }
 
-  Widget _dayLocationChip(TextTheme text, TripDay day) {
-    final hasLoc = day.location != null && day.location!.isNotEmpty;
+  Widget _mapToggleButton() => PressScale(
+        onTap: () => setState(() => _mapView = !_mapView),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: _mapView ? SpottoColors.accent : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: _mapView ? SpottoColors.accent : SpottoColors.line,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                _mapView ? Icons.view_agenda_outlined : Icons.map_outlined,
+                size: 15,
+                color: _mapView ? Colors.white : SpottoColors.ink,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                _mapView ? 'List' : 'Map',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: _mapView ? Colors.white : SpottoColors.ink,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  Widget _dayLocationChip(TextTheme text, Trip trip, TripDay day) {
+    final effLoc = trip.effectiveLocation(_dayIx);
+    final seg = trip.segmentForDay(_dayIx);
+    final hasLoc = effLoc != null && effLoc.trim().isNotEmpty;
+    final segHint = seg != null && seg.endDay > seg.startDay
+        ? ' (Days ${seg.startDay}–${seg.endDay})'
+        : '';
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: PressScale(
@@ -426,7 +476,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  hasLoc ? 'Visiting ${day.location}' : 'Set location (e.g. Ella, Mirissa) to get suggestions…',
+                  hasLoc ? 'Visiting $effLoc$segHint' : 'Set location (e.g. Ella, Mirissa) to get suggestions…',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -461,6 +511,287 @@ class _TripScreenState extends ConsumerState<TripScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _segmentsSection(TextTheme text, Trip trip) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: SpottoColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.route_rounded, size: 16, color: SpottoColors.accent),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Area segments',
+                  style: text.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ),
+              PressScale(
+                onTap: () => _openSegmentSheet(trip),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: SpottoColors.accentTint,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.add_rounded, size: 14, color: SpottoColors.accent),
+                      SizedBox(width: 3),
+                      Text(
+                        'Add area',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: SpottoColors.accent,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (trip.segments.isEmpty)
+            Text(
+              'Group days by destination (e.g. Days 1–3 Colombo, Days 4–7 Galle) to drive suggestions and your island route.',
+              style: text.bodySmall?.copyWith(color: SpottoColors.muted, fontSize: 11.5),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final seg in trip.segments)
+                  GestureDetector(
+                    onTap: () => _openSegmentSheet(trip, existing: seg),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: SpottoColors.sand,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: SpottoColors.line),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            seg.startDay == seg.endDay
+                                ? 'Day ${seg.startDay}'
+                                : 'Days ${seg.startDay}–${seg.endDay}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: SpottoColors.accent,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            seg.location,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: SpottoColors.ink,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          GestureDetector(
+                            onTap: () => ref
+                                .read(tripProvider.notifier)
+                                .removeAreaSegment(seg.id),
+                            child: const Icon(Icons.close_rounded, size: 14, color: SpottoColors.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openSegmentSheet(Trip trip, {TripSegment? existing}) async {
+    final maxDay = trip.days.length;
+    if (maxDay == 0) return;
+    var startDay = existing?.startDay ?? 1;
+    var endDay = existing?.endDay ?? math.min(3, maxDay);
+    var location = existing?.location ?? '';
+    String? regionId = existing?.regionId;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          return Container(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              16,
+              20,
+              MediaQuery.of(ctx).viewInsets.bottom + 20,
+            ),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  existing == null ? 'Add area segment' : 'Edit area segment',
+                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 12),
+                PressScale(
+                  onTap: () async {
+                    final choice = await showLocationPickerSheet(
+                      ctx,
+                      currentLocation: location.isEmpty ? null : location,
+                    );
+                    if (choice != null && choice.name.isNotEmpty) {
+                      setSheetState(() {
+                        location = choice.name;
+                        regionId = choice.regionId;
+                      });
+                    }
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: SpottoColors.sand,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: SpottoColors.line),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.location_on_outlined, size: 18, color: SpottoColors.accent),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            location.isEmpty ? 'Choose destination (e.g. Colombo, Galle)' : location,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: location.isEmpty ? SpottoColors.muted : SpottoColors.ink,
+                            ),
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded, size: 18),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _dayStepper(
+                        ctx,
+                        label: 'Start day',
+                        value: startDay,
+                        min: 1,
+                        max: endDay,
+                        onChanged: (v) => setSheetState(() => startDay = v),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _dayStepper(
+                        ctx,
+                        label: 'End day',
+                        value: endDay,
+                        min: startDay,
+                        max: maxDay,
+                        onChanged: (v) => setSheetState(() => endDay = v),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: location.trim().isEmpty
+                        ? null
+                        : () {
+                            ref.read(tripProvider.notifier).upsertAreaSegment(
+                                  id: existing?.id,
+                                  location: location.trim(),
+                                  regionId: regionId,
+                                  startDay: startDay,
+                                  endDay: endDay,
+                                );
+                            Navigator.of(ctx).pop();
+                          },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: SpottoColors.accent,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    child: const Text('Save area segment', style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _dayStepper(
+    BuildContext context, {
+    required String label,
+    required int value,
+    required int min,
+    required int max,
+    required ValueChanged<int> onChanged,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: SpottoColors.sand,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: SpottoColors.line),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: const TextStyle(fontSize: 11, color: SpottoColors.muted)),
+                Text('Day $value', style: const TextStyle(fontWeight: FontWeight.w800)),
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: value > min ? () => onChanged(value - 1) : null,
+            icon: const Icon(Icons.remove_circle_outline, size: 18),
+            visualDensity: VisualDensity.compact,
+          ),
+          IconButton(
+            onPressed: value < max ? () => onChanged(value + 1) : null,
+            icon: const Icon(Icons.add_circle_outline, size: 18),
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
       ),
     );
   }
@@ -503,6 +834,8 @@ class _TripScreenState extends ConsumerState<TripScreen> {
             ),
           ],
         ),
+        const SizedBox(height: 12),
+        _segmentsSection(text, trip),
         const SizedBox(height: 12),
         CalendarMonth(
           month: _calMonth,
@@ -579,7 +912,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     );
   }
 
-  Widget _dayBody(List<TripStop> stops, TripDay currentDay) {
+  Widget _dayBody(Trip trip, List<TripStop> stops, TripDay currentDay) {
     final text = Theme.of(context).textTheme;
     final legs = <Leg?>[
       for (var i = 1; i < stops.length; i++)
@@ -595,8 +928,8 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     final userStyles = prefs?.styles ?? const <String>[];
     final usedPlaceIds = stops.map((s) => s.placeId).toSet();
 
-    final dayLoc = (currentDay.location ?? '').trim().toLowerCase();
-    final dayReg = (currentDay.regionId ?? '').trim().toLowerCase();
+    final dayLoc = (trip.effectiveLocation(_dayIx) ?? '').trim().toLowerCase();
+    final dayReg = (trip.effectiveRegionId(_dayIx) ?? '').trim().toLowerCase();
 
     final suggestedSpots = allPlaces.where((p) {
       if (usedPlaceIds.contains(p.id)) return false;
