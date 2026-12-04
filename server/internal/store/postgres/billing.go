@@ -495,6 +495,21 @@ func (s *Store) PaymentMethodsByUser(ctx context.Context, userID string) ([]doma
 	return methods, rows.Err()
 }
 
+// PaymentMethodByID returns one saved card for userID, including its encrypted
+// PayHere customer_token for server-side charging.
+func (s *Store) PaymentMethodByID(ctx context.Context, userID, id string) (domain.PaymentMethod, error) {
+	var pm domain.PaymentMethod
+	err := s.Pool.QueryRow(ctx, `
+		SELECT id, user_id, provider, method, brand, last4, exp_month, exp_year, holder_name, is_default, token_enc, created_at
+		FROM payment_methods WHERE id = $1 AND user_id = $2`, id, userID).
+		Scan(&pm.ID, &pm.UserID, &pm.Provider, &pm.Method, &pm.Brand, &pm.Last4, &pm.ExpMonth,
+			&pm.ExpYear, &pm.HolderName, &pm.IsDefault, &pm.TokenEnc, &pm.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return pm, ErrNotFound
+	}
+	return pm, err
+}
+
 // DeletePaymentMethod removes a saved card (and its token). If it was the
 // default, the newest remaining card takes over.
 func (s *Store) DeletePaymentMethod(ctx context.Context, userID, id string) error {

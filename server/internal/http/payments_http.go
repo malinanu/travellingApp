@@ -20,6 +20,7 @@ import (
 
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/payhere"
 	"github.com/spotto/server/internal/payments"
 	"github.com/spotto/server/internal/payments/fake"
 	"github.com/spotto/server/internal/store/postgres"
@@ -514,6 +515,103 @@ func (s *Server) handleBookingCheckout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, bookingWithCheckout{Booking: b, Checkout: co})
+}
+
+// handleBookingCharge charges a traveller's saved PayHere card token for a
+// booking awaiting payment via PayHere's Charging API.
+func (s *Server) handleBookingCharge(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.ownBooking(w, r)
+	if !ok {
+		return
+	}
+	if b.Status != domain.BookingAwaitingPayment || b.HoldExpiresAt == nil || !b.HoldExpiresAt.After(time.Now()) {
+		writeErr(w, http.StatusConflict, "This booking is no longer waiting for payment. Book again to pick a new time.")
+		return
+	}
+	if !s.PayHere.CanCharge() {
+		writeErr(w, http.StatusServiceUnavailable, "Saved-card charging isn't available right now.")
+		return
+	}
+	var req struct {
+		PaymentMethodID string `json:"paymentMethodId"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil || strings.TrimSpace(req.PaymentMethodID) == "" {
+		writeErr(w, http.StatusBadRequest, "paymentMethodId is required")
+		return
+	}
+	ctx := r.Context()
+	pm, err := s.Store.PaymentMethodByID(ctx, b.TravellerID, strings.TrimSpace(req.PaymentMethodID))
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "Saved card not found.")
+		return
+	}
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	if pm.Provider != "payhere" || pm.TokenEnc == "" {
+		writeErr(w, http.StatusBadRequest, "This saved card can't be charged directly.")
+		return
+	}
+	token, err := auth.DecryptSecret(s.TOTPKey, pm.TokenEnc)
+	if err != nil || token == "" {
+		log.Printf("payments: decrypt saved card %s: %v", pm.ID, err)
+		writeErr(w, http.StatusInternalServerError, "Couldn't read saved card.")
+		return
+	}
+	pay := postgres.Payment{
+		ID:                 newID("pay"),
+		BookingID:          b.ID,
+		Gateway:            "payhere",
+		AmountMinor:        b.AmountMinor,
+		Currency:           b.Currency,
+		BookingAmountMinor: b.AmountMinor,
+		BookingCurrency:    b.Currency,
+	}
+	pay.GatewayOrderID = pay.ID
+	if err := s.Store.CreatePayment(ctx, pay); err != nil {
+		storeErr(w, err)
+		return
+	}
+	if _, err := s.PayHere.Charge(ctx, payhere.ChargeRequest{
+		OrderID:       pay.GatewayOrderID,
+		Items:         fmt.Sprintf("%s (%s)", b.ServiceName, b.Code),
+		Currency:      b.Currency,
+		AmountCents:   b.AmountMinor,
+		CustomerToken: token,
+		Custom1:       b.ID,
+		NotifyURL:     s.publicBaseURL(r) + "/payments/payhere/notify",
+	}); err != nil {
+		if errors.Is(err, payhere.ErrChargeFailed) {
+			log.Printf("payments: saved-card charge declined booking=%s pm=%s: %v", b.ID, pm.ID, err)
+			writeErr(w, http.StatusPaymentRequired, "Your saved card couldn't be charged. Please try another card or checkout.")
+			return
+		}
+		log.Printf("payments: saved-card charge error booking=%s pm=%s: %v", b.ID, pm.ID, err)
+		writeErr(w, http.StatusBadGateway, "Couldn't reach PayHere to charge your card. Please try again.")
+		return
+	}
+	if _, err := s.applyPaymentEvent(ctx, "payhere", payments.NotifyEvent{
+		EventKey:         "payhere:charge:" + pay.GatewayOrderID,
+		OrderID:          pay.GatewayOrderID,
+		GatewayPaymentID: pay.GatewayOrderID,
+		Status:           payments.EventSucceeded,
+		AmountMinor:      b.AmountMinor,
+		Currency:         b.Currency,
+	}); err != nil && !errors.Is(err, postgres.ErrPaymentMismatch) {
+		storeErr(w, err)
+		return
+	}
+	updated, err := s.Store.BookingByID(ctx, b.ID)
+	if err != nil {
+		updated = b
+	}
+	writeJSON(w, http.StatusOK, bookingWithCheckout{
+		Booking:           updated,
+		ChargeAmountMinor: b.AmountMinor,
+		ChargeCurrency:    b.Currency,
+		PaidWith:          "payhere",
+	})
 }
 
 func writePaymentStartErr(w http.ResponseWriter, err error) {

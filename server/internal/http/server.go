@@ -462,6 +462,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Post("/bookings/{id}/cancel", s.handleCancelMyBooking)
 		r.Get("/bookings/{id}/status", s.handleBookingStatus)
 		r.Post("/bookings/{id}/checkout", s.handleBookingCheckout)
+		r.Post("/bookings/{id}/charge", s.handleBookingCharge)
 		r.Get("/bookings/{id}/cancel-preview", s.handleCancelPreview)
 		r.Get("/me/bookings", s.handleMyBookings)
 		r.Get("/me/trip", s.handleGetTrip)
