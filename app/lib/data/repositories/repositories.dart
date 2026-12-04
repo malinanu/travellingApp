@@ -2034,3 +2034,21 @@ Future<String> submitReview(
   ref.invalidate(placeDetailsProvider(placeId));
   return (res.data as Map)['id'] as String? ?? '';
 }
+
+/// Submits a traveller report against a place, review, or photo.
+Future<void> submitContentReport(
+  WidgetRef ref, {
+  required String targetType,
+  required String targetId,
+  String placeId = '',
+  required String reason,
+  String details = '',
+}) async {
+  await ref.read(apiProvider).dio.post('/reports', data: {
+    'targetType': targetType,
+    'targetId': targetId,
+    if (placeId.isNotEmpty) 'placeId': placeId,
+    'reason': reason,
+    if (details.trim().isNotEmpty) 'details': details.trim(),
+  });
+}

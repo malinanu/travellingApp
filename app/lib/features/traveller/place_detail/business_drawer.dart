@@ -175,6 +175,28 @@ class BusinessDrawerBody extends ConsumerWidget {
                     ),
                   ),
                   Positioned(
+                    left: 12,
+                    top: 12,
+                    child: PressScale(
+                      onTap: () => _showReportSheet(
+                        context,
+                        ref,
+                        targetType: 'place',
+                        targetId: place.id,
+                        placeId: place.id,
+                        title: place.name,
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.45),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.flag_outlined, size: 16, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                  Positioned(
                     right: 12,
                     top: 12,
                     child: Container(
@@ -2465,7 +2487,20 @@ class _ReviewsSectionState extends ConsumerState<_ReviewsSection> with RequiredF
             }
             return Column(
               children: [
-                for (final r in reviews) ...[_ReviewTile(review: r), const SizedBox(height: 8)],
+                for (final r in reviews) ...[
+                  _ReviewTile(
+                    review: r,
+                    onReport: () => _showReportSheet(
+                      context,
+                      ref,
+                      targetType: 'review',
+                      targetId: r.id,
+                      placeId: widget.place.id,
+                      title: 'review',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
               ],
             );
           },
@@ -2535,7 +2570,8 @@ class _SubRatingsBreakdown extends StatelessWidget {
 
 class _ReviewTile extends StatelessWidget {
   final Review review;
-  const _ReviewTile({required this.review});
+  final VoidCallback? onReport;
+  const _ReviewTile({required this.review, this.onReport});
 
   @override
   Widget build(BuildContext context) {
@@ -2561,8 +2597,24 @@ class _ReviewTile extends StatelessWidget {
               ),
               if (review.travellerName != null && review.travellerName!.isNotEmpty) ...[
                 const SizedBox(width: 8),
-                Text(review.travellerName!, style: text.labelSmall?.copyWith(fontWeight: FontWeight.w800)),
-              ],
+                Expanded(
+                  child: Text(
+                    review.travellerName!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.labelSmall?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ] else
+                const Spacer(),
+              if (onReport != null)
+                GestureDetector(
+                  onTap: onReport,
+                  child: const Padding(
+                    padding: EdgeInsets.only(left: 8),
+                    child: Icon(Icons.flag_outlined, size: 15, color: SpottoColors.muted),
+                  ),
+                ),
             ],
           ),
           if (review.text.isNotEmpty) ...[const SizedBox(height: 6), Text(review.text, style: text.bodySmall)],
@@ -2855,6 +2907,26 @@ class _TravellerPhotosState extends ConsumerState<_TravellerPhotos> {
                                 : const Icon(Icons.close, size: 14, color: Colors.white),
                           ),
                         ),
+                      )
+                    else
+                      Positioned(
+                        right: 4,
+                        top: 4,
+                        child: GestureDetector(
+                          onTap: () => _showReportSheet(
+                            context,
+                            ref,
+                            targetType: 'photo',
+                            targetId: photo.id,
+                            placeId: widget.place.id,
+                            title: 'photo',
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.all(3),
+                            decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                            child: const Icon(Icons.flag_outlined, size: 12, color: Colors.white),
+                          ),
+                        ),
                       ),
                   ],
                 ),
@@ -3080,4 +3152,95 @@ class _PhotoViewerDialogState extends State<_PhotoViewerDialog> {
       ),
     );
   }
+}
+
+Future<void> _showReportSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  required String targetType,
+  required String targetId,
+  String placeId = '',
+  required String title,
+}) async {
+  const reasons = [
+    ('wrong_info', 'Wrong information'),
+    ('closed', 'Permanently closed'),
+    ('inappropriate', 'Inappropriate content'),
+    ('spam', 'Spam or misleading'),
+  ];
+  var selected = 'wrong_info';
+  final detailsCtrl = TextEditingController();
+  var sending = false;
+
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) => Padding(
+        padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Report $title', style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 10),
+            for (final (code, label) in reasons)
+              RadioListTile<String>(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                value: code,
+                groupValue: selected,
+                title: Text(label),
+                onChanged: sending ? null : (v) => setState(() => selected = v ?? selected),
+              ),
+            TextField(
+              controller: detailsCtrl,
+              maxLines: 2,
+              maxLength: 500,
+              decoration: const InputDecoration(
+                hintText: 'Optional details…',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: sending
+                    ? null
+                    : () async {
+                        setState(() => sending = true);
+                        try {
+                          await submitContentReport(
+                            ref,
+                            targetType: targetType,
+                            targetId: targetId,
+                            placeId: placeId,
+                            reason: selected,
+                            details: detailsCtrl.text,
+                          );
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Thanks — your report has been submitted.')),
+                            );
+                          }
+                        } catch (e) {
+                          setState(() => sending = false);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Could not send report: $e')),
+                            );
+                          }
+                        }
+                      },
+                child: Text(sending ? 'Submitting…' : 'Submit report'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  detailsCtrl.dispose();
 }

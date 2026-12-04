@@ -420,6 +420,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Post("/me/payment-methods/preapprove", s.handlePreapproveCard)
 		r.Delete("/me/payment-methods/{id}", s.handleDeletePaymentMethod)
 		r.Post("/me/payment-methods/{id}/default", s.handleSetDefaultPaymentMethod)
+		r.Post("/reports", s.handleCreateReport)
 		r.Put("/auth/password", s.handleChangePassword)
 		r.Post("/auth/session/upgrade", s.handleSessionUpgrade)
 		r.Post("/auth/2fa/setup", s.handleTwoFactorSetup)
@@ -521,6 +522,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/vendor/media", s.handleVendorOwnMedia)
 		r.Get("/vendor/profile-grants/mine", s.handleMyVendorProfileGrant)
 		r.Post("/vendor/profile-grants/{id}/redeem", s.handleRedeemVendorProfileGrant)
+		r.Get("/vendor/support", s.handleVendorSupportList)
+		r.Post("/vendor/support", s.handleVendorSupportCreate)
 
 		// Offers/menu mutations, growth, and reports â€” staff has zero
 		// access (scan/validate only per the account page's own copy).
@@ -629,6 +632,11 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/admin/content/{id}/variants", s.handleAdminContentVariants)
 		r.Post("/admin/content/{id}/tts", s.handleAdminContentGenerateTTS)
 		r.Post("/admin/content/{id}/variants/{variantId}/review", s.handleAdminReviewAudioVariant)
+		r.Get("/admin/reports", s.handleAdminReports)
+		r.Post("/admin/reports/{id}/action", s.handleAdminReportAction)
+		r.Get("/admin/support", s.handleAdminSupportList)
+		r.Post("/admin/support/{id}/reply", s.handleAdminSupportReply)
+		r.Get("/admin/growth", s.handleAdminGrowth)
 		r.Get("/admin/notifications", s.handleAdminNotifications)
 		r.Post("/admin/notifications/read", s.handleAdminNotificationsRead)
 		r.Get("/admin/vendor-grants", s.handleAdminVendorGrants)

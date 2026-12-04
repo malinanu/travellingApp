@@ -1453,3 +1453,43 @@ export function timeAgo(iso: string | undefined): string {
   const d = Math.floor(h / 24);
   return d === 1 ? 'yesterday' : `${d} days ago`;
 }
+
+export interface ContentReport {
+  id: string;
+  targetType: 'place' | 'review' | 'photo';
+  targetId: string;
+  placeId: string;
+  reporterId: string;
+  reporterName?: string;
+  reason: 'wrong_info' | 'closed' | 'inappropriate' | 'spam';
+  details: string;
+  status: 'open' | 'resolved' | 'dismissed';
+  resolutionNote?: string;
+  createdAt: string;
+}
+
+export interface SupportTicket {
+  id: string;
+  vendorId?: string | null;
+  vendorName?: string;
+  userId: string;
+  userEmail?: string;
+  subject: string;
+  message: string;
+  status: 'open' | 'answered' | 'closed';
+  adminReply?: string;
+  repliedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminGrowthPoint {
+  bucket: string;
+  newUsers: number;
+  activeUsers: number;
+  approvedVendors: number;
+  claims: number;
+  redemptions: number;
+  bookings: number;
+  revenueMinor: number;
+}

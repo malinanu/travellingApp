@@ -8,7 +8,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity, Banknote, Bell, CalendarCheck, CreditCard, History, KeyRound, Landmark, LayoutDashboard, Layers, Map, MapPin, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, UserCheck, Users, LucideIcon,
+  Activity, Banknote, Bell, CalendarCheck, CreditCard, Flag, History, KeyRound, Landmark, LayoutDashboard, Layers, Map, MapPin, MessageSquare, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, UserCheck, Users, LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -29,6 +29,8 @@ const NAV: NavItem[] = [
   { group: 'Vendors & hosts', href: '/queue', label: 'Approval queue', icon: UserCheck },
   { group: 'Vendors & hosts', href: '/vendors', label: 'Vendors & hosts', icon: Store },
   { group: 'Vendors & hosts', href: '/spots', label: 'Spots', icon: MapPin },
+  { group: 'Vendors & hosts', href: '/reports', label: 'User reports', icon: Flag },
+  { group: 'Vendors & hosts', href: '/support', label: 'Support inbox', icon: MessageSquare },
   { group: 'Bookings & money', href: '/bookings', label: 'Bookings', icon: CalendarCheck, perm: 'bookings.view' },
   { group: 'Bookings & money', href: '/finance', label: 'Finance', icon: Banknote, perm: 'finance.view' },
   { group: 'Bookings & money', href: '/payouts', label: 'Payouts', icon: Landmark, perm: 'finance.view' },

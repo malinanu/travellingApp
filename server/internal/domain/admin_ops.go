@@ -1,0 +1,49 @@
+package domain
+
+import "time"
+
+// ContentReport is a traveller-submitted report against a place, review, or photo.
+type ContentReport struct {
+	ID             string     `json:"id"`
+	TargetType     string     `json:"targetType"` // place | review | photo
+	TargetID       string     `json:"targetId"`
+	PlaceID        string     `json:"placeId"`
+	ReporterID     string     `json:"reporterId"`
+	ReporterName   string     `json:"reporterName,omitempty"`
+	Reason         string     `json:"reason"` // wrong_info | closed | inappropriate | spam
+	Details        string     `json:"details"`
+	Status         string     `json:"status"` // open | resolved | dismissed
+	ResolvedBy     *string    `json:"resolvedBy,omitempty"`
+	ResolutionNote string     `json:"resolutionNote,omitempty"`
+	ResolvedAt     *time.Time `json:"resolvedAt,omitempty"`
+	CreatedAt      time.Time  `json:"createdAt"`
+}
+
+// SupportTicket is a vendor question or help request answered by Spotto admins.
+type SupportTicket struct {
+	ID         string     `json:"id"`
+	VendorID   *string    `json:"vendorId,omitempty"`
+	VendorName string     `json:"vendorName,omitempty"`
+	UserID     string     `json:"userId"`
+	UserEmail  string     `json:"userEmail,omitempty"`
+	Subject    string     `json:"subject"`
+	Message    string     `json:"message"`
+	Status     string     `json:"status"` // open | answered | closed
+	AdminReply string     `json:"adminReply,omitempty"`
+	RepliedBy  *string    `json:"repliedBy,omitempty"`
+	RepliedAt  *time.Time `json:"repliedAt,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
+}
+
+// AdminGrowthPoint is one daily or weekly bucket on the admin growth chart.
+type AdminGrowthPoint struct {
+	Bucket          string `json:"bucket"`
+	NewUsers        int    `json:"newUsers"`
+	ActiveUsers     int    `json:"activeUsers"`
+	ApprovedVendors int    `json:"approvedVendors"`
+	Claims          int    `json:"claims"`
+	Redemptions     int    `json:"redemptions"`
+	Bookings        int    `json:"bookings"`
+	RevenueMinor    int64  `json:"revenueMinor"`
+}

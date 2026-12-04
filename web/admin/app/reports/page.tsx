@@ -1,0 +1,116 @@
+'use client';
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Flag, CheckCircle2, XCircle, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import type { ContentReport } from '@spotto/shared';
+import Shell from '../../components/shell';
+import { api } from '../../lib/api';
+
+const STATUSES = ['open', 'resolved', 'dismissed'] as const;
+
+export default function ReportsQueuePage() {
+  const qc = useQueryClient();
+  const [status, setStatus] = useState<string>('open');
+  const [notes, setNotes] = useState<Record<string, string>>({});
+
+  const { data: reports = [], isLoading } = useQuery<ContentReport[]>({
+    queryKey: ['admin-reports', status],
+    queryFn: () => api.get<ContentReport[]>(`/admin/reports?status=${status}`),
+  });
+
+  const act = useMutation({
+    mutationFn: ({ id, action, note }: { id: string; action: 'resolve' | 'dismiss' | 'takedown'; note: string }) =>
+      api.post(`/admin/reports/${id}/action`, { action, note }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-reports'] }),
+  });
+
+  return (
+    <Shell>
+      <div className="p-6 md:p-8 max-w-6xl mx-auto w-full space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-[color:var(--ink)] flex items-center gap-2">
+              <Flag className="h-6 w-6 text-[var(--accent)]" /> User reports queue
+            </h1>
+            <p className="text-sm text-[var(--muted)] mt-1">
+              Traveller-submitted reports for places, reviews, and photos.
+            </p>
+          </div>
+          <div className="flex gap-2">
+            {STATUSES.map((s) => (
+              <button
+                key={s}
+                onClick={() => setStatus(s)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold capitalize border transition-colors ${
+                  status === s
+                    ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
+                    : 'border-[var(--line)] text-[var(--muted)] hover:text-[color:var(--ink)]'
+                }`}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="panel divide-y divide-[var(--line)]">
+          {isLoading && <p className="p-6 text-sm text-[var(--muted)]">Loading reports…</p>}
+          {!isLoading && reports.length === 0 && (
+            <p className="p-6 text-sm text-[var(--muted)]">No {status} reports right now.</p>
+          )}
+          {reports.map((rep) => (
+            <div key={rep.id} className="p-5 flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-black/10 text-xs font-bold uppercase">{rep.targetType}</span>
+                  <span className="text-sm font-bold text-[color:var(--ink)]">{rep.reason.replace(/_/g, ' ')}</span>
+                  <span className="text-xs text-[var(--muted)]">· target {rep.targetId}</span>
+                </div>
+                <span className="text-xs text-[var(--muted)]">
+                  {rep.reporterName || rep.reporterId} · {new Date(rep.createdAt).toLocaleString()}
+                </span>
+              </div>
+              {rep.details && <p className="text-sm text-[color:var(--ink)]">{rep.details}</p>}
+              {rep.status === 'open' ? (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <input
+                    className="input flex-1 min-w-[200px] text-xs"
+                    placeholder="Resolution note (optional)…"
+                    value={notes[rep.id] ?? ''}
+                    onChange={(e) => setNotes({ ...notes, [rep.id]: e.target.value })}
+                  />
+                  <button
+                    disabled={act.isPending}
+                    onClick={() => act.mutate({ id: rep.id, action: 'resolve', note: notes[rep.id] ?? '' })}
+                    className="btn px-3 py-1.5 text-xs font-bold bg-emerald-600 text-white rounded-lg flex items-center gap-1"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Resolve
+                  </button>
+                  <button
+                    disabled={act.isPending}
+                    onClick={() => act.mutate({ id: rep.id, action: 'dismiss', note: notes[rep.id] ?? '' })}
+                    className="btn px-3 py-1.5 text-xs font-bold border border-[var(--line)] rounded-lg flex items-center gap-1"
+                  >
+                    <XCircle className="h-3.5 w-3.5" /> Dismiss
+                  </button>
+                  <button
+                    disabled={act.isPending}
+                    onClick={() => act.mutate({ id: rep.id, action: 'takedown', note: notes[rep.id] ?? '' })}
+                    className="btn px-3 py-1.5 text-xs font-bold bg-rose-600 text-white rounded-lg flex items-center gap-1"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Take down
+                  </button>
+                </div>
+              ) : (
+                rep.resolutionNote && (
+                  <p className="text-xs text-[var(--muted)]">Note: {rep.resolutionNote}</p>
+                )
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </Shell>
+  );
+}

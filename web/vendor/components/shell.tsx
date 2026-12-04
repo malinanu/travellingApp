@@ -47,6 +47,7 @@ const NAV: NavItem[] = [
   { group: 'Money', href: '/subscription', label: 'Plan & billing', icon: Wallet, ownerOnly: true },
   { group: 'Business', href: '/profile', label: 'Profile', icon: Store },
   { group: 'Business', href: '/reports', label: 'Reports', icon: BarChart3, staffHidden: true, approvedOnly: true },
+  { group: 'Business', href: '/support', label: 'Help & support', icon: Star },
 ];
 
 // Matched case-insensitively against whatever substring appears in the

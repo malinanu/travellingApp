@@ -3,7 +3,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Users, Store, Ticket, Star, Loader2, ArrowRight, AlertTriangle } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Money, type AdminPhoneCodeSettings, type FinanceSummary, type FxRatesResponse } from '@spotto/shared';
+import { Money, type AdminGrowthPoint, type AdminPhoneCodeSettings, type FinanceSummary, type FxRatesResponse } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../components/shell';
 import { api } from '../lib/api';
 import Link from 'next/link';
@@ -47,6 +47,87 @@ function MoneyStrip() {
       ))}
     </div>
     </>
+  );
+}
+
+function GrowthChartsSection() {
+  const [granularity, setGranularity] = useState<'daily' | 'weekly'>('daily');
+  const [metric, setMetric] = useState<'newUsers' | 'activeUsers' | 'approvedVendors' | 'claims' | 'redemptions' | 'bookings' | 'revenueMinor'>('newUsers');
+  const { data } = useQuery<{ granularity: string; points: AdminGrowthPoint[] }>({
+    queryKey: ['admin-growth', granularity],
+    queryFn: () => api.get<{ granularity: string; points: AdminGrowthPoint[] }>(`/admin/growth?granularity=${granularity}`),
+  });
+  const points = data?.points ?? [];
+  const metrics: { key: typeof metric; label: string }[] = [
+    { key: 'newUsers', label: 'New users' },
+    { key: 'activeUsers', label: 'Active users' },
+    { key: 'approvedVendors', label: 'Approved vendors' },
+    { key: 'claims', label: 'Claims' },
+    { key: 'redemptions', label: 'Redemptions' },
+    { key: 'bookings', label: 'Bookings' },
+    { key: 'revenueMinor', label: 'Revenue (LKR)' },
+  ];
+  const values = points.map((p) => (metric === 'revenueMinor' ? Math.round(p.revenueMinor / 100) : p[metric]));
+  const maxVal = Math.max(1, ...values);
+
+  return (
+    <div className="mt-8 rounded-2xl panel p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div>
+          <h2 className="text-lg font-semibold text-[color:var(--ink)]">Growth trends</h2>
+          <p className="text-xs text-[var(--muted)]">Daily and weekly platform growth across users, vendors, and bookings.</p>
+        </div>
+        <div className="flex gap-1.5">
+          {(['daily', 'weekly'] as const).map((g) => (
+            <button
+              key={g}
+              onClick={() => setGranularity(g)}
+              className={`px-3 py-1 rounded-lg text-xs font-bold capitalize border ${
+                granularity === g ? 'bg-[var(--accent)] text-white border-[var(--accent)]' : 'border-[var(--line)] text-[var(--muted)]'
+              }`}
+            >
+              {g}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-1.5 mb-5">
+        {metrics.map((m) => (
+          <button
+            key={m.key}
+            onClick={() => setMetric(m.key)}
+            className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
+              metric === m.key ? 'bg-black/15 border-[var(--accent)] text-[color:var(--ink)]' : 'border-[var(--line)] text-[var(--muted)]'
+            }`}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+      {points.length === 0 ? (
+        <p className="text-xs text-[var(--muted)] py-6">Loading growth series…</p>
+      ) : (
+        <div className="flex items-end gap-1.5 h-36 pt-2">
+          {points.map((pt, idx) => {
+            const v = values[idx];
+            const hPct = Math.max(4, Math.round((v / maxVal) * 100));
+            return (
+              <div key={`${pt.bucket}-${idx}`} className="flex-1 min-w-0 flex flex-col items-center gap-1 group" title={`${pt.bucket}: ${v.toLocaleString()}`}>
+                <div className="w-full flex items-end justify-center h-28">
+                  <div
+                    className="w-full max-w-[18px] rounded-t bg-[var(--accent)] opacity-80 group-hover:opacity-100 transition-opacity"
+                    style={{ height: `${hPct}%` }}
+                  />
+                </div>
+                {idx % Math.max(1, Math.floor(points.length / 6)) === 0 && (
+                  <span className="text-[10px] text-[var(--muted)] truncate max-w-full">{pt.bucket}</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -123,7 +204,8 @@ export default function DashboardPage() {
         </header>
 
         <MoneyStrip />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
+        <GrowthChartsSection />
+        <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
           {kpis.map((kpi, i) => {
             const Icon = kpi.icon;
             return (
