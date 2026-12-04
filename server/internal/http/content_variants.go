@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"bytes"
+	"log"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -10,6 +12,8 @@ import (
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/domain"
 )
+
+var validTTSLang = regexp.MustCompile(`^[a-z]{2,3}(-[a-z]{2,4})?$`)
 
 func (s *Server) signAudioVariants(variants []domain.AudioVariant) []domain.AudioVariant {
 	if len(variants) == 0 {
@@ -46,8 +50,8 @@ func (s *Server) handleAdminContentGenerateTTS(w http.ResponseWriter, r *http.Re
 		return
 	}
 	lang := strings.ToLower(strings.TrimSpace(req.Language))
-	if lang == "" {
-		writeErr(w, http.StatusBadRequest, "language is required")
+	if !validTTSLang.MatchString(lang) {
+		writeErr(w, http.StatusBadRequest, "invalid language code")
 		return
 	}
 
@@ -92,6 +96,9 @@ func (s *Server) handleAdminContentGenerateTTS(w http.ResponseWriter, r *http.Re
 		writeErr(w, http.StatusBadRequest, "content has no transcript or text to synthesize")
 		return
 	}
+	if runes := []rune(sourceText); len(runes) > 10000 {
+		sourceText = string(runes[:10000])
+	}
 	if s.Media == nil {
 		writeErr(w, http.StatusServiceUnavailable, "media storage not configured")
 		return
@@ -99,7 +106,8 @@ func (s *Server) handleAdminContentGenerateTTS(w http.ResponseWriter, r *http.Re
 
 	audioBytes, mime, err := s.Gemini.GenerateTTS(r.Context(), sourceText, lang)
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, "TTS generation failed: "+err.Error())
+		log.Printf("tts generation failed content=%s lang=%s: %v", id, lang, err)
+		writeErr(w, http.StatusBadGateway, "TTS generation failed")
 		return
 	}
 

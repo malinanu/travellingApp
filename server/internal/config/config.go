@@ -183,6 +183,12 @@ type Config struct {
 	// and GET /config) center on Mirissa with street-level zoom (14.5).
 	// Set via DEFAULT_LOCATION_MIRISSA=true (or 1 / yes).
 	DefaultLocationMirissa bool
+
+	// KafkaBrokers configures the Kafka/Redpanda broker addresses for the
+	// transactional outbox relay (KAFKA_BROKERS, comma-separated). Empty
+	// disables the relay so deployments without a broker run uninterrupted.
+	KafkaBrokers  []string
+	KafkaClientID string
 }
 
 // R2Configured reports whether all R2 settings needed to sign uploads and
@@ -304,6 +310,8 @@ func Load() Config {
 		WhatsAppTemplateLang:  getenv("WHATSAPP_OTP_TEMPLATE_LANG", ""),
 		WhatsAppAPIVersion:    getenv("WHATSAPP_API_VERSION", ""),
 		DefaultLocationMirissa: getenvBool("DEFAULT_LOCATION_MIRISSA", false),
+		KafkaBrokers:           splitNonEmpty(getenv("KAFKA_BROKERS", "")),
+		KafkaClientID:          getenv("KAFKA_CLIENT_ID", "spotto-api"),
 	}
 }
 

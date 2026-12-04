@@ -207,6 +207,17 @@ func (s *Store) ApplySubscriptionPayment(ctx context.Context, ev BillingPaymentE
 			return out, err
 		}
 		out.Activated, out.Status = true, status
+		if _, err := insertOutboxEvent(ctx, tx, domain.TopicBilling, vendorID, "subscription.activated", map[string]any{
+			"vendorId":    vendorID,
+			"packageSlug": ev.Order.PackageSlug,
+			"interval":    ev.Order.Interval,
+			"status":      status,
+			"orderId":     ev.Order.OrderID,
+			"amountCents": ev.Order.AmountCents,
+			"currency":    ev.Order.Currency,
+		}); err != nil {
+			return out, err
+		}
 
 	case -2: // a payment failed
 		if hasCur && ours && curLive {
@@ -215,6 +226,13 @@ func (s *Store) ApplySubscriptionPayment(ctx context.Context, ev BillingPaymentE
 				return out, err
 			}
 			out.Status = domain.SubPastDue
+			if _, err := insertOutboxEvent(ctx, tx, domain.TopicBilling, vendorID, "subscription.past_due", map[string]any{
+				"vendorId": vendorID,
+				"orderId":  ev.Order.OrderID,
+				"status":   out.Status,
+			}); err != nil {
+				return out, err
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE payment_orders SET status = 'failed', updated_at = now()
 			WHERE order_id = $1 AND status = 'pending'`, ev.Order.OrderID); err != nil {
@@ -227,6 +245,14 @@ func (s *Store) ApplySubscriptionPayment(ctx context.Context, ev BillingPaymentE
 				return out, err
 			}
 			out.Status = domain.SubExpired
+			if _, err := insertOutboxEvent(ctx, tx, domain.TopicBilling, vendorID, "subscription.expired", map[string]any{
+				"vendorId": vendorID,
+				"orderId":  ev.Order.OrderID,
+				"status":   out.Status,
+				"reason":   "chargeback",
+			}); err != nil {
+				return out, err
+			}
 		}
 
 	case -1: // checkout cancelled, or the recurring plan cancelled at PayHere
@@ -314,7 +340,12 @@ func (s *Store) ScheduleVendorDowngrade(ctx context.Context, vendorID string) (s
 //
 // Returns the affected vendor IDs.
 func (s *Store) ExpireLapsedSubscriptions(ctx context.Context, now time.Time, grace time.Duration) ([]string, error) {
-	rows, err := s.Pool.Query(ctx, `
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	rows, err := tx.Query(ctx, `
 		WITH lapsed AS (
 			UPDATE vendor_subscriptions SET status = 'expired', cancel_at_period_end = false, updated_at = now()
 			WHERE ((status = 'cancelled' OR (status = 'active' AND cancel_at_period_end)) AND current_period_end <= $1)
@@ -327,16 +358,33 @@ func (s *Store) ExpireLapsedSubscriptions(ctx context.Context, now time.Time, gr
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		ids = append(ids, id)
 	}
-	return ids, rows.Err()
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	for _, id := range ids {
+		if _, err := insertOutboxEvent(ctx, tx, domain.TopicBilling, id, "subscription.expired", map[string]any{
+			"vendorId": id,
+			"status":   domain.SubExpired,
+			"reason":   "lapsed",
+		}); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return ids, nil
 }
 
 // GrantManualPlan comps a vendor a package until `until` with no payment
@@ -364,6 +412,14 @@ func (s *Store) GrantManualPlan(ctx context.Context, vendorID, slug string, unti
 			provider = 'manual', payhere_subscription_id = NULL, current_period_end = EXCLUDED.current_period_end,
 			cancel_at_period_end = true, last_payment_failed_at = NULL, updated_at = now()`,
 		vendorID, slug, until); err != nil {
+		return err
+	}
+	if _, err := insertOutboxEvent(ctx, tx, domain.TopicBilling, vendorID, "subscription.granted", map[string]any{
+		"vendorId":    vendorID,
+		"packageSlug": slug,
+		"until":       until,
+		"provider":    "manual",
+	}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

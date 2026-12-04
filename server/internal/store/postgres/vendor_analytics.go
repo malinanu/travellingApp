@@ -32,7 +32,12 @@ func (s *Store) InsertPlaceEvents(ctx context.Context, events []domain.PlaceEven
 			userIDs[i] = &u
 		}
 	}
-	tag, err := s.Pool.Exec(ctx, `
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `
 		INSERT INTO place_events (place_id, vendor_id, kind, source, user_id, created_at)
 		SELECT e.place_id, p.vendor_id, e.kind, e.source,
 		       CASE WHEN u.usage_analytics THEN u.id END, e.at
@@ -44,7 +49,20 @@ func (s *Store) InsertPlaceEvents(ctx context.Context, events []domain.PlaceEven
 	if err != nil {
 		return 0, err
 	}
-	return tag.RowsAffected(), nil
+	n := tag.RowsAffected()
+	if n > 0 {
+		if _, err := insertOutboxEvent(ctx, tx, domain.TopicAnalytics, events[0].PlaceID, "analytics.place_events_ingested", map[string]any{
+			"accepted":      n,
+			"submitted":     len(events),
+			"samplePlaceId": events[0].PlaceID,
+		}); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // RecordOfferView writes an offer_view event for the offer's vendor place, so

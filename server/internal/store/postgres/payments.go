@@ -276,6 +276,19 @@ func (s *Store) ApplyPaymentEvent(ctx context.Context, ev PaymentEvent) (Payment
 		}
 		b.Status, b.PaymentStatus, b.HoldExpiresAt = domain.BookingConfirmed, domain.PaymentPaid, nil
 		out.Booking, out.Confirmed = b, true
+		if _, err := insertOutboxEvent(ctx, tx, domain.TopicBookings, b.ID, "booking.confirmed", map[string]any{
+			"bookingId":     b.ID,
+			"code":          b.Code,
+			"vendorId":      b.VendorID,
+			"serviceId":     b.ServiceID,
+			"travellerId":   b.TravellerID,
+			"status":        b.Status,
+			"paymentStatus": b.PaymentStatus,
+			"amountMinor":   b.AmountMinor,
+			"currency":      b.Currency,
+		}); err != nil {
+			return out, err
+		}
 	case "failed", "cancelled":
 		if pay.Status == "created" {
 			if _, err := tx.Exec(ctx, `UPDATE payments SET status=$2, updated_at=now() WHERE id=$1`, pay.ID, ev.Status); err != nil {
@@ -584,6 +597,18 @@ func (s *Store) CancelBookingWithRefund(ctx context.Context, req CancelRequest) 
 	}
 	amount := domain.RefundFor(b, req.Now, req.FullRefund)
 	if amount <= 0 {
+		if _, err := insertOutboxEvent(ctx, tx, domain.TopicBookings, b.ID, "booking.cancelled", map[string]any{
+			"bookingId":     b.ID,
+			"code":          b.Code,
+			"vendorId":      b.VendorID,
+			"travellerId":   b.TravellerID,
+			"cancelledBy":   b.CancelledBy,
+			"paymentStatus": b.PaymentStatus,
+			"refundedMinor": b.RefundedMinor,
+			"currency":      b.Currency,
+		}); err != nil {
+			return b, nil, err
+		}
 		return b, nil, tx.Commit(ctx)
 	}
 	// The payment that paid for the booking: the first to succeed that
@@ -621,6 +646,18 @@ func (s *Store) CancelBookingWithRefund(ctx context.Context, req CancelRequest) 
 	if _, err := tx.Exec(ctx, `
 		UPDATE bookings SET refunded_minor=$2, payment_status=$3, commission_minor=$4, vendor_net_minor=$5 WHERE id=$1`,
 		b.ID, b.RefundedMinor, b.PaymentStatus, b.CommissionMinor, b.VendorNetMinor); err != nil {
+		return b, nil, err
+	}
+	if _, err := insertOutboxEvent(ctx, tx, domain.TopicBookings, b.ID, "booking.cancelled", map[string]any{
+		"bookingId":     b.ID,
+		"code":          b.Code,
+		"vendorId":      b.VendorID,
+		"travellerId":   b.TravellerID,
+		"cancelledBy":   b.CancelledBy,
+		"paymentStatus": b.PaymentStatus,
+		"refundedMinor": b.RefundedMinor,
+		"currency":      b.Currency,
+	}); err != nil {
 		return b, nil, err
 	}
 	return b, &refund, tx.Commit(ctx)

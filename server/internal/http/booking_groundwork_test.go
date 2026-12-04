@@ -137,7 +137,7 @@ func TestSavedCardsNoLongerAccepted(t *testing.T) {
 	f := newBookingFixture(t, "gyms", nil)
 	code, _ := doJSON(t, http.MethodPost, f.url("/me/payment-methods"), f.travATk, map[string]any{
 		"cardNumber": "4111111111111111", "expMonth": 12, "expYear": 2030, "holderName": "A"})
-	if code != http.StatusGone {
-		t.Errorf("want 410, got %d", code)
+	if code != http.StatusMethodNotAllowed {
+		t.Errorf("want 405, got %d", code)
 	}
 }

@@ -126,7 +126,7 @@ func (f *billingFixture) notify(t *testing.T, fields map[string]string, sign boo
 	} else {
 		form.Set("md5sig", strings.Repeat("0", 32))
 	}
-	res, err := http.Post(f.srv.URL+"/payments/payhere/notify", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+	res, err := http.Post(f.srv.URL+"/billing/payhere/notify", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,6 +185,23 @@ func TestBillingUnconfiguredRefusesCheckout(t *testing.T) {
 	}
 }
 
+func TestBillingMissingPublicAPIURLRefusesCheckoutAndPreapprove(t *testing.T) {
+	f := newBillingFixture(t, true)
+	f.api.PublicAPIURL = ""
+	if status, _ := f.checkout(t, "growth", "monthly"); status != http.StatusServiceUnavailable {
+		t.Fatalf("checkout without PUBLIC_API_URL: status %d, want 503", status)
+	}
+	if status := postAuthJSON(t, f.srv, "/me/payment-methods/preapprove", f.travTok, map[string]any{}, nil); status != http.StatusServiceUnavailable {
+		t.Fatalf("preapprove without PUBLIC_API_URL: status %d, want 503", status)
+	}
+	var orders int
+	must(t, f.store.Pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM payment_orders WHERE vendor_id = $1 OR user_id = $2`, f.vendorID, f.travID).Scan(&orders))
+	if orders != 0 {
+		t.Fatalf("created %d payment orders when PUBLIC_API_URL was empty", orders)
+	}
+}
+
 func TestBillingSubscriptionLifecycle(t *testing.T) {
 	f := newBillingFixture(t, true)
 	ctx := context.Background()
@@ -195,7 +212,7 @@ func TestBillingSubscriptionLifecycle(t *testing.T) {
 	}
 	orderID := fields["order_id"]
 	if fields["amount"] != "2900.00" || fields["currency"] != "LKR" || fields["recurrence"] != "1 Month" ||
-		fields["notify_url"] != "https://api.test/payments/payhere/notify" || fields["first_name"] != "Nimal" {
+		fields["notify_url"] != "https://api.test/billing/payhere/notify" || fields["first_name"] != "Nimal" {
 		t.Fatalf("checkout fields wrong: %v", fields)
 	}
 	if fields["hash"] != f.ph.CheckoutHash(orderID, 290000, "LKR") {

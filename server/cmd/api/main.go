@@ -3,13 +3,19 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
+	"os"
+	"os/signal"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/config"
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/events"
 	httpapi "github.com/spotto/server/internal/http"
 	"github.com/spotto/server/internal/seed"
 	"github.com/spotto/server/internal/store/postgres"
@@ -17,7 +23,8 @@ import (
 
 func main() {
 	cfg := config.Load()
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	store, err := postgres.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -76,18 +83,41 @@ func main() {
 	}
 
 	srv := httpapi.New(store, auth.NewTokens(cfg.JWTSecret), cfg)
-	go srv.StartHolidayScheduler(ctx)
-	go srv.StartWeatherScheduler(ctx)
-	go srv.StartBRCertScheduler(ctx)
-	go srv.StartBookingReminderScheduler(ctx)
-	go srv.StartBookingHoldScheduler(ctx)
-	go srv.StartPayoutScheduler(ctx)
-	go srv.StartVendorReportScheduler(ctx)
-	go srv.StartBillingScheduler(ctx)
-	go srv.StartPresencePruner(ctx)
-	go srv.StartThumbnailWorker(ctx)
-	go srv.StartEmbeddingWorker(ctx)
-	go srv.StartInspirationWorker(ctx)
+
+	var wg sync.WaitGroup
+	startWorker := func(fn func(context.Context)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			fn(ctx)
+		}()
+	}
+
+	startWorker(srv.StartHolidayScheduler)
+	startWorker(srv.StartWeatherScheduler)
+	startWorker(srv.StartBRCertScheduler)
+	startWorker(srv.StartBookingReminderScheduler)
+	startWorker(srv.StartBookingHoldScheduler)
+	startWorker(srv.StartPayoutScheduler)
+	startWorker(srv.StartVendorReportScheduler)
+	startWorker(srv.StartBillingScheduler)
+	startWorker(srv.StartPresencePruner)
+	startWorker(srv.StartThumbnailWorker)
+	startWorker(srv.StartEmbeddingWorker)
+	startWorker(srv.StartInspirationWorker)
+
+	pub := events.NewPublisher(events.Config{
+		Brokers:  cfg.KafkaBrokers,
+		ClientID: cfg.KafkaClientID,
+	})
+	defer pub.Close()
+	if len(cfg.KafkaBrokers) > 0 {
+		relay := events.NewRelay(store, pub)
+		startWorker(relay.Start)
+		log.Printf("outbox relay enabled (brokers=%v)", cfg.KafkaBrokers)
+	} else {
+		log.Printf("outbox relay disabled (KAFKA_BROKERS unset)")
+	}
 
 	// Explicit timeouts rather than the zero-value (unbounded) defaults —
 	// ReadHeaderTimeout guards against slow-header (slowloris-style)
@@ -101,8 +131,44 @@ func main() {
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
 	}
-	log.Printf("spotto api listening on :%s", cfg.Port)
-	if err := httpServer.ListenAndServe(); err != nil {
-		log.Fatal(err)
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Printf("spotto api listening on :%s", cfg.Port)
+		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			log.Fatalf("http server: %v", err)
+		}
+	case <-ctx.Done():
+		log.Printf("shutdown signal received, draining HTTP server and background workers...")
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	if err := httpServer.Shutdown(shutdownCtx); err != nil {
+		log.Printf("http server shutdown: %v", err)
+	}
+	if err := srv.Jobs.Shutdown(shutdownCtx); err != nil {
+		log.Printf("jobs queue shutdown: %v", err)
+	}
+
+	workersDone := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(workersDone)
+	}()
+	select {
+	case <-workersDone:
+		log.Printf("graceful shutdown complete")
+	case <-shutdownCtx.Done():
+		log.Printf("graceful shutdown timed out waiting for background workers")
 	}
 }

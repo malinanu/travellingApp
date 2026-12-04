@@ -546,6 +546,19 @@ func (s *Server) handlePlaceReviews(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, reviews)
 }
 
+func isSafeSubRatingKey(k string) bool {
+	if len(k) == 0 || len(k) > 32 || k[0] < 'a' || k[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(k); i++ {
+		c := k[i]
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
 // handleCreateReview is idempotent per traveller+place (submitting again
 // edits your existing review). Ratings of 1-2 count against the vendor for
 // the admin map's red-flag threshold.
@@ -565,12 +578,16 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var cleanSub map[string]int
+	if len(req.SubRatings) > 10 {
+		writeErr(w, http.StatusBadRequest, "too many subRatings dimensions")
+		return
+	}
 	if len(req.SubRatings) > 0 {
 		cleanSub = make(map[string]int, len(req.SubRatings))
 		for k, val := range req.SubRatings {
 			key := strings.ToLower(strings.TrimSpace(k))
-			if key == "" || val < 1 || val > 5 {
-				writeErr(w, http.StatusBadRequest, "subRatings values must be between 1 and 5")
+			if len(key) == 0 || len(key) > 32 || !isSafeSubRatingKey(key) || val < 1 || val > 5 {
+				writeErr(w, http.StatusBadRequest, "invalid subRatings entry")
 				return
 			}
 			cleanSub[key] = val

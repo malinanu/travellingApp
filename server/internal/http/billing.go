@@ -30,7 +30,7 @@ import (
 const maxNotifyBody = 64 << 10
 
 func (s *Server) requirePayHere(w http.ResponseWriter) bool {
-	if !s.PayHere.Configured() {
+	if !s.PayHere.Configured() || s.PublicAPIURL == "" {
 		writeErr(w, http.StatusServiceUnavailable, "Online payments aren't set up yet. Please contact Spotto to change your plan.")
 		return false
 	}
@@ -86,7 +86,7 @@ func (s *Server) handleVendorBilling(w http.ResponseWriter, r *http.Request) {
 		"subscription":    sub,
 		"transactions":    txs,
 		"packages":        pkgs.Packages,
-		"paymentsEnabled": s.PayHere.Configured(),
+		"paymentsEnabled": s.PayHere.Configured() && s.PublicAPIURL != "",
 		"canCancelOnline": s.PayHere.CanManageSubscriptions(),
 		"sandbox":         s.PayHere.Configured() && s.PayHere.Sandbox(),
 	})
@@ -172,7 +172,7 @@ func (s *Server) handleVendorCheckout(w http.ResponseWriter, r *http.Request) {
 		"merchant_id": s.PayHere.MerchantID(),
 		"return_url":  returnURL,
 		"cancel_url":  returnURL + "&cancelled=1",
-		"notify_url":  s.PublicAPIURL + "/payments/payhere/notify",
+		"notify_url":  s.PublicAPIURL + "/billing/payhere/notify",
 		"order_id":    order.OrderID,
 		"items":       fmt.Sprintf("Spotto %s plan (%s)", pkg.Name, req.Interval),
 		"currency":    order.Currency,
@@ -462,7 +462,7 @@ func (s *Server) handlePreapproveCard(w http.ResponseWriter, r *http.Request) {
 		"sandbox":     s.PayHere.Sandbox(),
 		"preapprove":  true,
 		"merchant_id": s.PayHere.MerchantID(),
-		"notify_url":  s.PublicAPIURL + "/payments/payhere/notify",
+		"notify_url":  s.PublicAPIURL + "/billing/payhere/notify",
 		"order_id":    order.OrderID,
 		"items":       "Save card for Spotto bookings",
 		"currency":    order.Currency,

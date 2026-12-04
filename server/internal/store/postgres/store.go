@@ -1929,7 +1929,7 @@ func (s *Store) PlacesMissingEmbedding(ctx context.Context, model string, limit 
 }
 
 // FormatVectorLiteral formats a float64 slice as a pgvector text literal
-// ("[v1,v2,...]"). Returns "" if vec is empty.
+// ("[v1,v2,...]"). Returns "" if vec is empty or contains non-finite floats.
 func FormatVectorLiteral(vec []float64) string {
 	if len(vec) == 0 {
 		return ""
@@ -1938,6 +1938,9 @@ func FormatVectorLiteral(vec []float64) string {
 	b.Grow(len(vec)*12 + 2)
 	b.WriteByte('[')
 	for i, v := range vec {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return ""
+		}
 		if i > 0 {
 			b.WriteByte(',')
 		}
@@ -1948,18 +1951,19 @@ func FormatVectorLiteral(vec []float64) string {
 }
 
 // SetPlaceEmbedding stores a place's semantic-search embedding (both JSONB and
-// pgvector vector(768) when 768-dim) and the model that produced it.
+// pgvector vector(768) when 768-dim and finite) and the model that produced it.
 func (s *Store) SetPlaceEmbedding(ctx context.Context, id string, embedding []float64, model string) error {
 	b, err := json.Marshal(embedding)
 	if err != nil {
 		return err
 	}
 	if len(embedding) == 768 {
-		vecLit := FormatVectorLiteral(embedding)
-		_, err = s.Pool.Exec(ctx,
-			`UPDATE places SET embedding=$2, embedding_model=$3, embedding_vec=$4::vector WHERE id=$1`,
-			id, b, model, vecLit)
-		return err
+		if vecLit := FormatVectorLiteral(embedding); vecLit != "" {
+			_, err = s.Pool.Exec(ctx,
+				`UPDATE places SET embedding=$2, embedding_model=$3, embedding_vec=$4::vector WHERE id=$1`,
+				id, b, model, vecLit)
+			return err
+		}
 	}
 	_, err = s.Pool.Exec(ctx,
 		`UPDATE places SET embedding=$2, embedding_model=$3, embedding_vec=NULL WHERE id=$1`,
@@ -1970,12 +1974,16 @@ func (s *Store) SetPlaceEmbedding(ctx context.Context, id string, embedding []fl
 // NearestPlaces returns up to limit visible places ordered by pgvector cosine
 // distance to queryEmbedding (with an optional geo bounding-box prefilter when
 // maxDistKm > 0 and lat/lng are known). Falls back to Places() if
-// queryEmbedding is not 768-dim or no vectorized places match yet.
+// queryEmbedding is not 768-dim, contains non-finite values, or no vectorized
+// places match yet.
 func (s *Store) NearestPlaces(ctx context.Context, queryEmbedding []float64, lat, lng float64, maxDistKm *float64, limit int) ([]domain.Place, error) {
 	if len(queryEmbedding) != 768 || limit <= 0 {
 		return s.Places(ctx)
 	}
 	vecLit := FormatVectorLiteral(queryEmbedding)
+	if vecLit == "" {
+		return s.Places(ctx)
+	}
 	args := []any{vecLit, limit}
 	where := placeVisibleWhere + ` AND p.embedding_vec IS NOT NULL`
 
@@ -2466,6 +2474,22 @@ func (s *Store) CreateBooking(ctx context.Context, b domain.Booking) (domain.Boo
 		b.FeePerGuestMinor, b.CommissionMinor, b.VendorNetMinor, b.FreeCancelHours, b.LateCancelRefundPct, b.OccurrenceID); err != nil {
 		return b, err
 	}
+	if _, err := insertOutboxEvent(ctx, tx, domain.TopicBookings, b.ID, "booking.created", map[string]any{
+		"bookingId":     b.ID,
+		"code":          b.Code,
+		"vendorId":      b.VendorID,
+		"serviceId":     b.ServiceID,
+		"travellerId":   b.TravellerID,
+		"status":        b.Status,
+		"paymentStatus": b.PaymentStatus,
+		"amountMinor":   b.AmountMinor,
+		"currency":      b.Currency,
+		"partySize":     b.PartySize,
+		"startAt":       b.StartAt,
+		"endAt":         b.EndAt,
+	}); err != nil {
+		return b, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return b, err
 	}
@@ -2490,23 +2514,53 @@ func (s *Store) BookingByCode(ctx context.Context, code string) (domain.Booking,
 }
 
 func (s *Store) CancelBookingAsTraveller(ctx context.Context, id, travellerID string) error {
-	tag, err := s.Pool.Exec(ctx, `
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `
 		UPDATE bookings SET status='cancelled', cancelled_at=now(), cancelled_by='traveller'
 		WHERE id=$1 AND traveller_id=$2 AND status IN ('confirmed','awaiting_payment')`, id, travellerID)
-	if err == nil && tag.RowsAffected() == 0 {
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	if _, err := insertOutboxEvent(ctx, tx, domain.TopicBookings, id, "booking.cancelled", map[string]any{
+		"bookingId":   id,
+		"travellerId": travellerID,
+		"cancelledBy": "traveller",
+	}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *Store) CancelBookingAsVendor(ctx context.Context, id, vendorID string) error {
-	tag, err := s.Pool.Exec(ctx, `
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `
 		UPDATE bookings SET status='cancelled', cancelled_at=now(), cancelled_by='vendor'
 		WHERE id=$1 AND vendor_id=$2 AND status IN ('confirmed','awaiting_payment')`, id, vendorID)
-	if err == nil && tag.RowsAffected() == 0 {
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	if _, err := insertOutboxEvent(ctx, tx, domain.TopicBookings, id, "booking.cancelled", map[string]any{
+		"bookingId":   id,
+		"vendorId":    vendorID,
+		"cancelledBy": "vendor",
+	}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // SetBookingStatus lets a vendor mark a booking no_show/completed by hand —
@@ -2555,6 +2609,13 @@ func (s *Store) SetBookingStatus(ctx context.Context, id, vendorID string, statu
 			return err
 		}
 	}
+	if _, err := insertOutboxEvent(ctx, tx, domain.TopicBookings, id, "booking.status_changed", map[string]any{
+		"bookingId": id,
+		"vendorId":  vendorID,
+		"status":    status,
+	}); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
@@ -2580,6 +2641,15 @@ func (s *Store) CheckInBooking(ctx context.Context, id string) (domain.Booking, 
 		return b, err
 	}
 	if err := chargePerGuestFee(ctx, tx, b, "checkin"); err != nil {
+		return b, err
+	}
+	if _, err := insertOutboxEvent(ctx, tx, domain.TopicBookings, b.ID, "booking.checked_in", map[string]any{
+		"bookingId":   b.ID,
+		"code":        b.Code,
+		"vendorId":    b.VendorID,
+		"travellerId": b.TravellerID,
+		"status":      b.Status,
+	}); err != nil {
 		return b, err
 	}
 	if err := tx.Commit(ctx); err != nil {

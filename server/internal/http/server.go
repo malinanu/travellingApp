@@ -180,8 +180,9 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		GeminiAPIKey:         cfg.GeminiAPIKey,
 		Gemini:               gemini.NewClient(cfg.GeminiAPIKey, cfg.GeminiChatModel, cfg.GeminiEmbedModel),
 		WeatherCache:         weather.NewCache(),
-		// Same key as GoogleCalendarAPIKey â€” see its doc comment.
-		GooglePlacesAPIKey: cfg.GoogleCalendarAPIKey,
+		// config.Load() falls back to GoogleCalendarAPIKey when GOOGLE_PLACES_API_KEY
+		// is unset, so Places and Calendar keys can be independently restricted in GCP.
+		GooglePlacesAPIKey: cfg.GooglePlacesAPIKey,
 		PlaceDetailsCache:  placedetails.NewCache(),
 		InspirationDailyLimit: cfg.InspirationDailyLimit,
 		TranscriberToken:      cfg.TranscriberToken,
@@ -330,9 +331,10 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// because object keys contain slashes (e.g. vendor/ven_x/m_y.jpg).
 	r.Get("/media/raw/*", s.handleMediaRaw)
 
-	// PayHere's server-to-server payment callback. No session: it's
-	// authenticated by the md5sig signed with our merchant secret.
-	r.Post("/payments/payhere/notify", s.handlePayHereNotify)
+	// PayHere's server-to-server billing & card-preapproval callback. No session:
+	// it's authenticated by the md5sig signed with our merchant secret.
+	// Kept separate from /payments/{gateway}/notify (used by booking payments).
+	r.Post("/billing/payhere/notify", s.handlePayHereNotify)
 	// Public for the same reason: place photos load through plain image
 	// widgets. Ids are random and responses are cached (inspirations.go).
 	r.Get("/geo-places/{id}/photo", s.handleGeoPlacePhoto)

@@ -87,12 +87,12 @@ services:
       # Audio guide transcripts: shared with the transcriber service below.
       # Unset, the API queues no transcripts.
       TRANSCRIBER_TOKEN: ${TRANSCRIBER_TOKEN:-}
-      PAYHERE_MERCHANT_ID: ${PAYHERE_MERCHANT_ID:-}
-      PAYHERE_MERCHANT_SECRET: ${PAYHERE_MERCHANT_SECRET:-}
       PAYHERE_APP_MERCHANT_SECRET: ${PAYHERE_APP_MERCHANT_SECRET:-}
-      PAYHERE_SANDBOX: ${PAYHERE_SANDBOX:-true}
       PAYHERE_APP_ID: ${PAYHERE_APP_ID:-}
       PAYHERE_APP_SECRET: ${PAYHERE_APP_SECRET:-}
+      # Event streaming (Kafka / Redpanda). Unset = outbox relay disabled.
+      KAFKA_BROKERS: ${KAFKA_BROKERS:-}
+      KAFKA_CLIENT_ID: ${KAFKA_CLIENT_ID:-spotto-api}
     # Instagram rate-limits anonymous yt-dlp requests from server IPs almost
     # immediately, so reel extraction needs a logged-in session. Drop a
     # Netscape cookies.txt (from a throwaway Instagram account) into
@@ -163,6 +163,32 @@ services:
     cpu_shares: 256
     depends_on: [ api ]
     networks: [ spotto ]
+
+  # Lightweight Kafka-compatible event broker for decoupled microservices.
+  # Conservative memory limits suitable for arm64 hosts.
+  redpanda:
+    image: redpandadata/redpanda:v24.2.11
+    restart: unless-stopped
+    command:
+      - redpanda
+      - start
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092
+      - --smp 1
+      - --memory 512M
+      - --reserve-memory 0M
+      - --overprovisioned
+      - --node-id 0
+      - --check=false
+    mem_limit: 768m
+    ports:
+      - "19092:19092"
+    volumes:
+      - redpanda_data:/var/lib/redpanda/data
+    networks: [ spotto ]
+
+volumes:
+  redpanda_data:
 
 networks:
   spotto:

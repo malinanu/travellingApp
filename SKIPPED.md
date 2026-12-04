@@ -73,7 +73,7 @@ PayHere recurring payments:
   subscription cancellation.
 - `server/internal/http/billing.go`: `/vendor/billing`,
   `/vendor/billing/checkout` (returns a signed form for PayHere),
-  `/vendor/billing/cancel`, and the public `/payments/payhere/notify`
+  `/vendor/billing/cancel`, and the public `/billing/payhere/notify`
   callback. Plans change only on a verified callback for an order we
   created, with the amount we asked for, idempotent on PayHere's
   payment_id.
