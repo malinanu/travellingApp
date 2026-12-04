@@ -153,6 +153,11 @@ function OffersPageInner() {
   const [duration, setDuration] = useState<DurationId>('next2h');
   const [startTime, setStartTime] = useState(nowHHMM());
   const [endTime, setEndTime] = useState(nowHHMM(120));
+  const [startsAtLocal, setStartsAtLocal] = useState('');
+  const [endsAtLocal, setEndsAtLocal] = useState('');
+  const [offerCategory, setOfferCategory] = useState('general');
+  const [terms, setTerms] = useState('');
+  const [reservationRequired, setReservationRequired] = useState(false);
   const [limit, setLimit] = useState(50);
   const [unlimited, setUnlimited] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -208,6 +213,11 @@ function OffersPageInner() {
     setDuration('next2h');
     setStartTime(nowHHMM());
     setEndTime(nowHHMM(120));
+    setStartsAtLocal('');
+    setEndsAtLocal('');
+    setOfferCategory('general');
+    setTerms('');
+    setReservationRequired(false);
     setLimit(50);
     setUnlimited(false);
     setError(null);
@@ -241,6 +251,11 @@ function OffersPageInner() {
     setDuration('custom');
     setStartTime(o.start.match(/\d{1,2}:\d{2}/)?.[0] ?? '09:00');
     setEndTime(o.end.match(/\d{1,2}:\d{2}/)?.[0] ?? '17:00');
+    setStartsAtLocal(o.startsAt ? o.startsAt.slice(0, 16) : '');
+    setEndsAtLocal(o.endsAt ? o.endsAt.slice(0, 16) : '');
+    setOfferCategory(o.category || 'general');
+    setTerms(o.terms || '');
+    setReservationRequired(!!o.reservationRequired);
     setLimit(o.limit || 50);
     setUnlimited(o.limit === 0);
     setError(null);
@@ -260,8 +275,13 @@ function OffersPageInner() {
         type: DISCOUNT_TYPES.find((t) => t.id === typeId)?.apiType ?? 'Percentage',
         value: computedValue,
         status,
-        start: `${dayLabel} ${to12h(startTime)}`,
-        end: `${dayLabel} ${to12h(endTime)}`,
+        start: startsAtLocal ? new Date(startsAtLocal).toLocaleString() : `${dayLabel} ${to12h(startTime)}`,
+        end: endsAtLocal ? new Date(endsAtLocal).toLocaleString() : `${dayLabel} ${to12h(endTime)}`,
+        ...(startsAtLocal ? { startsAt: new Date(startsAtLocal).toISOString() } : {}),
+        ...(endsAtLocal ? { endsAt: new Date(endsAtLocal).toISOString() } : {}),
+        ...(terms.trim() ? { terms: terms.trim() } : {}),
+        category: offerCategory,
+        reservationRequired,
         limit: computedLimit,
       };
       return editingId ? api.put(`/vendor/offers/${editingId}`, body) : api.post('/vendor/offers', body);
@@ -563,6 +583,70 @@ function OffersPageInner() {
                       }}
                     />
                   </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-5">
+                  <div>
+                    <label className="block text-[13px] font-extrabold mb-1.5">
+                      Scheduled start <span className="text-[11px] font-semibold text-muted">(optional future go-live)</span>
+                    </label>
+                    <input
+                      className="input"
+                      type="datetime-local"
+                      value={startsAtLocal}
+                      onChange={(e) => setStartsAtLocal(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[13px] font-extrabold mb-1.5">
+                      Scheduled end <span className="text-[11px] font-semibold text-muted">(optional auto-expiry)</span>
+                    </label>
+                    <input
+                      className="input"
+                      type="datetime-local"
+                      value={endsAtLocal}
+                      onChange={(e) => setEndsAtLocal(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-5">
+                  <div>
+                    <label className="block text-[13px] font-extrabold mb-1.5">Offer category</label>
+                    <select
+                      className="input"
+                      value={offerCategory}
+                      onChange={(e) => setOfferCategory(e.target.value)}
+                    >
+                      <option value="general">General deal</option>
+                      <option value="happy_hour">Happy hour</option>
+                      <option value="off_peak">Off-peak</option>
+                      <option value="empty_slot">Empty slot</option>
+                      <option value="group">Group</option>
+                      <option value="event">Event</option>
+                    </select>
+                  </div>
+                  <div className="flex items-end pb-2">
+                    <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={reservationRequired}
+                        onChange={(e) => setReservationRequired(e.target.checked)}
+                        className="h-4 w-4 accent-accent rounded"
+                      />
+                      <span className="text-[13px] font-extrabold">Reserve to unlock</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="mb-5">
+                  <label className="block text-[13px] font-extrabold mb-1.5">Terms &amp; conditions</label>
+                  <textarea
+                    className="input min-h-[72px]"
+                    placeholder="e.g. Valid on dine-in orders over Rs 2,000. Cannot be combined with other promos."
+                    value={terms}
+                    onChange={(e) => setTerms(e.target.value)}
+                  />
                 </div>
 
                 <div className="flex items-center justify-between mb-1.5">

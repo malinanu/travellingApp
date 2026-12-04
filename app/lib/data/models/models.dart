@@ -137,7 +137,27 @@ class Deal {
   final bool active;
   final String? label;
   final String? tag;
-  const Deal({this.id, required this.active, this.label, this.tag});
+  final String? start;
+  final String? end;
+  final DateTime? startsAt;
+  final DateTime? endsAt;
+  final String? terms;
+  final String? category;
+  final bool reservationRequired;
+
+  const Deal({
+    this.id,
+    required this.active,
+    this.label,
+    this.tag,
+    this.start,
+    this.end,
+    this.startsAt,
+    this.endsAt,
+    this.terms,
+    this.category,
+    this.reservationRequired = false,
+  });
   static const none = Deal(active: false);
 
   factory Deal.fromJson(Map<String, dynamic> json) => Deal(
@@ -145,6 +165,13 @@ class Deal {
         active: json['active'] as bool? ?? false,
         label: json['label'] as String?,
         tag: json['tag'] as String?,
+        start: json['start'] as String?,
+        end: json['end'] as String?,
+        startsAt: DateTime.tryParse(json['startsAt'] as String? ?? ''),
+        endsAt: DateTime.tryParse(json['endsAt'] as String? ?? ''),
+        terms: json['terms'] as String?,
+        category: json['category'] as String?,
+        reservationRequired: json['reservationRequired'] as bool? ?? false,
       );
 }
 
@@ -447,6 +474,7 @@ class Place {
       hint: json['hint'] as String? ?? '',
       curated: json['curated'] as bool? ?? false,
       isSponsored: json['isSponsored'] as bool? ??
+          json['sponsored'] as bool? ??
           (json['tags'] is List &&
               (json['tags'] as List).any((t) =>
                   t.toString().toLowerCase() == 'sponsored' ||

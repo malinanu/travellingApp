@@ -21,6 +21,7 @@ import '../../../core/api/upload_service.dart';
 import '../../../core/l10n/app_strings.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/theme/palette.dart';
+import '../discover/events_sheet.dart';
 import '../../../core/utils/debounced_saver.dart';
 import '../../../core/utils/money.dart';
 import '../../../core/utils/required_fields.dart';
@@ -344,10 +345,37 @@ class BusinessDrawerBody extends ConsumerWidget {
               ],
 
               // deal claim
+              if (place.isSponsored) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: SpottoColors.sun.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: SpottoColors.sun),
+                        ),
+                        child: Text(
+                          'Sponsored',
+                          style: text.labelSmall?.copyWith(
+                            color: SpottoColors.ink,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               if (place.deal.active && !ref.watch(redeemedDealsProvider).contains(place.id)) ...[
                 _DealCard(place: place, claimedCode: claimedCode),
                 const SizedBox(height: 14),
               ],
+
+              // upcoming events at this venue/host
+              _PlaceEventsSection(place: place),
 
               // real booking (session/table/stay — see placeServicesProvider)
               _BookingSection(place: place),
@@ -1456,41 +1484,176 @@ class _DealCardState extends ConsumerState<DealCard> {
                     ],
                   ),
                 ))
-          : Row(
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(color: SpottoColors.sun, borderRadius: BorderRadius.circular(8)),
-                  child: Text(place.deal.tag ?? 'Deal', style: text.labelSmall?.copyWith(color: SpottoColors.ink)),
-                ),
-                const SizedBox(width: 10),
-                Expanded(child: Text(place.deal.label ?? '', style: text.bodyMedium)),
-                FilledButton(
-                  key: const Key('deal_card_claim_button'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: SpottoColors.sun,
-                    foregroundColor: SpottoColors.ink,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  ),
-                  onPressed: () async {
-                    final messenger = ScaffoldMessenger.of(context);
-                    try {
-                      await ref
-                          .read(claimsProvider.notifier)
-                          .claim(
-                            place.id,
-                            offerId: place.deal.id,
-                            offerLabel: place.deal.label ?? '',
-                            offerValue: place.deal.tag ?? '',
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(color: SpottoColors.sun, borderRadius: BorderRadius.circular(8)),
+                      child: Text(place.deal.tag ?? 'Deal', style: text.labelSmall?.copyWith(color: SpottoColors.ink)),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(place.deal.label ?? '', style: text.bodyMedium)),
+                    FilledButton(
+                      key: const Key('deal_card_claim_button'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: SpottoColors.sun,
+                        foregroundColor: SpottoColors.ink,
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      ),
+                      onPressed: () async {
+                        if (place.deal.reservationRequired) {
+                          final proceed = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('Reservation required'),
+                              content: const Text(
+                                'This offer unlocks with a reservation. Have you booked or would you like to claim now?',
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.of(ctx).pop(false),
+                                  child: const Text('Not yet'),
+                                ),
+                                FilledButton(
+                                  onPressed: () => Navigator.of(ctx).pop(true),
+                                  child: const Text('Claim deal'),
+                                ),
+                              ],
+                            ),
                           );
-                    } catch (e) {
-                      messenger.showSnackBar(SnackBar(content: Text(ApiClient.errorMessage(e))));
-                    }
-                  },
-                  child: const Text('Claim'),
+                          if (proceed != true || !context.mounted) return;
+                        }
+                        final messenger = ScaffoldMessenger.of(context);
+                        try {
+                          await ref
+                              .read(claimsProvider.notifier)
+                              .claim(
+                                place.id,
+                                offerId: place.deal.id,
+                                offerLabel: place.deal.label ?? '',
+                                offerValue: place.deal.tag ?? '',
+                              );
+                        } catch (e) {
+                          messenger.showSnackBar(SnackBar(content: Text(ApiClient.errorMessage(e))));
+                        }
+                      },
+                      child: Text(place.deal.reservationRequired ? 'Reserve & Claim' : 'Claim'),
+                    ),
+                  ],
                 ),
+                if ((place.deal.start ?? '').isNotEmpty ||
+                    (place.deal.end ?? '').isNotEmpty ||
+                    place.deal.reservationRequired) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      if ((place.deal.start ?? '').isNotEmpty || (place.deal.end ?? '').isNotEmpty)
+                        Text(
+                          '${place.deal.start ?? 'Now'} – ${place.deal.end ?? 'Until ended'}',
+                          style: text.labelSmall?.copyWith(color: SpottoColors.muted),
+                        ),
+                      if (place.deal.reservationRequired)
+                        Text(
+                          '· Reservation required',
+                          style: text.labelSmall?.copyWith(
+                            color: SpottoColors.accent,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+                if ((place.deal.terms ?? '').trim().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'T&Cs: ${place.deal.terms!.trim()}',
+                    style: text.labelSmall?.copyWith(color: SpottoColors.muted, fontSize: 11),
+                  ),
+                ],
               ],
             ),
+    );
+  }
+}
+
+class _PlaceEventsSection extends ConsumerWidget {
+  final Place place;
+  const _PlaceEventsSection({required this.place});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final services = ref.watch(placeServicesProvider(place.id)).value ?? const <BookableService>[];
+    final events = services.where((s) => s.type == 'event').toList();
+    if (events.isEmpty) return const SizedBox.shrink();
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: SpottoColors.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.celebration_outlined, size: 18, color: SpottoColors.accent),
+                const SizedBox(width: 8),
+                Text('Upcoming events', style: text.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+              ],
+            ),
+            const SizedBox(height: 10),
+            for (final ev in events) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(ev.name, style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+                        if (ev.description.isNotEmpty)
+                          Text(
+                            ev.description,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodySmall?.copyWith(color: SpottoColors.muted),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                    onPressed: () {
+                      final dayNum = addEventToTrip(
+                        ref,
+                        placeId: place.id,
+                        name: ev.name,
+                        type: 'Event',
+                        lat: place.lat,
+                        lng: place.lng,
+                        cost: ev.priceMinor ~/ 100,
+                      );
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Added "${ev.name}" to Day $dayNum')),
+                      );
+                    },
+                    child: const Text('Add to trip'),
+                  ),
+                ],
+              ),
+              if (ev != events.last) const Divider(height: 16),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

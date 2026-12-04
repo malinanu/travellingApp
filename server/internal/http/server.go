@@ -509,6 +509,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Put("/vendor/sponsorship", s.handlePutSponsorship)
 		r.Get("/vendor/menu", s.handleVendorMenu)
 		r.Get("/vendor/offers", s.handleVendorOffers)
+		r.Get("/vendor/entitlements", s.handleVendorEntitlements)
 		r.Get("/vendor/offers/{id}/claims", s.handleOfferClaims)
 		r.Post("/vendor/validate", s.handleValidate)
 		r.Get("/vendor/services", s.handleVendorServices)

@@ -1,0 +1,84 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"strings"
+
+	"github.com/spotto/server/internal/domain"
+)
+
+// VendorEntitlements summarizes the active feature limits and flags for a
+// vendor's current subscription tier from the admin-managed package catalogue.
+type VendorEntitlements struct {
+	Tier               string   `json:"tier"`
+	ActiveOffersLimit  int      `json:"activeOffersLimit"`  // -1 = unlimited
+	FlashSalesPerMonth int      `json:"flashSalesPerMonth"` // -1 = unlimited
+	TeamSeats          int      `json:"teamSeats"`          // -1 = unlimited
+	SponsoredSlot      bool     `json:"sponsoredSlot"`
+	FeatureIDs         []string `json:"featureIds"`
+}
+
+func (s *Server) resolveVendorEntitlements(ctx context.Context, v domain.Vendor) VendorEntitlements {
+	tier := strings.ToLower(strings.TrimSpace(string(v.Tier)))
+	if tier == "" {
+		tier = "starter"
+	}
+
+	cfg := domain.DefaultPackagesConfig()
+	if loaded, err := s.Store.GetVendorPackages(ctx); err == nil && len(loaded.Packages) > 0 {
+		cfg = loaded
+	}
+
+	var matched *domain.VendorPackage
+	for i := range cfg.Packages {
+		p := &cfg.Packages[i]
+		if strings.EqualFold(p.Slug, tier) || strings.EqualFold(p.ID, tier) {
+			matched = p
+			break
+		}
+	}
+	if matched == nil && len(cfg.Packages) > 0 {
+		matched = &cfg.Packages[0]
+	}
+
+	ent := VendorEntitlements{
+		Tier:               tier,
+		ActiveOffersLimit:  1,
+		FlashSalesPerMonth: 0,
+		TeamSeats:          1,
+		SponsoredSlot:      tier == "growth" || tier == "pro",
+	}
+	if matched == nil {
+		return ent
+	}
+
+	ent.ActiveOffersLimit = matched.ActiveOffers
+	ent.FlashSalesPerMonth = matched.FlashSalesPerMonth
+	ent.TeamSeats = matched.TeamSeats
+	for _, f := range matched.Features {
+		ent.FeatureIDs = append(ent.FeatureIDs, f.ID)
+		fid := strings.ToLower(f.ID)
+		if strings.Contains(fid, "sponsor") || strings.Contains(fid, "featured") {
+			ent.SponsoredSlot = true
+		}
+	}
+	return ent
+}
+
+// handleVendorEntitlements returns the calling vendor's active tier limits and
+// current usage counts.
+func (s *Server) handleVendorEntitlements(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.requireVendor(w, r)
+	if !ok {
+		return
+	}
+	ent := s.resolveVendorEntitlements(r.Context(), v)
+	activeOffers, _ := s.Store.ActiveOfferCount(r.Context(), v.ID)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"entitlements": ent,
+		"usage": map[string]any{
+			"activeOffers": activeOffers,
+		},
+	})
+}

@@ -13,6 +13,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../core/analytics/place_events.dart';
 import '../../../core_engine/core_engine.dart';
+import 'events_sheet.dart';
 import '../../../core/utils/required_fields.dart';
 import '../../../core/widgets/field_glow.dart';
 import '../../../core/api/google_places_service.dart';
@@ -802,6 +803,41 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                   ),
                 ),
                 const SizedBox(height: 8),
+                PressScale(
+                  key: const Key('discover_events_entry'),
+                  scale: 0.98,
+                  onTap: () => EventsSheet.show(context, (p) => showBusinessDrawer(context, p)),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 12, offset: Offset(0, 4))],
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.celebration_outlined, color: SpottoColors.accent, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Events nearby', style: text.labelLarge),
+                              Text(
+                                'Live nights, pop-ups & cultural gatherings',
+                                style: text.bodySmall,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right, size: 18, color: SpottoColors.muted),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
                 Builder(
                   builder: (context) {
                     final predictedMoments = ref.watch(predictedMomentsProvider);
@@ -871,6 +907,41 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                               Text(ref.watch(l10nProvider).experiencesTitle, style: text.labelLarge),
                               Text(
                                 ref.watch(l10nProvider).experiencesEntrySubtitle,
+                                style: text.bodySmall,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right, size: 18, color: SpottoColors.muted),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                PressScale(
+                  key: const Key('discover_events_entry'),
+                  scale: 0.98,
+                  onTap: () => EventsSheet.show(context, (p) => showBusinessDrawer(context, p)),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 12, offset: Offset(0, 4))],
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.celebration_outlined, color: SpottoColors.accent, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Events nearby', style: text.labelLarge),
+                              Text(
+                                'Live nights, pop-ups & cultural gatherings',
                                 style: text.bodySmall,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,

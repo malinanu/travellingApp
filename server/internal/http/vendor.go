@@ -347,6 +347,15 @@ func (s *Server) handleCreateOffer(w http.ResponseWriter, r *http.Request) {
 	if o.StartsAt != nil && o.StartsAt.After(time.Now()) && o.Status == domain.OfferLive {
 		o.Status = domain.OfferScheduled
 	}
+	if o.Status == domain.OfferLive || o.Status == domain.OfferEnding {
+		ent := s.resolveVendorEntitlements(r.Context(), v)
+		if ent.ActiveOffersLimit >= 0 {
+			if activeCount, err := s.Store.ActiveOfferCount(r.Context(), v.ID); err == nil && activeCount >= ent.ActiveOffersLimit {
+				writeErr(w, http.StatusPaymentRequired, "active offers limit reached for your plan; upgrade to publish more offers")
+				return
+			}
+		}
+	}
 	if err := s.Store.UpsertOffer(r.Context(), o); err != nil {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 		return
@@ -378,6 +387,15 @@ func (s *Server) handleUpdateOffer(w http.ResponseWriter, r *http.Request) {
 	if o.StartsAt != nil && o.StartsAt.After(time.Now()) && o.Status == domain.OfferLive {
 		o.Status = domain.OfferScheduled
 	}
+	if o.Status == domain.OfferLive || o.Status == domain.OfferEnding {
+		ent := s.resolveVendorEntitlements(r.Context(), v)
+		if ent.ActiveOffersLimit >= 0 {
+			if activeCount, err := s.Store.ActiveOfferCount(r.Context(), v.ID); err == nil && activeCount >= ent.ActiveOffersLimit {
+				writeErr(w, http.StatusPaymentRequired, "active offers limit reached for your plan; upgrade to publish more offers")
+				return
+			}
+		}
+	}
 	if err := s.Store.UpsertOffer(r.Context(), o); err != nil {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 		return
@@ -396,6 +414,19 @@ func (s *Server) handleOfferStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if !readJSON(w, r, &req) {
 		return
+	}
+	if req.Status == domain.OfferLive || req.Status == domain.OfferEnding {
+		offerID := chi.URLParam(r, "id")
+		existing, err := s.Store.OfferByID(r.Context(), offerID)
+		if err == nil && existing.VendorID == v.ID && existing.Status != domain.OfferLive && existing.Status != domain.OfferEnding {
+			ent := s.resolveVendorEntitlements(r.Context(), v)
+			if ent.ActiveOffersLimit >= 0 {
+				if activeCount, err := s.Store.ActiveOfferCount(r.Context(), v.ID); err == nil && activeCount >= ent.ActiveOffersLimit {
+					writeErr(w, http.StatusPaymentRequired, "active offers limit reached for your plan; upgrade to publish more offers")
+					return
+				}
+			}
+		}
 	}
 	if err := s.Store.SetOfferStatus(r.Context(), chi.URLParam(r, "id"), v.ID, req.Status); err != nil {
 		storeErr(w, err)
@@ -784,6 +815,10 @@ func (s *Server) syncVendorPlace(ctx context.Context, v domain.Vendor) error {
 	} else {
 		data["deal"] = map[string]any{"id": nil, "active": false, "label": "", "tag": ""}
 	}
+
+	ent := s.resolveVendorEntitlements(ctx, v)
+	data["isSponsored"] = ent.SponsoredSlot
+	data["sponsored"] = ent.SponsoredSlot
 
 	var profile vendorProfileDoc
 	_ = json.Unmarshal(orEmpty(v.Profile), &profile)

@@ -410,6 +410,11 @@ export interface Offer {
   status: OfferStatus;
   start: string;
   end: string;
+  startsAt?: string;
+  endsAt?: string;
+  terms?: string;
+  category?: string;
+  reservationRequired?: boolean;
   limit: number;
   /** Live-computed from real claims, not a stored counter. */
   claimed: number;
@@ -1207,6 +1212,11 @@ export interface AdminOffer {
   status: 'draft' | 'live' | 'ending' | 'ended';
   start: string;
   end: string;
+  startsAt?: string;
+  endsAt?: string;
+  terms?: string;
+  category?: string;
+  reservationRequired?: boolean;
   limit: number;
   claimed: number;
   redeemed: number;

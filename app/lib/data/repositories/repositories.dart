@@ -1663,6 +1663,23 @@ final experiencesProvider = FutureProvider.autoDispose.family<List<ExperienceLis
   },
 );
 
+/// Live ticketed events (`GET /experiences?type=event`), nearest first when
+/// a position is known.
+final eventsFeedProvider = FutureProvider.autoDispose.family<List<ExperienceListing>, ({double? lat, double? lng})>(
+  (ref, args) async {
+    final res = await ref.read(apiProvider).dio.get(
+      '/experiences',
+      queryParameters: {
+        'type': 'event',
+        if (args.lat != null) 'lat': args.lat,
+        if (args.lng != null) 'lng': args.lng,
+        if (args.lat != null) 'radiusKm': 150,
+      },
+    );
+    return [for (final e in (res.data as List)) ExperienceListing.fromJson((e as Map).cast<String, dynamic>())];
+  },
+);
+
 final bookingsProvider = NotifierProvider<BookingsNotifier, List<Booking>>(BookingsNotifier.new);
 
 // ── weather (server-owned, real via Tomorrow.io) ───────────────────
