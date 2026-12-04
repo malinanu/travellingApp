@@ -141,12 +141,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     // Step 2: Pick an interest
-    await tester.tap(find.text('Beaches'));
+    await tester.tap(find.text('Beach & Sunsets'));
     await tester.pump(const Duration(milliseconds: 100));
     await tester.tap(find.text('Next'));
     await tester.pump(const Duration(milliseconds: 100));
 
-    // Step 3: Privacy & Permissions
+    // Skip optional steps U3-U7 to reach U8 Privacy & Permissions
+    for (var i = 0; i < 5; i++) {
+      await tester.tap(find.text('Skip'));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    // Step 8 (U8): Privacy & Permissions
     expect(find.text('Privacy & Permissions'), findsOneWidget);
     expect(find.text('Share live location'), findsOneWidget);
     expect(find.text('Nearby saved-place alerts'), findsOneWidget);

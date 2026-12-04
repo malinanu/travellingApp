@@ -237,10 +237,112 @@ export interface UpcomingHoliday {
   name: string;
 }
 
+export type VendorBusinessMode =
+  | 'dine_in'
+  | 'experience'
+  | 'stay'
+  | 'cowork'
+  | 'tour'
+  | 'rental'
+  | 'wellness'
+  | 'shopping';
+
+export interface VendorModeOption {
+  id: VendorBusinessMode;
+  label: string;
+  description: string;
+}
+
+export const VENDOR_BUSINESS_MODES: VendorModeOption[] = [
+  { id: 'dine_in', label: 'Dine-in & Café', description: 'Table service, café seating, or walk-in food & drinks.' },
+  { id: 'experience', label: 'Experience', description: 'Workshops, surf lessons, cooking classes, or activities.' },
+  { id: 'stay', label: 'Stay', description: 'Hotels, villas, hostels, or boutique accommodation.' },
+  { id: 'cowork', label: 'Cowork', description: 'Dedicated desks, fast Wi-Fi, and work-friendly seating.' },
+  { id: 'tour', label: 'Tour', description: 'Guided day trips, safaris, boat rides, or local walks.' },
+  { id: 'rental', label: 'Rental', description: 'Surfboards, scooters, bikes, or gear hire.' },
+  { id: 'wellness', label: 'Wellness', description: 'Yoga, spa, Ayurveda, or fitness sessions.' },
+  { id: 'shopping', label: 'Shopping', description: 'Boutiques, craft markets, or local retail.' },
+];
+
+export interface VendorFactVerification {
+  businessNameConfirmed?: boolean;
+  locationPinConfirmed?: boolean;
+  hoursConfirmed?: boolean;
+  contactConfirmed?: boolean;
+  pricingAccurate?: boolean;
+  brCertSubmitted?: boolean;
+  wifiSpeedTested?: boolean;
+  safetyStandardsMet?: boolean;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  notes?: string;
+}
+
+export type VendorFactVerificationKey = keyof Omit<
+  VendorFactVerification,
+  'verifiedBy' | 'verifiedAt' | 'notes'
+>;
+
+export interface VendorFactVerificationItem {
+  key: VendorFactVerificationKey;
+  label: string;
+  description: string;
+  required?: boolean;
+}
+
+export const VENDOR_FACT_VERIFICATION_ITEMS: VendorFactVerificationItem[] = [
+  {
+    key: 'businessNameConfirmed',
+    label: 'Business name & category match signage',
+    description: 'Listing name and primary category accurately reflect what travelers see on arrival.',
+    required: true,
+  },
+  {
+    key: 'locationPinConfirmed',
+    label: 'Map pin & address verified',
+    description: 'Exact coordinates point to the entrance or meeting point.',
+    required: true,
+  },
+  {
+    key: 'hoursConfirmed',
+    label: 'Opening hours & holiday closures current',
+    description: 'Weekly schedule reflects actual open and closed times.',
+  },
+  {
+    key: 'contactConfirmed',
+    label: 'Direct phone / booking contact active',
+    description: 'Travelers can reach your team on the listed number or link.',
+  },
+  {
+    key: 'pricingAccurate',
+    label: 'Menu, session & rate pricing accurate',
+    description: 'Displayed LKR prices match on-site rates without hidden fees.',
+  },
+  {
+    key: 'brCertSubmitted',
+    label: 'Business registration / host ID on file',
+    description: 'BR certificate or host verification document uploaded for review.',
+  },
+  {
+    key: 'wifiSpeedTested',
+    label: 'Wi-Fi availability & speed checked',
+    description: 'Connectivity rating reflects a real speed test at the venue.',
+  },
+  {
+    key: 'safetyStandardsMet',
+    label: 'Safety & equipment standards met',
+    description: 'Gear, food hygiene, or venue safety checks are in place.',
+  },
+];
+
 export interface VendorProfile {
   /** Full ordered list of selected category IDs when a business spans multiple
    * categories; `Vendor.category` remains the primary category. */
   categories?: string[];
+  /** Operating modes supported by the vendor (e.g. dine_in, experience, stay, cowork, tour). */
+  modes?: VendorBusinessMode[];
+  /** Self-attested / admin-checked fact verification checklist for V1-V10 onboarding & profile. */
+  factVerification?: VendorFactVerification;
   wifi?: { enabled: boolean; score: number; speed: number };
   bestTimes?: string[];
   seaView?: boolean;

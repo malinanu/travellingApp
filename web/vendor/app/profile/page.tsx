@@ -17,8 +17,14 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-import type { DayHours, UpcomingHoliday, Vendor, VendorProfile, VendorProfileGrant, Weekday } from '@spotto/shared';
-import { ApiError, FieldError, fieldErrorId, requiredRule, useAutoSave, useRequiredFields, WEEKDAYS } from '@spotto/shared';
+import type {
+  DayHours, UpcomingHoliday, Vendor, VendorBusinessMode, VendorFactVerification,
+  VendorFactVerificationKey, VendorProfile, VendorProfileGrant, Weekday,
+} from '@spotto/shared';
+import {
+  ApiError, FieldError, VENDOR_BUSINESS_MODES, VENDOR_FACT_VERIFICATION_ITEMS,
+  fieldErrorId, requiredRule, useAutoSave, useRequiredFields, WEEKDAYS,
+} from '@spotto/shared';
 import AddressSearchField from '../../components/address-search-field';
 import LocationPicker from '../../components/location-picker-auto';
 import Shell, { isFoodCategory, useBusiness, useMe } from '../../components/shell';
@@ -290,6 +296,22 @@ export default function ProfilePage() {
   const setContact = (patch: Partial<NonNullable<VendorProfile['contact']>>) => {
     set({ contact: { ...p.contact, ...patch } });
   };
+  const selectedModes = p.modes ?? [];
+  const toggleMode = (modeId: VendorBusinessMode) => {
+    const next = selectedModes.includes(modeId)
+      ? selectedModes.filter((m) => m !== modeId)
+      : [...selectedModes, modeId];
+    set({ modes: next });
+  };
+  const factVerification: VendorFactVerification = p.factVerification ?? {};
+  const toggleFactItem = (key: VendorFactVerificationKey) => {
+    set({
+      factVerification: {
+        ...factVerification,
+        [key]: !factVerification[key],
+      },
+    });
+  };
 
   // Auto-save: debounced while typing, plus an immediate flush() wired to
   // onBlur and to the manual buttons below (kept as a fallback). See
@@ -511,6 +533,60 @@ export default function ProfilePage() {
           {business?.id && <VendorBRCertificate vendorId={business.id} />}
           {business?.id && <VendorPhotos vendorId={business.id} />}
           {business?.id && <VendorDocs vendorId={business.id} />}
+
+          <div className="card p-6">
+            <CardHeader icon={Store} title="Operating modes" sub="How travelers can experience or book your place" />
+            <div className="grid grid-cols-2 gap-2.5">
+              {VENDOR_BUSINESS_MODES.map((m) => {
+                const active = selectedModes.includes(m.id);
+                return (
+                  <button key={m.id} type="button" onClick={() => toggleMode(m.id)}
+                    className={`rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                      active ? 'border-accent bg-accent-tint' : 'border-line bg-sand hover:border-accent'
+                    }`}>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className={`font-extrabold text-[12.5px] ${active ? 'text-accent' : 'text-ink'}`}>{m.label}</span>
+                      {active && <Check size={14} className="text-accent shrink-0" />}
+                    </div>
+                    <span className="block text-[11.5px] font-semibold text-muted mt-0.5 leading-snug">{m.description}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="card p-6">
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <CardHeader icon={ShieldCheck} title="Fact verification" sub="Self-attested checks reviewed during V1–V10 onboarding" />
+              <span className="rounded-full bg-accent-tint text-accent px-2.5 py-1 text-[11.5px] font-extrabold shrink-0">
+                {VENDOR_FACT_VERIFICATION_ITEMS.filter((item) => !!factVerification[item.key]).length} / {VENDOR_FACT_VERIFICATION_ITEMS.length} verified
+              </span>
+            </div>
+            <div className="space-y-2.5 mb-4">
+              {VENDOR_FACT_VERIFICATION_ITEMS.map((item) => {
+                const checked = !!factVerification[item.key];
+                return (
+                  <label key={item.key} className="flex items-start gap-2.5 cursor-pointer rounded-xl border border-line bg-sand/60 px-3 py-2.5">
+                    <input type="checkbox" checked={checked} onChange={() => toggleFactItem(item.key)}
+                      className="mt-0.5 rounded border-line accent-accent w-4 h-4 shrink-0" />
+                    <span className="text-[12.5px] leading-snug">
+                      <span className="font-extrabold text-ink">
+                        {item.label}{item.required ? ' *' : ''}
+                      </span>
+                      <span className="block text-[11.5px] font-semibold text-muted">{item.description}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <label className="block">
+              <span className="block text-[12.5px] font-extrabold mb-1 text-muted">Verification notes (optional)</span>
+              <input className="input" maxLength={240} placeholder="e.g. Entrance is via Beach Rd; Wi-Fi tested at 85 Mbps"
+                value={factVerification.notes ?? ''}
+                onChange={(e) => set({ factVerification: { ...factVerification, notes: e.target.value } })}
+                onBlur={profileAutoSave.flush} />
+            </label>
+          </div>
 
           <div className="card p-6">
             <CardHeader icon={Wifi} title="Connectivity & vibe" sub="What digital nomads check first" />
