@@ -8,7 +8,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity, Banknote, Bell, CalendarCheck, CreditCard, Flag, History, KeyRound, Landmark, LayoutDashboard, Layers, Map, MapPin, MessageSquare, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, UserCheck, Users, LucideIcon,
+  Activity, Banknote, Bell, CalendarCheck, CreditCard, Flag, History, KeyRound, Landmark, LayoutDashboard, Layers, Map, MapPin, MessageSquare, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, Tag, UserCheck, Users, LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -28,6 +28,7 @@ const NAV: NavItem[] = [
   { group: 'Overview', href: '/', label: 'Dashboard', icon: LayoutDashboard, exact: true },
   { group: 'Vendors & hosts', href: '/queue', label: 'Approval queue', icon: UserCheck },
   { group: 'Vendors & hosts', href: '/vendors', label: 'Vendors & hosts', icon: Store },
+  { group: 'Vendors & hosts', href: '/offers', label: 'Live offers', icon: Tag },
   { group: 'Vendors & hosts', href: '/spots', label: 'Spots', icon: MapPin },
   { group: 'Vendors & hosts', href: '/reports', label: 'User reports', icon: Flag },
   { group: 'Vendors & hosts', href: '/support', label: 'Support inbox', icon: MessageSquare },

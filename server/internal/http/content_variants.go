@@ -15,6 +15,19 @@ import (
 
 var validTTSLang = regexp.MustCompile(`^[a-z]{2,3}(-[a-z]{2,4})?$`)
 
+func parseAudioDepth(raw string) (string, bool) {
+	d := strings.ToLower(strings.TrimSpace(raw))
+	if d == "" {
+		return domain.AudioDepthStandard, true
+	}
+	switch d {
+	case domain.AudioDepthQuick, domain.AudioDepthStandard, domain.AudioDepthInDepth:
+		return d, true
+	default:
+		return "", false
+	}
+}
+
 func (s *Server) signAudioVariants(variants []domain.AudioVariant) []domain.AudioVariant {
 	if len(variants) == 0 {
 		return variants
@@ -45,6 +58,7 @@ func (s *Server) handleAdminContentGenerateTTS(w http.ResponseWriter, r *http.Re
 	id := chi.URLParam(r, "id")
 	var req struct {
 		Language string `json:"language"`
+		Depth    string `json:"depth"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -54,13 +68,18 @@ func (s *Server) handleAdminContentGenerateTTS(w http.ResponseWriter, r *http.Re
 		writeErr(w, http.StatusBadRequest, "invalid language code")
 		return
 	}
+	depth, ok := parseAudioDepth(req.Depth)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "depth must be quick, standard, or in_depth")
+		return
+	}
 
 	item, err := s.Store.ContentByID(r.Context(), id)
 	if err != nil {
 		storeErr(w, err)
 		return
 	}
-	if strings.EqualFold(item.Language, lang) && item.AudioURL != "" {
+	if depth == domain.AudioDepthStandard && strings.EqualFold(item.Language, lang) && item.AudioURL != "" {
 		writeErr(w, http.StatusConflict, "human audio already exists for this language")
 		return
 	}
@@ -71,8 +90,8 @@ func (s *Server) handleAdminContentGenerateTTS(w http.ResponseWriter, r *http.Re
 		return
 	}
 	for _, v := range existing {
-		if strings.EqualFold(v.Language, lang) && !v.IsAIVoice && v.AudioURL != "" {
-			writeErr(w, http.StatusConflict, "human audio variant already exists for this language")
+		if strings.EqualFold(v.Language, lang) && v.Depth == depth && !v.IsAIVoice && v.AudioURL != "" {
+			writeErr(w, http.StatusConflict, "human audio variant already exists for this language and depth")
 			return
 		}
 	}
@@ -117,18 +136,20 @@ func (s *Server) handleAdminContentGenerateTTS(w http.ResponseWriter, r *http.Re
 	} else if strings.Contains(mime, "ogg") {
 		ext = ".ogg"
 	}
-	key := "content/" + id + "/tts-" + lang + ext
+	key := "content/" + id + "/tts-" + lang + "-" + depth + ext
 	if err := s.Media.Put(r.Context(), key, mime, bytes.NewReader(audioBytes)); err != nil {
 		writeErr(w, http.StatusInternalServerError, "failed to store generated audio")
 		return
 	}
 
 	saved, err := s.Store.UpsertAudioVariant(r.Context(), domain.AudioVariant{
-		ContentID: id,
-		Language:  lang,
-		AudioURL:  "/media/raw/" + key,
-		IsAIVoice: true,
-		Status:    "pending_review",
+		ContentID:     id,
+		Language:      lang,
+		Depth:         depth,
+		AudioURL:      "/media/raw/" + key,
+		ReadLaterText: sourceText,
+		IsAIVoice:     true,
+		Status:        "pending_review",
 	})
 	if err != nil {
 		storeErr(w, err)
@@ -161,4 +182,56 @@ func (s *Server) handleAdminReviewAudioVariant(w http.ResponseWriter, r *http.Re
 	}
 	updated.AudioURL = s.signMediaPath(updated.AudioURL)
 	writeJSON(w, http.StatusOK, updated)
+}
+
+// handleAdminUpsertAudioVariant creates or updates a language + depth audio
+// variant (with optional read-later text) and marks it approved.
+func (s *Server) handleAdminUpsertAudioVariant(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var req struct {
+		Language      string `json:"language"`
+		Depth         string `json:"depth"`
+		AudioURL      string `json:"audioUrl"`
+		AudioSeconds  int    `json:"audioSeconds"`
+		ReadLaterText string `json:"readLaterText"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	lang := strings.ToLower(strings.TrimSpace(req.Language))
+	if !validTTSLang.MatchString(lang) {
+		writeErr(w, http.StatusBadRequest, "invalid language code")
+		return
+	}
+	depth, ok := parseAudioDepth(req.Depth)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "depth must be quick, standard, or in_depth")
+		return
+	}
+	if _, err := s.Store.ContentByID(r.Context(), id); err != nil {
+		storeErr(w, err)
+		return
+	}
+	audioPath := strings.TrimSpace(req.AudioURL)
+	readLater := strings.TrimSpace(req.ReadLaterText)
+	if audioPath == "" && readLater == "" {
+		writeErr(w, http.StatusBadRequest, "audioUrl or readLaterText is required")
+		return
+	}
+	saved, err := s.Store.UpsertAudioVariant(r.Context(), domain.AudioVariant{
+		ContentID:     id,
+		Language:      lang,
+		Depth:         depth,
+		AudioURL:      audioPath,
+		AudioSeconds:  max(0, req.AudioSeconds),
+		ReadLaterText: readLater,
+		IsAIVoice:     false,
+		Status:        "approved",
+	})
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	saved.AudioURL = s.signMediaPath(saved.AudioURL)
+	writeJSON(w, http.StatusOK, saved)
 }

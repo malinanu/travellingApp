@@ -376,6 +376,16 @@ type Offer struct {
 	UpdatedAt time.Time `json:"updatedAt,omitempty"`
 }
 
+// AdminOffer extends Offer with vendor metadata for the admin live-offers
+// monitor queue (GET /admin/offers).
+type AdminOffer struct {
+	Offer
+	VendorName     string `json:"vendorName"`
+	VendorCategory string `json:"vendorCategory"`
+	VendorRegion   string `json:"vendorRegion"`
+	VendorStatus   string `json:"vendorStatus"`
+}
+
 type ClaimStatus string
 
 const (

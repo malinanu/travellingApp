@@ -16,7 +16,7 @@ import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
   resolveMediaUrl, shrinkImage, timeAgo, uploadMedia, validateFile,
-  type ContentChapter, type ContentItem, type ContentTranscript, type ContentType, type ItineraryDay, type StudioTown, FieldError, fieldErrorId, requiredRule, useRequiredFields } from '@spotto/shared';
+  type AudioDepth, type AudioVariant, type ContentChapter, type ContentItem, type ContentTranscript, type ContentType, type ItineraryDay, type StudioTown, FieldError, fieldErrorId, requiredRule, useRequiredFields } from '@spotto/shared';
 import { ChaptersTimeline } from '../../../components/chapters-timeline';
 import { Field, ItineraryEditor, LinkedPlaces, MarkdownEditor, StatusPill } from '../../../components/content-fields';
 import { CONTENT_TYPES, LANGUAGES, contentTypeMeta, formatDuration, languageName } from '../../../components/content-meta';
@@ -377,6 +377,9 @@ function Editor() {
                   onSave={() => run('save', async () => { await saveAll(); return 'Saved.'; })}
                   saving={busy === 'save'} dirty={dirty} />
               </div>
+              {id && isAdmin && (
+                <AudioVariantsPanel contentId={id} defaultLang={form.language || 'en'} />
+              )}
             </>
           )}
 
@@ -597,5 +600,234 @@ function FilePick({ accept, onPick, busy, label, icon }: { accept: string; onPic
       <input ref={input} type="file" accept={accept} className="hidden"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onPick(f); }} />
     </>
+  );
+}
+
+const DEPTH_OPTIONS: { id: AudioDepth; label: string; hint: string }[] = [
+  { id: 'quick', label: 'Quick', hint: '1–2 min highlights' },
+  { id: 'standard', label: 'Standard', hint: '3–5 min main guide' },
+  { id: 'in_depth', label: 'In-depth', hint: '8+ min full story' },
+];
+
+function AudioVariantsPanel({ contentId, defaultLang }: { contentId: string; defaultLang: string }) {
+  const qc = useQueryClient();
+  const [lang, setLang] = useState(defaultLang || 'en');
+  const [depth, setDepth] = useState<AudioDepth>('quick');
+  const [audioUrl, setAudioUrl] = useState('');
+  const [audioSeconds, setAudioSeconds] = useState(0);
+  const [readLaterText, setReadLaterText] = useState('');
+  const [busy, setBusy] = useState<'save' | 'tts' | 'upload' | string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const { data: variants = [] } = useQuery<AudioVariant[]>({
+    queryKey: ['content-variants', contentId],
+    queryFn: () => api.get<AudioVariant[]>(`/admin/content/${contentId}/variants`),
+  });
+
+  const refresh = () => qc.invalidateQueries({ queryKey: ['content-variants', contentId] });
+
+  const onUpload = async (file: File) => {
+    const bad = validateFile(file, 'audio');
+    if (bad) { setErr(bad); return; }
+    setBusy('upload');
+    setErr(null);
+    setMsg(null);
+    try {
+      const secs = await readAudioDuration(file);
+      const uploaded = await uploadMedia(api, file, { ownerType: 'content', ownerId: contentId, role: 'audio' });
+      setAudioUrl(uploaded.url);
+      if (secs) setAudioSeconds(Math.round(secs));
+      setMsg('Audio uploaded — click Save variant to publish.');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Upload failed');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const onSaveVariant = async () => {
+    setBusy('save');
+    setErr(null);
+    setMsg(null);
+    try {
+      await api.put(`/admin/content/${contentId}/variants`, {
+        language: lang,
+        depth,
+        audioUrl,
+        audioSeconds,
+        readLaterText,
+      });
+      await refresh();
+      setAudioUrl('');
+      setAudioSeconds(0);
+      setReadLaterText('');
+      setMsg(`Saved ${languageName(lang)} · ${depth.replace('_', '-')} variant.`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not save variant');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const onGenerateTts = async () => {
+    setBusy('tts');
+    setErr(null);
+    setMsg(null);
+    try {
+      await api.post(`/admin/content/${contentId}/tts`, { language: lang, depth });
+      await refresh();
+      setMsg(`AI voice generated for ${languageName(lang)} · ${depth.replace('_', '-')} (pending review).`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'TTS generation failed');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const onReview = async (variantId: string, status: 'approved' | 'rejected') => {
+    setBusy(variantId);
+    setErr(null);
+    try {
+      await api.post(`/admin/content/${contentId}/variants/${variantId}/review`, { status });
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not update variant');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="panel p-5">
+      <div className="flex items-center justify-between gap-3 mb-3">
+        <div>
+          <h2 className="text-[14px] font-extrabold">Depth levels, languages &amp; read-later text</h2>
+          <p className="text-[12px] text-muted mt-0.5">
+            Attach Quick, Standard, or In-depth audio tracks and read-later summaries per language.
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+        <div>
+          <label className="block text-[11.5px] font-bold text-muted mb-1">Language</label>
+          <select
+            className="input w-full"
+            value={lang}
+            onChange={(e) => setLang(e.target.value)}
+          >
+            {LANGUAGES.map((l) => (
+              <option key={l.code} value={l.code}>{l.label} ({l.code})</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-[11.5px] font-bold text-muted mb-1">Depth level</label>
+          <select
+            className="input w-full"
+            value={depth}
+            onChange={(e) => setDepth(e.target.value as AudioDepth)}
+          >
+            {DEPTH_OPTIONS.map((d) => (
+              <option key={d.id} value={d.id}>{d.label} — {d.hint}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <FilePick
+          accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,.mp3,.m4a"
+          onPick={onUpload}
+          busy={busy === 'upload'}
+          label={audioUrl ? 'Replace variant audio' : 'Upload variant audio'}
+          icon={<Upload size={13} />}
+        />
+        {audioSeconds > 0 && (
+          <span className="text-[12px] text-muted font-semibold">{formatDuration(audioSeconds)}</span>
+        )}
+        <button
+          type="button"
+          className="btn py-1.5 px-3 text-[12px]"
+          disabled={!!busy}
+          onClick={onGenerateTts}
+        >
+          {busy === 'tts' ? 'Generating AI voice…' : 'Generate AI voice (TTS)'}
+        </button>
+      </div>
+
+      <div className="mb-3">
+        <label className="block text-[11.5px] font-bold text-muted mb-1">Read-later text (optional)</label>
+        <textarea
+          className="input w-full min-h-[84px]"
+          placeholder="Concise or full text for travellers who prefer reading instead of listening…"
+          value={readLaterText}
+          onChange={(e) => setReadLaterText(e.target.value)}
+        />
+      </div>
+
+      <div className="flex items-center gap-3 mb-4">
+        <button
+          type="button"
+          className="btn-primary py-1.5 px-3.5 text-[12.5px]"
+          disabled={!!busy || (!audioUrl && !readLaterText.trim())}
+          onClick={onSaveVariant}
+        >
+          {busy === 'save' ? 'Saving…' : 'Save variant'}
+        </button>
+        {msg && <span className="text-[12px] font-semibold" style={{ color: GREEN }}>{msg}</span>}
+        {err && <span className="text-[12px] font-semibold" style={{ color: RED }}>{err}</span>}
+      </div>
+
+      {variants.length > 0 && (
+        <div className="space-y-2 border-t border-line pt-3">
+          {variants.map((v) => (
+            <div key={v.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-2 px-3 py-2 text-[12px]">
+              <div className="min-w-0">
+                <span className="font-bold">{languageName(v.language)}</span>
+                <span className="mx-1.5 text-muted">·</span>
+                <span className="font-semibold capitalize">{v.depth.replace('_', '-')}</span>
+                {v.audioSeconds > 0 && (
+                  <span className="ml-2 text-muted">{formatDuration(v.audioSeconds)}</span>
+                )}
+                {v.isAiVoice && (
+                  <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-bold text-amber-700">
+                    AI voice
+                  </span>
+                )}
+                {v.readLaterText && (
+                  <span className="ml-2 text-muted">· Has read-later text</span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-bold uppercase text-muted">{v.status.replace('_', ' ')}</span>
+                {v.status !== 'approved' && (
+                  <button
+                    type="button"
+                    className="btn py-1 px-2 text-[11px]"
+                    disabled={busy === v.id}
+                    onClick={() => onReview(v.id, 'approved')}
+                  >
+                    Approve
+                  </button>
+                )}
+                {v.status !== 'rejected' && (
+                  <button
+                    type="button"
+                    className="btn py-1 px-2 text-[11px]"
+                    style={{ color: RED }}
+                    disabled={busy === v.id}
+                    onClick={() => onReview(v.id, 'rejected')}
+                  >
+                    Reject
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

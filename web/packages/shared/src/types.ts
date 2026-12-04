@@ -1072,6 +1072,50 @@ export interface ContentItem {
   /** Audio posts: the transcript, if one was made (the Command Center also
    * gets it while it's being made, or when it failed). */
   transcript?: ContentTranscript;
+  /** Language + depth variants for audio guides. */
+  audioVariants?: AudioVariant[];
+}
+
+export type AudioDepth = 'quick' | 'standard' | 'in_depth';
+
+export interface AudioVariant {
+  id: string;
+  contentId: string;
+  language: string;
+  depth: AudioDepth;
+  audioUrl: string;
+  audioSeconds: number;
+  readLaterText?: string;
+  isAiVoice: boolean;
+  status: 'pending_review' | 'approved' | 'rejected';
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  createdAt: string;
+}
+
+export interface AdminOffer {
+  id: string;
+  vendorId: string;
+  title: string;
+  type: string;
+  value: string;
+  status: 'draft' | 'live' | 'ending' | 'ended';
+  start: string;
+  end: string;
+  limit: number;
+  claimed: number;
+  redeemed: number;
+  views: number;
+  updatedAt?: string;
+  vendorName: string;
+  vendorCategory: string;
+  vendorRegion: string;
+  vendorStatus: string;
+}
+
+export interface AdminOffersList {
+  items: AdminOffer[];
+  counts: Partial<Record<'draft' | 'live' | 'ending' | 'ended', number>>;
 }
 
 /** GET /studio/content */

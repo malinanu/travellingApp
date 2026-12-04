@@ -163,6 +163,36 @@ class ContentPlace {
       );
 }
 
+class AudioVariant {
+  final String id;
+  final String language;
+  final String depth; // 'quick' | 'standard' | 'in_depth'
+  final String audioUrl;
+  final int audioSeconds;
+  final String readLaterText;
+  final bool isAiVoice;
+
+  const AudioVariant({
+    required this.id,
+    required this.language,
+    this.depth = 'standard',
+    this.audioUrl = '',
+    this.audioSeconds = 0,
+    this.readLaterText = '',
+    this.isAiVoice = false,
+  });
+
+  factory AudioVariant.fromJson(Map<String, dynamic> json) => AudioVariant(
+        id: json['id'] as String? ?? '',
+        language: (json['language'] as String? ?? '').toLowerCase(),
+        depth: (json['depth'] as String? ?? 'standard').toLowerCase(),
+        audioUrl: json['audioUrl'] as String? ?? '',
+        audioSeconds: (json['audioSeconds'] as num?)?.toInt() ?? 0,
+        readLaterText: json['readLaterText'] as String? ?? '',
+        isAiVoice: json['isAiVoice'] as bool? ?? false,
+      );
+}
+
 class ContentItem {
   final String id;
   final ContentKind kind;
@@ -185,6 +215,7 @@ class ContentItem {
   final String regionName;
   final double? regionLat;
   final double? regionLng;
+  final String language;
   final String authorName;
   final DateTime? publishedAt;
 
@@ -193,6 +224,9 @@ class ContentItem {
 
   /// An audio post's transcript — only on a single post, once it's made.
   final ContentTranscript? transcript;
+
+  /// Approved language/depth audio tracks on an audio guide.
+  final List<AudioVariant> audioVariants;
 
   const ContentItem({
     required this.id,
@@ -212,10 +246,12 @@ class ContentItem {
     this.regionName = '',
     this.regionLat,
     this.regionLng,
+    this.language = 'en',
     this.authorName = '',
     this.publishedAt,
     this.places = const [],
     this.transcript,
+    this.audioVariants = const [],
   });
 
   factory ContentItem.fromJson(Map<String, dynamic> json) {
@@ -245,12 +281,79 @@ class ContentItem {
       regionName: json['regionName'] as String? ?? '',
       regionLat: (json['regionLat'] as num?)?.toDouble(),
       regionLng: (json['regionLng'] as num?)?.toDouble(),
+      language: (json['language'] as String? ?? 'en').toLowerCase(),
       authorName: json['authorName'] as String? ?? '',
       publishedAt: DateTime.tryParse(json['publishedAt'] as String? ?? ''),
       places: list('places', ContentPlace.fromJson),
       transcript: ContentTranscript.fromJson(json['transcript']),
+      audioVariants: list('audioVariants', AudioVariant.fromJson),
     );
   }
+
+  /// All available languages for this audio guide (primary + approved variants).
+  List<String> get availableLanguages {
+    final seen = <String>{};
+    final out = <String>[];
+    if (audioUrl.isNotEmpty) {
+      final base = language.isEmpty ? 'en' : language;
+      if (seen.add(base)) out.add(base);
+    }
+    for (final v in audioVariants) {
+      if (v.language.isNotEmpty && seen.add(v.language)) out.add(v.language);
+    }
+    return out;
+  }
+
+  /// Available depths for [lang] in display order (quick, standard, in_depth).
+  List<String> availableDepthsFor(String lang) {
+    final hasBase = audioUrl.isNotEmpty && (language.isEmpty ? 'en' : language) == lang;
+    final depths = <String>{
+      if (hasBase) 'standard',
+      for (final v in audioVariants)
+        if (v.language == lang) v.depth,
+    };
+    const order = ['quick', 'standard', 'in_depth'];
+    return [for (final d in order) if (depths.contains(d)) d];
+  }
+
+  /// Resolves the matching [AudioVariant] for [language] + [depth], or null if
+  /// the primary track should be used.
+  AudioVariant? resolveVariant({required String language, required String depth}) {
+    for (final v in audioVariants) {
+      if (v.language == language && v.depth == depth) return v;
+    }
+    for (final v in audioVariants) {
+      if (v.language == language) return v;
+    }
+    return null;
+  }
+
+  /// Returns a shallow copy with [audioUrl] and [audioSeconds] overridden by [v].
+  ContentItem withVariant(AudioVariant v) => ContentItem(
+        id: id,
+        kind: kind,
+        slug: slug,
+        title: title,
+        summary: summary,
+        body: body,
+        coverUrl: coverUrl,
+        audioUrl: v.audioUrl.isNotEmpty ? v.audioUrl : audioUrl,
+        audioSeconds: v.audioSeconds > 0 ? v.audioSeconds : audioSeconds,
+        chapters: chapters,
+        placeIds: placeIds,
+        days: days,
+        tags: tags,
+        regionId: regionId,
+        regionName: regionName,
+        regionLat: regionLat,
+        regionLng: regionLng,
+        language: v.language,
+        authorName: authorName,
+        publishedAt: publishedAt,
+        places: places,
+        transcript: transcript,
+        audioVariants: audioVariants,
+      );
 
   int get stopCount => days.fold(0, (n, d) => n + d.stops.length);
 

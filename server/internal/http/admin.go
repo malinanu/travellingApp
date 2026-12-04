@@ -182,6 +182,53 @@ func (s *Server) handleAdminVendorOffers(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, offers)
 }
 
+// handleAdminOffers lists offers across all vendors for the admin live-offers
+// monitor queue, filtered by ?status=live|ending|draft|ended|all and ?q=.
+func (s *Server) handleAdminOffers(w http.ResponseWriter, r *http.Request) {
+	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	items, counts, err := s.Store.ListAdminOffers(r.Context(), status, q)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":  items,
+		"counts": counts,
+	})
+}
+
+// handleAdminOfferTakedown ends a live/ending offer from the admin monitor
+// queue, refreshes the vendor's Place headline deal, and records an audit event.
+func (s *Server) handleAdminOfferTakedown(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if r.ContentLength != 0 && !readJSON(w, r, &req) {
+		return
+	}
+
+	offer, err := s.Store.OfferByID(r.Context(), id)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	if err := s.Store.SetOfferStatus(r.Context(), offer.ID, offer.VendorID, domain.OfferEnded); err != nil {
+		storeErr(w, err)
+		return
+	}
+	if v, err := s.Store.VendorByID(r.Context(), offer.VendorID); err == nil {
+		s.syncVendorPlaceBestEffort(r.Context(), v)
+	}
+	s.logAdminAction(r.Context(), "offer.takedown", "offer", offer.ID, map[string]any{
+		"vendorId": offer.VendorID,
+		"title":    offer.Title,
+		"reason":   strings.TrimSpace(req.Reason),
+	})
+	writeJSON(w, http.StatusOK, map[string]string{"status": string(domain.OfferEnded)})
+}
+
 // handleAdminVendorRedemptions lists a vendor's recent redeemed claims
 // (traveller, offer, timestamp) for the vendor-detail Activity tab.
 func (s *Server) handleAdminVendorRedemptions(w http.ResponseWriter, r *http.Request) {

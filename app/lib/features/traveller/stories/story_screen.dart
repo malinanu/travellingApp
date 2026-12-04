@@ -40,18 +40,61 @@ class StoryScreen extends ConsumerWidget {
   }
 }
 
-class _StoryBody extends ConsumerWidget {
+class _StoryBody extends ConsumerStatefulWidget {
   const _StoryBody({required this.item});
   final ContentItem item;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_StoryBody> createState() => _StoryBodyState();
+}
+
+class _StoryBodyState extends ConsumerState<_StoryBody> {
+  late String _lang;
+  late String _depth;
+  bool _showReadLater = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final langs = widget.item.availableLanguages;
+    _lang = langs.isNotEmpty ? langs.first : widget.item.language;
+    final depths = widget.item.availableDepthsFor(_lang);
+    _depth = depths.contains('standard') ? 'standard' : (depths.isNotEmpty ? depths.first : 'standard');
+  }
+
+  static String _depthLabel(String d) => switch (d) {
+        'quick' => 'Quick',
+        'in_depth' => 'In-depth',
+        _ => 'Standard',
+      };
+
+  static String _langLabel(String code) => switch (code) {
+        'en' => 'English',
+        'si' => 'සිංහල',
+        'ta' => 'தமிழ்',
+        'de' => 'Deutsch',
+        'fr' => 'Français',
+        'ru' => 'Русский',
+        'zh' => '中文',
+        _ => code.toUpperCase(),
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
     final text = Theme.of(context).textTheme;
     final meta = storyMetaLine(item);
     final guidePlaces = [
       for (final id in item.placeIds)
         if (item.place(id) != null) item.place(id)!,
     ];
+    final langs = item.availableLanguages;
+    final depths = item.availableDepthsFor(_lang);
+    final activeVariant = item.resolveVariant(language: _lang, depth: _depth);
+    final playItem = activeVariant != null ? item.withVariant(activeVariant) : item;
+    final readLaterText = (activeVariant?.readLaterText ?? '').trim().isNotEmpty
+        ? activeVariant!.readLaterText.trim()
+        : item.body.trim();
 
     return CustomScrollView(slivers: [
       SliverAppBar(
@@ -89,11 +132,72 @@ class _StoryBody extends ConsumerWidget {
             Text(item.summary, style: text.bodyLarge?.copyWith(color: SpottoColors.inkSoft, height: 1.45)),
           ],
           const SizedBox(height: 18),
-          if (item.kind == ContentKind.audio && item.audioUrl.isNotEmpty) ...[
-            StoryPlayerCard(item: item),
-            const SizedBox(height: 22),
+          if (item.kind == ContentKind.audio &&
+              (playItem.audioUrl.isNotEmpty || readLaterText.isNotEmpty)) ...[
+            if (langs.length > 1 || depths.length > 1) ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (langs.length > 1)
+                    for (final l in langs)
+                      ChoiceChip(
+                        label: Text(_langLabel(l)),
+                        selected: _lang == l,
+                        onSelected: (_) {
+                          final nextDepths = item.availableDepthsFor(l);
+                          setState(() {
+                            _lang = l;
+                            if (!nextDepths.contains(_depth)) {
+                              _depth = nextDepths.contains('standard')
+                                  ? 'standard'
+                                  : (nextDepths.isNotEmpty ? nextDepths.first : 'standard');
+                            }
+                          });
+                        },
+                      ),
+                  if (depths.length > 1)
+                    for (final d in depths)
+                      ChoiceChip(
+                        label: Text(_depthLabel(d)),
+                        selected: _depth == d,
+                        onSelected: (_) => setState(() => _depth = d),
+                      ),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (playItem.audioUrl.isNotEmpty) ...[
+              StoryPlayerCard(item: playItem),
+              const SizedBox(height: 14),
+            ],
+            if (readLaterText.isNotEmpty) ...[
+              OutlinedButton.icon(
+                onPressed: () => setState(() => _showReadLater = !_showReadLater),
+                icon: Icon(_showReadLater ? Icons.menu_book_rounded : Icons.article_outlined, size: 18),
+                label: Text(_showReadLater ? 'Hide read-later text' : 'Read instead / Read later'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: SpottoColors.ink,
+                  side: const BorderSide(color: SpottoColors.line),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+              if (_showReadLater) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: SpottoColors.line),
+                  ),
+                  child: StoryMarkdown(data: readLaterText),
+                ),
+              ],
+              const SizedBox(height: 18),
+            ],
             if (item.transcript case final transcript?) ...[
-              StoryTranscript(item: item, transcript: transcript),
+              StoryTranscript(item: playItem, transcript: transcript),
               const SizedBox(height: 22),
             ],
           ],

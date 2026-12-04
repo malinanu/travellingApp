@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/audio/guide_proximity.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/theme/palette.dart';
 import '../stories/story_player.dart';
@@ -27,6 +28,9 @@ class _TravellerShellState extends ConsumerState<TravellerShell> {
   @override
   Widget build(BuildContext context) {
     final l10n = ref.watch(l10nProvider);
+    final nearbyGuide = ref.watch(nearbyAudioGuideProvider);
+    final hideNearbyPrompt = nearbyGuide == null ||
+        widget.location.startsWith('/t/stories/${nearbyGuide.item.id}');
 
     return PopScope(
       canPop: widget.shell.currentIndex == 0,
@@ -40,6 +44,77 @@ class _TravellerShellState extends ConsumerState<TravellerShell> {
         body: Stack(
           children: [
             widget.shell,
+            if (!hideNearbyPrompt)
+              Positioned(
+                top: MediaQuery.of(context).padding.top + 8,
+                left: 16,
+                right: 16,
+                child: Material(
+                  elevation: 6,
+                  borderRadius: BorderRadius.circular(16),
+                  color: SpottoColors.ink,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.headphones_rounded, color: SpottoColors.sun, size: 22),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Near ${nearbyGuide.item.title}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              Text(
+                                '${nearbyGuide.distanceMeters.round()}m away · Audio guide ready',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            final id = nearbyGuide.item.id;
+                            ref.read(dismissedProximityGuidesProvider.notifier).update(
+                                  (s) => {...s, id},
+                                );
+                            context.push('/t/stories/$id');
+                          },
+                          child: const Text(
+                            'Listen',
+                            style: TextStyle(
+                              color: SpottoColors.sun,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Dismiss',
+                          icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
+                          onPressed: () {
+                            final id = nearbyGuide.item.id;
+                            ref.read(dismissedProximityGuidesProvider.notifier).update(
+                                  (s) => {...s, id},
+                                );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             Positioned(
               left: _fabPosition.dx,
               top: _fabPosition.dy,
