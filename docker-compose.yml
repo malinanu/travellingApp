@@ -9,7 +9,7 @@ services:
     pull_policy: always
     restart: unless-stopped
     ports:
-      - "8881:8881"
+      - "${BIND_ADDR:-127.0.0.1}:8881:8881"
     environment:
       PORT: 8881
       DATABASE_URL: ${DATABASE_URL}
@@ -44,7 +44,8 @@ services:
       SUPER_ADMIN_EMAILS: ${SUPER_ADMIN_EMAILS}
       # development (default) or production. Production locks the public
       # demo logins at boot and makes the seed/gendata commands refuse to run.
-      APP_ENV: ${APP_ENV:-development}
+      # production locks the demo logins; .env.example sets development for local use.
+      APP_ENV: ${APP_ENV:-production}
       # The admin account, created or updated at every boot (min 12 chars).
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
@@ -108,7 +109,7 @@ services:
     pull_policy: always
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "${BIND_ADDR:-127.0.0.1}:3000:3000"
     depends_on: [ api ]
     networks: [ spotto ]
 
@@ -119,7 +120,7 @@ services:
     environment:
       PORT: 3001
     ports:
-      - "3001:3001"
+      - "${BIND_ADDR:-127.0.0.1}:3001:3001"
     depends_on: [ api ]
     networks: [ spotto ]
 
@@ -128,7 +129,7 @@ services:
     pull_policy: always
     restart: unless-stopped
     ports:
-      - "${WEBSITE_PORT:-3002}:80"
+      - "${BIND_ADDR:-127.0.0.1}:${WEBSITE_PORT:-3002}:80"
     networks: [ spotto ]
 
   cms:
@@ -140,7 +141,7 @@ services:
       DATABASE_URL: ${DATABASE_URL}
       PAYLOAD_SECRET: ${PAYLOAD_SECRET:-${JWT_SECRET}}
     ports:
-      - "${CMS_PORT:-3003}:3000"
+      - "${BIND_ADDR:-127.0.0.1}:${CMS_PORT:-3003}:3000"
     depends_on: [ api ]
     networks: [ spotto ]
 
@@ -182,7 +183,8 @@ services:
       - --check=false
     mem_limit: 768m
     ports:
-      - "19092:19092"
+      # Host access for local Kafka tools only; no auth, so never public.
+      - "127.0.0.1:19092:19092"
     volumes:
       - redpanda_data:/var/lib/redpanda/data
     networks: [ spotto ]

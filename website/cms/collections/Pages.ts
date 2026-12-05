@@ -1,5 +1,7 @@
 import type { CollectionConfig } from 'payload';
 
+import { isAdmin, isSignedIn } from './access';
+
 export const Pages: CollectionConfig = {
   slug: 'pages',
   admin: {
@@ -8,7 +10,10 @@ export const Pages: CollectionConfig = {
     group: 'Website Content',
   },
   access: {
-    read: () => true, // Publicly readable for website
+    read: () => true,
+    create: isSignedIn,
+    update: isSignedIn,
+    delete: isAdmin,
   },
   fields: [
     {

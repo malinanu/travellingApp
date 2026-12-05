@@ -1,5 +1,7 @@
 import type { CollectionConfig } from 'payload';
 
+import { adminOrSelf, isAdmin, isAdminField } from './access';
+
 export const Users: CollectionConfig = {
   slug: 'users',
   auth: true,
@@ -9,7 +11,10 @@ export const Users: CollectionConfig = {
     group: 'Admin',
   },
   access: {
-    read: () => true,
+    read: adminOrSelf,
+    create: isAdmin,
+    update: adminOrSelf,
+    delete: isAdmin,
   },
   fields: [
     {
@@ -26,6 +31,8 @@ export const Users: CollectionConfig = {
       ],
       defaultValue: 'editor',
       required: true,
+      // Only an admin can make someone (or themselves) an admin.
+      access: { create: isAdminField, update: isAdminField },
     },
   ],
 };
