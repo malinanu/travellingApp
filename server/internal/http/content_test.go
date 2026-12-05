@@ -50,6 +50,7 @@ func TestContentPublishing(t *testing.T) {
 
 	srv, up := newMediaTestServer(t, store, true)
 	t.Cleanup(srv.Close)
+	grantAllAdmin(t, store, "usr_cnt_admin")
 	admin := loginAs(t, srv, "admin@cnttest.dev", "testpass123")
 	pub := loginAs(t, srv, "pub@cnttest.dev", "testpass123")
 	pub2 := loginAs(t, srv, "pub2@cnttest.dev", "testpass123")

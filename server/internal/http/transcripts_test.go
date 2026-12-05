@@ -61,6 +61,7 @@ func TestContentTranscripts(t *testing.T) {
 	execSQL(t, store, `DELETE FROM content_transcripts`)
 
 	srv := transcriptTestServer(t, store, testTranscriberToken)
+	grantAllAdmin(t, store, "usr_trn_admin")
 	admin := loginAs(t, srv, "admin@trntest.dev", "testpass123")
 	pub := loginAs(t, srv, "pub@trntest.dev", "testpass123")
 

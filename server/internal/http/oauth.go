@@ -62,7 +62,9 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	info, err := fetchGoogleUserInfo(ctx, s.GoogleOAuth.Client(ctx, tok))
-	if err != nil || info.Email == "" {
+	// An unverified Google email proves nothing about who owns the address,
+	// so it must never sign in to (or link with) the account using it.
+	if err != nil || info.Email == "" || !info.EmailVerified {
 		writeErr(w, http.StatusUnauthorized, "google sign-in failed")
 		return
 	}
@@ -70,6 +72,12 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	u, err := s.Store.UserByGoogleID(ctx, info.Sub)
 	if err != nil {
 		u, err = s.Store.UserByEmail(ctx, strings.ToLower(info.Email))
+		// A locked account (demo, imported, or waiting for its owner to set
+		// a password) is never opened by linking a new Google identity to it.
+		if err == nil && u.PasswordHash == "!locked" {
+			http.Redirect(w, r, s.VendorAppURL+"/login?error=account_locked", http.StatusFound)
+			return
+		}
 	}
 	if err == nil && u.Role != domain.RoleVendor {
 		// The Google account already has a Spotto account that isn't a
@@ -209,9 +217,10 @@ func (s *Server) handleAuthExchange(w http.ResponseWriter, r *http.Request) {
 }
 
 type googleUserInfo struct {
-	Sub   string `json:"sub"`
-	Email string `json:"email"`
-	Name  string `json:"name"`
+	Sub           string `json:"sub"`
+	Email         string `json:"email"`
+	EmailVerified bool   `json:"email_verified"`
+	Name          string `json:"name"`
 }
 
 func fetchGoogleUserInfo(ctx context.Context, client *http.Client) (googleUserInfo, error) {

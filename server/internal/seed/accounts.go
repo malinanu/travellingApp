@@ -51,7 +51,7 @@ func EnsureAdmin(ctx context.Context, s *postgres.Store, email, password string)
 		if err != nil {
 			return err
 		}
-		if err := s.UpdateUserPassword(ctx, u.ID, hash); err != nil {
+		if err := s.SetPasswordAndSignOut(ctx, u.ID, hash); err != nil {
 			return fmt.Errorf("set admin password: %w", err)
 		}
 	}

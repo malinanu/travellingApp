@@ -49,7 +49,7 @@ NEXT_PUBLIC_API_URL=https://spotto-api.yourdomain.com
 NEXT_PUBLIC_VENDOR_URL=https://spotto-vendor.yourdomain.com
 ADMIN_EMAIL=<your admin login email>
 ADMIN_PASSWORD=<a long random password, 12+ characters>
-APP_ENV=development   # set to production on the live deployment
+APP_ENV=production    # development only for staging that needs the demo logins
 
 # Optional — see .env.example for the full list (SMTP, Google OAuth, and
 # the two vars below). Blank is fine; each feature just no-ops until filled in.
@@ -62,8 +62,14 @@ GOOGLE_PLACES_API_KEY=<Google key with Places API (New) enabled, for the Inspira
 that account, or resets its role and password to match, on every start,
 so change them here and redeploy to rotate. `APP_ENV=production` locks
 every demo/import login (`*@spotto.dev`, except `ADMIN_EMAIL`) at boot
-and makes `/app/seed` and `/app/gendata` refuse to run. Only set it on
-the live deployment, because staging still relies on the demo accounts.
+and makes `/app/seed` and `/app/gendata` refuse to run. It is the default
+when `APP_ENV` is unset; set `development` only on a staging stack that
+relies on the demo accounts.
+
+All published ports bind to `127.0.0.1` by default (set `BIND_ADDR` to
+change that), so the services are only reachable through the CloudPanel
+reverse proxy in step 4a, over HTTPS. To test by bare IP before the proxy is
+set up, set `BIND_ADDR=0.0.0.0` temporarily and remove it afterwards.
 
 `TOTP_ENCRYPTION_KEY` must be exactly 32 raw bytes, base64-encoded — the api
 container refuses to start without one (used to encrypt 2FA secrets at

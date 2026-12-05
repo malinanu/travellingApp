@@ -71,6 +71,11 @@ export default function AccountPage() {
   const [dirty, setDirty] = useState(false);
   const [contactError, setContactError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // Changing the login email needs the current password (PUT /me/email).
+  const [changingEmail, setChangingEmail] = useState(false);
+  const [newEmail, setNewEmail] = useState('');
+  const [emailPassword, setEmailPassword] = useState('');
+  const [emailError, setEmailError] = useState<string | null>(null);
   const avatarInput = useRef<HTMLInputElement>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
@@ -115,6 +120,21 @@ export default function AccountPage() {
       setTimeout(() => setSaved(false), 1800);
     },
     onError: (e) => setContactError(e instanceof Error ? e.message : 'Could not save changes'),
+  });
+
+  const changeEmail = useMutation({
+    mutationFn: () => api.put<{ email: string; token: string }>('/me/email', { email: newEmail, currentPassword: emailPassword }),
+    onSuccess: (res) => {
+      // Other sessions were signed out and this one got a fresh token.
+      if (res?.token) api.setToken(res.token);
+      qc.invalidateQueries({ queryKey: ['me'] });
+      setEmail(res.email);
+      setChangingEmail(false);
+      setNewEmail('');
+      setEmailPassword('');
+      setEmailError(null);
+    },
+    onError: (e) => setEmailError(e instanceof Error ? e.message : 'Could not change email'),
   });
 
   // Auto-save: debounced while typing, plus an immediate flush() wired to
@@ -197,11 +217,35 @@ export default function AccountPage() {
             </div>
 
             <label className="block text-[12.5px] font-extrabold mb-1.5 text-muted">Email</label>
-            <div className="relative mb-3.5">
+            <div className="relative mb-1.5">
               <Mail size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-              <input className="input pl-9" type="email" value={email}
-                onChange={(e) => { setEmail(e.target.value); setDirty(true); }} onBlur={contactAutoSave.flush} />
+              <input className="input pl-9" type="email" value={email} readOnly aria-describedby="email-change-hint" />
             </div>
+            {!changingEmail ? (
+              <button type="button" id="email-change-hint" className="text-[12.5px] font-extrabold mb-3.5 underline"
+                onClick={() => { setChangingEmail(true); setNewEmail(email); }}>
+                Change email
+              </button>
+            ) : (
+              <form className="mb-3.5 space-y-2" onSubmit={(e) => { e.preventDefault(); changeEmail.mutate(); }}>
+                <label className="block text-[12.5px] font-extrabold text-muted" htmlFor="new-email">New email</label>
+                <input id="new-email" className="input" type="email" autoComplete="email" value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)} />
+                <label className="block text-[12.5px] font-extrabold text-muted" htmlFor="email-password">Current password</label>
+                <input id="email-password" className="input" type="password" autoComplete="current-password" value={emailPassword}
+                  onChange={(e) => setEmailPassword(e.target.value)} />
+                {emailError && <p className="text-[12.5px] font-bold" style={{ color: 'var(--danger, #c0392b)' }}>{emailError}</p>}
+                <p className="text-[12px] text-muted">Your other devices will be signed out.</p>
+                <div className="flex gap-2">
+                  <button type="submit" className="btn-accent rounded-xl px-4 py-2 text-[13px] font-extrabold" disabled={changeEmail.isPending || !newEmail || !emailPassword}>
+                    {changeEmail.isPending ? 'Changing…' : 'Change email'}
+                  </button>
+                  <button type="button" className="btn-secondary rounded-xl px-4 py-2 text-[13px] font-extrabold" onClick={() => { setChangingEmail(false); setEmailError(null); setEmailPassword(''); }}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
 
             <label className="block text-[12.5px] font-extrabold mb-1.5 text-muted">Phone</label>
             <div className="relative">

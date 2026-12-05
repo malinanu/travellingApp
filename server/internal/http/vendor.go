@@ -344,6 +344,10 @@ func (s *Server) handleCreateOffer(w http.ResponseWriter, r *http.Request) {
 	if o.Status == "" {
 		o.Status = domain.OfferDraft
 	}
+	if !validOfferStatus(o.Status) {
+		writeErr(w, http.StatusBadRequest, "unknown offer status")
+		return
+	}
 	if o.StartsAt != nil && o.StartsAt.After(time.Now()) && o.Status == domain.OfferLive {
 		o.Status = domain.OfferScheduled
 	}
@@ -384,6 +388,13 @@ func (s *Server) handleUpdateOffer(w http.ResponseWriter, r *http.Request) {
 	}
 	o.ID = existing.ID
 	o.VendorID = v.ID
+	if o.Status == "" {
+		o.Status = existing.Status
+	}
+	if !validOfferStatus(o.Status) {
+		writeErr(w, http.StatusBadRequest, "unknown offer status")
+		return
+	}
 	if o.StartsAt != nil && o.StartsAt.After(time.Now()) && o.Status == domain.OfferLive {
 		o.Status = domain.OfferScheduled
 	}
@@ -404,6 +415,15 @@ func (s *Server) handleUpdateOffer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, o)
 }
 
+// validOfferStatus is the allow-list for statuses a vendor may set.
+func validOfferStatus(st domain.OfferStatus) bool {
+	switch st {
+	case domain.OfferDraft, domain.OfferScheduled, domain.OfferLive, domain.OfferEnding, domain.OfferEnded:
+		return true
+	}
+	return false
+}
+
 func (s *Server) handleOfferStatus(w http.ResponseWriter, r *http.Request) {
 	v, ok := s.requireApprovedVendor(w, r)
 	if !ok {
@@ -413,6 +433,10 @@ func (s *Server) handleOfferStatus(w http.ResponseWriter, r *http.Request) {
 		Status domain.OfferStatus `json:"status"`
 	}
 	if !readJSON(w, r, &req) {
+		return
+	}
+	if !validOfferStatus(req.Status) {
+		writeErr(w, http.StatusBadRequest, "unknown offer status")
 		return
 	}
 	if req.Status == domain.OfferLive || req.Status == domain.OfferEnding {
@@ -1102,9 +1126,17 @@ func (s *Server) handleVendorTeam(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 		return
 	}
+	// Only the owner sees invite codes: a code is all it takes to join, so a
+	// staff member reading a manager invite could promote themselves.
+	c := auth.FromContext(r.Context())
+	isOwner := c.VendorRole != domain.VendorRoleStaff && c.VendorRole != domain.VendorRoleManager
 	pending := make([]teamInvite, 0, len(invites))
 	for _, inv := range invites {
-		pending = append(pending, teamInvite{ID: inv.ID, Code: inv.Code, Email: inv.Email, Role: inv.Role, CreatedAt: inv.CreatedAt, ExpiresAt: inv.ExpiresAt})
+		code := inv.Code
+		if !isOwner {
+			code = ""
+		}
+		pending = append(pending, teamInvite{ID: inv.ID, Code: code, Email: inv.Email, Role: inv.Role, CreatedAt: inv.CreatedAt, ExpiresAt: inv.ExpiresAt})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"members": members, "invites": pending})
 }

@@ -59,6 +59,7 @@ func TestVendorPackagesEndpoints(t *testing.T) {
 	if err := store.CreateUser(ctx, adminUser); err != nil {
 		t.Fatalf("create admin user: %v", err)
 	}
+	grantAllAdmin(t, store, adminUser.ID)
 	if err := store.CreateUser(ctx, travellerUser); err != nil {
 		t.Fatalf("create traveller user: %v", err)
 	}

@@ -1,5 +1,7 @@
 import type { CollectionConfig } from 'payload';
 
+import { isAdmin, isSignedIn } from './access';
+
 export const FAQs: CollectionConfig = {
   slug: 'faqs',
   admin: {
@@ -9,6 +11,9 @@ export const FAQs: CollectionConfig = {
   },
   access: {
     read: () => true,
+    create: isSignedIn,
+    update: isSignedIn,
+    delete: isAdmin,
   },
   fields: [
     {

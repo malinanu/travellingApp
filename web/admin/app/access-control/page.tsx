@@ -251,8 +251,21 @@ function AccessControlManager() {
       setNewUserName('');
       setNewUserReason('');
       if (newUser?.id) setSelectedAdminId(newUser.id);
-      setToastMessage({ text: `Operator ${newUser.email} added to Command Center.`, type: 'success' });
-      setTimeout(() => setToastMessage(null), 5000);
+      if (newUser?.emailSent) {
+        setToastMessage({ text: `Operator ${newUser.email} added. A set-password link was emailed to them.`, type: 'success' });
+        setTimeout(() => setToastMessage(null), 6000);
+      } else if (newUser?.setupLink) {
+        // No mail configured (or it failed): the link has to be passed on by hand.
+        window.prompt(
+          `Email couldn't be sent. Give ${newUser.email} this one-time set-password link (valid 24 hours):`,
+          newUser.setupLink,
+        );
+        setToastMessage({ text: `Operator ${newUser.email} added. Pass on the set-password link.`, type: 'success' });
+        setTimeout(() => setToastMessage(null), 6000);
+      } else {
+        setToastMessage({ text: `Operator ${newUser.email} added, but no set-password link could be created. Use "Forgot password" on the admin login.`, type: 'error' });
+        setTimeout(() => setToastMessage(null), 8000);
+      }
     },
     onError: (err: any) => {
       setToastMessage({ text: err?.message || 'Failed to add operator.', type: 'error' });

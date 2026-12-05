@@ -569,11 +569,19 @@ func (s *Server) handleBookingCharge(w http.ResponseWriter, r *http.Request) {
 		BookingCurrency:    b.Currency,
 	}
 	pay.GatewayOrderID = pay.ID
+	// CHARGE marks a saved-card charge; a partial unique index allows only
+	// one open or successful one per booking, so a double tap or retry can't
+	// charge the card twice.
+	pay.CheckoutMethod = "CHARGE"
 	if err := s.Store.CreatePayment(ctx, pay); err != nil {
+		if postgres.IsUniqueViolation(err) {
+			writeErr(w, http.StatusConflict, "A charge for this booking is already being processed.")
+			return
+		}
 		storeErr(w, err)
 		return
 	}
-	if _, err := s.PayHere.Charge(ctx, payhere.ChargeRequest{
+	res, err := s.PayHere.Charge(ctx, payhere.ChargeRequest{
 		OrderID:       pay.GatewayOrderID,
 		Items:         fmt.Sprintf("%s (%s)", b.ServiceName, b.Code),
 		Currency:      b.Currency,
@@ -581,14 +589,28 @@ func (s *Server) handleBookingCharge(w http.ResponseWriter, r *http.Request) {
 		CustomerToken: token,
 		Custom1:       b.ID,
 		NotifyURL:     s.publicBaseURL(r) + "/payments/payhere/notify",
-	}); err != nil {
+	})
+	if err != nil {
 		if errors.Is(err, payhere.ErrChargeFailed) {
 			log.Printf("payments: saved-card charge declined booking=%s pm=%s: %v", b.ID, pm.ID, err)
+			// Declined: nothing was taken, so free the booking for another try.
+			// Other errors leave the payment open, since the charge may have
+			// gone through; PayHere's notify settles it.
+			if ferr := s.Store.SetPaymentFailed(ctx, pay.ID); ferr != nil {
+				log.Printf("payments: mark declined charge %s failed: %v", pay.ID, ferr)
+			}
 			writeErr(w, http.StatusPaymentRequired, "Your saved card couldn't be charged. Please try another card or checkout.")
 			return
 		}
 		log.Printf("payments: saved-card charge error booking=%s pm=%s: %v", b.ID, pm.ID, err)
 		writeErr(w, http.StatusBadGateway, "Couldn't reach PayHere to charge your card. Please try again.")
+		return
+	}
+	if res.Currency != "" && !strings.EqualFold(res.Currency, b.Currency) {
+		// Don't mark the booking paid on a response that doesn't match it;
+		// PayHere's signed notify, which is checked against the order, decides.
+		log.Printf("payments: charge %s answered in %s, booking is %s; waiting for notify", pay.ID, res.Currency, b.Currency)
+		writeErr(w, http.StatusAccepted, "Your payment is being confirmed.")
 		return
 	}
 	if _, err := s.applyPaymentEvent(ctx, "payhere", payments.NotifyEvent{

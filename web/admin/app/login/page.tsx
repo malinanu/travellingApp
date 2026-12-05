@@ -198,7 +198,9 @@ function AdminLoginPageInner() {
             Approve vendors, moderate content, watch geo-demand, manage subscriptions.
           </p>
         </div>
-        <p className="text-white/50 text-sm font-medium">Demo login: admin@spotto.dev · spotto123</p>
+        {process.env.NODE_ENV === 'development' && (
+          <p className="text-white/50 text-sm font-medium">Demo login: admin@spotto.dev · spotto123</p>
+        )}
       </div>
 
       <div className="flex items-center justify-center p-8">

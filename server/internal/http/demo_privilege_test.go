@@ -35,6 +35,7 @@ func TestAdminDemoPrivilege(t *testing.T) {
 
 	srv, _ := newMediaTestServer(t, store, true)
 	t.Cleanup(srv.Close)
+	grantAllAdmin(t, store, "usr_demo_admin")
 	admin := loginAs(t, srv, "admin@demotest.dev", "testpass123")
 	dev := loginAs(t, srv, "dev@demotest.dev", "testpass123")
 
