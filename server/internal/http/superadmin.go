@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/domain"
 )
 
 // superAdminSet builds a lowercased, trimmed lookup set from
@@ -85,8 +86,8 @@ func (s *Server) hasAdminPermission(ctx context.Context, userID, email, perm str
 }
 
 // RequireAdminPermission restricts an admin-role route to admins holding
-// perm (see hasAdminPermission). Same shape as RequireSuperAdmin.
-func (s *Server) RequireAdminPermission(perm string) func(http.Handler) http.Handler {
+// any one of perms (see hasAdminPermission). Same shape as RequireSuperAdmin.
+func (s *Server) RequireAdminPermission(perms ...string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			c := auth.FromContext(r.Context())
@@ -95,11 +96,17 @@ func (s *Server) RequireAdminPermission(perm string) func(http.Handler) http.Han
 				return
 			}
 			u, err := s.Store.UserByID(r.Context(), c.Subject)
-			if err != nil || !s.hasAdminPermission(r.Context(), u.ID, u.Email, perm) {
+			if err != nil || u.Role != domain.RoleAdmin {
 				writeErr(w, http.StatusForbidden, "you don't have permission to do this; ask a super-admin")
 				return
 			}
-			next.ServeHTTP(w, r)
+			for _, perm := range perms {
+				if s.hasAdminPermission(r.Context(), u.ID, u.Email, perm) {
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
+			writeErr(w, http.StatusForbidden, "you don't have permission to do this; ask a super-admin")
 		})
 	}
 }

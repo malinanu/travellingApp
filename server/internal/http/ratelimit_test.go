@@ -69,6 +69,14 @@ func TestClientIP(t *testing.T) {
 		t.Errorf("clientIP with RemoteAddr = %q, want %q", got, "192.0.2.1")
 	}
 
+	// A client reaching the API directly can't pick its IP with headers.
+	req.Header.Set("X-Forwarded-For", "203.0.113.50")
+	if got := clientIP(req); got != "192.0.2.1" {
+		t.Errorf("clientIP from an untrusted peer used XFF: %q", got)
+	}
+
+	// Behind our own proxy (a private peer), the headers are used.
+	req.RemoteAddr = "172.18.0.4:5555"
 	req.Header.Set("X-Forwarded-For", "203.0.113.50, 127.0.0.1")
 	if got := clientIP(req); got != "203.0.113.50" {
 		t.Errorf("clientIP with XFF = %q, want %q", got, "203.0.113.50")

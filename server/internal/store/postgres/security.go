@@ -149,3 +149,18 @@ func (s *Store) GroupMutualMembers(ctx context.Context, ownerID string, memberID
 	}
 	return out, rows.Err()
 }
+
+// TokenState returns the user's token_version and whether sessionID (when
+// given) is still live, in one query, for the per-request auth check. A
+// session that was signed out or revoked from another device ends its access
+// tokens immediately rather than when they expire.
+func (s *Store) TokenState(ctx context.Context, userID, sessionID string) (version int, sessionLive bool, err error) {
+	err = s.Pool.QueryRow(ctx, `
+		SELECT u.token_version,
+		       $2 = '' OR EXISTS (SELECT 1 FROM user_sessions s WHERE s.id=$2 AND s.user_id=u.id AND s.revoked_at IS NULL)
+		FROM users u WHERE u.id=$1`, userID, sessionID).Scan(&version, &sessionLive)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, ErrNotFound
+	}
+	return version, sessionLive, err
+}

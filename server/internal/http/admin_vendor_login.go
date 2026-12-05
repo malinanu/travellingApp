@@ -91,6 +91,21 @@ func (s *Server) handleAdminVendorMemberLogin(w http.ResponseWriter, r *http.Req
 		writeErr(w, http.StatusBadRequest, "nothing to change: enter a new email or choose a password option")
 		return
 	}
+	// The route only needs some vendor_logins permission; each change needs
+	// its own one (holding transfer_email must not unlock password resets).
+	caller, err := s.Store.UserByID(ctx, auth.FromContext(ctx).Subject)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	if emailChanged && !s.hasAdminPermission(ctx, caller.ID, caller.Email, "vendor_logins.transfer_email") {
+		writeErr(w, http.StatusForbidden, "you don't have permission to change login emails; ask a super-admin")
+		return
+	}
+	if req.Mode != "none" && !s.hasAdminPermission(ctx, caller.ID, caller.Email, "vendor_logins.reset_password") {
+		writeErr(w, http.StatusForbidden, "you don't have permission to reset passwords; ask a super-admin")
+		return
+	}
 	var hash string
 	if req.Mode == "password" {
 		if len(req.Password) < 10 {

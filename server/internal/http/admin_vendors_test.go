@@ -75,6 +75,7 @@ func TestAdminVendorDirectoryAndStats(t *testing.T) {
 	must(t, store.UpsertVendor(ctx, noCoords))
 
 	must(t, store.CreateUser(ctx, domain.User{ID: "usr_stats_admin", Email: "admin@statstest.dev", PasswordHash: pw, Role: domain.RoleAdmin, CreatedAt: now}))
+	grantAllAdmin(t, store, "usr_stats_admin")
 	adminToken := loginAs(t, srv, "admin@statstest.dev", "testpass123")
 
 	t.Run("directory returns every vendor regardless of status or coords", func(t *testing.T) {

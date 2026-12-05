@@ -708,13 +708,28 @@ func (s *Store) VendorTeamMembers(ctx context.Context, vendorID string) ([]domai
 // outright, so their login persists but loses all vendor access) — scoped
 // to vendorID and vendor_role<>'owner' so an owner can't be removed this way.
 func (s *Store) RemoveVendorTeamMember(ctx context.Context, vendorID, userID string) error {
-	tag, err := s.Pool.Exec(ctx,
-		`UPDATE users SET vendor_id=NULL, vendor_role='' WHERE id=$1 AND vendor_id=$2 AND vendor_role<>$3`,
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	// token_version bump and ended sessions: the removed member's tokens
+	// still name this vendor, so they must stop working now, not at expiry.
+	tag, err := tx.Exec(ctx,
+		`UPDATE users SET vendor_id=NULL, vendor_role='', token_version=token_version+1
+		 WHERE id=$1 AND vendor_id=$2 AND vendor_role<>$3`,
 		userID, vendorID, domain.VendorRoleOwner)
-	if err == nil && tag.RowsAffected() == 0 {
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	if _, err := tx.Exec(ctx,
+		`UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL`, userID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // CreateVendorInvite stores a freshly generated invite code.
@@ -1743,11 +1758,13 @@ func (s *Store) UpsertOffer(ctx context.Context, o domain.Offer) error {
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14, now())
 		ON CONFLICT (id) DO UPDATE SET
 			title=EXCLUDED.title, type=EXCLUDED.type, value=EXCLUDED.value,
-			status=EXCLUDED.status, start_at=EXCLUDED.start_at, end_at=EXCLUDED.end_at,
+			status=CASE WHEN offers.taken_down_at IS NULL THEN EXCLUDED.status ELSE offers.status END,
+			start_at=EXCLUDED.start_at, end_at=EXCLUDED.end_at,
 			starts_at=EXCLUDED.starts_at, ends_at=EXCLUDED.ends_at,
 			terms=EXCLUDED.terms, category=EXCLUDED.category,
 			reservation_required=EXCLUDED.reservation_required,
-			lim=EXCLUDED.lim, updated_at=now()`,
+			lim=EXCLUDED.lim, updated_at=now()
+		WHERE offers.vendor_id = EXCLUDED.vendor_id`,
 		o.ID, o.VendorID, o.Title, o.Type, o.Value, o.Status, o.StartAt, o.EndAt,
 		o.StartsAt, o.EndsAt, o.Terms, o.Category, o.ReservationRequired, o.Limit)
 	return err
@@ -1844,7 +1861,18 @@ func (s *Store) IncrementOfferViews(ctx context.Context, offerID string) error {
 
 func (s *Store) SetOfferStatus(ctx context.Context, id, vendorID string, status domain.OfferStatus) error {
 	tag, err := s.Pool.Exec(ctx,
-		`UPDATE offers SET status=$3, updated_at=now() WHERE id=$1 AND vendor_id=$2`, id, vendorID, status)
+		`UPDATE offers SET status=$3, updated_at=now() WHERE id=$1 AND vendor_id=$2 AND taken_down_at IS NULL`, id, vendorID, status)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+// TakeDownOffer ends an offer by admin decision. taken_down_at stops the
+// vendor (SetOfferStatus, UpsertOffer) from changing its status again.
+func (s *Store) TakeDownOffer(ctx context.Context, id string) error {
+	tag, err := s.Pool.Exec(ctx,
+		`UPDATE offers SET status='ended', taken_down_at=COALESCE(taken_down_at, now()), updated_at=now() WHERE id=$1`, id)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}

@@ -22,3 +22,7 @@ ALTER TABLE media ADD COLUMN IF NOT EXISTS thumb_attempts INT NOT NULL DEFAULT 0
 CREATE UNIQUE INDEX IF NOT EXISTS payments_one_saved_card_charge_idx
     ON payments (booking_id)
     WHERE checkout_method = 'CHARGE' AND status IN ('created', 'succeeded');
+
+-- An admin takedown is final for the vendor: vendor edits and status changes
+-- can't bring the offer back (before this, a vendor could set it live again).
+ALTER TABLE offers ADD COLUMN IF NOT EXISTS taken_down_at TIMESTAMPTZ;

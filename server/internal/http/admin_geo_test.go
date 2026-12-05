@@ -113,6 +113,7 @@ func TestAdminRegionsAreLive(t *testing.T) {
 	cfg := config.Config{CORSOrigins: []string{"http://localhost:3000"}, TOTPEncryptionKey: make([]byte, 32)}
 	srv := httptest.NewServer(httpapi.New(store, auth.NewTokens("test-secret-test-secret-test-secret-1234"), cfg).Router(cfg))
 	t.Cleanup(srv.Close)
+	grantAllAdmin(t, store, "usr_geo_admin")
 	tok := loginAs(t, srv, "admin@geotest.dev", "testpass123")
 
 	var regions []domain.Region

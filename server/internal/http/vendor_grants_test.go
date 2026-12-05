@@ -63,6 +63,7 @@ func TestAdminVendorGrantsNeverNull(t *testing.T) {
 	pw, _ := auth.HashPassword("testpass123")
 	must(t, store.CreateUser(ctx, domain.User{ID: "usr_grantsnull_admin", Email: "admin@grantsnull.dev", PasswordHash: pw, Role: domain.RoleAdmin, CreatedAt: now}))
 	t.Cleanup(func() { store.Pool.Exec(ctx, `DELETE FROM users WHERE id = 'usr_grantsnull_admin'`) })
+	grantAllAdmin(t, store, "usr_grantsnull_admin")
 	adminToken := loginAs(t, srv, "admin@grantsnull.dev", "testpass123")
 
 	// A status value no grant ever computes to keeps the result empty
@@ -110,6 +111,7 @@ func TestVendorProfileGrants(t *testing.T) {
 	ownerToken := loginAs(t, srv, "owner@grantstest.dev", "testpass123")
 	manager1Token := loginAs(t, srv, "manager1@grantstest.dev", "testpass123")
 	manager2Token := loginAs(t, srv, "manager2@grantstest.dev", "testpass123")
+	grantAllAdmin(t, store, "usr_grants_admin")
 	adminToken := loginAs(t, srv, "admin@grantstest.dev", "testpass123")
 
 	identityBody := map[string]any{"name": "Grants Test Vendor", "town": "Weligama"}

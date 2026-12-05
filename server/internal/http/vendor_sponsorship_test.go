@@ -58,6 +58,7 @@ func TestMultiVendorSponsorships(t *testing.T) {
 	}))
 
 	vendorToken := loginAs(t, srv, fmt.Sprintf("vendor%d@test.com", run), "testpass123")
+	grantAllAdmin(t, store, adminID)
 	adminToken := loginAs(t, srv, fmt.Sprintf("admin%d@test.com", run), "testpass123")
 
 	// 1. Vendor proposes Perk 1: "Free Tea and Cake"

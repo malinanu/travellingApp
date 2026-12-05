@@ -36,6 +36,7 @@ func TestContentChapterPhotos(t *testing.T) {
 	must(t, store.CreateUser(ctx, domain.User{ID: "usr_chp_admin", Email: "admin@chptest.dev", Role: domain.RoleAdmin, PasswordHash: pw, CreatedAt: time.Now()}))
 	srv, _ := newMediaTestServer(t, store, true)
 	t.Cleanup(srv.Close)
+	grantAllAdmin(t, store, "usr_chp_admin")
 	admin := loginAs(t, srv, "admin@chptest.dev", "testpass123")
 
 	call := func(method, path string, body any) (int, map[string]any) {

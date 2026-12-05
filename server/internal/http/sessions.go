@@ -58,9 +58,11 @@ func (s *Server) startSession(r *http.Request, u domain.User) (access, refresh s
 	if err := s.Store.CreateSession(r.Context(), sess, hash); err != nil {
 		return "", "", err
 	}
-	if r.Header.Get("X-Spotto-Client") == "" {
+	if r.Header.Get("X-Spotto-Client") == "" && u.Role == domain.RoleTraveller {
 		// An app build from before sessions: it ignores the refresh token, so
 		// give it the old 24h access token rather than signing it out hourly.
+		// Only travellers: the web portals always send the header, so a
+		// vendor or admin asking for a 24h token is not an old app.
 		access, err = s.Tokens.IssueLegacy(u, sess.ID)
 	} else {
 		access, err = s.Tokens.IssueForSession(u, sess.ID)
@@ -197,7 +199,7 @@ func (s *Server) keepOnlyThisSession(r *http.Request, u domain.User) (string, er
 	if _, err := s.Store.RevokeOtherUserSessions(r.Context(), u.ID, c.SessionID); err != nil {
 		return "", err
 	}
-	if r.Header.Get("X-Spotto-Client") == "" {
+	if r.Header.Get("X-Spotto-Client") == "" && u.Role == domain.RoleTraveller {
 		return s.Tokens.IssueLegacy(u, c.SessionID) // see startSession
 	}
 	return s.Tokens.IssueForSession(u, c.SessionID)

@@ -380,6 +380,7 @@ func TestPhoneCodeLimitSettings(t *testing.T) {
 		}
 	}
 	superTok := loginAs(t, e.srv, "super@phonetest.dev", "testpass123")
+	grantAllAdmin(t, e.store, "usr_phset_admin")
 	adminTok := loginAs(t, e.srv, "admin@phonetest.dev", "testpass123")
 	old, _ := e.store.PhoneCodeLimits(ctx)
 	t.Cleanup(func() { e.store.SetPhoneCodeLimits(ctx, old) })

@@ -10,13 +10,18 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/config"
 	"github.com/spotto/server/internal/domain"
 	httpapi "github.com/spotto/server/internal/http"
+	"github.com/spotto/server/internal/store/postgres"
 )
 
 // H1: /media/confirm only accepts keys the caller was issued by presign.
@@ -196,4 +201,193 @@ func TestGroupMembersNeedMutualListing(t *testing.T) {
 	if m = member(); m["email"] != "" || m["lat"] != nil {
 		t.Fatalf("visibleToGroup=false still shared details: %v", m)
 	}
+}
+
+// H6: every admin route that isn't on the any-admin list refuses an admin
+// who holds no permissions. A new route without a permission fails here.
+func TestAdminRoutesNamePermissions(t *testing.T) {
+	store := mustConnect(t)
+	defer store.Close()
+	ctx := context.Background()
+	tokens := auth.NewTokens("test-secret-" + t.Name())
+	cfg := config.Config{}
+	h := httpapi.New(store, tokens, cfg).Router(cfg)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	run := time.Now().UnixNano()
+	pw, _ := auth.HashPassword("testpass123")
+	u := domain.User{ID: fmt.Sprintf("usr_noperm_%d", run), Email: fmt.Sprintf("noperm%d@edgecase.test", run), PasswordHash: pw, Role: domain.RoleAdmin, CreatedAt: time.Now()}
+	must(t, store.CreateUser(ctx, u))
+	t.Cleanup(func() { store.Pool.Exec(ctx, `DELETE FROM users WHERE id=$1`, u.ID) })
+	tok := loginAs(t, srv, u.Email, "testpass123")
+
+	anyAdmin := map[string]bool{
+		"GET /admin/kpis": true, "GET /admin/analytics": true, "GET /admin/search": true,
+		"GET /admin/content/review-count": true, "GET /admin/growth": true,
+		"GET /admin/notifications": true, "POST /admin/notifications/read": true,
+		"GET /admin/categories": true, "GET /admin/access-control/catalog": true,
+	}
+	routes, ok := h.(chi.Routes)
+	if !ok {
+		t.Fatalf("router is %T, not chi.Routes", h)
+	}
+	checked := 0
+	err := chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		if !strings.HasPrefix(route, "/admin") || anyAdmin[method+" "+route] {
+			return nil
+		}
+		path := regexp.MustCompile(`\{[^}]+\}`).ReplaceAllString(route, "x")
+		var body any
+		if method != http.MethodGet && method != http.MethodDelete {
+			body = map[string]any{}
+		}
+		if code := doReq(t, srv, method, path, tok, body); code != http.StatusForbidden {
+			t.Errorf("%s %s: admin without permissions got %d, want 403", method, route, code)
+		}
+		checked++
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checked < 50 {
+		t.Fatalf("only %d admin routes checked; the walk is broken", checked)
+	}
+}
+
+// grantAllAdmin gives a test admin every Command Center permission, for
+// tests about what an admin can do rather than who may do it.
+func grantAllAdmin(t *testing.T, store *postgres.Store, userID string) {
+	t.Helper()
+	if _, err := store.Pool.Exec(context.Background(), `UPDATE users SET admin_permissions='{*}' WHERE id=$1`, userID); err != nil {
+		t.Fatalf("grant admin permissions: %v", err)
+	}
+}
+
+// Batch 2: operator setup links, email change, vendor team, sessions, takedown.
+func TestAuditBatch2(t *testing.T) {
+	store := mustConnect(t)
+	defer store.Close()
+	ctx := context.Background()
+	run := time.Now().UnixNano()
+	superEmail := fmt.Sprintf("super%d@edgecase.test", run)
+	cfg := config.Config{AdminAppURL: "http://admin.test", VendorAppURL: "http://vendor.test", SuperAdminEmails: []string{superEmail}}
+	srv := httptest.NewServer(httpapi.New(store, auth.NewTokens("test-secret-"+t.Name()), cfg).Router(cfg))
+	defer srv.Close()
+
+	pw, _ := auth.HashPassword("testpass123")
+	venID := fmt.Sprintf("ven_b2_%d", run)
+	must(t, store.UpsertVendor(ctx, domain.Vendor{ID: venID, Name: "B2", Category: "coffee", Town: "Ella", Status: domain.VendorApproved, Tier: "Free", Flags: []string{}, SubmittedAt: time.Now()}))
+	mk := func(tag string, role domain.Role, vrole string) domain.User {
+		u := domain.User{ID: fmt.Sprintf("usr_b2_%s_%d", tag, run), Email: fmt.Sprintf("b2%s%d@edgecase.test", tag, run), PasswordHash: pw, Role: role, VendorRole: vrole, CreatedAt: time.Now()}
+		if role == domain.RoleVendor {
+			u.VendorID = &venID
+		}
+		must(t, store.CreateUser(ctx, u))
+		return u
+	}
+	super := domain.User{ID: fmt.Sprintf("usr_b2_super_%d", run), Email: superEmail, PasswordHash: pw, Role: domain.RoleAdmin, CreatedAt: time.Now()}
+	must(t, store.CreateUser(ctx, super))
+	owner := mk("owner", domain.RoleVendor, domain.VendorRoleOwner)
+	staff := mk("staff", domain.RoleVendor, domain.VendorRoleStaff)
+	trav := mk("trav", domain.RoleTraveller, "")
+	t.Cleanup(func() {
+		store.Pool.Exec(ctx, `DELETE FROM offers WHERE vendor_id=$1`, venID)
+		store.Pool.Exec(ctx, `DELETE FROM vendor_invites WHERE vendor_id=$1`, venID)
+		store.Pool.Exec(ctx, `DELETE FROM users WHERE id LIKE $1 OR email LIKE $2`, fmt.Sprintf("usr_b2_%%_%d", run), fmt.Sprintf("%%%d@edgecase.test", run))
+		store.Pool.Exec(ctx, `DELETE FROM vendors WHERE id=$1`, venID)
+	})
+	superTok := loginAs(t, srv, superEmail, "testpass123")
+	ownerTok := loginAs(t, srv, owner.Email, "testpass123")
+	staffTok := loginAs(t, srv, staff.Email, "testpass123")
+
+	t.Run("new operators get a setup link, never a default password", func(t *testing.T) {
+		email := fmt.Sprintf("b2op%d@edgecase.test", run)
+		code, out := doJSON(t, http.MethodPost, srv.URL+"/admin/access-control/users", superTok, map[string]any{"email": email, "reason": "new hire"})
+		if code != http.StatusCreated {
+			t.Fatalf("add operator: %d %v", code, out)
+		}
+		if link, _ := out["setupLink"].(string); !strings.HasPrefix(link, "http://admin.test/login?resetToken=") {
+			t.Errorf("want a setup link when mail is off, got %v", out)
+		}
+		if code, _ := doJSON(t, http.MethodPost, srv.URL+"/auth/login", "", map[string]string{"email": email, "password": "spotto123"}); code == http.StatusOK {
+			t.Error("the old default password still works")
+		}
+	})
+
+	t.Run("promoting an existing account locks out whoever registered it", func(t *testing.T) {
+		code, _ := doJSON(t, http.MethodPost, srv.URL+"/admin/access-control/users", superTok, map[string]any{"email": trav.Email, "reason": "promote"})
+		if code != http.StatusOK {
+			t.Fatalf("promote: %d", code)
+		}
+		if code, _ := doJSON(t, http.MethodPost, srv.URL+"/auth/login", "", map[string]string{"email": trav.Email, "password": "testpass123"}); code == http.StatusOK {
+			t.Error("the pre-registered password still signs in to the new admin account")
+		}
+	})
+
+	t.Run("email change needs the password and can't take a super-admin address", func(t *testing.T) {
+		newEmail := fmt.Sprintf("b2moved%d@edgecase.test", run)
+		if code, _ := doJSON(t, http.MethodPut, srv.URL+"/me/contact", ownerTok, map[string]any{"name": "x", "email": newEmail}); code != http.StatusBadRequest {
+			t.Errorf("contact email change: want 400, got %d", code)
+		}
+		if code, _ := doJSON(t, http.MethodPut, srv.URL+"/me/email", ownerTok, map[string]any{"email": newEmail, "currentPassword": "wrong"}); code != http.StatusUnauthorized {
+			t.Errorf("wrong password: want 401, got %d", code)
+		}
+		if code, _ := doJSON(t, http.MethodPut, srv.URL+"/me/email", ownerTok, map[string]any{"email": superEmail + ".x", "currentPassword": "testpass123"}); code != http.StatusOK {
+			t.Errorf("valid change: got %d", code)
+		}
+		if code, _ := doJSON(t, http.MethodPut, srv.URL+"/me/email", staffTok, map[string]any{"email": strings.ToUpper(superEmail), "currentPassword": "testpass123"}); code != http.StatusConflict {
+			t.Errorf("super-admin address: want 409, got %d", code)
+		}
+	})
+
+	t.Run("staff can't see invite codes", func(t *testing.T) {
+		ownerTok = loginAs(t, srv, superEmail+".x", "testpass123")
+		if code, _ := doJSON(t, http.MethodPost, srv.URL+"/vendor/team/invite", ownerTok, map[string]any{"role": "manager"}); code != http.StatusCreated {
+			t.Fatalf("invite: %d", code)
+		}
+		_, team := doJSON(t, http.MethodGet, srv.URL+"/vendor/team", staffTok, nil)
+		for _, inv := range team["invites"].([]any) {
+			if c := inv.(map[string]any)["code"]; c != "" && c != nil {
+				t.Fatalf("staff saw invite code %v", c)
+			}
+		}
+	})
+
+	t.Run("removed members and signed-out sessions lose access at once", func(t *testing.T) {
+		if code, _ := doJSON(t, http.MethodDelete, srv.URL+"/vendor/team/members/"+staff.ID, ownerTok, nil); code != http.StatusOK && code != http.StatusNoContent {
+			t.Fatalf("remove: %d", code)
+		}
+		if code, _ := doJSON(t, http.MethodGet, srv.URL+"/vendor/team", staffTok, nil); code != http.StatusUnauthorized {
+			t.Errorf("removed member: want 401, got %d", code)
+		}
+		_, login := doJSON(t, http.MethodPost, srv.URL+"/auth/login", "", map[string]string{"email": superEmail + ".x", "password": "testpass123"})
+		access, refresh := login["token"].(string), login["refreshToken"].(string)
+		doJSON(t, http.MethodPost, srv.URL+"/auth/logout", "", map[string]string{"refreshToken": refresh})
+		if code, _ := doJSON(t, http.MethodGet, srv.URL+"/me", access, nil); code != http.StatusUnauthorized {
+			t.Errorf("access token after logout: want 401, got %d", code)
+		}
+	})
+
+	t.Run("vendors can't undo an admin offer takedown", func(t *testing.T) {
+		code, offer := doJSON(t, http.MethodPost, srv.URL+"/vendor/offers", ownerTok, map[string]any{"title": "Deal", "type": "percent", "value": "10", "status": "live"})
+		if code != http.StatusCreated {
+			t.Fatalf("create offer: %d %v", code, offer)
+		}
+		id := offer["id"].(string)
+		if code, _ := doJSON(t, http.MethodPost, srv.URL+"/admin/offers/"+id+"/takedown", superTok, map[string]any{"reason": "spam"}); code != http.StatusOK {
+			t.Fatalf("takedown: %d", code)
+		}
+		doJSON(t, http.MethodPatch, srv.URL+"/vendor/offers/"+id+"/status", ownerTok, map[string]any{"status": "live"})
+		doJSON(t, http.MethodPut, srv.URL+"/vendor/offers/"+id, ownerTok, map[string]any{"title": "Deal", "type": "percent", "value": "10", "status": "live"})
+		var st string
+		store.Pool.QueryRow(ctx, `SELECT status FROM offers WHERE id=$1`, id).Scan(&st)
+		if st != "ended" {
+			t.Errorf("taken-down offer is %q again", st)
+		}
+		if code, _ := doJSON(t, http.MethodPatch, srv.URL+"/vendor/offers/"+id+"/status", ownerTok, map[string]any{"status": "bogus"}); code != http.StatusBadRequest {
+			t.Errorf("unknown status: want 400, got %d", code)
+		}
+	})
 }

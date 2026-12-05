@@ -214,7 +214,7 @@ func (s *Server) handleAdminOfferTakedown(w http.ResponseWriter, r *http.Request
 		storeErr(w, err)
 		return
 	}
-	if err := s.Store.SetOfferStatus(r.Context(), offer.ID, offer.VendorID, domain.OfferEnded); err != nil {
+	if err := s.Store.TakeDownOffer(r.Context(), offer.ID); err != nil {
 		storeErr(w, err)
 		return
 	}
