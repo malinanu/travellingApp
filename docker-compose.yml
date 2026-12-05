@@ -42,9 +42,8 @@ services:
       # only injects a var into the container if it's listed here.
       ADMIN_APP_URL: ${ADMIN_APP_URL}
       SUPER_ADMIN_EMAILS: ${SUPER_ADMIN_EMAILS}
-      # development (default) or production. Production locks the public
+      # production (default) or development. Production locks the public
       # demo logins at boot and makes the seed/gendata commands refuse to run.
-      # production locks the demo logins; .env.example sets development for local use.
       APP_ENV: ${APP_ENV:-production}
       # The admin account, created or updated at every boot (min 12 chars).
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
@@ -94,6 +93,9 @@ services:
       # Event streaming (Kafka / Redpanda). Unset = outbox relay disabled.
       KAFKA_BROKERS: ${KAFKA_BROKERS:-}
       KAFKA_CLIENT_ID: ${KAFKA_CLIENT_ID:-spotto-api}
+      # FCM push notifications and Sign in with Apple token checks.
+      FIREBASE_SERVICE_ACCOUNT_JSON: ${FIREBASE_SERVICE_ACCOUNT_JSON:-}
+      APPLE_BUNDLE_ID: ${APPLE_BUNDLE_ID:-}
     # Instagram rate-limits anonymous yt-dlp requests from server IPs almost
     # immediately, so reel extraction needs a logged-in session. Drop a
     # Netscape cookies.txt (from a throwaway Instagram account) into
@@ -140,6 +142,7 @@ services:
       PORT: 3000
       DATABASE_URL: ${DATABASE_URL}
       PAYLOAD_SECRET: ${PAYLOAD_SECRET:-${JWT_SECRET}}
+      CMS_ALLOWED_ORIGINS: ${CMS_ALLOWED_ORIGINS:-}
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${CMS_PORT:-3003}:3000"
     depends_on: [ api ]
