@@ -1,6 +1,8 @@
 package httpapi_test
 
 import (
+	"crypto/md5"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -16,6 +18,7 @@ import (
 	"github.com/spotto/server/internal/payhere"
 	"github.com/spotto/server/internal/payments"
 	"github.com/spotto/server/internal/payments/fake"
+	phgw "github.com/spotto/server/internal/payments/payhere"
 )
 
 // paidFixture is a fixture with a paid per-person session service at
@@ -312,7 +315,11 @@ func TestPaymentPerGuestFeeOnCheckIn(t *testing.T) {
 func TestBookingChargeSavedCard(t *testing.T) {
 	f, svc, _ := paidFixture(t, 5)
 
-	var decline atomic.Bool
+	// A local stand-in for PayHere's Charging API, answering in its real
+	// response shape: top-level status 1 = request accepted, data.status_code
+	// is the payment outcome (2 success, 0 pending, -2 failed).
+	var mode atomic.Value
+	mode.Store("ok")
 	payhereSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/merchant/v1/oauth/token" {
@@ -320,28 +327,49 @@ func TestBookingChargeSavedCard(t *testing.T) {
 			return
 		}
 		if r.URL.Path != "/merchant/v1/payment/charge" {
-			t.Fatalf("unexpected PayHere path %s", r.URL.Path)
+			t.Errorf("unexpected PayHere path %s", r.URL.Path)
+			return
 		}
 		var body map[string]any
 		must(t, json.NewDecoder(r.Body).Decode(&body))
 		if body["customer_token"] != "cust_tok_saved" || body["currency"] != "LKR" {
-			t.Fatalf("unexpected PayHere charge body: %+v", body)
+			t.Errorf("unexpected PayHere charge body: %+v", body)
 		}
-		if decline.Load() {
+		order, _ := body["order_id"].(string)
+		amount, _ := body["amount"].(float64)
+		currency, code := "LKR", 2
+		switch mode.Load().(string) {
+		case "declined":
 			_, _ = w.Write([]byte(`{"status":-1,"msg":"Card declined"}`))
 			return
+		case "failed":
+			code = -2
+		case "pending":
+			code = 0
+		case "short":
+			amount -= 1
+		case "usd":
+			currency = "USD"
 		}
-		_, _ = w.Write([]byte(`{"status":1,"msg":"Automatic payment charged successfully","data":{"order_id":"` + body["order_id"].(string) + `","items":"Session","currency":"LKR","amount":4000.00}}`))
+		out, _ := json.Marshal(map[string]any{"status": 1, "msg": "Automatic payment charged successfully", "data": map[string]any{
+			"order_id": order, "payment_id": 320025071278, "currency": currency, "amount": amount,
+			"status_code": code, "status_message": "x"}})
+		_, _ = w.Write(out)
 	}))
 	defer payhereSrv.Close()
 
+	const merchantSecret = "test-secret"
 	f.api.PayHere = payhere.New(payhere.Config{
 		MerchantID:     "1211149",
-		MerchantSecret: "test-secret",
+		MerchantSecret: merchantSecret,
 		AppID:          "app_1",
 		AppSecret:      "app_secret",
 		BaseURL:        payhereSrv.URL,
 	})
+	// Register the real PayHere booking gateway next to the fake one so its
+	// signed notify can settle a pending saved-card charge.
+	fakeGW, _ := f.api.Payments.Get("fake")
+	f.api.Payments = payments.NewRegistry(fakeGW, phgw.New(phgw.Config{MerchantID: "1211149", MerchantSecret: merchantSecret, Sandbox: true}))
 
 	// Seed a saved card for travA.
 	pmID := "pm_test_" + f.suffix
@@ -355,32 +383,109 @@ func TestBookingChargeSavedCard(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = f.store.Pool.Exec(f.ctx, `DELETE FROM payment_methods WHERE id = $1`, pmID)
 	})
+	charge := func(bookingID, pm string) (int, map[string]any) {
+		return doJSON(t, http.MethodPost, f.url("/bookings/"+bookingID+"/charge"), f.travATk, map[string]any{"paymentMethodId": pm})
+	}
+	book := func(hours int) paidBooking {
+		b, status := f.bookPaid(t, f.travATk, svc.ID, slot(hours), 2)
+		if status != http.StatusCreated {
+			t.Fatalf("bookPaid: %d", status)
+		}
+		return b
+	}
 
 	// 1. Unknown or other user's saved card -> 404.
-	b1, status := f.bookPaid(t, f.travATk, svc.ID, slot(5), 2)
-	if status != http.StatusCreated {
-		t.Fatalf("bookPaid: %d", status)
-	}
-	if code, _ := doJSON(t, http.MethodPost, f.url("/bookings/"+b1.id+"/charge"), f.travATk, map[string]any{"paymentMethodId": "pm_missing"}); code != http.StatusNotFound {
+	b1 := book(5)
+	if code, _ := charge(b1.id, "pm_missing"); code != http.StatusNotFound {
 		t.Errorf("missing card: want 404, got %d", code)
 	}
 
-	// 2. Declined card -> 402 and booking stays awaiting_payment.
-	decline.Store(true)
-	if code, _ := doJSON(t, http.MethodPost, f.url("/bookings/"+b1.id+"/charge"), f.travATk, map[string]any{"paymentMethodId": pmID}); code != http.StatusPaymentRequired {
-		t.Errorf("declined card: want 402, got %d", code)
-	}
-	if row := f.bookingRow(t, b1.id); row.Status != domain.BookingAwaitingPayment {
-		t.Errorf("declined charge must keep booking awaiting_payment, got %s", row.Status)
+	// 2. Declined (top-level status -1) and failed (status_code -2) -> 402,
+	// booking stays awaiting_payment and can be retried.
+	for _, m := range []string{"declined", "failed"} {
+		mode.Store(m)
+		if code, _ := charge(b1.id, pmID); code != http.StatusPaymentRequired {
+			t.Errorf("%s card: want 402, got %d", m, code)
+		}
+		if row := f.bookingRow(t, b1.id); row.Status != domain.BookingAwaitingPayment {
+			t.Errorf("%s charge must keep booking awaiting_payment, got %s", m, row.Status)
+		}
 	}
 
-	// 3. Approved card -> 200 and booking confirmed.
-	decline.Store(false)
-	code, out := doJSON(t, http.MethodPost, f.url("/bookings/"+b1.id+"/charge"), f.travATk, map[string]any{"paymentMethodId": pmID})
+	// 3. status_code 2 -> 200, booking confirmed, PayHere's payment_id stored.
+	mode.Store("ok")
+	code, out := charge(b1.id, pmID)
 	if code != http.StatusOK || out["status"] != string(domain.BookingConfirmed) || out["paidWith"] != "payhere" {
 		t.Fatalf("approved charge: code=%d out=%v", code, out)
 	}
 	if row := f.bookingRow(t, b1.id); row.Status != domain.BookingConfirmed {
 		t.Errorf("booking after saved-card charge: want confirmed, got %s", row.Status)
 	}
+	var gwPayID string
+	must(t, f.store.Pool.QueryRow(f.ctx, `SELECT gateway_payment_id FROM payments WHERE booking_id=$1 AND status='succeeded'`, b1.id).Scan(&gwPayID))
+	if gwPayID != "320025071278" {
+		t.Errorf("gateway_payment_id: want PayHere's payment_id, got %q", gwPayID)
+	}
+
+	// 4. Answer doesn't match the booking (short amount, other currency):
+	// not confirmed from the API response; 202 and wait for the notify.
+	for i, m := range []string{"short", "usd"} {
+		b := book(7 + i)
+		mode.Store(m)
+		if code, _ := charge(b.id, pmID); code != http.StatusAccepted {
+			t.Errorf("%s answer: want 202, got %d", m, code)
+		}
+		if row := f.bookingRow(t, b.id); row.Status != domain.BookingAwaitingPayment {
+			t.Errorf("%s answer must not confirm the booking, got %s", m, row.Status)
+		}
+	}
+
+	// 5. Pending (status_code 0) -> 202; a second charge is refused while it's
+	// in flight; PayHere's signed notify (2) then confirms the booking.
+	b5 := book(10)
+	mode.Store("pending")
+	if code, _ := charge(b5.id, pmID); code != http.StatusAccepted {
+		t.Fatalf("pending charge: want 202, got %d", code)
+	}
+	if row := f.bookingRow(t, b5.id); row.Status != domain.BookingAwaitingPayment {
+		t.Fatalf("pending charge must not confirm yet, got %s", row.Status)
+	}
+	mode.Store("ok")
+	if code, _ := charge(b5.id, pmID); code != http.StatusConflict {
+		t.Errorf("second charge while pending: want 409, got %d", code)
+	}
+	var orderID string
+	must(t, f.store.Pool.QueryRow(f.ctx, `SELECT gateway_order_id FROM payments WHERE booking_id=$1 AND gateway='payhere'`, b5.id).Scan(&orderID))
+	phNotify := func(code, sig string) int {
+		form := url.Values{"merchant_id": {"1211149"}, "order_id": {orderID}, "payment_id": {"320025071299"},
+			"payhere_amount": {payments.FormatAmount(b5.amount)}, "payhere_currency": {"LKR"}, "status_code": {code}}
+		if sig == "" {
+			sig = phSign(form, merchantSecret)
+		}
+		form.Set("md5sig", sig)
+		res, err := http.Post(f.url("/payments/payhere/notify"), "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+		must(t, err)
+		io.Copy(io.Discard, res.Body)
+		res.Body.Close()
+		return res.StatusCode
+	}
+	if code := phNotify("2", strings.Repeat("0", 32)); code != http.StatusBadRequest {
+		t.Errorf("forged PayHere notify: want 400, got %d", code)
+	}
+	if row := f.bookingRow(t, b5.id); row.Status != domain.BookingAwaitingPayment {
+		t.Fatalf("forged notify changed the booking: %s", row.Status)
+	}
+	if code := phNotify("2", ""); code != http.StatusOK {
+		t.Fatalf("signed PayHere notify: want 200, got %d", code)
+	}
+	if row := f.bookingRow(t, b5.id); row.Status != domain.BookingConfirmed {
+		t.Errorf("booking after PayHere notify: want confirmed, got %s", row.Status)
+	}
+}
+
+// phSign is PayHere's notify md5sig: MD5(merchant_id + order_id +
+// payhere_amount + payhere_currency + status_code + MD5(secret)), uppercased.
+func phSign(f url.Values, secret string) string {
+	up := func(s string) string { sum := md5.Sum([]byte(s)); return strings.ToUpper(hex.EncodeToString(sum[:])) }
+	return up(f.Get("merchant_id") + f.Get("order_id") + f.Get("payhere_amount") + f.Get("payhere_currency") + f.Get("status_code") + up(secret))
 }

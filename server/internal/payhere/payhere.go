@@ -309,6 +309,12 @@ func (c *Client) CancelSubscription(ctx context.Context, subscriptionID string) 
 // process a saved-card charge.
 var ErrChargeFailed = errors.New("payhere: charge failed")
 
+// ErrChargePending means PayHere accepted the charge request but has not
+// reported a final result (payment status_code 0, or none at all). The
+// signed notify to notify_url settles it; don't mark the booking paid or
+// failed from the API response alone. The returned ChargeResult is filled in.
+var ErrChargePending = errors.New("payhere: charge pending")
+
 // ChargeItem is an optional line item in a Charging API request.
 type ChargeItem struct {
 	Name       string  `json:"name"`
@@ -341,6 +347,12 @@ type ChargeResult struct {
 	Amount   string `json:"amount"`
 	Custom1  string `json:"custom_1,omitempty"`
 	Custom2  string `json:"custom_2,omitempty"`
+	// PaymentID is PayHere's own payment id (what refunds and the merchant
+	// portal use), and StatusCode its payment result: 2 success, 0 pending,
+	// -1 cancelled, -2 failed, -3 charged back.
+	PaymentID     string `json:"payment_id,omitempty"`
+	StatusCode    int    `json:"status_code"`
+	StatusMessage string `json:"status_message,omitempty"`
 }
 
 // Charge executes an on-demand payment against a saved customer_token using
@@ -405,6 +417,11 @@ func (c *Client) Charge(ctx context.Context, req ChargeRequest) (ChargeResult, e
 			Amount   json.Number `json:"amount"`
 			Custom1  string      `json:"custom_1"`
 			Custom2  string      `json:"custom_2"`
+			// payment_id is a number in PayHere's response; json.Number
+			// keeps it exact whether it arrives as a number or a string.
+			PaymentID     json.Number `json:"payment_id"`
+			StatusCode    *int        `json:"status_code"`
+			StatusMessage string      `json:"status_message"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
@@ -413,14 +430,30 @@ func (c *Client) Charge(ctx context.Context, req ChargeRequest) (ChargeResult, e
 	if res.StatusCode != http.StatusOK || out.Status != 1 {
 		return ChargeResult{}, fmt.Errorf("%w: order %s: %s %s", ErrChargeFailed, req.OrderID, res.Status, out.Msg)
 	}
-	return ChargeResult{
-		Status:   out.Status,
-		Msg:      out.Msg,
-		OrderID:  out.Data.OrderID,
-		Items:    out.Data.Items,
-		Currency: out.Data.Currency,
-		Amount:   out.Data.Amount.String(),
-		Custom1:  out.Data.Custom1,
-		Custom2:  out.Data.Custom2,
-	}, nil
+	result := ChargeResult{
+		Status:        out.Status,
+		Msg:           out.Msg,
+		OrderID:       out.Data.OrderID,
+		Items:         out.Data.Items,
+		Currency:      out.Data.Currency,
+		Amount:        out.Data.Amount.String(),
+		Custom1:       out.Data.Custom1,
+		Custom2:       out.Data.Custom2,
+		PaymentID:     out.Data.PaymentID.String(),
+		StatusMessage: out.Data.StatusMessage,
+	}
+	// status:1 only means the API call was accepted; the payment's own
+	// result is data.status_code.
+	if out.Data.StatusCode == nil {
+		return result, fmt.Errorf("%w: order %s: no status_code in response", ErrChargePending, req.OrderID)
+	}
+	result.StatusCode = *out.Data.StatusCode
+	switch result.StatusCode {
+	case 2:
+		return result, nil
+	case 0:
+		return result, fmt.Errorf("%w: order %s: %s", ErrChargePending, req.OrderID, result.StatusMessage)
+	default:
+		return result, fmt.Errorf("%w: order %s: status_code %d %s", ErrChargeFailed, req.OrderID, result.StatusCode, result.StatusMessage)
+	}
 }

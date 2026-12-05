@@ -2,7 +2,7 @@
 // (web/vendor/components/offer-detail-drawer.tsx) — kept here rather than
 // exported from app/offers/page.tsx to avoid a circular import (the page
 // renders the drawer, so the drawer can't import back from the page).
-import { BadgeDollarSign, Gift, Package, Pencil, Percent, LucideIcon } from 'lucide-react';
+import { BadgeDollarSign, CalendarClock, Gift, Package, Pencil, Percent, LucideIcon } from 'lucide-react';
 
 import type { OfferStatus } from '@spotto/shared';
 
@@ -23,6 +23,13 @@ export function StatusPill({ status }: { status: OfferStatus }) {
   }
   if (status === 'ending') {
     return <span className="badge uppercase bg-[#fdf0cd] text-[#a97b00] border border-amber-300/40">Ending soon</span>;
+  }
+  if (status === 'scheduled') {
+    return (
+      <span className="badge uppercase bg-accent-tint text-accent border border-accent/20">
+        <CalendarClock size={9} /> Scheduled
+      </span>
+    );
   }
   if (status === 'draft') {
     return (

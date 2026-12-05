@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/config"
@@ -43,9 +44,16 @@ func TestHandlePlacesFilters(t *testing.T) {
 	srv := httptest.NewServer(httpapi.New(store, tokens, cfg).Router(cfg))
 	t.Cleanup(srv.Close)
 
+	// /places requires a signed-in user.
+	pw, _ := auth.HashPassword("testpass123")
+	email := "places-filter-" + time.Now().Format("150405.000000") + "@example.com"
+	must(t, store.CreateUser(ctx, domain.User{ID: "usr_pf_" + time.Now().Format("150405.000000"), Email: email, PasswordHash: pw, Role: domain.RoleTraveller, CreatedAt: time.Now()}))
+	tok := loginAs(t, srv, email, "testpass123")
+
 	// Test category filter
 	t.Run("Category filter", func(t *testing.T) {
 		req, _ := http.NewRequest("GET", srv.URL+"/places?category=cafe", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatalf("request failed: %v", err)
@@ -74,6 +82,7 @@ func TestHandlePlacesFilters(t *testing.T) {
 	// Test search query filter
 	t.Run("Search query filter", func(t *testing.T) {
 		req, _ := http.NewRequest("GET", srv.URL+"/places?q=Surfboard", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatalf("request failed: %v", err)

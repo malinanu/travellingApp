@@ -117,6 +117,10 @@ type registerReq struct {
 	// (staff or manager) instead of creating a new pending vendor â€” see
 	// the team-invite flow in handleRegister.
 	InviteCode string `json:"inviteCode,omitempty"`
+	// Modes and FactVerification come from the vendor wizard's operating-mode
+	// and fact-check steps; they are kept in the vendor profile.
+	Modes            []string       `json:"modes,omitempty"`
+	FactVerification map[string]any `json:"factVerification,omitempty"`
 	// Traveller extras
 	Country     string   `json:"country,omitempty"`
 	TravelStyle []string `json:"travelStyle,omitempty"`
@@ -307,6 +311,12 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Description != "" {
 			profile["blurb"] = req.Description
+		}
+		if modes := sanitizeVendorModes(req.Modes); len(modes) > 0 {
+			profile["modes"] = modes
+		}
+		if fv := sanitizeFactVerification(req.FactVerification, nil); len(fv) > 0 {
+			profile["factVerification"] = fv
 		}
 		if req.Contact != nil && (req.Contact.Phone != "" || req.Contact.Website != "") {
 			profile["contact"] = map[string]any{"phone": req.Contact.Phone, "website": req.Contact.Website}

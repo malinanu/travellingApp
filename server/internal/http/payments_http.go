@@ -602,25 +602,49 @@ func (s *Server) handleBookingCharge(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusPaymentRequired, "Your saved card couldn't be charged. Please try another card or checkout.")
 			return
 		}
+		if errors.Is(err, payhere.ErrChargePending) {
+			// PayHere took the request but hasn't settled the payment; its
+			// signed notify will. Leave the payment open.
+			log.Printf("payments: saved-card charge pending booking=%s pay=%s: %v", b.ID, pay.ID, err)
+			writeErr(w, http.StatusAccepted, "Your payment is being confirmed.")
+			return
+		}
 		log.Printf("payments: saved-card charge error booking=%s pm=%s: %v", b.ID, pm.ID, err)
 		writeErr(w, http.StatusBadGateway, "Couldn't reach PayHere to charge your card. Please try again.")
 		return
 	}
-	if res.Currency != "" && !strings.EqualFold(res.Currency, b.Currency) {
-		// Don't mark the booking paid on a response that doesn't match it;
-		// PayHere's signed notify, which is checked against the order, decides.
-		log.Printf("payments: charge %s answered in %s, booking is %s; waiting for notify", pay.ID, res.Currency, b.Currency)
+	// Only confirm the booking from the API response when it matches the
+	// booking exactly; otherwise PayHere's signed notify, which is checked
+	// against the order, decides.
+	charged, amtErr := payhere.ParseAmount(res.Amount)
+	if (res.Currency != "" && !strings.EqualFold(res.Currency, b.Currency)) ||
+		(res.Amount != "" && (amtErr != nil || charged != b.AmountMinor)) ||
+		(res.OrderID != "" && res.OrderID != pay.GatewayOrderID) {
+		log.Printf("payments: charge %s answered order=%s %s %s, booking wants %s %d; waiting for notify",
+			pay.ID, res.OrderID, res.Amount, res.Currency, b.Currency, b.AmountMinor)
 		writeErr(w, http.StatusAccepted, "Your payment is being confirmed.")
 		return
+	}
+	gatewayPaymentID := res.PaymentID
+	if gatewayPaymentID == "" {
+		gatewayPaymentID = pay.GatewayOrderID
 	}
 	if _, err := s.applyPaymentEvent(ctx, "payhere", payments.NotifyEvent{
 		EventKey:         "payhere:charge:" + pay.GatewayOrderID,
 		OrderID:          pay.GatewayOrderID,
-		GatewayPaymentID: pay.GatewayOrderID,
+		GatewayPaymentID: gatewayPaymentID,
 		Status:           payments.EventSucceeded,
 		AmountMinor:      b.AmountMinor,
 		Currency:         b.Currency,
-	}); err != nil && !errors.Is(err, postgres.ErrPaymentMismatch) {
+	}); err != nil {
+		if errors.Is(err, postgres.ErrPaymentMismatch) {
+			// The card was charged but the amount recorded for the payment
+			// doesn't match. It's logged on the payment event for finance;
+			// don't report success.
+			log.Printf("payments: charge %s succeeded but couldn't be applied to booking %s: %v", pay.ID, b.ID, err)
+			writeErr(w, http.StatusConflict, "Your payment couldn't be confirmed automatically. Our team will check it; please contact support if your booking isn't confirmed soon.")
+			return
+		}
 		storeErr(w, err)
 		return
 	}

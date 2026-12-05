@@ -14,11 +14,12 @@ import Shell from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 
-type OfferTab = 'live' | 'ending' | 'draft' | 'ended' | 'all';
+type OfferTab = 'live' | 'ending' | 'scheduled' | 'draft' | 'ended' | 'all';
 
 const STATUS_BADGE: Record<AdminOffer['status'], { label: string; bg: string; color: string }> = {
   live: { label: 'Live', bg: '#05966918', color: '#059669' },
   ending: { label: 'Ending', bg: '#d9770618', color: '#d97706' },
+  scheduled: { label: 'Scheduled', bg: '#0b6f8618', color: '#0b6f86' },
   draft: { label: 'Draft', bg: '#64748b18', color: '#64748b' },
   ended: { label: 'Ended', bg: '#e11d4818', color: '#e11d48' },
 };
@@ -64,10 +65,11 @@ function OffersMonitor() {
   });
 
   const counts = data?.counts ?? {};
-  const total = (counts.live ?? 0) + (counts.ending ?? 0) + (counts.draft ?? 0) + (counts.ended ?? 0);
+  const total = (counts.live ?? 0) + (counts.ending ?? 0) + (counts.scheduled ?? 0) + (counts.draft ?? 0) + (counts.ended ?? 0);
   const tabs: { id: OfferTab; label: string; count: number }[] = [
     { id: 'live', label: 'Live', count: counts.live ?? 0 },
     { id: 'ending', label: 'Ending', count: counts.ending ?? 0 },
+    { id: 'scheduled', label: 'Scheduled', count: counts.scheduled ?? 0 },
     { id: 'draft', label: 'Draft', count: counts.draft ?? 0 },
     { id: 'ended', label: 'Ended', count: counts.ended ?? 0 },
     { id: 'all', label: 'All', count: total },
@@ -145,7 +147,7 @@ function OffersMonitor() {
               <tbody className="divide-y divide-line">
                 {items.map((o) => {
                   const badge = STATUS_BADGE[o.status] ?? STATUS_BADGE.draft;
-                  const canTakedown = o.status === 'live' || o.status === 'ending';
+                  const canTakedown = o.status === 'live' || o.status === 'ending' || o.status === 'scheduled';
                   return (
                     <tr key={o.id} className="hover:bg-surface-2/60">
                       <td className="px-4 py-3">

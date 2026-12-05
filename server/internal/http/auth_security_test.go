@@ -31,7 +31,7 @@ func TestAuthSecurityEnforcement(t *testing.T) {
 	})
 
 	t.Run("Reject Unauthorized Protected Endpoint Call", func(t *testing.T) {
-		req := httptest.NewRequest("GET", "/vendor/profile", nil)
+		req := httptest.NewRequest("GET", "/vendor/business", nil)
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
 

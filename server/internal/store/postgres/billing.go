@@ -90,7 +90,8 @@ type BillingPaymentOutcome struct {
 var txStatusByCode = map[int]string{2: "succeeded", 0: "pending", -1: "cancelled", -2: "failed", -3: "chargedback"}
 
 // recordTransaction writes the ledger row; false means this PayHere payment
-// was already recorded (PayHere retries notify until it gets a 200).
+// was already recorded with this status (PayHere retries notify until it
+// gets a 200). A new status for the same payment is a new row.
 func recordTransaction(ctx context.Context, tx pgx.Tx, ev BillingPaymentEvent) (bool, error) {
 	raw, _ := json.Marshal(ev.Raw)
 	status := txStatusByCode[ev.StatusCode]
@@ -105,7 +106,7 @@ func recordTransaction(ctx context.Context, tx pgx.Tx, ev BillingPaymentEvent) (
 		INSERT INTO payment_transactions (id, user_id, vendor_id, amount_cents, currency, status, description,
 			provider, provider_payment_id, order_id, status_code, kind, raw)
 		VALUES ('tx_' || substr(md5(random()::text), 1, 16), $1, $2, $3, $4, $5, $6, 'payhere', $7, $8, $9, $10, $11)
-		ON CONFLICT (provider, provider_payment_id) WHERE provider_payment_id IS NOT NULL DO NOTHING`,
+		ON CONFLICT (provider, provider_payment_id, status_code) WHERE provider_payment_id IS NOT NULL DO NOTHING`,
 		ev.Order.UserID, ev.Order.VendorID, ev.AmountCents, ev.Currency, status, ev.Description,
 		paymentID, ev.Order.OrderID, ev.StatusCode, ev.Order.Kind, raw)
 	if err != nil {

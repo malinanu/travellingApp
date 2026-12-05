@@ -282,6 +282,18 @@ func (s *Store) ActiveOfferCount(ctx context.Context, vendorID string) (int, err
 	return n, err
 }
 
+// CommittedOfferCount counts the offers that use one of a vendor's plan
+// slots: live, ending and scheduled (and not taken down). excludeID leaves
+// out the offer being edited; pass "" to count them all.
+func (s *Store) CommittedOfferCount(ctx context.Context, vendorID, excludeID string) (int, error) {
+	var n int
+	err := s.Pool.QueryRow(ctx, `
+		SELECT count(*) FROM offers
+		WHERE vendor_id = $1 AND status IN ('live', 'ending', 'scheduled')
+		  AND taken_down_at IS NULL AND id <> $2`, vendorID, excludeID).Scan(&n)
+	return n, err
+}
+
 // TopOfferSince returns the title and redemptions of the vendor's offer with
 // the most redemptions since `since` ("" when none were redeemed).
 func (s *Store) TopOfferSince(ctx context.Context, vendorID string, since time.Time) (string, int, error) {
@@ -404,5 +416,45 @@ func (s *Store) ClaimVendorReportWeek(ctx context.Context, vendorID string, week
 func (s *Store) ReleaseVendorReportWeek(ctx context.Context, vendorID string, weekStart time.Time) error {
 	_, err := s.Pool.Exec(ctx, `DELETE FROM vendor_report_sends WHERE vendor_id = $1 AND week_start = $2::date`,
 		vendorID, weekStart.Format("2006-01-02"))
+	return err
+}
+
+// VendorPlaceProfile is a vendor-linked place with the vendor profile its
+// opening hours come from.
+type VendorPlaceProfile struct {
+	PlaceID string
+	Profile []byte
+	Hours   string
+	OpenNow bool
+}
+
+// VendorPlaceProfiles lists every place linked to a vendor, with the
+// vendor's profile and the hours/openNow currently stored on the place.
+func (s *Store) VendorPlaceProfiles(ctx context.Context) ([]VendorPlaceProfile, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT p.id, COALESCE(v.profile, '{}'::jsonb),
+		       COALESCE(p.data->>'hours', ''), CASE WHEN jsonb_typeof(p.data->'openNow') = 'boolean' THEN (p.data->>'openNow')::boolean ELSE false END
+		FROM places p JOIN vendors v ON v.id = p.vendor_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []VendorPlaceProfile
+	for rows.Next() {
+		var p VendorPlaceProfile
+		if err := rows.Scan(&p.PlaceID, &p.Profile, &p.Hours, &p.OpenNow); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// SetPlaceOpenState updates only a place's "hours" and "openNow" fields.
+func (s *Store) SetPlaceOpenState(ctx context.Context, placeID, hours string, openNow bool) error {
+	_, err := s.Pool.Exec(ctx, `
+		UPDATE places
+		SET data = jsonb_set(jsonb_set(data, '{hours}', to_jsonb($2::text)), '{openNow}', to_jsonb($3::boolean))
+		WHERE id = $1`, placeID, hours, openNow)
 	return err
 }
