@@ -831,12 +831,14 @@ func (s *Server) resetPassword(ctx context.Context, token, newPassword string) (
 		log.Printf("reset password hash user=%s: %v", u.ID, err)
 		return http.StatusInternalServerError, unexpected
 	}
-	if err := s.Store.UpdateUserPassword(ctx, u.ID, hash); err != nil {
+	// One transaction: consume the token (a concurrent use loses), set the
+	// password, drop other reset links, and end every session so a stolen
+	// refresh token can't outlive the reset.
+	if err := s.Store.ResetPasswordWithToken(ctx, rt.ID, u.ID, hash); err != nil {
+		if errors.Is(err, postgres.ErrNotFound) {
+			return http.StatusBadRequest, "invalid or expired reset link"
+		}
 		log.Printf("reset password update user=%s: %v", u.ID, err)
-		return http.StatusInternalServerError, unexpected
-	}
-	if err := s.Store.MarkPasswordResetTokenUsed(ctx, rt.ID); err != nil {
-		log.Printf("reset password mark used token=%s: %v", rt.ID, err)
 		return http.StatusInternalServerError, unexpected
 	}
 	return http.StatusOK, ""

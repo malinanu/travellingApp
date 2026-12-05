@@ -1465,10 +1465,18 @@ func (s *Store) InsertMedia(ctx context.Context, m domain.Media) error {
 // thumbnail generation, for the thumbnail worker's sweep (see
 // internal/http/thumbnail_worker.go). limit caps how much one tick takes on.
 func (s *Store) MediaPendingThumbnails(ctx context.Context, limit int) ([]domain.Media, error) {
+	// Claim the batch and count the attempt before any decoding happens, so
+	// an image that crashes the process is given up on after three tries
+	// instead of being retried on every restart.
 	rows, err := s.Pool.Query(ctx, `
-		SELECT `+mediaCols+` FROM media
-		WHERE kind='image' AND status='ready' AND thumb_status='pending'
-		ORDER BY created_at ASC LIMIT $1`, limit)
+		UPDATE media SET thumb_attempts = thumb_attempts + 1,
+			thumb_status = CASE WHEN thumb_attempts >= 2 THEN 'error' ELSE thumb_status END
+		WHERE id IN (
+			SELECT id FROM media
+			WHERE kind='image' AND status='ready' AND thumb_status='pending'
+			ORDER BY created_at ASC LIMIT $1
+			FOR UPDATE SKIP LOCKED)
+		RETURNING `+mediaCols, limit)
 	if err != nil {
 		return nil, err
 	}
