@@ -904,9 +904,8 @@ func (s *Server) handlePutTrip(w http.ResponseWriter, r *http.Request) {
 // groupMember is the resolved-profile shape the trip-invite sheet and
 // group map markers need â€” never expose the full domain.User (password
 // hash, TOTP fields). Lat/Lng are only set when the member has opted into
-// share_location AND reported a position in the last 15 minutes â€” group
-// membership is a mutual-trust circle the member explicitly joined, unlike
-// the broader NearbyTravellers lookup which never exposes exact position.
+// share_location AND reported a position in the last 15 minutes, and only
+// for members who listed the caller back (see handleGetGroup).
 type groupMember struct {
 	ID    string   `json:"id"`
 	Name  string   `json:"name"`
@@ -939,12 +938,24 @@ func (s *Server) handleGetGroup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 		return
 	}
+	// Anyone can list anyone in their group, so a member's email and live
+	// position are only shared when they listed the caller back and kept
+	// "visible to group" on. Otherwise the caller sees just the name, which
+	// the nearby list already showed them.
+	mutual, err := s.Store.GroupMutualMembers(r.Context(), c.Subject, g.MemberIDs)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		return
+	}
 	members := make([]groupMember, 0, len(users))
 	for _, u := range users {
-		m := groupMember{ID: u.ID, Name: u.Name, Email: u.Email}
-		fresh := u.LocationUpdatedAt != nil && time.Since(*u.LocationUpdatedAt) < 15*time.Minute
-		if u.ShareLocation && fresh {
-			m.Lat, m.Lng = u.Lat, u.Lng
+		m := groupMember{ID: u.ID, Name: u.Name}
+		if mutual[u.ID] && u.VisibleToGroup {
+			m.Email = u.Email
+			fresh := u.LocationUpdatedAt != nil && time.Since(*u.LocationUpdatedAt) < 15*time.Minute
+			if u.ShareLocation && fresh {
+				m.Lat, m.Lng = u.Lat, u.Lng
+			}
 		}
 		members = append(members, m)
 	}

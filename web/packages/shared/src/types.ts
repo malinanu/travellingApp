@@ -2,7 +2,7 @@
 
 export type Role = 'traveller' | 'vendor' | 'admin';
 export type VendorStatus = 'pending' | 'approved' | 'rejected' | 'edits' | 'suspended';
-export type OfferStatus = 'draft' | 'live' | 'ending' | 'ended';
+export type OfferStatus = 'draft' | 'scheduled' | 'live' | 'ending' | 'ended';
 export type ClaimStatus = 'claimed' | 'redeemed';
 
 export type VendorRole = 'owner' | 'staff' | 'manager';
@@ -1209,7 +1209,7 @@ export interface AdminOffer {
   title: string;
   type: string;
   value: string;
-  status: 'draft' | 'live' | 'ending' | 'ended';
+  status: OfferStatus;
   start: string;
   end: string;
   startsAt?: string;
@@ -1230,7 +1230,7 @@ export interface AdminOffer {
 
 export interface AdminOffersList {
   items: AdminOffer[];
-  counts: Partial<Record<'draft' | 'live' | 'ending' | 'ended', number>>;
+  counts: Partial<Record<OfferStatus, number>>;
 }
 
 /** GET /studio/content */

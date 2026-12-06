@@ -35,6 +35,7 @@ func (s *Server) RunBillingExpiry(ctx context.Context, now time.Time) []string {
 		return nil
 	}
 	for _, id := range ids {
+		s.resyncVendorPlaceByID(ctx, id)
 		s.emailVendorOwner(id, "Your Spotto plan has ended", renderEmail(mailEmail(
 			"Your plan has ended",
 			"Your paid Spotto plan has ended, so your business is now on the Free plan. Your listing stays live; paid features like extra offers and flash sales are paused.",

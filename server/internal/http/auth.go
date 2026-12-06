@@ -117,6 +117,10 @@ type registerReq struct {
 	// (staff or manager) instead of creating a new pending vendor â€” see
 	// the team-invite flow in handleRegister.
 	InviteCode string `json:"inviteCode,omitempty"`
+	// Modes and FactVerification come from the vendor wizard's operating-mode
+	// and fact-check steps; they are kept in the vendor profile.
+	Modes            []string       `json:"modes,omitempty"`
+	FactVerification map[string]any `json:"factVerification,omitempty"`
 	// Traveller extras
 	Country     string   `json:"country,omitempty"`
 	TravelStyle []string `json:"travelStyle,omitempty"`
@@ -229,6 +233,11 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "invalid or expired invite code")
 			return
 		}
+		// An invite made out to an address only works for that address.
+		if inv.Email != "" && !strings.EqualFold(strings.TrimSpace(inv.Email), u.Email) {
+			writeErr(w, http.StatusBadRequest, "this invite was sent to a different email address")
+			return
+		}
 		invite = &inv
 		u.VendorID = &inv.VendorID
 		u.VendorRole = inv.Role
@@ -302,6 +311,12 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Description != "" {
 			profile["blurb"] = req.Description
+		}
+		if modes := sanitizeVendorModes(req.Modes); len(modes) > 0 {
+			profile["modes"] = modes
+		}
+		if fv := sanitizeFactVerification(req.FactVerification, nil); len(fv) > 0 {
+			profile["factVerification"] = fv
 		}
 		if req.Contact != nil && (req.Contact.Phone != "" || req.Contact.Website != "") {
 			profile["contact"] = map[string]any{"phone": req.Contact.Phone, "website": req.Contact.Website}
@@ -666,10 +681,10 @@ func (s *Server) handleUpdateMyContact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if email != u.Email {
-		if _, err := s.Store.UserByEmail(r.Context(), email); err == nil {
-			writeErr(w, http.StatusConflict, "email already registered")
-			return
-		}
+		// The email is the login, so changing it needs the password; that
+		// lives in PUT /me/email.
+		writeErr(w, http.StatusBadRequest, "to change your login email, use Change email (it needs your password)")
+		return
 	}
 	newPhone := phone.Normalize(req.Phone)
 	phoneChanged := phone.Key(newPhone) != phone.Key(u.Phone)
@@ -682,6 +697,73 @@ func (s *Server) handleUpdateMyContact(w http.ResponseWriter, r *http.Request) {
 		u.PhoneVerified = false
 	}
 	writeJSON(w, http.StatusOK, u)
+}
+
+// handleChangeMyEmail changes the login email. It needs the current
+// password, so a stolen access token alone can't move the login (and then
+// the password-reset emails) to an attacker's inbox. Other sessions and
+// pending reset links end, and the old address is told.
+func (s *Server) handleChangeMyEmail(w http.ResponseWriter, r *http.Request) {
+	c := auth.FromContext(r.Context())
+	u, err := s.Store.UserByID(r.Context(), c.Subject)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	var req struct {
+		Email           string `json:"email"`
+		CurrentPassword string `json:"currentPassword"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	email := strings.TrimSpace(strings.ToLower(req.Email))
+	if email == "" || !strings.Contains(email, "@") || len(email) > 254 {
+		writeErr(w, http.StatusBadRequest, "enter a valid email address")
+		return
+	}
+	if !auth.CheckPassword(u.PasswordHash, req.CurrentPassword) {
+		writeErr(w, http.StatusUnauthorized, "current password is incorrect (if you sign in with Google or Apple, set a password with \"Forgot password\" first)")
+		return
+	}
+	if email == u.Email {
+		writeJSON(w, http.StatusOK, map[string]any{"email": email})
+		return
+	}
+	// Super-admin status is configured by email; an account must never be
+	// able to move onto one of those addresses.
+	if s.isSuperAdmin(email) {
+		writeErr(w, http.StatusConflict, "email already registered")
+		return
+	}
+	if _, err := s.Store.UserByEmail(r.Context(), email); err == nil {
+		writeErr(w, http.StatusConflict, "email already registered")
+		return
+	} else if !errors.Is(err, postgres.ErrNotFound) {
+		storeErr(w, err)
+		return
+	}
+	if err := s.Store.UpdateUserEmail(r.Context(), u.ID, email); err != nil {
+		if postgres.IsUniqueViolation(err) {
+			writeErr(w, http.StatusConflict, "email already registered")
+			return
+		}
+		storeErr(w, err)
+		return
+	}
+	if err := s.Store.InvalidatePasswordResetTokens(r.Context(), u.ID); err != nil {
+		log.Printf("change email: cancel reset links user=%s: %v", u.ID, err)
+	}
+	token, err := s.keepOnlyThisSession(r, u)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		return
+	}
+	if old := u.Email; !strings.HasSuffix(old, "@spotto.dev") {
+		body := ownEmailChangedEmailHTML(email)
+		s.Jobs.Enqueue(func() { s.Mail.Send(old, "Your Spotto login email was changed", body) })
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"email": email, "token": token})
 }
 
 // handleUpdateNotificationPrefs saves the account page's notification
@@ -831,12 +913,14 @@ func (s *Server) resetPassword(ctx context.Context, token, newPassword string) (
 		log.Printf("reset password hash user=%s: %v", u.ID, err)
 		return http.StatusInternalServerError, unexpected
 	}
-	if err := s.Store.UpdateUserPassword(ctx, u.ID, hash); err != nil {
+	// One transaction: consume the token (a concurrent use loses), set the
+	// password, drop other reset links, and end every session so a stolen
+	// refresh token can't outlive the reset.
+	if err := s.Store.ResetPasswordWithToken(ctx, rt.ID, u.ID, hash); err != nil {
+		if errors.Is(err, postgres.ErrNotFound) {
+			return http.StatusBadRequest, "invalid or expired reset link"
+		}
 		log.Printf("reset password update user=%s: %v", u.ID, err)
-		return http.StatusInternalServerError, unexpected
-	}
-	if err := s.Store.MarkPasswordResetTokenUsed(ctx, rt.ID); err != nil {
-		log.Printf("reset password mark used token=%s: %v", rt.ID, err)
 		return http.StatusInternalServerError, unexpected
 	}
 	return http.StatusOK, ""

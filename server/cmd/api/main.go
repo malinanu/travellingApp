@@ -99,6 +99,7 @@ func main() {
 	startWorker(srv.StartBookingReminderScheduler)
 	startWorker(srv.StartBookingHoldScheduler)
 	startWorker(srv.StartOfferScheduler)
+	startWorker(srv.StartPlaceHoursScheduler)
 	startWorker(srv.StartPayoutScheduler)
 	startWorker(srv.StartVendorReportScheduler)
 	startWorker(srv.StartBillingScheduler)

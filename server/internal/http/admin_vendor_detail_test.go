@@ -55,6 +55,7 @@ func TestAdminVendorDetailAndControls(t *testing.T) {
 	must(t, store.UpsertReview(ctx, domain.Review{ID: "rev_det_good", PlaceID: "plc_det_r1", VendorID: &vendor.ID, TravellerID: "usr_det_traveller", Rating: 5, Text: "great", CreatedAt: now}))
 	must(t, store.UpsertReview(ctx, domain.Review{ID: "rev_det_bad", PlaceID: "plc_det_r2", VendorID: &vendor.ID, TravellerID: "usr_det_traveller", Rating: 1, Text: "bad", CreatedAt: now}))
 
+	grantAllAdmin(t, store, "usr_det_admin")
 	adminToken := loginAs(t, srv, "admin@dettest.dev", "testpass123")
 	travellerToken := loginAs(t, srv, "traveller@dettest.dev", "testpass123")
 

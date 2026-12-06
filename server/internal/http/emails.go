@@ -67,6 +67,31 @@ func accountSetupEmailHTML(vendorName, link string) string {
 	})
 }
 
+// ownEmailChangedEmailHTML tells the previous address that the account
+// owner moved their login to another email.
+func ownEmailChangedEmailHTML(newEmail string) string {
+	return renderEmail(mail.Email{
+		Preheader: "This address no longer signs in to your Spotto account.",
+		Title:     "Your Spotto login email was changed",
+		Intro:     []string{"The login email for your Spotto account was changed to " + newEmail + ", and every other device was signed out."},
+		Note:      "If you didn't do this, contact Spotto support straight away.",
+		Footer:    "You're receiving this because this address used to sign in to a Spotto account.",
+	})
+}
+
+// operatorSetupEmailHTML invites a new Command Center operator to choose a
+// password.
+func operatorSetupEmailHTML(link string) string {
+	return renderEmail(mail.Email{
+		Preheader: "Choose a password to sign in to the Spotto Command Center.",
+		Title:     "You've been given Command Center access",
+		Intro:     []string{"A Spotto super-admin added this address as a Command Center operator. Choose a password to sign in, then turn on two-factor authentication."},
+		Button:    mail.Button{Label: "Choose a password", URL: link},
+		Note:      "This link expires in 24 hours and can only be used once. If you weren't expecting this, ignore this email and tell Spotto support.",
+		Footer:    "You're receiving this because a Spotto super-admin added this address as an operator.",
+	})
+}
+
 // loginEmailChangedEmailHTML tells the previous address that it no longer
 // signs in to the account, so a hand-over is never silent.
 func loginEmailChangedEmailHTML(vendorName string) string {

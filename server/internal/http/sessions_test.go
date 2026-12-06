@@ -83,6 +83,7 @@ func TestRefreshSessions(t *testing.T) {
 	t.Run("admin sign-out-everywhere ends every token", func(t *testing.T) {
 		adminEmail := fmt.Sprintf("sessadmin%d@edgecase.test", run)
 		must(t, store.CreateUser(ctx, domain.User{ID: fmt.Sprintf("usr_sessadmin_%d", run), Email: adminEmail, PasswordHash: pw, Role: domain.RoleAdmin, CreatedAt: time.Now()}))
+		grantAllAdmin(t, store, fmt.Sprintf("usr_sessadmin_%d", run))
 		admin := loginAs(t, srv, adminEmail, "testpass123")
 
 		_, login := doJSON(t, http.MethodPost, srv.URL+"/auth/login", "", map[string]string{"email": email, "password": "testpass123"})

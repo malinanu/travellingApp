@@ -165,6 +165,7 @@ func TestAdminGeoHeatLayers(t *testing.T) {
 		u.PasswordHash, u.CreatedAt = pw, time.Now()
 		must(t, store.CreateUser(ctx, u))
 	}
+	grantAllAdmin(t, store, "usr_heat_admin")
 	admin := loginAs(t, srv, "admin@heattest.dev", "testpass123")
 
 	// Travellers: t2-t4 in one ~5 km cell, t5 alone in another; t2 also

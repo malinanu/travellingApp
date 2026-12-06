@@ -58,6 +58,7 @@ func TestMultiVendorSponsorships(t *testing.T) {
 	}))
 
 	vendorToken := loginAs(t, srv, fmt.Sprintf("vendor%d@test.com", run), "testpass123")
+	grantAllAdmin(t, store, adminID)
 	adminToken := loginAs(t, srv, fmt.Sprintf("admin%d@test.com", run), "testpass123")
 
 	// 1. Vendor proposes Perk 1: "Free Tea and Cake"
@@ -133,7 +134,9 @@ func TestMultiVendorSponsorships(t *testing.T) {
 	})
 
 	// 6. Admin schedules a quest day linking specifically to Perk 2
-	schedDate := "2026-12-05"
+	// Always a future date: the delete guard below only protects perks
+	// scheduled for today or later, so a fixed date expires.
+	schedDate := time.Now().UTC().AddDate(0, 0, 7).Format("2006-01-02")
 	code, schedResp := doJSON(t, http.MethodPost, srv.URL+"/admin/quests/schedules", adminToken, map[string]any{
 		"date":          schedDate,
 		"vendorId":      vendorID,

@@ -156,7 +156,7 @@ func TestChargeSuccessAndTokenCaching(t *testing.T) {
 				t.Errorf("unexpected charge body: %+v", body)
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"status":1,"msg":"Automatic payment charged successfully","data":{"order_id":"pay_123","items":"Surf lesson","currency":"LKR","amount":2900.00}}`))
+			_, _ = w.Write([]byte(`{"status":1,"msg":"Automatic payment charged successfully","data":{"order_id":"pay_123","items":"Surf lesson","currency":"LKR","amount":2900.00,"payment_id":320025071278,"status_code":2,"status_message":"Successfully completed the payment."}}`))
 		default:
 			t.Fatalf("unexpected path %s", r.URL.Path)
 		}
@@ -185,7 +185,7 @@ func TestChargeSuccessAndTokenCaching(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Charge failed: %v", err)
 	}
-	if res.Status != 1 || res.OrderID != "pay_123" || res.Amount != "2900.00" {
+	if res.Status != 1 || res.OrderID != "pay_123" || res.Amount != "2900.00" || res.PaymentID != "320025071278" || res.StatusCode != 2 {
 		t.Errorf("unexpected ChargeResult: %+v", res)
 	}
 
@@ -244,5 +244,47 @@ func TestChargeDeclinedAndValidation(t *testing.T) {
 	})
 	if !errors.Is(err, ErrChargeFailed) {
 		t.Fatalf("expected ErrChargeFailed, got %v", err)
+	}
+}
+
+// TestChargeStatusCodes: the top-level status only says PayHere accepted the
+// request; data.status_code is the payment outcome.
+func TestChargeStatusCodes(t *testing.T) {
+	cases := []struct {
+		data string
+		want error
+	}{
+		{`"status_code":2`, nil},
+		{`"status_code":0`, ErrChargePending},
+		{``, ErrChargePending}, // no outcome yet: wait for the notify
+		{`"status_code":-1`, ErrChargeFailed},
+		{`"status_code":-2`, ErrChargeFailed},
+		{`"status_code":-3`, ErrChargeFailed},
+	}
+	for _, tc := range cases {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Path == "/merchant/v1/oauth/token" {
+				_, _ = w.Write([]byte(`{"access_token":"tok_abc","expires_in":3600}`))
+				return
+			}
+			sep := ""
+			if tc.data != "" {
+				sep = ","
+			}
+			_, _ = w.Write([]byte(`{"status":1,"msg":"ok","data":{"order_id":"o1","currency":"LKR","amount":10.00,"payment_id":42` + sep + tc.data + `}}`))
+		}))
+		c := New(Config{MerchantID: "1211149", MerchantSecret: "s", AppID: "a", AppSecret: "b", BaseURL: srv.URL})
+		res, err := c.Charge(context.Background(), ChargeRequest{OrderID: "o1", Items: "i", Currency: "LKR", AmountCents: 1000, CustomerToken: "t"})
+		srv.Close()
+		if tc.want == nil {
+			if err != nil || res.PaymentID != "42" {
+				t.Errorf("%q: want success with payment_id 42, got %+v %v", tc.data, res, err)
+			}
+			continue
+		}
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%q: want %v, got %v", tc.data, tc.want, err)
+		}
 	}
 }

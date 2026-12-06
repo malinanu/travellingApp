@@ -65,8 +65,13 @@ func (s *Server) handleUpdateVendorBusiness(w http.ResponseWriter, r *http.Reque
 	if !s.requireBusinessProfileAccess(w, r, v) {
 		return
 	}
-	var profile json.RawMessage
-	if !readJSON(w, r, &profile) {
+	var raw json.RawMessage
+	if !readJSON(w, r, &raw) {
+		return
+	}
+	profile, err := sanitizeVendorProfileWrite(raw, v.Profile)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "profile must be a JSON object")
 		return
 	}
 	if err := s.Store.UpdateVendorProfile(r.Context(), v.ID, profile); err != nil {
@@ -344,17 +349,15 @@ func (s *Server) handleCreateOffer(w http.ResponseWriter, r *http.Request) {
 	if o.Status == "" {
 		o.Status = domain.OfferDraft
 	}
+	if !validOfferStatus(o.Status) {
+		writeErr(w, http.StatusBadRequest, "unknown offer status")
+		return
+	}
 	if o.StartsAt != nil && o.StartsAt.After(time.Now()) && o.Status == domain.OfferLive {
 		o.Status = domain.OfferScheduled
 	}
-	if o.Status == domain.OfferLive || o.Status == domain.OfferEnding {
-		ent := s.resolveVendorEntitlements(r.Context(), v)
-		if ent.ActiveOffersLimit >= 0 {
-			if activeCount, err := s.Store.ActiveOfferCount(r.Context(), v.ID); err == nil && activeCount >= ent.ActiveOffersLimit {
-				writeErr(w, http.StatusPaymentRequired, "active offers limit reached for your plan; upgrade to publish more offers")
-				return
-			}
-		}
+	if !s.offerWithinLimit(w, r, v, o.Status, "") {
+		return
 	}
 	if err := s.Store.UpsertOffer(r.Context(), o); err != nil {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
@@ -384,17 +387,18 @@ func (s *Server) handleUpdateOffer(w http.ResponseWriter, r *http.Request) {
 	}
 	o.ID = existing.ID
 	o.VendorID = v.ID
+	if o.Status == "" {
+		o.Status = existing.Status
+	}
+	if !validOfferStatus(o.Status) {
+		writeErr(w, http.StatusBadRequest, "unknown offer status")
+		return
+	}
 	if o.StartsAt != nil && o.StartsAt.After(time.Now()) && o.Status == domain.OfferLive {
 		o.Status = domain.OfferScheduled
 	}
-	if o.Status == domain.OfferLive || o.Status == domain.OfferEnding {
-		ent := s.resolveVendorEntitlements(r.Context(), v)
-		if ent.ActiveOffersLimit >= 0 {
-			if activeCount, err := s.Store.ActiveOfferCount(r.Context(), v.ID); err == nil && activeCount >= ent.ActiveOffersLimit {
-				writeErr(w, http.StatusPaymentRequired, "active offers limit reached for your plan; upgrade to publish more offers")
-				return
-			}
-		}
+	if !s.offerWithinLimit(w, r, v, o.Status, existing.ID) {
+		return
 	}
 	if err := s.Store.UpsertOffer(r.Context(), o); err != nil {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
@@ -402,6 +406,48 @@ func (s *Server) handleUpdateOffer(w http.ResponseWriter, r *http.Request) {
 	}
 	s.syncVendorPlaceBestEffort(r.Context(), v)
 	writeJSON(w, http.StatusOK, o)
+}
+
+// offerCountsTowardLimit reports whether an offer in this status uses one of
+// the plan's active-offer slots. Scheduled offers count too, so a vendor can't
+// queue up more offers than their plan allows and have the scheduler publish
+// them all later.
+func offerCountsTowardLimit(st domain.OfferStatus) bool {
+	return st == domain.OfferLive || st == domain.OfferEnding || st == domain.OfferScheduled
+}
+
+// offerWithinLimit enforces the plan's active-offer limit for an offer about
+// to be saved in status st. excludeID is the offer being edited (it must not
+// count against itself). It writes the error response and returns false when
+// the offer may not be saved. A failed count is treated as a refusal rather
+// than letting the offer through.
+func (s *Server) offerWithinLimit(w http.ResponseWriter, r *http.Request, v domain.Vendor, st domain.OfferStatus, excludeID string) bool {
+	if !offerCountsTowardLimit(st) {
+		return true
+	}
+	ent := s.resolveVendorEntitlements(r.Context(), v)
+	if ent.ActiveOffersLimit < 0 {
+		return true
+	}
+	n, err := s.Store.CommittedOfferCount(r.Context(), v.ID, excludeID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		return false
+	}
+	if n >= ent.ActiveOffersLimit {
+		writeErr(w, http.StatusPaymentRequired, "active offers limit reached for your plan; upgrade to publish more offers")
+		return false
+	}
+	return true
+}
+
+// validOfferStatus is the allow-list for statuses a vendor may set.
+func validOfferStatus(st domain.OfferStatus) bool {
+	switch st {
+	case domain.OfferDraft, domain.OfferScheduled, domain.OfferLive, domain.OfferEnding, domain.OfferEnded:
+		return true
+	}
+	return false
 }
 
 func (s *Server) handleOfferStatus(w http.ResponseWriter, r *http.Request) {
@@ -415,18 +461,12 @@ func (s *Server) handleOfferStatus(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if req.Status == domain.OfferLive || req.Status == domain.OfferEnding {
-		offerID := chi.URLParam(r, "id")
-		existing, err := s.Store.OfferByID(r.Context(), offerID)
-		if err == nil && existing.VendorID == v.ID && existing.Status != domain.OfferLive && existing.Status != domain.OfferEnding {
-			ent := s.resolveVendorEntitlements(r.Context(), v)
-			if ent.ActiveOffersLimit >= 0 {
-				if activeCount, err := s.Store.ActiveOfferCount(r.Context(), v.ID); err == nil && activeCount >= ent.ActiveOffersLimit {
-					writeErr(w, http.StatusPaymentRequired, "active offers limit reached for your plan; upgrade to publish more offers")
-					return
-				}
-			}
-		}
+	if !validOfferStatus(req.Status) {
+		writeErr(w, http.StatusBadRequest, "unknown offer status")
+		return
+	}
+	if !s.offerWithinLimit(w, r, v, req.Status, chi.URLParam(r, "id")) {
+		return
 	}
 	if err := s.Store.SetOfferStatus(r.Context(), chi.URLParam(r, "id"), v.ID, req.Status); err != nil {
 		storeErr(w, err)
@@ -482,6 +522,18 @@ func (s *Server) syncVendorPlaceBestEffort(ctx context.Context, v domain.Vendor)
 	if err := s.syncVendorPlace(ctx, v); err != nil {
 		log.Printf("syncVendorPlace vendor=%s: %v", v.ID, err)
 	}
+}
+
+// resyncVendorPlaceByID reloads vendor vendorID and resyncs its Place, for
+// changes made outside the vendor's own edits (a plan starting or ending
+// changes its sponsored placement). Errors are logged.
+func (s *Server) resyncVendorPlaceByID(ctx context.Context, vendorID string) {
+	v, err := s.Store.VendorByID(ctx, vendorID)
+	if err != nil {
+		log.Printf("syncVendorPlace vendor=%s: load: %v", vendorID, err)
+		return
+	}
+	s.syncVendorPlaceBestEffort(ctx, v)
 }
 
 // vendorProfileDoc mirrors the vendor-facing VendorProfile shape
@@ -695,8 +747,8 @@ func init() {
 
 // isOpenNow compares the current vendor local time (Asia/Colombo UTC+5:30)
 // against open/close hours.
-func isOpenNow(open, close string) bool {
-	now := time.Now().In(sriLankaLocation).Format("15:04")
+func isOpenNow(at time.Time, open, close string) bool {
+	now := at.In(sriLankaLocation).Format("15:04")
 	if close > open {
 		return now >= open && now < close
 	}
@@ -738,7 +790,7 @@ func todayHoursAndOpenNow(profile vendorProfileDoc, now time.Time) (string, bool
 		}
 		return "", false
 	}
-	return formatHourLabel(day.Open) + " – " + formatHourLabel(day.Close), isOpenNow(day.Open, day.Close)
+	return formatHourLabel(day.Open) + " – " + formatHourLabel(day.Close), isOpenNow(now, day.Open, day.Close)
 }
 
 // syncVendorPlace mirrors vendor v's current profile â€” headline offer,
@@ -1102,9 +1154,17 @@ func (s *Server) handleVendorTeam(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 		return
 	}
+	// Only the owner sees invite codes: a code is all it takes to join, so a
+	// staff member reading a manager invite could promote themselves.
+	c := auth.FromContext(r.Context())
+	isOwner := c.VendorRole != domain.VendorRoleStaff && c.VendorRole != domain.VendorRoleManager
 	pending := make([]teamInvite, 0, len(invites))
 	for _, inv := range invites {
-		pending = append(pending, teamInvite{ID: inv.ID, Code: inv.Code, Email: inv.Email, Role: inv.Role, CreatedAt: inv.CreatedAt, ExpiresAt: inv.ExpiresAt})
+		code := inv.Code
+		if !isOwner {
+			code = ""
+		}
+		pending = append(pending, teamInvite{ID: inv.ID, Code: code, Email: inv.Email, Role: inv.Role, CreatedAt: inv.CreatedAt, ExpiresAt: inv.ExpiresAt})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"members": members, "invites": pending})
 }

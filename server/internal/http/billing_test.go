@@ -451,3 +451,110 @@ func contains(ids []string, id string) bool {
 	}
 	return false
 }
+
+// placeSponsored reads the traveller-facing sponsored flag on the vendor's Place.
+func (f *billingFixture) placeSponsored(t *testing.T) bool {
+	t.Helper()
+	var sponsored bool
+	must(t, f.store.Pool.QueryRow(context.Background(),
+		`SELECT COALESCE((data->>'isSponsored')::boolean, false) FROM places WHERE vendor_id = $1`, f.vendorID).Scan(&sponsored))
+	return sponsored
+}
+
+// TestBillingPendingThenSuccessAndChargeback is the local PayHere end-to-end
+// flow PayHere's sandbox exercises: a card that settles later sends a pending
+// (0) notify and then a success (2) for the SAME payment_id, and a later
+// chargeback (-3) arrives for that same payment_id again. Every step must be
+// applied, and the place's sponsored placement must follow the plan.
+func TestBillingPendingThenSuccessAndChargeback(t *testing.T) {
+	f := newBillingFixture(t, true)
+	ctx := context.Background()
+
+	// The vendor needs a place to carry the sponsored flag.
+	status := doReq(t, f.srv, http.MethodPut, "/vendor/business", f.ownerTok, map[string]any{"name": "Billing Cafe"})
+	if status != http.StatusOK {
+		t.Fatalf("PUT /vendor/business: %d", status)
+	}
+	if f.placeSponsored(t) {
+		t.Fatal("free plan place must not be sponsored")
+	}
+
+	st, fields := f.checkout(t, "growth", "monthly")
+	if st != http.StatusOK {
+		t.Fatalf("checkout status %d", st)
+	}
+	orderID := fields["order_id"]
+	base := map[string]string{"order_id": orderID, "payment_id": "pp-1", "payhere_amount": "2900.00",
+		"subscription_id": "ss-1", "recurring": "1", "method": "VISA"}
+	with := func(code string) map[string]string {
+		m := map[string]string{"status_code": code}
+		for k, v := range base {
+			m[k] = v
+		}
+		return m
+	}
+
+	// A currency other than the order's is not applied.
+	usd := with("2")
+	usd["payment_id"] = "pp-usd"
+	if s := f.notifyCurrency(t, usd, "USD"); s != http.StatusOK {
+		t.Fatalf("usd notify status %d", s)
+	}
+	if f.tier(t) != domain.FreePackageSlug {
+		t.Fatal("a notify in the wrong currency activated the plan")
+	}
+
+	// Pending first: nothing activates yet.
+	if s := f.notify(t, with("0"), true); s != http.StatusOK {
+		t.Fatalf("pending notify status %d", s)
+	}
+	if f.tier(t) != domain.FreePackageSlug {
+		t.Fatal("a pending payment activated the plan")
+	}
+
+	// Success for the same payment_id must still apply.
+	if s := f.notify(t, with("2"), true); s != http.StatusOK {
+		t.Fatalf("success notify status %d", s)
+	}
+	if f.tier(t) != "growth" || f.sub(t).Status != domain.SubActive {
+		t.Fatalf("after pending->success: tier %s status %s", f.tier(t), f.sub(t).Status)
+	}
+	if !f.placeSponsored(t) {
+		t.Fatal("growth plan place should be sponsored after activation")
+	}
+	// A retry of the success is still a duplicate.
+	f.notify(t, with("2"), true)
+	var n int
+	must(t, f.store.Pool.QueryRow(ctx, `SELECT count(*) FROM payment_transactions WHERE provider_payment_id = 'pp-1'`).Scan(&n))
+	if n != 2 {
+		t.Fatalf("want 2 transactions for pp-1 (pending, succeeded), got %d", n)
+	}
+
+	// Chargeback for the same payment_id ends the plan now.
+	if s := f.notify(t, with("-3"), true); s != http.StatusOK {
+		t.Fatalf("chargeback notify status %d", s)
+	}
+	if f.tier(t) != domain.FreePackageSlug || f.sub(t).Status != domain.SubExpired {
+		t.Fatalf("after chargeback: tier %s status %s", f.tier(t), f.sub(t).Status)
+	}
+	if f.placeSponsored(t) {
+		t.Fatal("place still sponsored after chargeback")
+	}
+}
+
+// notifyCurrency is notify with an explicit payhere_currency.
+func (f *billingFixture) notifyCurrency(t *testing.T, fields map[string]string, currency string) int {
+	t.Helper()
+	form := url.Values{"merchant_id": {testMerchantID}, "payhere_currency": {currency}}
+	for k, v := range fields {
+		form.Set(k, v)
+	}
+	form.Set("md5sig", f.ph.SignForTest(form))
+	res, err := http.Post(f.srv.URL+"/billing/payhere/notify", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, res.Body)
+	res.Body.Close()
+	return res.StatusCode
+}

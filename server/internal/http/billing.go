@@ -319,6 +319,10 @@ func (s *Server) applyVendorPayment(ctx context.Context, w http.ResponseWriter, 
 			}
 		})
 	}
+	if !out.Duplicate && !out.Stale && (out.Activated || out.Status == domain.SubExpired) {
+		// The vendor's tier changed, and with it their sponsored placement.
+		s.resyncVendorPlaceByID(ctx, vendorID)
+	}
 	if !out.Duplicate && !out.Stale {
 		switch {
 		case out.Activated:
@@ -532,6 +536,7 @@ func (s *Server) handleAdminGrantPlan(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
+	s.resyncVendorPlaceByID(ctx, vendorID)
 	s.logAdminAction(ctx, "subscription.grant", "vendor", vendorID, map[string]any{"package": req.Package, "days": req.Days})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "granted", "until": until})
 }

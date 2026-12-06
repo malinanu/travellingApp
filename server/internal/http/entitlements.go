@@ -61,10 +61,12 @@ func ResolveEntitlementsForPackages(rawTier string, cfg domain.PackagesConfig) V
 	ent.ActiveOffersLimit = matched.ActiveOffers
 	ent.FlashSalesPerMonth = matched.FlashSalesPerMonth
 	ent.TeamSeats = matched.TeamSeats
+	// The sponsored slot follows the package's features, so an admin who
+	// edits the catalogue controls it (it used to be hardcoded to growth/pro).
+	ent.SponsoredSlot = false
 	for _, f := range matched.Features {
 		ent.FeatureIDs = append(ent.FeatureIDs, f.ID)
-		fid := strings.ToLower(f.ID)
-		if strings.Contains(fid, "sponsor") || strings.Contains(fid, "featured") {
+		if sponsoredFeature(f.ID) {
 			ent.SponsoredSlot = true
 		}
 	}
@@ -86,4 +88,16 @@ func (s *Server) handleVendorEntitlements(w http.ResponseWriter, r *http.Request
 			"activeOffers": activeOffers,
 		},
 	})
+}
+
+// sponsoredFeature reports whether a package feature grants a sponsored
+// placement in the traveller feed.
+func sponsoredFeature(id string) bool {
+	fid := strings.ToLower(id)
+	for _, k := range []string{"sponsor", "featured", "priority_ranking", "top_spot"} {
+		if strings.Contains(fid, k) {
+			return true
+		}
+	}
+	return false
 }

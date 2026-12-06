@@ -35,6 +35,7 @@ func TestQuestCompletionIsRecordedOnce(t *testing.T) {
 	must(t, store.CreateUser(ctx, domain.User{ID: travellerID, Email: fmt.Sprintf("qc%d@edgecase.test", run), Name: "Quest Tester", PasswordHash: pw, Role: domain.RoleTraveller, CreatedAt: time.Now()}))
 	must(t, store.CreateUser(ctx, domain.User{ID: fmt.Sprintf("usr_qc_admin_%d", run), Email: fmt.Sprintf("qcadmin%d@edgecase.test", run), PasswordHash: pw, Role: domain.RoleAdmin, CreatedAt: time.Now()}))
 	traveller := loginAs(t, srv, fmt.Sprintf("qc%d@edgecase.test", run), "testpass123")
+	grantAllAdmin(t, store, fmt.Sprintf("usr_qc_admin_%d", run))
 	admin := loginAs(t, srv, fmt.Sprintf("qcadmin%d@edgecase.test", run), "testpass123")
 
 	_, quest := doJSON(t, http.MethodGet, srv.URL+"/me/quest", traveller, nil)

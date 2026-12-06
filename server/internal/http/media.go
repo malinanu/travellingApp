@@ -16,6 +16,7 @@ import (
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/media"
+	"github.com/spotto/server/internal/store/postgres"
 )
 
 // singleValueRoles hold at most one object per owner â€” a new upload replaces
@@ -77,6 +78,20 @@ func (s *Server) canUploadFor(ctx context.Context, c *auth.Claims, ownerType, ow
 
 // handleMediaPresign validates the request and hands back a short-lived
 // presigned PUT URL the client uploads the file straight to R2 with.
+// validOwnerID limits owner IDs to the characters our own IDs use, since the
+// value becomes part of the storage key.
+var validOwnerID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// placeRoleAllowed keeps single-value roles on a place (cover, audio, ...)
+// admin-only: confirming one replaces, and deletes, the existing object, and
+// any traveller may otherwise upload to any place.
+func placeRoleAllowed(c *auth.Claims, ownerType, role string) bool {
+	return ownerType != "place" || !singleValueRoles[role] || c.Role == domain.RoleAdmin
+}
+
+// uploadTTL is how long a presigned upload stays valid for confirm.
+const uploadTTL = 10 * time.Minute
+
 func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request) {
 	if s.Media == nil {
 		writeErr(w, http.StatusNotImplemented, "uploads are not configured")
@@ -93,7 +108,11 @@ func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := auth.FromContext(r.Context())
-	if !s.canUploadFor(r.Context(), c, req.OwnerType, req.OwnerID) {
+	if !validOwnerID.MatchString(req.OwnerID) {
+		writeErr(w, http.StatusBadRequest, "invalid owner")
+		return
+	}
+	if !s.canUploadFor(r.Context(), c, req.OwnerType, req.OwnerID) || !placeRoleAllowed(c, req.OwnerType, req.Role) {
 		writeErr(w, http.StatusForbidden, "not allowed to upload here")
 		return
 	}
@@ -111,9 +130,16 @@ func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := fmt.Sprintf("%s/%s/%s%s", req.OwnerType, req.OwnerID, newID("m"), ext)
-	url, err := s.Media.PresignPut(r.Context(), key, req.ContentType, 10*time.Minute)
+	url, err := s.Media.PresignPut(r.Context(), key, req.ContentType, uploadTTL)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "could not start upload")
+		return
+	}
+	if err := s.Store.InsertPendingUpload(r.Context(), postgres.PendingUpload{
+		ObjectKey: key, UploadedBy: c.Subject, OwnerType: req.OwnerType, OwnerID: req.OwnerID,
+		Role: req.Role, ExpiresAt: time.Now().Add(uploadTTL),
+	}); err != nil {
+		storeErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -140,7 +166,28 @@ func (s *Server) handleMediaConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := auth.FromContext(r.Context())
-	if !s.canUploadFor(r.Context(), c, req.OwnerType, req.OwnerID) {
+	// The key must be one this caller was issued by presign, for this owner
+	// and role. Without this a caller could name any object in the bucket
+	// and have it re-linked, signed for reading, or deleted.
+	pending, err := s.Store.ConsumePendingUpload(r.Context(), req.Key, c.Subject)
+	if errors.Is(err, postgres.ErrNotFound) {
+		writeErr(w, http.StatusForbidden, "upload not found or expired")
+		return
+	}
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	if pending.OwnerType != req.OwnerType || pending.OwnerID != req.OwnerID || pending.Role != req.Role {
+		writeErr(w, http.StatusForbidden, "upload does not match its owner")
+		return
+	}
+	if exists, err := s.Store.MediaKeyExists(r.Context(), req.Key); err != nil || exists {
+		writeErr(w, http.StatusConflict, "upload already confirmed")
+		return
+	}
+	// Re-check: rights can change in the ten minutes since presign.
+	if !s.canUploadFor(r.Context(), c, req.OwnerType, req.OwnerID) || !placeRoleAllowed(c, req.OwnerType, req.Role) {
 		writeErr(w, http.StatusForbidden, "not allowed")
 		return
 	}

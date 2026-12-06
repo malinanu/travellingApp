@@ -58,10 +58,11 @@ const DURATIONS = [
 ] as const;
 type DurationId = (typeof DURATIONS)[number]['id'];
 
-type FilterId = 'all' | 'live' | 'draft' | 'ended';
+type FilterId = 'all' | 'live' | 'scheduled' | 'draft' | 'ended';
 const FILTERS: { id: FilterId; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'live', label: 'Live' },
+  { id: 'scheduled', label: 'Scheduled' },
   { id: 'draft', label: 'Draft' },
   { id: 'ended', label: 'Ended' },
 ];
@@ -327,6 +328,7 @@ function OffersPageInner() {
   const counts = {
     all: offers.length,
     live: offers.filter((o) => o.status === 'live' || o.status === 'ending').length,
+    scheduled: offers.filter((o) => o.status === 'scheduled').length,
     draft: offers.filter((o) => o.status === 'draft').length,
     ended: offers.filter((o) => o.status === 'ended').length,
   };
@@ -1108,6 +1110,11 @@ function OfferCard({
           <button className="btn btn-secondary py-1.5 text-[12px] font-extrabold" onClick={onEdit}>
             <Pencil size={13} /> Edit
           </button>
+          {offer.status === 'scheduled' && (
+            <button className="btn btn-secondary py-1.5 text-[12px] font-extrabold" onClick={() => onSetStatus('draft')}>
+              <EyeOff size={13} /> Unschedule
+            </button>
+          )}
           {offer.status === 'draft' && (
             <button className="btn btn-secondary py-1.5 text-[12px] font-extrabold" onClick={() => onSetStatus('live')}>
               <Zap size={13} /> Publish

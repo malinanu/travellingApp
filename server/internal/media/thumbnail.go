@@ -25,6 +25,17 @@ const MicroMaxDim = 24
 
 const microJPEGQuality = 40
 
+// MaxDecodeSide and MaxDecodePixels bound the images GenerateThumbnails will
+// decode (about 160 MB of RGBA at the pixel cap).
+const (
+	MaxDecodeSide   = 10000
+	MaxDecodePixels = 40_000_000
+)
+
+// ErrImageTooLarge is returned for images whose size or declared dimensions
+// exceed the decode limits.
+var ErrImageTooLarge = errors.New("image too large to decode")
+
 // Thumbnails holds the two derivatives GenerateThumbnails produces from one
 // decode of the source image.
 type Thumbnails struct {
@@ -38,7 +49,26 @@ type Thumbnails struct {
 // is always predictable, well-compressed types. Never upscales a source
 // already smaller than a given derivative's max dimension.
 func GenerateThumbnails(r io.Reader) (*Thumbnails, error) {
-	src, _, err := image.Decode(r)
+	// Read at most the upload cap: the bytes are needed twice (header, then
+	// full decode), and anything larger was never a valid upload.
+	data, err := io.ReadAll(io.LimitReader(r, maxImage+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxImage {
+		return nil, ErrImageTooLarge
+	}
+	// Check the declared dimensions before decoding: a few KB of PNG can
+	// declare 40000x40000 pixels, and image.Decode would allocate gigabytes.
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > MaxDecodeSide || cfg.Height > MaxDecodeSide ||
+		int64(cfg.Width)*int64(cfg.Height) > MaxDecodePixels {
+		return nil, ErrImageTooLarge
+	}
+	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}

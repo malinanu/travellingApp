@@ -113,20 +113,40 @@ func resolveProxyIP(xff, xri string) string {
 	return ""
 }
 
-// realIP resolves r.RemoteAddr to the actual client IP observed by upstream proxies.
+// trustedProxyPeer reports whether the TCP peer may set forwarding headers:
+// only a loopback or private-network address, i.e. our own reverse proxy on
+// the host or the Docker network. A client reaching the API port directly
+// from the internet can't choose its own IP (and so its rate-limit bucket)
+// by sending X-Forwarded-For.
+func trustedProxyPeer(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && (ip.IsLoopback() || ip.IsPrivate())
+}
+
+// realIP resolves r.RemoteAddr to the actual client IP observed by upstream
+// proxies, when the request came through one (see trustedProxyPeer).
 func realIP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if ip := resolveProxyIP(r.Header.Get("X-Forwarded-For"), r.Header.Get("X-Real-IP")); ip != "" {
-			r.RemoteAddr = net.JoinHostPort(ip, "0")
+		if trustedProxyPeer(r.RemoteAddr) {
+			if ip := resolveProxyIP(r.Header.Get("X-Forwarded-For"), r.Header.Get("X-Real-IP")); ip != "" {
+				r.RemoteAddr = net.JoinHostPort(ip, "0")
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-// clientIP extracts the request's client IP from r.RemoteAddr or proxy headers.
+// clientIP extracts the request's client IP: from proxy headers only when
+// the peer is a trusted proxy, otherwise the peer address itself.
 func clientIP(r *http.Request) string {
-	if ip := resolveProxyIP(r.Header.Get("X-Forwarded-For"), r.Header.Get("X-Real-IP")); ip != "" {
-		return ip
+	if trustedProxyPeer(r.RemoteAddr) {
+		if ip := resolveProxyIP(r.Header.Get("X-Forwarded-For"), r.Header.Get("X-Real-IP")); ip != "" {
+			return ip
+		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

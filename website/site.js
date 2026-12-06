@@ -149,6 +149,17 @@
     return 0;
   }
 
+  // CMS-provided link targets: only http(s), mailto, tel, and relative
+  // links (page names, /paths, #anchors, ?queries). Anything else, such as
+  // javascript:, falls back so an editor can't plant a script link.
+  function safeHref(url, fallback) {
+    var u = String(url || '').trim();
+    if (!u) return fallback || '#';
+    if (/^(https?:\/\/|mailto:|tel:)/i.test(u)) return u;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(u) || /^\/\//.test(u)) return fallback || '#';
+    return u;
+  }
+
   function escapeHtml(str) {
     return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
@@ -575,7 +586,7 @@
 
       var btnClass = isHot ? 'btn btn--amber' : 'btn btn--ghost';
       var ctaText = pkg.ctaText || (pkg.slug === 'growth' ? 'Get started' : (pkg.slug === 'pro' ? 'Upgrade to Pro' : 'Get Started'));
-      var ctaLink = pkg.ctaLink || 'businesses.html#get-started';
+      var ctaLink = safeHref(pkg.ctaLink, 'businesses.html#get-started');
 
       card.innerHTML =
         badgeHtml +
@@ -732,13 +743,13 @@
             var primaryCta = document.querySelector('.hero .hero-ctas a.btn--amber, .hero .hero-ctas a.btn--ink, .page-hero .hero-ctas a');
             if (primaryCta) {
               if (doc.hero.primaryCtaText) primaryCta.textContent = doc.hero.primaryCtaText;
-              if (doc.hero.primaryCtaLink) primaryCta.setAttribute('href', doc.hero.primaryCtaLink);
+              if (doc.hero.primaryCtaLink) primaryCta.setAttribute('href', safeHref(doc.hero.primaryCtaLink));
             }
 
             var secondaryCta = document.querySelector('.hero .hero-ctas a.btn--ghost-light');
             if (secondaryCta) {
               if (doc.hero.secondaryCtaText) secondaryCta.textContent = doc.hero.secondaryCtaText;
-              if (doc.hero.secondaryCtaLink) secondaryCta.setAttribute('href', doc.hero.secondaryCtaLink);
+              if (doc.hero.secondaryCtaLink) secondaryCta.setAttribute('href', safeHref(doc.hero.secondaryCtaLink));
             }
           }
 
@@ -768,7 +779,7 @@
                   if (bandP && sec.subcopy) bandP.textContent = sec.subcopy;
                   if (bandBtn) {
                     if (sec.buttonText) bandBtn.textContent = sec.buttonText;
-                    if (sec.buttonLink) bandBtn.setAttribute('href', sec.buttonLink);
+                    if (sec.buttonLink) bandBtn.setAttribute('href', safeHref(sec.buttonLink));
                   }
                 }
               } else if (sec.blockType === 'splitFeature' || sec.slug === 'splitFeature') {
@@ -1206,28 +1217,38 @@
     var esc = function (s) {
       return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     };
+    // Same approach as web/packages/shared/src/markdown.ts: one pass over the
+    // raw text, each piece escaped on its own, no pattern run over our HTML.
     var safeUrl = function (url) {
-      if (/^(https?:\/\/|mailto:)/i.test(url)) return url;
-      if (url.charAt(0) === '/' && url.charAt(1) !== '/') return resolve(url);
+      if (/^(https?:\/\/|mailto:)/i.test(url)) return esc(url);
+      if (url.charAt(0) === '/' && url.charAt(1) !== '/') return esc(resolve(url));
       return null;
     };
+    var emphasis = function (h) {
+      return h
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
+        .replace(/(^|[\s(])_([^_\s][^_]*)_(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
+    };
     var inline = function (text) {
-      return text.split(/(`[^`]+`)/).map(function (part) {
-        if (/^`[^`]+`$/.test(part)) return '<code>' + esc(part.slice(1, -1)) + '</code>';
-        var h = esc(part);
-        h = h.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, function (m, alt, url) {
-          var src = safeUrl(url);
-          return src ? '<img src="' + src + '" alt="' + alt + '" loading="lazy">' : alt;
-        });
-        h = h.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (m, label, url) {
-          var href = safeUrl(url);
-          return href ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + label + '</a>' : label;
-        });
-        h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-        h = h.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>');
-        h = h.replace(/(^|[\s(])_([^_\s][^_]*)_(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
-        return h;
-      }).join('');
+      var token = /(`[^`]+`)|!\[([^\]\n]*)\]\(([^)\s]+)\)|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+      var out = '', last = 0, m;
+      while ((m = token.exec(text)) !== null) {
+        out += emphasis(esc(text.slice(last, m.index)));
+        last = m.index + m[0].length;
+        if (m[1] !== undefined) {
+          out += '<code>' + esc(m[1].slice(1, -1)) + '</code>';
+        } else if (m[3] !== undefined) {
+          var src = safeUrl(m[3]);
+          var alt = esc(m[2]);
+          out += src ? '<img src="' + src + '" alt="' + alt + '" loading="lazy">' : alt;
+        } else {
+          var href = safeUrl(m[5]);
+          var label = emphasis(esc(m[4]));
+          out += href ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + label + '</a>' : label;
+        }
+      }
+      return out + emphasis(esc(text.slice(last)));
     };
     var out = [], para = [], list = null, quote = [];
     var flushPara = function () { if (para.length) out.push('<p>' + inline(para.join(' ')) + '</p>'); para = []; };

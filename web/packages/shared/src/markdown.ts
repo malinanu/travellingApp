@@ -10,33 +10,48 @@
 const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-/** url is already HTML-escaped. Returns the attribute value, or null. */
+/** url is the raw (unescaped) URL. Returns the escaped attribute value, or
+ * null when the scheme isn't allowed. */
 function safeUrl(url: string, resolve: (u: string) => string): string | null {
-  if (/^(https?:\/\/|mailto:)/i.test(url)) return url;
-  if (url.startsWith('/') && !url.startsWith('//')) return resolve(url);
+  if (/^(https?:\/\/|mailto:)/i.test(url)) return escapeHtml(url);
+  if (url.startsWith('/') && !url.startsWith('//')) return escapeHtml(resolve(url));
   return null;
 }
 
+/** Bold and italics, on text that is already escaped and holds no tags. */
+function emphasis(h: string): string {
+  return h
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
+    .replace(/(^|[\s(])_([^_\s][^_]*)_(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
+}
+
+// One left-to-right pass over the raw text: code spans, images and links are
+// cut out as tokens, and every piece is escaped on its own. No pattern ever
+// runs over HTML this function produced, so text inside one element (an
+// image's alt, a link's URL) can't turn into markup or attributes. (Running
+// the link pattern over generated <img> tags was an XSS.)
+const TOKEN = /(`[^`]+`)|!\[([^\]\n]*)\]\(([^)\s]+)\)|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+
 function inline(text: string, resolve: (u: string) => string): string {
-  return text
-    .split(/(`[^`]+`)/)
-    .map((part) => {
-      if (/^`[^`]+`$/.test(part)) return `<code>${escapeHtml(part.slice(1, -1))}</code>`;
-      let h = escapeHtml(part);
-      h = h.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, alt: string, url: string) => {
-        const src = safeUrl(url, resolve);
-        return src ? `<img src="${src}" alt="${alt}" loading="lazy">` : alt;
-      });
-      h = h.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label: string, url: string) => {
-        const href = safeUrl(url, resolve);
-        return href ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
-      });
-      h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-      h = h.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>');
-      h = h.replace(/(^|[\s(])_([^_\s][^_]*)_(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
-      return h;
-    })
-    .join('');
+  let out = '';
+  let last = 0;
+  for (const m of text.matchAll(TOKEN)) {
+    out += emphasis(escapeHtml(text.slice(last, m.index)));
+    last = (m.index ?? 0) + m[0].length;
+    if (m[1] !== undefined) {
+      out += `<code>${escapeHtml(m[1].slice(1, -1))}</code>`;
+    } else if (m[3] !== undefined) {
+      const src = safeUrl(m[3], resolve);
+      const alt = escapeHtml(m[2]);
+      out += src ? `<img src="${src}" alt="${alt}" loading="lazy">` : alt;
+    } else {
+      const href = safeUrl(m[5], resolve);
+      const label = emphasis(escapeHtml(m[4]));
+      out += href ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
+    }
+  }
+  return out + emphasis(escapeHtml(text.slice(last)));
 }
 
 /** Renders Markdown to safe HTML. resolve turns an app-relative media path

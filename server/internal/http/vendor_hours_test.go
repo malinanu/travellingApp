@@ -29,7 +29,13 @@ func TestVendorHoursAndHolidays(t *testing.T) {
 	srv := httptest.NewServer(httpapi.New(store, tokens, cfg).Router(cfg))
 	defer srv.Close()
 
-	now := time.Now()
+	// The server evaluates hours in Sri Lanka time; build the fixture in the
+	// same zone so the test doesn't depend on the container's clock zone.
+	colombo, err := time.LoadLocation("Asia/Colombo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().In(colombo)
 	pw, _ := auth.HashPassword("testpass123")
 	vendor := domain.Vendor{ID: "ven_hours_test", Name: "Hours Test Vendor", Category: "coffee", Status: domain.VendorApproved, Tier: "Free", Flags: []string{}, SubmittedAt: now}
 	must(t, store.UpsertVendor(ctx, vendor))

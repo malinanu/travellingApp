@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -467,7 +468,6 @@ func (s *Server) handleAdminAccessControlAddUser(w http.ResponseWriter, r *http.
 		Email           string  `json:"email"`
 		Name            string  `json:"name"`
 		GroupID         *string `json:"groupId"`
-		InitialPassword string  `json:"initialPassword"`
 		Reason          string  `json:"reason"`
 	}
 	if !readJSON(w, r, &req) {
@@ -490,77 +490,103 @@ func (s *Server) handleAdminAccessControlAddUser(w http.ResponseWriter, r *http.
 	}
 
 	u, err := s.Store.UserByEmail(r.Context(), email)
+	created := false
 	if errors.Is(err, postgres.ErrNotFound) {
-		// Create new admin user
-		password := strings.TrimSpace(req.InitialPassword)
-		if password == "" {
-			password = "spotto123"
-		}
-		hash, err := auth.HashPassword(password)
-		if err != nil {
-			writeErr(w, http.StatusInternalServerError, "Failed to hash password.")
-			return
-		}
+		// New operators never get a password from us: the account starts
+		// locked and the owner of the address chooses one through a one-time
+		// link. (There used to be a shared default password.)
 		b := make([]byte, 6)
 		rand.Read(b)
-		id := "usr_adm_" + hex.EncodeToString(b)
 		name := strings.TrimSpace(req.Name)
 		if name == "" {
 			name = strings.Split(email, "@")[0]
 		}
-		newUser := domain.User{
-			ID:           id,
+		u = domain.User{
+			ID:           "usr_adm_" + hex.EncodeToString(b),
 			Email:        email,
 			Name:         name,
-			PasswordHash: hash,
+			PasswordHash: "!locked",
 			Role:         domain.RoleAdmin,
 			AdminGroupID: groupID,
 			CreatedAt:    time.Now(),
 		}
-		if err := s.Store.CreateUser(r.Context(), newUser); err != nil {
+		if err := s.Store.CreateUser(r.Context(), u); err != nil {
 			log.Printf("create admin user: %v", err)
 			writeErr(w, http.StatusInternalServerError, "Couldn't create operator account.")
 			return
 		}
-		s.logAdminAction(r.Context(), "user.create_operator", "user", id, map[string]any{
-			"email": email, "groupId": groupID, "reason": reason,
-		})
-		writeJSON(w, http.StatusCreated, domain.AdminAccessUser{
-			ID:           id,
-			Name:         name,
-			Email:        email,
-			Role:         domain.RoleAdmin,
-			AdminGroupID: groupID,
-			CreatedAt:    newUser.CreatedAt,
-		})
-		return
+		created = true
 	} else if err != nil {
 		storeErr(w, err)
 		return
+	} else {
+		// Promoting an existing account: whoever registered it may not own
+		// the address (sign-up doesn't verify email), so its password is
+		// locked and every session ended; only the inbox owner can get in.
+		if err := s.Store.SetUserRole(r.Context(), u.ID, domain.RoleAdmin); err != nil {
+			storeErr(w, err)
+			return
+		}
+		if err := s.Store.SetUserAdminGroup(r.Context(), u.ID, groupID); err != nil {
+			storeErr(w, err)
+			return
+		}
+		if err := s.Store.SetPasswordAndSignOut(r.Context(), u.ID, "!locked"); err != nil {
+			storeErr(w, err)
+			return
+		}
 	}
 
-	// Promote existing user to admin and assign group
-	if err := s.Store.SetUserRole(r.Context(), u.ID, domain.RoleAdmin); err != nil {
-		storeErr(w, err)
-		return
+	setupLink, emailSent := s.sendOperatorSetupLink(r.Context(), u.ID, email)
+	action := "user.promote_operator"
+	if created {
+		action = "user.create_operator"
 	}
-	if err := s.Store.SetUserAdminGroup(r.Context(), u.ID, groupID); err != nil {
-		storeErr(w, err)
-		return
-	}
-	s.logAdminAction(r.Context(), "user.promote_operator", "user", u.ID, map[string]any{
-		"email": email, "groupId": groupID, "previousRole": u.Role, "reason": reason,
+	s.logAdminAction(r.Context(), action, "user", u.ID, map[string]any{
+		"email": email, "groupId": groupID, "previousRole": u.Role, "reason": reason, "setupEmailSent": emailSent,
 	})
 	perms, _ := s.Store.AdminPermissions(r.Context(), u.ID)
-	writeJSON(w, http.StatusOK, domain.AdminAccessUser{
-		ID:               u.ID,
-		Name:             u.Name,
-		Email:            u.Email,
-		Role:             domain.RoleAdmin,
-		AdminGroupID:     groupID,
-		AdminPermissions: nonNilStrings(perms),
-		CreatedAt:        u.CreatedAt,
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, struct {
+		domain.AdminAccessUser
+		EmailSent bool   `json:"emailSent"`
+		SetupLink string `json:"setupLink,omitempty"`
+	}{
+		AdminAccessUser: domain.AdminAccessUser{
+			ID:               u.ID,
+			Name:             u.Name,
+			Email:            u.Email,
+			Role:             domain.RoleAdmin,
+			AdminGroupID:     groupID,
+			AdminPermissions: nonNilStrings(perms),
+			CreatedAt:        u.CreatedAt,
+		},
+		EmailSent: emailSent,
+		SetupLink: setupLink,
 	})
+}
+
+// sendOperatorSetupLink emails a new operator a one-time set-password link
+// for the admin app. When mail isn't configured or fails, the link is
+// returned so the super-admin can pass it on, as the vendor hand-over does.
+func (s *Server) sendOperatorSetupLink(ctx context.Context, userID, email string) (link string, sent bool) {
+	raw := newResetToken()
+	if err := s.Store.CreatePasswordResetToken(ctx, newID("prt"), userID, hashResetToken(raw), time.Now().Add(setupLinkTTL)); err != nil {
+		log.Printf("operator setup link user=%s: %v", userID, err)
+		return "", false
+	}
+	link = s.AdminAppURL + "/login?resetToken=" + raw
+	if !s.Mail.Enabled() {
+		return link, false
+	}
+	if err := s.Mail.Send(email, "Set up your Spotto Command Center access", operatorSetupEmailHTML(link)); err != nil {
+		log.Printf("operator setup email user=%s: %v", userID, err)
+		return link, false
+	}
+	return "", true
 }
 
 // handleAdminAccessControlSetUserGroup reassigns an admin to an access control group.
