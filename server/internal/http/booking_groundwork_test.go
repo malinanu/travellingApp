@@ -22,8 +22,11 @@ func TestBookingTransitionGuard(t *testing.T) {
 		code, _ := doJSON(t, http.MethodPatch, f.url("/vendor/bookings/"+id+"/status"), f.vendorTk, map[string]any{"status": st})
 		return code
 	}
-	if got := setStatus("confirmed"); got != http.StatusBadRequest {
-		t.Errorf("setting confirmed by hand: want 400, got %d", got)
+	if got := setStatus("confirmed"); got != http.StatusConflict {
+		t.Errorf("confirmed -> confirmed by hand: want 409, got %d", got)
+	}
+	if got := setStatus("cancelled"); got != http.StatusBadRequest {
+		t.Errorf("cancelling through the status route: want 400, got %d", got)
 	}
 	if got := setStatus("completed"); got != http.StatusOK {
 		t.Fatalf("confirmed -> completed: want 200, got %d", got)
@@ -36,6 +39,66 @@ func TestBookingTransitionGuard(t *testing.T) {
 	}
 	if got := setStatus("completed"); got != http.StatusConflict {
 		t.Errorf("completed -> completed: want 409, got %d", got)
+	}
+}
+
+func TestBookingUndoNoShow(t *testing.T) {
+	f := newBookingFixture(t, "gyms", nil)
+	svc := f.service(domain.BookableService{Type: domain.BookingTypeSession, DurationMins: 60, Capacity: 5, PartySizeMin: 1, PartySizeMax: 4})
+	book := func(hours int) string {
+		status, out := doJSON(t, http.MethodPost, f.url("/bookings"), f.travATk, map[string]any{
+			"placeId": f.placeID, "serviceId": svc.ID, "startAt": slot(hours), "partySize": 2})
+		if status != http.StatusCreated {
+			t.Fatalf("create: %d %v", status, out)
+		}
+		return out["id"].(string)
+	}
+	setStatus := func(id, st string) int {
+		code, _ := doJSON(t, http.MethodPatch, f.url("/vendor/bookings/"+id+"/status"), f.vendorTk, map[string]any{"status": st})
+		return code
+	}
+	statusOf := func(id string) string {
+		var st string
+		must(t, f.store.Pool.QueryRow(f.ctx, `SELECT status FROM bookings WHERE id=$1`, id).Scan(&st))
+		return st
+	}
+
+	id := book(2)
+	if got := setStatus(id, "no_show"); got != http.StatusOK {
+		t.Fatalf("confirmed -> no_show: want 200, got %d", got)
+	}
+	if got := setStatus(id, "confirmed"); got != http.StatusOK {
+		t.Fatalf("undo no_show: want 200, got %d", got)
+	}
+	if st := statusOf(id); st != "confirmed" {
+		t.Fatalf("after undo: want confirmed, got %s", st)
+	}
+	// Mistake again, then "they did come after all".
+	if got := setStatus(id, "no_show"); got != http.StatusOK {
+		t.Fatalf("no_show again: want 200, got %d", got)
+	}
+	if got := setStatus(id, "completed"); got != http.StatusOK {
+		t.Fatalf("no_show -> completed: want 200, got %d", got)
+	}
+	if got := setStatus(id, "confirmed"); got != http.StatusConflict {
+		t.Errorf("completed -> confirmed: want 409, got %d", got)
+	}
+
+	// Past the correction window a no-show is final.
+	old := book(3)
+	if got := setStatus(old, "no_show"); got != http.StatusOK {
+		t.Fatalf("no_show: want 200, got %d", got)
+	}
+	_, err := f.store.Pool.Exec(f.ctx, `UPDATE bookings SET start_at = now() - interval '4 days', end_at = now() - interval '4 days' + interval '1 hour' WHERE id=$1`, old)
+	must(t, err)
+	if got := setStatus(old, "confirmed"); got != http.StatusConflict {
+		t.Errorf("undo after the window: want 409, got %d", got)
+	}
+	if got := setStatus(old, "completed"); got != http.StatusConflict {
+		t.Errorf("no_show -> completed after the window: want 409, got %d", got)
+	}
+	if st := statusOf(old); st != "no_show" {
+		t.Errorf("after the window: want no_show, got %s", st)
 	}
 }
 
