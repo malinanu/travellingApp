@@ -17,6 +17,7 @@ import '../../../data/models/inspiration.dart';
 import '../../../data/repositories/inspiration_repository.dart';
 import 'board_widgets.dart';
 import 'nearby_alerts_ui.dart';
+import 'package:spotto/core/brand.g.dart';
 
 class InspirationBoardScreen extends ConsumerStatefulWidget {
   /// A link to add straight away (from Share → Spotto).
@@ -319,7 +320,7 @@ class _EmptyLinks extends StatelessWidget {
           Text('No reels yet', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           SizedBox(height: 6),
           Text(
-            'Found a "places to visit" video? Tap Share in Instagram, TikTok, YouTube or Facebook and pick Spotto, or paste the link above.',
+            'Found a "places to visit" video? Tap Share in Instagram, TikTok, YouTube or Facebook and pick $kBrandName, or paste the link above.',
             textAlign: TextAlign.center,
             style: TextStyle(color: SpottoColors.muted, height: 1.4),
           ),
@@ -478,7 +479,7 @@ class SavedPlacesTab extends ConsumerWidget {
     }
     final groups = <String, List<SavedPlace>>{};
     for (final s in saved) {
-      groups.putIfAbsent(s.city.isNotEmpty ? s.city : (s.place != null ? 'Spotto spots' : 'Other'), () => []).add(s);
+      groups.putIfAbsent(s.city.isNotEmpty ? s.city : (s.place != null ? '$kBrandName spots' : 'Other'), () => []).add(s);
     }
     final refs = [for (final s in saved) BoardPlaceRef.fromSaved(s)];
     return RefreshIndicator(

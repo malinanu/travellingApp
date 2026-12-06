@@ -1,4 +1,5 @@
 import '../app_strings.dart';
+import 'package:spotto/core/brand.g.dart';
 
 class DeStrings implements AppStrings {
   const DeStrings();
@@ -47,7 +48,7 @@ class DeStrings implements AppStrings {
   @override
   String get chooseLanguageTitle => 'Wähle deine Sprache';
   @override
-  String get chooseLanguageSubtitle => 'In welcher Sprache möchtest du Spotto nutzen?';
+  String get chooseLanguageSubtitle => 'In welcher Sprache möchtest du $kBrandName nutzen?';
   @override
   String get changeLanguage => 'Sprache ändern';
 
@@ -205,7 +206,7 @@ class DeStrings implements AppStrings {
 
   // ── Auth & Onboarding ───────────────────────────────────────────────────
   @override
-  String get welcomeTitle => 'Willkommen bei Spotto';
+  String get welcomeTitle => 'Willkommen bei $kBrandName';
   @override
   String get welcomeSubtitle => 'Erlebe Sri Lanka wie die Locals';
   @override
@@ -316,7 +317,7 @@ class DeStrings implements AppStrings {
   @override
   String get payAgain => 'Erneut bezahlen';
   @override
-  String get payCardNote => 'Du zahlst auf der Seite des Zahlungsanbieters. Spotto sieht deine Kartendaten nie.';
+  String get payCardNote => 'Du zahlst auf der Seite des Zahlungsanbieters. $kBrandName sieht deine Kartendaten nie.';
   @override
   String get couldNotOpenPayment => 'Zahlungsseite konnte nicht geöffnet werden';
   @override
@@ -382,5 +383,5 @@ class DeStrings implements AppStrings {
   @override
   String get payAtCheckoutTitle => 'Du zahlst beim Bezahlen';
   @override
-  String get payAtCheckoutBody => 'Bei kostenpflichtigen Buchungen zahlst du auf der sicheren Seite des Zahlungsanbieters. Spotto speichert keine Karten.';
+  String get payAtCheckoutBody => 'Bei kostenpflichtigen Buchungen zahlst du auf der sicheren Seite des Zahlungsanbieters. $kBrandName speichert keine Karten.';
 }

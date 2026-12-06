@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/media"
 	"github.com/spotto/server/internal/store/postgres"
@@ -219,7 +220,7 @@ func (s *Server) handleContentPurchase(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "You already have this.")
 		return
 	}
-	info, err := s.startPurchase(r, c.Subject, postgres.PurchaseContent, item.ID, "Spotto: "+item.Title, item.PriceMinor, item.Currency)
+	info, err := s.startPurchase(r, c.Subject, postgres.PurchaseContent, item.ID, brand.Name+": "+item.Title, item.PriceMinor, item.Currency)
 	if err != nil {
 		writePurchaseErr(w, err)
 		return

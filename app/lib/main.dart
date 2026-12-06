@@ -14,6 +14,7 @@ import 'data/repositories/inspiration_repository.dart';
 import 'data/repositories/nearby_alerts_repository.dart';
 import 'core/api/api_client.dart';
 import 'data/repositories/repositories.dart';
+import 'package:spotto/core/brand.g.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -68,7 +69,7 @@ class SpottoApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return MaterialApp.router(
-      title: 'Spotto',
+      title: kBrandName,
       debugShowCheckedModeBanner: false,
       theme: spottoTheme(),
       routerConfig: ref.watch(routerProvider),
@@ -89,7 +90,7 @@ class _StartupErrorApp extends StatelessWidget {
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Text("Spotto couldn't start.\n\n$error", textAlign: TextAlign.center),
+            child: Text("$kBrandName couldn't start.\n\n$error", textAlign: TextAlign.center),
           ),
         ),
       ),

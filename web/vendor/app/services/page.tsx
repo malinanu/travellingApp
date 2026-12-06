@@ -13,8 +13,7 @@ import { useMemo, useState } from 'react';
 import {
   DataTable, Drawer, EmptyState, StatusPill, allowedBookingTypes, formatLocalDateTime, formatMinor, parseMajorToMinor, useConfirm,
   type BookableService, type BookingServiceType, type CapacityUnit, type PricingMode, type Scheduling,
-  type ServiceAvailabilityDoc, type ServiceAvailabilityWindow, type ServiceOccurrence,
-} from '@spotto/shared';
+  type ServiceAvailabilityDoc, type ServiceAvailabilityWindow, type ServiceOccurrence, BRAND_NAME } from '@spotto/shared';
 import Shell, { RoleLockedCard, useBusiness, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { BOOKING_TYPE_INFO, WEEKDAYS, colomboLocalToISO, colomboToday } from '../../lib/booking-ui';
@@ -118,8 +117,8 @@ export default function ServicesPage() {
         <div>
           <h2 className="font-display font-extrabold text-[24px]">{isHost ? 'Your experiences' : 'Services & experiences'}</h2>
           <p className="text-muted font-semibold text-[13.5px] max-w-2xl">
-            What travellers can book with you. They pay in the Spotto app; you get paid out weekly after each booking takes place.
-            {types.includes('table') && ' Free table bookings stay free for guests: Spotto charges a small fee per guest you seat.'}
+            What travellers can book with you. They pay in the {BRAND_NAME} app; you get paid out weekly after each booking takes place.
+            {types.includes('table') && ` Free table bookings stay free for guests: ${BRAND_NAME} charges a small fee per guest you seat.`}
           </p>
         </div>
         {types.length > 0 && (
@@ -467,7 +466,7 @@ function ServiceEditor({ form, types, isHost, onChange, onClose, onSaved }: {
           </div>
         )}
         {form.pricingMode === 'free' && form.type === 'table' && (
-          <p className="text-[12px] text-muted font-semibold">Guests book for free. Spotto charges you a small fee for each guest you seat (scan or mark as seated); no-shows cost nothing.</p>
+          <p className="text-[12px] text-muted font-semibold">Guests book for free. {BRAND_NAME} charges you a small fee for each guest you seat (scan or mark as seated); no-shows cost nothing.</p>
         )}
       </Section>
 

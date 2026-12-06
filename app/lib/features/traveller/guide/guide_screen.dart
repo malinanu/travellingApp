@@ -23,6 +23,7 @@ import '../../../data/repositories/repositories.dart';
 import 'guide_cards.dart';
 import 'guide_payload.dart';
 import 'guide_place.dart';
+import 'package:spotto/core/brand.g.dart';
 
 const _guideSuggestions = [
   'Where can I work today with a sea view?',
@@ -41,7 +42,7 @@ const _guideSuggestionsRainy = [
 String _guideGreeting(String styleLabel, String weather) => weather == 'rainy'
     ? "Hey! It's raining right now 🌧️ — I've bumped indoor spots to "
         "the top. Ask me where to go and I'll keep you dry (and caffeinated)."
-    : "Hey! I'm your Spotto local guide 🌴 I've set things up for a "
+    : "Hey! I'm your $kBrandName local guide 🌴 I've set things up for a "
         '${styleLabel.toLowerCase()} — ask me where to work, surf, eat or catch '
         "the sunset and I'll point you to the right spot.";
 
@@ -1047,7 +1048,7 @@ class _LocationHint extends StatelessWidget {
               Expanded(
                 child: Text(
                   deniedForever
-                      ? 'Location is off for Spotto. Turn it on in Settings for nearby picks.'
+                      ? 'Location is off for $kBrandName. Turn it on in Settings for nearby picks.'
                       : 'Turn on location so I can suggest places near you.',
                   style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: SpottoColors.accent),
                 ),

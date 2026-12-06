@@ -9,8 +9,7 @@ import { useEffect, useState } from 'react';
 
 import {
   DataTable, Drawer, EmptyState, Money, StatusPill, downloadAuthed, formatLocalDateTime, formatMinor, parseMajorToMinor, useConfirm,
-  formatFxRate, type FinanceSummary, type FxRatesResponse, type LedgerEntry, type PaymentIssue, type Refund,
-} from '@spotto/shared';
+  formatFxRate, type FinanceSummary, type FxRatesResponse, type LedgerEntry, type PaymentIssue, type Refund, BRAND_NAME } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { KpiTile, PageHeader, RefundAmount, Tabs, colomboDay } from '../../lib/money-ui';
@@ -36,7 +35,7 @@ export default function FinancePage() {
     <Shell>
       <PageHeader
         title="Finance"
-        sub="Spotto earns a commission on paid bookings and a per-guest fee on free tables. Amounts are in LKR; times are Sri Lankan time."
+        sub={`${BRAND_NAME} earns a commission on paid bookings and a per-guest fee on free tables. Amounts are in LKR; times are Sri Lankan time.`}
         actions={(tab === 'summary' || tab === 'ledger') && (
           <>
             <input type="date" className="input !w-auto" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
@@ -65,7 +64,7 @@ function Summary({ from, to }: { from: string; to: string }) {
   return (
     <>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-        <KpiTile label="Spotto earned" value={<Money minor={spotto} />} hint={`${formatMinor(data?.commissionMinor)} commission · ${formatMinor(data?.guestFeesMinor)} guest fees`} />
+        <KpiTile label={`${BRAND_NAME} earned`} value={<Money minor={spotto} />} hint={`${formatMinor(data?.commissionMinor)} commission · ${formatMinor(data?.guestFeesMinor)} guest fees`} />
         <KpiTile label="Paid by travellers" value={<Money minor={data?.grossMinor} />} hint={`${data?.paidBookings ?? 0} paid of ${data?.bookings ?? 0} bookings`} />
         <KpiTile label="Refunded" value={<Money minor={data?.refundedMinor} />} hint={`${data?.openRefunds ?? 0} refund(s) need attention`} />
         <KpiTile label="Waiting to pay out" value={<Money minor={data?.pendingPayoutMinor} />} hint={`${data?.pendingPayouts ?? 0} draft or approved payout(s)`} />
@@ -81,7 +80,7 @@ function Summary({ from, to }: { from: string; to: string }) {
             { key: 'category', header: 'Category', sortValue: (c) => c.category, render: (c) => <span className="font-semibold">{c.category}</span> },
             { key: 'bookings', header: 'Bookings', align: 'right', sortValue: (c) => c.bookings, render: (c) => c.bookings },
             { key: 'gross', header: 'Paid by travellers', align: 'right', sortValue: (c) => c.grossMinor, render: (c) => <Money minor={c.grossMinor} /> },
-            { key: 'commission', header: 'Spotto earned', align: 'right', sortValue: (c) => c.commissionMinor, render: (c) => <Money minor={c.commissionMinor} /> },
+            { key: 'commission', header: `${BRAND_NAME} earned`, align: 'right', sortValue: (c) => c.commissionMinor, render: (c) => <Money minor={c.commissionMinor} /> },
           ]}
         />
       </div>
@@ -212,8 +211,8 @@ function AdjustmentDrawer({ onClose, onDone }: { onClose: () => void; onDone: ()
         <div className="grid grid-cols-2 gap-2">
           <label className="block"><span className="text-[12px] font-bold">Direction</span>
             <select className="input mt-1" value={form.direction} onChange={(e) => setForm({ ...form, direction: e.target.value as 'credit' | 'debit' })}>
-              <option value="credit">Spotto owes the vendor</option>
-              <option value="debit">Vendor owes Spotto</option>
+              <option value="credit">{BRAND_NAME} owes the vendor</option>
+              <option value="debit">Vendor owes {BRAND_NAME}</option>
             </select></label>
           <label className="block"><span className="text-[12px] font-bold">Amount (LKR)</span>
             <input className="input mt-1" inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></label>

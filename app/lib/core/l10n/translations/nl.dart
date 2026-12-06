@@ -1,4 +1,5 @@
 import '../app_strings.dart';
+import 'package:spotto/core/brand.g.dart';
 
 class NlStrings implements AppStrings {
   const NlStrings();
@@ -47,7 +48,7 @@ class NlStrings implements AppStrings {
   @override
   String get chooseLanguageTitle => 'Kies je taal';
   @override
-  String get chooseLanguageSubtitle => 'Selecteer je voorkeurstaal voor Spotto';
+  String get chooseLanguageSubtitle => 'Selecteer je voorkeurstaal voor $kBrandName';
   @override
   String get changeLanguage => 'Taal wijzigen';
 
@@ -205,7 +206,7 @@ class NlStrings implements AppStrings {
 
   // ── Auth & Onboarding ───────────────────────────────────────────────────
   @override
-  String get welcomeTitle => 'Welkom bij Spotto';
+  String get welcomeTitle => 'Welkom bij $kBrandName';
   @override
   String get welcomeSubtitle => 'Ervaar Sri Lanka als een local';
   @override
@@ -316,7 +317,7 @@ class NlStrings implements AppStrings {
   @override
   String get payAgain => 'Opnieuw betalen';
   @override
-  String get payCardNote => 'Je betaalt op de pagina van de betaalprovider. Spotto ziet je kaartgegevens nooit.';
+  String get payCardNote => 'Je betaalt op de pagina van de betaalprovider. $kBrandName ziet je kaartgegevens nooit.';
   @override
   String get couldNotOpenPayment => 'Betaalpagina openen mislukt';
   @override
@@ -382,5 +383,5 @@ class NlStrings implements AppStrings {
   @override
   String get payAtCheckoutTitle => 'Je betaalt bij het afrekenen';
   @override
-  String get payAtCheckoutBody => 'Boek je iets betaalds, dan betaal je op de beveiligde pagina van de betaalprovider. Spotto bewaart geen kaarten.';
+  String get payAtCheckoutBody => 'Boek je iets betaalds, dan betaal je op de beveiligde pagina van de betaalprovider. $kBrandName bewaart geen kaarten.';
 }

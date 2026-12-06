@@ -11,7 +11,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 
-import { resolveMediaUrl, timeAgo, type ContentItem, type ContentStatus, type StudioContentList, type StudioTown } from '@spotto/shared';
+import { resolveMediaUrl, timeAgo, type ContentItem, type ContentStatus, type StudioContentList, type StudioTown, BRAND_NAME } from '@spotto/shared';
 import { CONTENT_TYPES, contentTypeMeta } from '../../components/content-meta';
 import { StatusPill } from '../../components/content-fields';
 import { InlineErrorBanner } from '../../components/route-status';
@@ -77,10 +77,10 @@ function ContentList() {
     <>
       {!isAdmin && total === 0 && !isLoading && (
         <div className="panel p-5 mb-5">
-          <p className="font-bold text-[15px]">Welcome — you can write for Spotto travellers here.</p>
+          <p className="font-bold text-[15px]">Welcome — you can write for {BRAND_NAME} travellers here.</p>
           <p className="text-[13px] text-muted font-semibold mt-1 max-w-[720px]">
             Start a post with <span className="font-bold">New post</span>. Save it as a draft as often as you like, then send it for review.
-            An admin checks it and puts it live in the Spotto app (blog posts also appear on the website), or sends it back with a note.
+            An admin checks it and puts it live in the {BRAND_NAME} app (blog posts also appear on the website), or sends it back with a note.
           </p>
         </div>
       )}

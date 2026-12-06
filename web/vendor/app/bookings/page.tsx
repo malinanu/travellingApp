@@ -12,8 +12,7 @@ import { useMemo, useState } from 'react';
 
 import {
   DataTable, DetailList, Drawer, EmptyState, Money, StatusPill, formatLocalDateTime, formatMinor, useConfirm,
-  type BookableService, type Booking,
-} from '@spotto/shared';
+  type BookableService, type Booking, BRAND_NAME } from '@spotto/shared';
 import Shell, { useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { BOOKING_TYPE_INFO, colomboToday } from '../../lib/booking-ui';
@@ -233,7 +232,7 @@ function BookingDrawer({ booking: b, canManage, onClose }: { booking: Booking; c
     if (kind === 'undo_no_show') {
       if (await confirm({ title: 'Undo no-show?', body: 'The booking goes back to confirmed, as if you never marked it.', confirmLabel: 'Undo no-show' })) setStatus.mutate('confirmed');
     } else if (kind === 'seated') {
-      const fee = b.commissionMode === 'per_guest_fee' ? ` Spotto’s fee of ${formatMinor((b.feePerGuestMinor ?? 0) * b.partySize)} for ${b.partySize} guest(s) applies.` : '';
+      const fee = b.commissionMode === 'per_guest_fee' ? ` ${BRAND_NAME}’s fee of ${formatMinor((b.feePerGuestMinor ?? 0) * b.partySize)} for ${b.partySize} guest(s) applies.` : '';
       if (await confirm({ title: 'Mark as checked in?', body: `Use this if you couldn’t scan their code.${fee}`, confirmLabel: 'Checked in' })) setStatus.mutate('completed');
     } else if (kind === 'no_show') {
       if (await confirm({ title: 'Mark as no-show?', body: 'The guest didn’t come. You can undo this until 48 hours after the booking ends.', confirmLabel: 'No-show', tone: 'danger' })) setStatus.mutate('no_show');
@@ -276,8 +275,8 @@ function BookingDrawer({ booking: b, canManage, onClose }: { booking: Booking; c
         ...(b.note ? [['Note', b.note] as [string, string]] : []),
         ['Payment', b.amountMinor ? <span key="p" className="inline-flex items-center gap-2"><Money minor={b.amountMinor} /> <StatusPill status={b.paymentStatus ?? 'pending'} /></span> : 'Free booking'],
         ...((b.refundedMinor ?? 0) > 0 ? [['Refunded', <Money key="r" minor={b.refundedMinor} />] as [string, React.ReactNode]] : []),
-        ...(b.amountMinor ? [['Your share', <Money key="n" minor={b.vendorNetMinor} />] as [string, React.ReactNode], ['Spotto commission', <Money key="k" minor={b.commissionMinor} />] as [string, React.ReactNode]] : []),
-        ...(b.commissionMode === 'per_guest_fee' ? [['Spotto fee', `${formatMinor(b.feePerGuestMinor)} per seated guest`] as [string, string]] : []),
+        ...(b.amountMinor ? [['Your share', <Money key="n" minor={b.vendorNetMinor} />] as [string, React.ReactNode], [`${BRAND_NAME} commission`, <Money key="k" minor={b.commissionMinor} />] as [string, React.ReactNode]] : []),
+        ...(b.commissionMode === 'per_guest_fee' ? [[`${BRAND_NAME} fee`, `${formatMinor(b.feePerGuestMinor)} per seated guest`] as [string, string]] : []),
         ...(b.checkedInAt ? [['Checked in', formatLocalDateTime(b.checkedInAt)] as [string, string]] : []),
         ...(b.cancelledAt ? [['Cancelled', `${formatLocalDateTime(b.cancelledAt)} by ${b.cancelledBy}`] as [string, string]] : []),
       ]} />

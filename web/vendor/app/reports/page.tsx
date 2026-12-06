@@ -1,4 +1,5 @@
 'use client';
+import { BRAND_NAME } from '@spotto/shared';
 
 // Reports — weekly traffic, a 6-week trend against the category median, and
 // busiest hours. Every number comes from /vendor/reports, which aggregates
@@ -142,7 +143,7 @@ export default function ReportsPage() {
           {r?.trend && <TrendChart data={r.trend} accent={ACCENT} />}
           {!benchmark && r && (
             <p className="text-[12.5px] text-muted font-semibold mt-2">
-              Not enough businesses in your category on Spotto yet to compare fairly. The comparison appears once there are 5.
+              Not enough businesses in your category on {BRAND_NAME} yet to compare fairly. The comparison appears once there are 5.
             </p>
           )}
           {vsCategoryPct != null && vsCategoryPct !== 0 && (
@@ -150,7 +151,7 @@ export default function ReportsPage() {
               <Sparkles size={16} className="text-accent shrink-0 mt-0.5" />
               <p className="text-[13px] font-semibold">
                 This week you got <span className="font-extrabold">{Math.abs(vsCategoryPct)}% {vsCategoryPct >= 0 ? 'more' : 'fewer'} profile views</span> than
-                the median {category.toLowerCase()} on Spotto.
+                the median {category.toLowerCase()} on {BRAND_NAME}.
                 {peak ? <> Your busiest hour is around <span className="font-extrabold">{peakLabel}</span>, so an offer just before it can catch people deciding where to go.</> : null}
               </p>
             </div>

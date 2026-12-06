@@ -10,8 +10,7 @@ import { useState } from 'react';
 
 import {
   DataTable, EmptyState, Money, StatusPill, downloadAuthed, formatLocalDate, formatLocalDateTime, formatMinor,
-  type LedgerEntry, type PayoutAccount, type VendorEarnings,
-} from '@spotto/shared';
+  type LedgerEntry, type PayoutAccount, type VendorEarnings, BRAND_NAME } from '@spotto/shared';
 import Shell, { RoleLockedCard, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { colomboToday } from '../../lib/booking-ui';
@@ -50,20 +49,20 @@ export default function EarningsPage() {
       <div className="mb-5">
         <h2 className="font-display font-extrabold text-[24px]">Earnings & payouts</h2>
         <p className="text-muted font-semibold text-[13.5px] max-w-2xl">
-          Travellers pay in the Spotto app. Once a booking has taken place, your share becomes payable and is paid to your bank every Monday
+          Travellers pay in the {BRAND_NAME} app. Once a booking has taken place, your share becomes payable and is paid to your bank every Monday
           (from {formatMinor(earnings?.minPayoutMinor ?? 100000)}). Per-guest fees on free table bookings are taken off the same payout.
         </p>
       </div>
 
       <div className="grid sm:grid-cols-3 gap-3 mb-5">
-        <Stat icon={<Banknote size={18} />} label={owed > 0 ? 'You owe Spotto' : 'Ready to pay out'} loading={isLoading}
+        <Stat icon={<Banknote size={18} />} label={owed > 0 ? `You owe ${BRAND_NAME}` : 'Ready to pay out'} loading={isLoading}
           value={<Money minor={owed > 0 ? owed : earnings?.payableMinor} className={owed > 0 ? 'text-rose-600' : ''} />}
           hint={owed > 0 ? 'Per-guest fees or refunds are larger than what’s due to you; they come off future payouts.' : 'From bookings that have already happened.'} />
         <Stat icon={<CalendarClock size={18} />} label="Upcoming" loading={isLoading} value={<Money minor={earnings?.pendingMinor} />}
           hint="From paid bookings still to come." />
         <Stat icon={<Landmark size={18} />} label="Next payout" loading={isLoading}
           value={earnings ? formatLocalDate(earnings.nextPayoutAt) : ''}
-          hint={earnings?.payoutAccount.set ? (earnings.payoutAccount.verified ? `To ${earnings.payoutAccount.bankName} ••${earnings.payoutAccount.accountLast4}` : 'Bank details waiting for Spotto to verify.') : 'Add your bank details to get paid.'} />
+          hint={earnings?.payoutAccount.set ? (earnings.payoutAccount.verified ? `To ${earnings.payoutAccount.bankName} ••${earnings.payoutAccount.accountLast4}` : `Bank details waiting for ${BRAND_NAME} to verify.`) : 'Add your bank details to get paid.'} />
       </div>
 
       <div className="grid lg:grid-cols-[1fr_360px] gap-4 items-start">
@@ -158,14 +157,14 @@ function BankDetails({ canEdit }: { canEdit: boolean }) {
           <p>{account.bankName}{account.branch ? `, ${account.branch}` : ''}</p>
           <p className="font-mono">•••• {account.accountLast4}</p>
           <p className={`flex items-center gap-1.5 text-[12.5px] font-extrabold ${account.verified ? 'text-emerald-600' : 'text-amber-700'}`}>
-            <ShieldCheck size={14} /> {account.verified ? 'Verified by Spotto' : 'Waiting for Spotto to verify'}
+            <ShieldCheck size={14} /> {account.verified ? `Verified by ${BRAND_NAME}` : `Waiting for ${BRAND_NAME} to verify`}
           </p>
           {canEdit && <button className="btn btn-secondary mt-2" onClick={() => setEditing(true)}>Change</button>}
         </div>
       ) : canEdit ? (
         <div className="mt-3 space-y-2.5">
           {!account?.set && <p className="text-[12.5px] text-muted font-semibold">Where should we send your money? Only the owner can change this.</p>}
-          {account?.set && <p className="text-[12.5px] text-amber-700 font-semibold">Changing your bank details pauses payouts until Spotto verifies the new account.</p>}
+          {account?.set && <p className="text-[12.5px] text-amber-700 font-semibold">Changing your bank details pauses payouts until {BRAND_NAME} verifies the new account.</p>}
           {(['accountHolder', 'bankName', 'branch', 'accountNumber'] as const).map((k) => (
             <label key={k} className="block">
               <span className="block text-[12px] font-extrabold mb-1">{{ accountHolder: 'Account holder', bankName: 'Bank', branch: 'Branch', accountNumber: 'Account number' }[k]}</span>

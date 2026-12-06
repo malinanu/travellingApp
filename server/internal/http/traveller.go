@@ -20,6 +20,7 @@ import (
 	"github.com/spotto/server/internal/placedetails"
 	"github.com/spotto/server/internal/recommend"
 	"github.com/spotto/server/internal/store/postgres"
+	"github.com/spotto/server/internal/brand"
 )
 
 // normalizePlaceCategory fills in categoryId and the pin color for places
@@ -729,7 +730,7 @@ func (s *Server) questStatus(ctx context.Context, travellerID string) (domain.Da
 		Goal:              fallbackQuestGoal,
 		Progress:          progress,
 		RewardDescription: fallbackQuestReward,
-		SponsorName:       "Spotto",
+		SponsorName:       brand.Name,
 		SponsorID:         "system",
 		Date:              today,
 	}
@@ -1010,7 +1011,7 @@ func scrubSampleGroup(g *domain.Group) {
 		g.Code = ""
 	}
 	if g.Name == "Weligama Crew" {
-		g.Name = "Spotto Crew"
+		g.Name = brand.Name + " Crew"
 	}
 	members := make([]string, 0, len(g.MemberIDs))
 	for _, id := range g.MemberIDs {

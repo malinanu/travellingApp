@@ -12,8 +12,7 @@ import {
   API_URL, ApiError, FieldError, VENDOR_BUSINESS_MODES, VENDOR_FACT_VERIFICATION_ITEMS,
   codeRule, emailRule, fieldErrorId, isTwoFactorRequired, minLengthRule, requiredRule,
   useRequiredFields, type AuthResponse, type FieldProps, type TwoFactorRequiredResponse,
-  type VendorBusinessMode, type VendorFactVerification, type VendorFactVerificationKey,
-} from '@spotto/shared';
+  type VendorBusinessMode, type VendorFactVerification, type VendorFactVerificationKey, BRAND_NAME, BRAND_PARTNERS_EMAIL } from '@spotto/shared';
 import {
   ArrowLeft, ArrowRight, Check, ChevronDown, Clock, Eye, EyeOff, Lock, Mail, MapPin,
   MailCheck, PartyPopper, Phone, QrCode, Search, Send, Store, Tag,
@@ -120,8 +119,8 @@ function hoursFromLegacyPeriods(
 // in the traveller app can't also open (or register in) this portal. Say
 // that, and how to get a second address, instead of bouncing the owner
 // between "sign in instead" and "this portal is for business accounts".
-const EMAIL_TAKEN_MESSAGE = 'This email already has a Spotto account. If it’s your business account, sign in. If you use it in the Spotto traveller app, list your business with a different email — with Gmail, you+business@gmail.com still reaches your inbox.';
-const NOT_A_VENDOR_MESSAGE = 'This email belongs to a Spotto account that isn’t a business account, like the one you use in the Spotto app. To list a business, choose “List your business” below and use a different email — with Gmail, you+business@gmail.com still reaches your inbox.';
+const EMAIL_TAKEN_MESSAGE = `This email already has a ${BRAND_NAME} account. If it’s your business account, sign in. If you use it in the ${BRAND_NAME} traveller app, list your business with a different email — with Gmail, you+business@gmail.com still reaches your inbox.`;
+const NOT_A_VENDOR_MESSAGE = `This email belongs to a ${BRAND_NAME} account that isn’t a business account, like the one you use in the ${BRAND_NAME} app. To list a business, choose “List your business” below and use a different email — with Gmail, you+business@gmail.com still reaches your inbox.`;
 
 // The +94 is shown as a fixed prefix, but owners often type their number
 // the local way (076…) or paste it with the country code — keep only the
@@ -463,7 +462,7 @@ function LoginPageInner() {
       // every vendor page would just fail, so don't sign it in.
       api.setToken(null);
       api.logout(res.refreshToken);
-      setError('There’s no business on this account. Register your business below, or contact partners@spotto.dev.');
+      setError(`There’s no business on this account. Register your business below, or contact ${BRAND_PARTNERS_EMAIL}.`);
       return;
     }
     api.setToken(res.token, rememberOverride ?? remember, res.refreshToken);
@@ -856,7 +855,7 @@ function LoginPageInner() {
                   className={`rounded-2xl border-[1.5px] px-3 py-3 text-left transition-colors ${isHost === host ? 'border-accent bg-accent-tint' : 'border-line bg-white'}`}>
                   <span className="block font-extrabold text-[13px] text-ink">{host ? 'I host experiences' : 'I run a venue'}</span>
                   <span className="block text-[11.5px] font-semibold text-muted mt-0.5 leading-snug">
-                    {host ? 'Tours, camping, classes… no shop needed. Free: Spotto takes a small commission only when someone books.' : 'A café, bar, restaurant, hotel or other place people visit.'}
+                    {host ? `Tours, camping, classes… no shop needed. Free: ${BRAND_NAME} takes a small commission only when someone books.` : 'A café, bar, restaurant, hotel or other place people visit.'}
                   </span>
                 </button>
               ))}
@@ -1182,7 +1181,7 @@ function LoginPageInner() {
         <div className="mt-6 rounded-2xl bg-accent-tint p-4 flex items-center gap-3">
           <Store size={20} className="text-accent shrink-0" />
           <div className="flex-1">
-            <p className="text-[13.5px] font-extrabold">New to Spotto?</p>
+            <p className="text-[13.5px] font-extrabold">New to {BRAND_NAME}?</p>
             <button type="button" onClick={() => { setRegisterStep(0); setMode('register'); setError(null); resetFields(); }} className="text-[13px] font-extrabold text-accent whitespace-nowrap">
               List your business →
             </button>
@@ -1208,7 +1207,7 @@ function AuthShell({ children, wide }: { children: React.ReactNode; wide?: boole
         <div className="relative flex items-center gap-2.5">
           <SpottoMark size={30} light />
           <div className="leading-none">
-            <p className="font-display font-extrabold text-[20px] tracking-tight text-white">Spotto</p>
+            <p className="font-display font-extrabold text-[20px] tracking-tight text-white">{BRAND_NAME}</p>
             <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] mt-1 text-white/85">Vendor Portal</p>
           </div>
         </div>

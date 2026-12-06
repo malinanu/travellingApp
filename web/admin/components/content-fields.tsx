@@ -10,8 +10,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
   renderMarkdown, resolveMediaUrl,
-  type ContentPlace, type ContentStatus, type ItineraryDay, type ItineraryStop,
-} from '@spotto/shared';
+  type ContentPlace, type ContentStatus, type ItineraryDay, type ItineraryStop, BRAND_NAME } from '@spotto/shared';
 import { api } from '../lib/api';
 import { STATUS_META } from './content-meta';
 
@@ -152,7 +151,7 @@ export function MarkdownEditor({ value, onChange, disabled, onUploadImage, rows 
 // ---- Places ----
 
 /** Finds Spotto places by name; onPick gets the chosen one. */
-export function PlaceSearch({ onPick, placeholder = 'Search Spotto places by name', exclude = [] }: {
+export function PlaceSearch({ onPick, placeholder = `Search ${BRAND_NAME} places by name`, exclude = [] }: {
   onPick: (p: ContentPlace) => void;
   placeholder?: string;
   exclude?: string[];
@@ -249,7 +248,7 @@ export function LinkedPlaces({ ids, onChange, disabled }: { ids: string[]; onCha
       ))}
       {!disabled && (
         <PlaceSearch exclude={ids} onPick={(p) => { setKnown((k) => ({ ...k, [p.id]: p })); onChange([...ids, p.id]); }}
-          placeholder="Add a place: search Spotto places by name" />
+          placeholder={`Add a place: search ${BRAND_NAME} places by name`} />
       )}
     </div>
   );
@@ -310,8 +309,8 @@ export function ItineraryEditor({ days, onChange, disabled }: { days: ItineraryD
                   <input className="input py-1.5" disabled={disabled} placeholder="Stop name" value={stop.name}
                     onChange={(e) => setStop(di, si, { name: e.target.value })} />
                   {stop.placeId && (
-                    <span className="text-[10.5px] font-bold rounded-full px-2 py-0.5 shrink-0" title="Linked to a Spotto place"
-                      style={{ background: 'color-mix(in srgb, var(--accent) 14%, transparent)', color: 'var(--accent)' }}>Spotto place</span>
+                    <span className="text-[10.5px] font-bold rounded-full px-2 py-0.5 shrink-0" title={`Linked to a ${BRAND_NAME} place`}
+                      style={{ background: 'color-mix(in srgb, var(--accent) 14%, transparent)', color: 'var(--accent)' }}>{BRAND_NAME} place</span>
                   )}
                   {!disabled && (
                     <>
@@ -327,7 +326,7 @@ export function ItineraryEditor({ days, onChange, disabled }: { days: ItineraryD
             ))}
             {!disabled && (
               <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-2">
-                <PlaceSearch placeholder="Add a stop: search Spotto places"
+                <PlaceSearch placeholder={`Add a stop: search ${BRAND_NAME} places`}
                   onPick={(p) => setDay(di, { stops: [...day.stops, { placeId: p.id, name: p.name, lat: p.lat, lng: p.lng }] })} />
                 <button type="button" className="btn py-1.5 px-3 text-[12px] flex items-center gap-1.5 justify-center"
                   onClick={() => setDay(di, { stops: [...day.stops, { name: '' }] })}>

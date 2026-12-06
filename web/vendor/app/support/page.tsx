@@ -1,4 +1,5 @@
 'use client';
+import { BRAND_NAME } from '@spotto/shared';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { HelpCircle, Send } from 'lucide-react';
@@ -33,7 +34,7 @@ export default function VendorSupportPage() {
       <div className="max-w-3xl space-y-6">
         <div>
           <h1 className="font-display font-extrabold text-[26px] flex items-center gap-2">
-            <HelpCircle className="text-accent" size={24} /> Help &amp; Contact Spotto
+            <HelpCircle className="text-accent" size={24} /> Help &amp; Contact {BRAND_NAME}
           </h1>
           <p className="text-[14px] text-muted font-semibold mt-1">
             Ask a question about your listing, payouts, or offers. We&rsquo;ll reply here and by email.
@@ -100,7 +101,7 @@ export default function VendorSupportPage() {
               <p className="text-[13px] text-ink-soft whitespace-pre-wrap">{t.message}</p>
               {t.adminReply && (
                 <div className="rounded-xl bg-accent-tint/60 p-3 text-[13px]">
-                  <span className="font-extrabold text-accent block text-[11.5px] mb-0.5">Spotto reply</span>
+                  <span className="font-extrabold text-accent block text-[11.5px] mb-0.5">{BRAND_NAME} reply</span>
                   {t.adminReply}
                 </div>
               )}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/geo"
 	"github.com/spotto/server/internal/store/postgres"
@@ -757,7 +758,7 @@ func (s *Server) handleVendorAdCheckout(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	c := auth.FromContext(r.Context())
-	info, err := s.startPurchase(r, c.Subject, postgres.PurchaseAdCampaign, camp.ID, "Spotto ad campaign: "+camp.Name, camp.PriceMinor, camp.Currency)
+	info, err := s.startPurchase(r, c.Subject, postgres.PurchaseAdCampaign, camp.ID, brand.Name+" ad campaign: "+camp.Name, camp.PriceMinor, camp.Currency)
 	if err != nil {
 		writePurchaseErr(w, err)
 		return

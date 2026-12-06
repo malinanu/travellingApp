@@ -19,6 +19,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/payhere"
 	"github.com/spotto/server/internal/payments"
@@ -191,12 +192,12 @@ var errPaymentsUnavailable = errors.New("payments unavailable")
 
 var checkoutPageTmpl = template.Must(template.New("checkout").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Spotto · Secure payment</title>
+<title>` + brand.Name + ` · Secure payment</title>
 <style>body{font-family:system-ui,sans-serif;background:#faf5ec;color:#123d3a;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0}
 main{max-width:360px;padding:24px;text-align:center}button{background:#f6b821;color:#123d3a;border:0;border-radius:12px;padding:14px 24px;font-weight:700;font-size:16px}</style>
 </head><body><main>
 <h1>Taking you to secure payment…</h1>
-<p>You pay on {{.Gateway}}'s own page. Spotto never sees your card details.</p>
+<p>You pay on {{.Gateway}}'s own page. ` + brand.Name + ` never sees your card details.</p>
 <form id="pay" method="post" action="{{.URL}}">{{range $k, $v := .Fields}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}
 <button type="submit">Continue to payment</button></form>
 <script nonce="{{.Nonce}}">document.getElementById('pay').submit();</script>
@@ -207,18 +208,18 @@ main{max-width:360px;padding:24px;text-align:center}button{background:#f6b821;co
 func (s *Server) handleCheckoutPage(w http.ResponseWriter, r *http.Request) {
 	pay, err := s.Store.PaymentByID(r.Context(), chi.URLParam(r, "id"))
 	if err != nil || pay.Status != "created" {
-		writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to the Spotto app to try again.")
+		writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to the "+brand.Name+" app to try again.")
 		return
 	}
 	b, err := s.Store.BookingByID(r.Context(), pay.BookingID)
 	if err != nil || b.Status != domain.BookingAwaitingPayment || (b.HoldExpiresAt != nil && b.HoldExpiresAt.Before(time.Now())) {
-		writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to the Spotto app to try again.")
+		writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to the "+brand.Name+" app to try again.")
 		return
 	}
 	gateway, known := s.Payments.Get(pay.Gateway)
 	action, err := url.Parse(pay.CheckoutURL)
 	if !known || err != nil {
-		writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to the Spotto app to try again.")
+		writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to the "+brand.Name+" app to try again.")
 		return
 	}
 	if pay.CheckoutMethod == payments.CheckoutGet {
@@ -226,7 +227,7 @@ func (s *Server) handleCheckoutPage(w http.ResponseWriter, r *http.Request) {
 		rd, ok := gateway.(payments.Redirector)
 		if !ok || !rd.RedirectAllowed(action) {
 			log.Printf("payments: refused to redirect payment %s to %s", pay.ID, action.Host)
-			writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to the Spotto app to try again.")
+			writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to the "+brand.Name+" app to try again.")
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
@@ -253,7 +254,7 @@ func randomNonce() string {
 }
 
 var messagePageTmpl = template.Must(template.New("msg").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Spotto</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` + brand.Name + `</title>
 <style>body{font-family:system-ui,sans-serif;background:#faf5ec;color:#123d3a;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0}main{max-width:360px;padding:24px;text-align:center}</style>
 </head><body><main><h1>{{.Title}}</h1><p>{{.Body}}</p></main></body></html>`))
 
@@ -277,28 +278,28 @@ func writeHTMLMessage(w http.ResponseWriter, status int, title, body string) {
 func (s *Server) handlePaymentReturn(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if q.Get("cancelled") == "1" {
-		writeHTMLMessage(w, http.StatusOK, "Payment cancelled", "Nothing was charged. Go back to the Spotto app to try again.")
+		writeHTMLMessage(w, http.StatusOK, "Payment cancelled", "Nothing was charged. Go back to the "+brand.Name+" app to try again.")
 		return
 	}
 	if gw, ok := s.Payments.Get(q.Get("gateway")); ok {
 		if _, capturer := gw.(payments.Capturer); capturer && q.Get("token") != "" {
 			pay, err := s.Store.PaymentByCheckoutRef(r.Context(), gw.Name(), q.Get("token"))
 			if err != nil || pay.BookingID != q.Get("booking") {
-				writeHTMLMessage(w, http.StatusNotFound, "We couldn't find that payment", "Go back to the Spotto app to check your booking.")
+				writeHTMLMessage(w, http.StatusNotFound, "We couldn't find that payment", "Go back to the "+brand.Name+" app to check your booking.")
 				return
 			}
 			switch err := s.capturePayment(r.Context(), gw, pay); {
 			case errors.Is(err, errHoldLapsed):
-				writeHTMLMessage(w, http.StatusOK, "This booking has expired", "Nothing was charged. Go back to the Spotto app to book again.")
+				writeHTMLMessage(w, http.StatusOK, "This booking has expired", "Nothing was charged. Go back to the "+brand.Name+" app to book again.")
 				return
 			case err != nil:
 				log.Printf("payments: capture %s: %v", pay.ID, err)
-				writeHTMLMessage(w, http.StatusOK, "We're still confirming your payment", "Check your booking in the Spotto app in a few minutes.")
+				writeHTMLMessage(w, http.StatusOK, "We're still confirming your payment", "Check your booking in the "+brand.Name+" app in a few minutes.")
 				return
 			}
 		}
 	}
-	writeHTMLMessage(w, http.StatusOK, "Thanks! Back to Spotto", "We're confirming your payment. Your booking and its QR code are waiting in the Spotto app.")
+	writeHTMLMessage(w, http.StatusOK, "Thanks! Back to "+brand.Name, "We're confirming your payment. Your booking and its QR code are waiting in the "+brand.Name+" app.")
 }
 
 // handlePaymentNotify takes the gateway's server-to-server result. Only a
@@ -413,7 +414,7 @@ func (s *Server) notifyBookingConfirmed(ctx context.Context, b domain.Booking) {
 	if me, err := s.Store.UserByID(ctx, b.TravellerID); err == nil && me.Email != "" {
 		paid := s.paidLabel(ctx, b)
 		s.Jobs.Enqueue(func() {
-			s.Mail.Send(me.Email, "Your Spotto booking is confirmed", bookingConfirmedEmailHTML(b, serviceName, paid))
+			s.Mail.Send(me.Email, "Your "+brand.Name+" booking is confirmed", bookingConfirmedEmailHTML(b, serviceName, paid))
 		})
 	}
 	sub := fmt.Sprintf("%s, party of %d", inSriLanka(b.StartAt).Format("Jan 2, 3:04 PM"), b.PartySize)

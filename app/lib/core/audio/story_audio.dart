@@ -16,6 +16,7 @@ import 'package:just_audio/just_audio.dart';
 import '../../data/models/content.dart';
 import '../../data/repositories/content_repository.dart';
 import '../api/api_client.dart';
+import 'package:spotto/core/brand.g.dart';
 
 /// How far the skip buttons (and the lock-screen ones) jump.
 const kStorySkip = Duration(seconds: 15);
@@ -66,7 +67,7 @@ class StoryAudioHandler extends BaseAudioHandler {
     ));
   }
 
-  static String _artist(ContentItem item) => item.authorName.isNotEmpty ? item.authorName : 'Spotto';
+  static String _artist(ContentItem item) => item.authorName.isNotEmpty ? item.authorName : kBrandName;
 
   final AudioPlayer _player;
   ContentItem? _story;
@@ -110,7 +111,7 @@ class StoryAudioHandler extends BaseAudioHandler {
         id: item.id,
         title: item.title,
         artist: now.subtitle.isNotEmpty ? now.subtitle : _artist(item),
-        album: item.regionName.isNotEmpty ? item.regionName : 'Spotto Stories',
+        album: item.regionName.isNotEmpty ? item.regionName : '$kBrandName Stories',
         displaySubtitle: now.subtitle.isNotEmpty ? now.subtitle : null,
         duration: item.audioSeconds > 0 ? Duration(seconds: item.audioSeconds) : null,
         artUri: now.art.isEmpty ? null : Uri.parse(resolveMediaUrl(now.art)),

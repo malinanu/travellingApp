@@ -1,4 +1,5 @@
 import '../app_strings.dart';
+import 'package:spotto/core/brand.g.dart';
 
 class EnStrings implements AppStrings {
   const EnStrings();
@@ -47,7 +48,7 @@ class EnStrings implements AppStrings {
   @override
   String get chooseLanguageTitle => 'Choose your language';
   @override
-  String get chooseLanguageSubtitle => 'Select your preferred language for Spotto';
+  String get chooseLanguageSubtitle => 'Select your preferred language for $kBrandName';
   @override
   String get changeLanguage => 'Change Language';
 
@@ -205,7 +206,7 @@ class EnStrings implements AppStrings {
 
   // ── Auth & Onboarding ───────────────────────────────────────────────────
   @override
-  String get welcomeTitle => 'Welcome to Spotto';
+  String get welcomeTitle => 'Welcome to $kBrandName';
   @override
   String get welcomeSubtitle => 'Discover Sri Lanka like a local';
   @override
@@ -316,7 +317,7 @@ class EnStrings implements AppStrings {
   @override
   String get payAgain => 'Pay again';
   @override
-  String get payCardNote => 'You pay on the payment provider\'s own page. Spotto never sees your card details.';
+  String get payCardNote => 'You pay on the payment provider\'s own page. $kBrandName never sees your card details.';
   @override
   String get couldNotOpenPayment => 'Couldn\'t open the payment page';
   @override
@@ -382,5 +383,5 @@ class EnStrings implements AppStrings {
   @override
   String get payAtCheckoutTitle => 'You pay at checkout';
   @override
-  String get payAtCheckoutBody => 'When you book something paid, you pay on the payment provider\'s secure page. Spotto doesn\'t store your cards.';
+  String get payAtCheckoutBody => 'When you book something paid, you pay on the payment provider\'s secure page. $kBrandName doesn\'t store your cards.';
 }

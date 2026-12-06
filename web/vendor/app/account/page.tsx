@@ -20,8 +20,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { TeamResponse, TwoFactorSetupResponse, User } from '@spotto/shared';
 import {
-  FieldError, codeRule, emailRule, fieldErrorId, minLengthRule, resolveMediaUrl, uploadMedia, useAutoSave, useRequiredFields, validateFile,
-} from '@spotto/shared';
+  FieldError, codeRule, emailRule, fieldErrorId, minLengthRule, resolveMediaUrl, uploadMedia, useAutoSave, useRequiredFields, validateFile, BRAND_NAME } from '@spotto/shared';
 import Shell, { useBusiness, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { useDebounced } from '../../lib/use-debounced';
@@ -456,7 +455,7 @@ function PhoneVerification({ me, typed, saved }: { me?: User; typed: string; sav
       {/* checkFor lags typing by the debounce; don't show a stale answer. */}
       {check?.usedByOtherAccount && checkFor === typed.trim() && (
         <p className="text-[12px] font-bold text-coral">
-          This number is already on another Spotto account. If you have a different number, please use that.
+          This number is already on another {BRAND_NAME} account. If you have a different number, please use that.
         </p>
       )}
       {showVerify && me?.phoneVerified && (

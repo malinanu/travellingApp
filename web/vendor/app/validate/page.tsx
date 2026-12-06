@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-import { timeAgo, type ValidateResponse } from '@spotto/shared';
+import { timeAgo, type ValidateResponse, BRAND_NAME } from '@spotto/shared';
 import Shell from '../../components/shell';
 import QrScanner from '../../components/qr-scanner';
 import { api } from '../../lib/api';
@@ -62,7 +62,7 @@ export default function ValidatePage() {
       <div className="mb-5">
         <h1 className="text-2xl font-extrabold font-display">Validate a redemption</h1>
         <p className="text-muted font-semibold mt-0.5">
-          Scan the traveler&rsquo;s Spotto code, or type it in. Confirm in one tap.
+          Scan the traveler&rsquo;s {BRAND_NAME} code, or type it in. Confirm in one tap.
         </p>
       </div>
 
@@ -124,7 +124,7 @@ export default function ValidatePage() {
                 <div>
                   <p className="font-extrabold text-[13.5px] text-accent">Fraud-safe</p>
                   <p className="text-[12.5px] font-semibold text-ink/80 mt-0.5">
-                    Each code can only be redeemed once. Spotto auto-expires it the moment you confirm.
+                    Each code can only be redeemed once. {BRAND_NAME} auto-expires it the moment you confirm.
                   </p>
                 </div>
               </div>
@@ -187,7 +187,7 @@ function ResultCard({ r, code, onReset }: { r: ValidateResponse; code: string; o
             <CircleSlash size={22} /> Not paid yet
           </p>
           <p className="mt-2 text-[14px] font-semibold">
-            {r.booking.travellerName || 'This guest'} hasn&rsquo;t finished paying for {r.booking.serviceName}, so the booking isn&rsquo;t confirmed. Ask them to complete payment in the Spotto app.
+            {r.booking.travellerName || 'This guest'} hasn&rsquo;t finished paying for {r.booking.serviceName}, so the booking isn&rsquo;t confirmed. Ask them to complete payment in the {BRAND_NAME} app.
           </p>
         </div>
       )}

@@ -11,6 +11,7 @@ import '../data/catalog/tag_taxonomy.dart';
 import '../data/models/core_engine_models.dart';
 import '../data/models/models.dart';
 import 'moment_predictor.dart';
+import 'package:spotto/core/brand.g.dart';
 
 /// Optional hard-filter criteria applied before/during matching.
 class MatchingFilter {
@@ -317,7 +318,7 @@ class MatchingEngine {
       }
     }
     if (reasons.isEmpty) {
-      reasons.add(place.region.isNotEmpty ? 'Popular spot in ${place.region}' : 'Curated Spotto pick');
+      reasons.add(place.region.isNotEmpty ? 'Popular spot in ${place.region}' : 'Curated $kBrandName pick');
     }
 
     return MatchResult(

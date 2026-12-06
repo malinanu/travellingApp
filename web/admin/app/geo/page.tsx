@@ -16,8 +16,7 @@ import { Suspense, useMemo, type ReactNode } from 'react';
 
 import {
   PIN_TONE_COLORS, VENDOR_CATEGORIES, VENDOR_SEGMENTS, timeAgo,
-  type AdminGeoArea, type AdminGeoFilters, type AdminGeoHeat, type AdminGeoTown, type Vendor, type VendorCategory,
-} from '@spotto/shared';
+  type AdminGeoArea, type AdminGeoFilters, type AdminGeoHeat, type AdminGeoTown, type Vendor, type VendorCategory, BRAND_NAME } from '@spotto/shared';
 import Shell from '../../components/shell';
 import { OTHER_PIN_COLOR, pinColor } from '../../components/category-pin';
 import type { TownCircle } from '../../components/geo-map';
@@ -104,7 +103,7 @@ const VIEWS: Record<string, { title: string; unit: string; about: string; gradie
   wanted: {
     title: 'Wanted places',
     unit: 'saves',
-    about: "Places travellers saved from reels that aren't on Spotto yet — leads for sign-ups.",
+    about: `Places travellers saved from reels that aren't on ${BRAND_NAME} yet — leads for sign-ups.`,
     gradient: { 0.2: '#c4b5fd', 0.5: '#8b5cf6', 0.8: '#6d28d9', 1: '#4c1d95' },
   },
   trips: {
@@ -556,7 +555,7 @@ function WantedList({ places }: { places: NonNullable<AdminGeoHeat['wanted']> })
   return (
     <div className="panel overflow-hidden">
       <div className="px-4 py-3 border-b border-line">
-        <p className="font-bold text-[13.5px]">Most wanted, not on Spotto</p>
+        <p className="font-bold text-[13.5px]">Most wanted, not on {BRAND_NAME}</p>
         <p className="text-[11.5px] text-muted font-semibold">Saved from reels by travellers — sign-up leads.</p>
       </div>
       <div className="max-h-[300px] overflow-y-auto">

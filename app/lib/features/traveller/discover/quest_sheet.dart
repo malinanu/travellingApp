@@ -4,6 +4,7 @@ import '../../../core/theme/palette.dart';
 import '../../../core/widgets/press_scale.dart';
 import '../../../data/repositories/repositories.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:spotto/core/brand.g.dart';
 
 Future<void> showQuestSheet(BuildContext context) {
   return showModalBottomSheet(
@@ -24,7 +25,7 @@ class _QuestSheet extends ConsumerWidget {
 
     final done = quest.progress.clamp(0, quest.goal);
     final isComplete = quest.isComplete;
-    final sponsor = quest.sponsorName ?? 'Spotto App';
+    final sponsor = quest.sponsorName ?? '$kBrandName App';
     final me = ref.watch(meProvider);
     final myId = me?['id'] as String? ?? '';
 

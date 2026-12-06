@@ -42,8 +42,7 @@ import {
   type Vendor,
   type VendorCategory,
   type VendorRole,
-  FieldError, fieldErrorId, requiredRule, useRequiredFields, type FieldProps,
-} from '@spotto/shared';
+  FieldError, fieldErrorId, requiredRule, useRequiredFields, type FieldProps, BRAND_NAME } from '@spotto/shared';
 import Shell, { useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
@@ -52,7 +51,7 @@ const RED = '#e11d48';
 const GREEN = '#059669';
 
 const CLIENT_LABEL: Record<AdminUserSession['client'], string> = {
-  app: 'Spotto app',
+  app: `${BRAND_NAME} app`,
   admin: 'Admin web',
   vendor: 'Vendor web',
 };

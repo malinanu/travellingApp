@@ -21,6 +21,7 @@ import (
 	"github.com/pquerna/otp/totp"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
 )
 
@@ -246,7 +247,7 @@ func (t *Tokens) VerifyMediaView(token string) (string, error) {
 // an authenticator app (Google Authenticator/Authy/1Password-compatible).
 func GenerateTOTPSecret(accountEmail string) (secret string, otpauthURL string, err error) {
 	key, err := totp.Generate(totp.GenerateOpts{
-		Issuer:      "Spotto",
+		Issuer:      brand.Name,
 		AccountName: accountEmail,
 	})
 	if err != nil {

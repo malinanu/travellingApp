@@ -6,6 +6,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/store/postgres"
 )
@@ -86,7 +87,7 @@ func (s *Server) sendVendorReport(ctx context.Context, v domain.Vendor, weekStar
 	}
 	report, err := s.buildWeeklyReport(ctx, v, weekStart)
 	if err == nil {
-		err = s.Mail.Send(owner.Email, "Your week on Spotto — "+v.Name,
+		err = s.Mail.Send(owner.Email, "Your week on "+brand.Name+" — "+v.Name,
 			vendorReportEmailHTML(v, report, s.VendorAppURL+"/reports"))
 	}
 	if err != nil {
@@ -128,13 +129,13 @@ func (s *Server) buildWeeklyReport(ctx context.Context, v domain.Vendor, weekSta
 func (r weeklyReport) tip() string {
 	switch {
 	case r.Cur.Impressions == 0 && r.Cur.ProfileViews == 0:
-		return "Travellers haven't seen you on the map yet this week. Check your map pin, photos and opening hours are set, so Spotto can show you to people nearby."
+		return "Travellers haven't seen you on the map yet this week. Check your map pin, photos and opening hours are set, so " + brand.Name + " can show you to people nearby."
 	case r.LiveOffers == 0:
 		return "You have no live offer. Places with a live deal get opened more often from the map; even a small one like a free extra shot helps."
 	case r.Cur.ProfileViews > 20 && r.Cur.Claims == 0:
 		return "People are opening your profile but not claiming your offer. Try a clearer or stronger deal, or a time-limited one for your quiet hours."
 	case r.Cur.Claims > 0 && r.Cur.Redemptions*2 < r.Cur.Claims:
-		return "Fewer than half of claimed offers were redeemed. Make sure staff know to scan Spotto codes at the counter."
+		return "Fewer than half of claimed offers were redeemed. Make sure staff know to scan " + brand.Name + " codes at the counter."
 	case r.Prev.ProfileViews > 0 && r.Cur.ProfileViews < r.Prev.ProfileViews:
 		return "Views dipped compared with last week. New photos or a flash sale at a quiet time can bring them back up."
 	default:

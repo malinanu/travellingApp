@@ -1,4 +1,5 @@
 import '../app_strings.dart';
+import 'package:spotto/core/brand.g.dart';
 
 class RuStrings implements AppStrings {
   const RuStrings();
@@ -47,7 +48,7 @@ class RuStrings implements AppStrings {
   @override
   String get chooseLanguageTitle => 'Выберите язык';
   @override
-  String get chooseLanguageSubtitle => 'На каком языке вам удобнее пользоваться Spotto?';
+  String get chooseLanguageSubtitle => 'На каком языке вам удобнее пользоваться $kBrandName?';
   @override
   String get changeLanguage => 'Сменить язык';
 
@@ -205,7 +206,7 @@ class RuStrings implements AppStrings {
 
   // ── Auth & Onboarding ───────────────────────────────────────────────────
   @override
-  String get welcomeTitle => 'Добро пожаловать в Spotto';
+  String get welcomeTitle => 'Добро пожаловать в $kBrandName';
   @override
   String get welcomeSubtitle => 'Откройте Шри-Ланку как местный житель';
   @override
@@ -316,7 +317,7 @@ class RuStrings implements AppStrings {
   @override
   String get payAgain => 'Оплатить снова';
   @override
-  String get payCardNote => 'Оплата проходит на странице платёжного сервиса. Spotto не видит данные вашей карты.';
+  String get payCardNote => 'Оплата проходит на странице платёжного сервиса. $kBrandName не видит данные вашей карты.';
   @override
   String get couldNotOpenPayment => 'Не удалось открыть страницу оплаты';
   @override
@@ -382,5 +383,5 @@ class RuStrings implements AppStrings {
   @override
   String get payAtCheckoutTitle => 'Оплата при бронировании';
   @override
-  String get payAtCheckoutBody => 'Платные бронирования оплачиваются на защищённой странице платёжного сервиса. Spotto не хранит карты.';
+  String get payAtCheckoutBody => 'Платные бронирования оплачиваются на защищённой странице платёжного сервиса. $kBrandName не хранит карты.';
 }

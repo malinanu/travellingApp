@@ -24,6 +24,11 @@ val mapsApiKey: String = localProperties.getProperty("MAPS_API_KEY", "")
 // package name + signing-key SHA-1, and the debug key CI would otherwise use
 // is regenerated on every run. Without key.properties, release falls back to
 // the debug key so local `flutter run --release` still works.
+// App ID and launcher label come from brand.properties, which
+// scripts/rebrand.mjs generates from brand/brand.json.
+val brandProperties = Properties()
+rootProject.file("brand.properties").inputStream().use { brandProperties.load(it) }
+
 val keyProperties = Properties()
 val keyPropertiesFile = rootProject.file("key.properties")
 if (keyPropertiesFile.exists()) {
@@ -37,6 +42,11 @@ android {
     compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
+    buildFeatures {
+        // app_name (the launcher label) is a resValue from brand.properties.
+        resValues = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -45,8 +55,10 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.spotto.spotto"
+        // From brand/brand.json (run `node scripts/rebrand.mjs`). The Kotlin
+        // namespace above is internal and stays as it is.
+        applicationId = brandProperties.getProperty("applicationId")
+        resValue("string", "app_name", brandProperties.getProperty("appName"))
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // Firebase Android BoM 35 (firebase_core 5.x) needs minSdk 24.

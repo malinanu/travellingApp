@@ -1,4 +1,5 @@
 import '../app_strings.dart';
+import 'package:spotto/core/brand.g.dart';
 
 class FrStrings implements AppStrings {
   const FrStrings();
@@ -47,7 +48,7 @@ class FrStrings implements AppStrings {
   @override
   String get chooseLanguageTitle => 'Choisissez votre langue';
   @override
-  String get chooseLanguageSubtitle => 'Sélectionnez votre langue préférée pour Spotto';
+  String get chooseLanguageSubtitle => 'Sélectionnez votre langue préférée pour $kBrandName';
   @override
   String get changeLanguage => 'Changer de langue';
 
@@ -205,7 +206,7 @@ class FrStrings implements AppStrings {
 
   // ── Auth & Onboarding ───────────────────────────────────────────────────
   @override
-  String get welcomeTitle => 'Bienvenue sur Spotto';
+  String get welcomeTitle => 'Bienvenue sur $kBrandName';
   @override
   String get welcomeSubtitle => 'Vivez le Sri Lanka comme un local';
   @override
@@ -316,7 +317,7 @@ class FrStrings implements AppStrings {
   @override
   String get payAgain => 'Payer à nouveau';
   @override
-  String get payCardNote => 'Vous payez sur la page du prestataire de paiement. Spotto ne voit jamais vos données de carte.';
+  String get payCardNote => 'Vous payez sur la page du prestataire de paiement. $kBrandName ne voit jamais vos données de carte.';
   @override
   String get couldNotOpenPayment => 'Impossible d\'ouvrir la page de paiement';
   @override
@@ -382,5 +383,5 @@ class FrStrings implements AppStrings {
   @override
   String get payAtCheckoutTitle => 'Vous payez au moment de réserver';
   @override
-  String get payAtCheckoutBody => 'Pour une réservation payante, vous payez sur la page sécurisée du prestataire. Spotto ne conserve pas vos cartes.';
+  String get payAtCheckoutBody => 'Pour une réservation payante, vous payez sur la page sécurisée du prestataire. $kBrandName ne conserve pas vos cartes.';
 }

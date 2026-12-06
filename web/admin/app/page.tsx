@@ -3,7 +3,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Users, Store, Ticket, Star, Loader2, ArrowRight, AlertTriangle } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Money, type AdminGrowthPoint, type AdminPhoneCodeSettings, type FinanceSummary, type FxRatesResponse } from '@spotto/shared';
+import { Money, type AdminGrowthPoint, type AdminPhoneCodeSettings, type FinanceSummary, type FxRatesResponse, BRAND_NAME } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../components/shell';
 import { api } from '../lib/api';
 import Link from 'next/link';
@@ -30,7 +30,7 @@ function MoneyStrip() {
   const tiles = [
     { label: 'Bookings (30 days)', value: data?.bookings ?? '—', href: '/bookings' },
     { label: 'Paid by travellers', value: <Money minor={data?.grossMinor} />, href: '/finance' },
-    { label: 'Spotto earned', value: <Money minor={(data?.commissionMinor ?? 0) + (data?.guestFeesMinor ?? 0)} />, href: '/finance' },
+    { label: `${BRAND_NAME} earned`, value: <Money minor={(data?.commissionMinor ?? 0) + (data?.guestFeesMinor ?? 0)} />, href: '/finance' },
     { label: 'Refunds needing a person', value: data?.openRefunds ?? '—', href: '/finance' },
     ...(data?.chargebacks ? [{ label: 'Chargebacks', value: data.chargebacks, href: '/finance?tab=issues' }] : []),
     { label: 'Payouts waiting', value: data ? <span>{data.pendingPayouts} · <Money minor={data.pendingPayoutMinor} /></span> : '—', href: '/payouts' },
@@ -197,7 +197,7 @@ export default function DashboardPage() {
     <Shell>
       <div className="p-6 md:p-8 max-w-7xl mx-auto w-full">
         <header className="mb-10">
-          <h1 className="text-3xl font-bold tracking-tight text-[color:var(--ink)] mb-2">Spotto HQ</h1>
+          <h1 className="text-3xl font-bold tracking-tight text-[color:var(--ink)] mb-2">{BRAND_NAME} HQ</h1>
           <p className="text-[var(--muted)] text-sm md:text-base max-w-2xl">
             Real-time platform metrics and top-level activity overview.
           </p>

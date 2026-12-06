@@ -89,6 +89,11 @@ jobs:
           cache: 'npm'
           cache-dependency-path: web/package-lock.json
 
+      # Generated brand files must match brand/brand.json, and no user-facing
+      # string may hard-code the product name (see BRANDING.md).
+      - name: Check branding is generated and not hard-coded
+        run: node scripts/rebrand.mjs --check
+
       # web/ is an npm workspace (shared packages + vendor + admin), so
       # install once from the root against the single lockfile.
       - name: Install web dependencies

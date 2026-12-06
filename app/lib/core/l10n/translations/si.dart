@@ -1,4 +1,5 @@
 import '../app_strings.dart';
+import 'package:spotto/core/brand.g.dart';
 
 class SiStrings implements AppStrings {
   const SiStrings();
@@ -47,7 +48,7 @@ class SiStrings implements AppStrings {
   @override
   String get chooseLanguageTitle => 'ඔබේ භාෂාව තෝරන්න';
   @override
-  String get chooseLanguageSubtitle => 'Spotto භාවිතයට ඔබ කැමති භාෂාව තෝරන්න';
+  String get chooseLanguageSubtitle => '$kBrandName භාවිතයට ඔබ කැමති භාෂාව තෝරන්න';
   @override
   String get changeLanguage => 'භාෂාව වෙනස් කරන්න';
 
@@ -205,7 +206,7 @@ class SiStrings implements AppStrings {
 
   // ── Auth & Onboarding ───────────────────────────────────────────────────
   @override
-  String get welcomeTitle => 'Spotto වෙත සාදරයෙන් පිළිගනිමු';
+  String get welcomeTitle => '$kBrandName වෙත සාදරයෙන් පිළිගනිමු';
   @override
   String get welcomeSubtitle => 'දේශීයයෙකු මෙන් ශ්‍රී ලංකාව අත්විඳින්න';
   @override
@@ -316,7 +317,7 @@ class SiStrings implements AppStrings {
   @override
   String get payAgain => 'නැවත ගෙවන්න';
   @override
-  String get payCardNote => 'ඔබ ගෙවන්නේ ගෙවීම් සේවාවේම පිටුවේ ය. Spotto ඔබේ කාඩ්පත් විස්තර කිසිදා නොදකී.';
+  String get payCardNote => 'ඔබ ගෙවන්නේ ගෙවීම් සේවාවේම පිටුවේ ය. $kBrandName ඔබේ කාඩ්පත් විස්තර කිසිදා නොදකී.';
   @override
   String get couldNotOpenPayment => 'ගෙවීම් පිටුව විවෘත කළ නොහැක';
   @override
@@ -382,5 +383,5 @@ class SiStrings implements AppStrings {
   @override
   String get payAtCheckoutTitle => 'ඔබ ගෙවන්නේ වෙන්කරන විටයි';
   @override
-  String get payAtCheckoutBody => 'ගෙවිය යුතු දෙයක් වෙන්කරන විට ඔබ ගෙවන්නේ ගෙවීම් සේවාවේ ආරක්ෂිත පිටුවේ ය. Spotto ඔබේ කාඩ්පත් ගබඩා නොකරයි.';
+  String get payAtCheckoutBody => 'ගෙවිය යුතු දෙයක් වෙන්කරන විට ඔබ ගෙවන්නේ ගෙවීම් සේවාවේ ආරක්ෂිත පිටුවේ ය. $kBrandName ඔබේ කාඩ්පත් ගබඩා නොකරයි.';
 }

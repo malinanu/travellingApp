@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/store/postgres"
 )
@@ -43,7 +44,7 @@ func (s *Server) cancelBooking(ctx context.Context, b domain.Booking, by, actor 
 		if me, err := s.Store.UserByID(ctx, cancelled.TravellerID); err == nil && me.Email != "" {
 			name := cancelled.ServiceName
 			s.Jobs.Enqueue(func() {
-				s.Mail.Send(me.Email, "Your Spotto booking was cancelled", bookingCancelledEmailHTML(cancelled, name, refunded))
+				s.Mail.Send(me.Email, "Your "+brand.Name+" booking was cancelled", bookingCancelledEmailHTML(cancelled, name, refunded))
 			})
 		}
 	}

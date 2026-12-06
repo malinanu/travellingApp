@@ -14,7 +14,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
-import { formatCurrency } from '@spotto/shared';
+import { formatCurrency, BRAND_NAME } from '@spotto/shared';
 import type { AdminKPIs, AdminNotification, AdminSearchResults, User } from '@spotto/shared';
 import { api } from '../lib/api';
 
@@ -67,7 +67,7 @@ function isActive(n: NavItem, pathname: string) {
 // for the always-dark sidebar and login panel.
 export function SpottoMark({ size = 26 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" role="img" aria-label="Spotto">
+    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" role="img" aria-label={BRAND_NAME}>
       <path d="M5.42 17.19A10.58 10.58 0 0 1 26.58 17.19Z" fill="#F6B81E" />
       <path d="M3.3 19.05H28.7" stroke="#FBF6ED" strokeWidth="3.22" strokeLinecap="round" />
       <path d="M8.59 23.54H23.41" stroke="#0E8C8A" strokeWidth="3.22" strokeLinecap="round" />
@@ -221,7 +221,7 @@ function Rail({ pending, isAdmin }: { pending: number; isAdmin: boolean }) {
       <div className="flex items-center gap-2.5 px-5 h-[58px]" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
         <SpottoMark size={26} />
         <div className="leading-none">
-          <p className="font-bold text-[16px] tracking-tight text-white">Spotto</p>
+          <p className="font-bold text-[16px] tracking-tight text-white">{BRAND_NAME}</p>
           <p className="text-[9.5px] font-bold uppercase tracking-[0.18em] mt-0.5" style={{ color: 'var(--accent)' }}>
             Command Center
           </p>

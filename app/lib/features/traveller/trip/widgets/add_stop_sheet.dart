@@ -10,6 +10,7 @@ import '../../../../core/widgets/sheet_scaffold.dart';
 import '../../../../core/widgets/spotto_icons.dart';
 import '../../../../data/catalog/trip_catalog.dart';
 import '../../../../data/repositories/repositories.dart';
+import 'package:spotto/core/brand.g.dart';
 
 Future<void> showAddStopSheet(BuildContext context, WidgetRef ref, int dayIx) {
   return showModalBottomSheet(
@@ -95,7 +96,7 @@ class _AddStopSheetState extends ConsumerState<_AddStopSheet> {
               autofocus: true,
               onChanged: _onQueryChanged,
               decoration: InputDecoration(
-                hintText: 'Search places on Google Maps or Spotto…',
+                hintText: 'Search places on Google Maps or $kBrandName…',
                 prefixIcon: const Icon(Icons.search, size: 18, color: SpottoColors.muted),
                 suffixIcon: _query.isNotEmpty
                     ? IconButton(

@@ -19,6 +19,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models/models.dart';
+import 'package:spotto/core/brand.g.dart';
 
 // ── Provider ──────────────────────────────────────────────────────────────
 
@@ -143,7 +144,7 @@ class PlacesSearchService {
       final response = await _dio.get(
         url,
         options: Options(headers: {
-          'User-Agent': 'Spotto/1.0 (travel companion app; contact: support@spotto.app)',
+          'User-Agent': '$kBrandName/1.0 (travel companion app; contact: $kBrandSupportEmail)',
           'Accept-Language': 'en',
         }),
       );

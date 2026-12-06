@@ -9,6 +9,7 @@ import '../../../../core/widgets/press_scale.dart';
 import '../../../../core/widgets/sheet_scaffold.dart';
 import '../../../../data/repositories/repositories.dart';
 import 'calendar_month.dart';
+import 'package:spotto/core/brand.g.dart';
 
 /// Returns the picked start date (so the caller can jump the calendar there).
 Future<String?> showNewTripSheet(BuildContext context, WidgetRef ref) {
@@ -27,7 +28,7 @@ class _NewTripSheet extends ConsumerStatefulWidget {
 }
 
 class _NewTripSheetState extends ConsumerState<_NewTripSheet> {
-  final _name = TextEditingController(text: 'Spotto Trip');
+  final _name = TextEditingController(text: '$kBrandName Trip');
   late DateTime _startDate;
   late DateTime _endDate;
   int _activePicker = 0; // 0 = closed, 1 = start date, 2 = end date

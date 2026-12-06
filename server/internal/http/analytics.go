@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
 )
 
@@ -324,7 +325,7 @@ func (s *Server) handleVendorFlashSale(w http.ResponseWriter, r *http.Request) {
 		log.Printf("flash sale audience vendor=%s: %v", v.ID, err)
 	}
 	title := fmt.Sprintf("%d%% off at %s", pct, v.Name)
-	body := "Flash sale nearby for the next 2 hours. Open Spotto to see it."
+	body := "Flash sale nearby for the next 2 hours. Open " + brand.Name + " to see it."
 	data := map[string]string{"type": "flash_sale", "vendorId": v.ID}
 	for _, uid := range audience {
 		uid := uid

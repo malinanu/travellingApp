@@ -11,8 +11,7 @@ import { useState } from 'react';
 
 import {
   DataTable, DetailList, Drawer, EmptyState, Money, StatusPill, downloadAuthed, formatLocalDate, formatLocalDateTime, formatMinor, useConfirm,
-  type LedgerEntry, type Payout, type PayoutAccount, type PayoutStatus,
-} from '@spotto/shared';
+  type LedgerEntry, type Payout, type PayoutAccount, type PayoutStatus, BRAND_NAME } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { PageHeader, Tabs } from '../../lib/money-ui';
@@ -59,7 +58,7 @@ export default function PayoutsPage() {
         <div className="panel p-3 mb-4 text-[13px] font-medium">
           Drafted {lastRun.created.length} payout(s).
           {lastRun.noAccount.length > 0 && <> {lastRun.noAccount.length} vendor(s) have money due but no verified bank details: {lastRun.noAccount.join(', ')}.</>}
-          {lastRun.belowMinimum.length > 0 && <> {lastRun.belowMinimum.length} below the minimum or owing Spotto.</>}
+          {lastRun.belowMinimum.length > 0 && <> {lastRun.belowMinimum.length} below the minimum or owing {BRAND_NAME}.</>}
         </div>
       )}
       <div className="mb-3">

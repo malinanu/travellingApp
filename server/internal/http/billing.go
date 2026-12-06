@@ -21,6 +21,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/payhere"
 	"github.com/spotto/server/internal/store/postgres"
@@ -31,7 +32,7 @@ const maxNotifyBody = 64 << 10
 
 func (s *Server) requirePayHere(w http.ResponseWriter) bool {
 	if !s.PayHere.Configured() || s.PublicAPIURL == "" {
-		writeErr(w, http.StatusServiceUnavailable, "Online payments aren't set up yet. Please contact Spotto to change your plan.")
+		writeErr(w, http.StatusServiceUnavailable, "Online payments aren't set up yet. Please contact "+brand.Name+" to change your plan.")
 		return false
 	}
 	return true
@@ -41,7 +42,7 @@ func (s *Server) requirePayHere(w http.ResponseWriter) bool {
 func splitName(name string) (string, string) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return "Spotto", "Customer"
+		return brand.Name, "Customer"
 	}
 	first, last, ok := strings.Cut(name, " ")
 	if !ok || strings.TrimSpace(last) == "" {
@@ -174,7 +175,7 @@ func (s *Server) handleVendorCheckout(w http.ResponseWriter, r *http.Request) {
 		"cancel_url":  returnURL + "&cancelled=1",
 		"notify_url":  s.PublicAPIURL + "/billing/payhere/notify",
 		"order_id":    order.OrderID,
-		"items":       fmt.Sprintf("Spotto %s plan (%s)", pkg.Name, req.Interval),
+		"items":       fmt.Sprintf(brand.Name+" %s plan (%s)", pkg.Name, req.Interval),
 		"currency":    order.Currency,
 		"amount":      payhere.FormatAmount(order.AmountCents),
 		"recurrence":  recurrence,
@@ -222,7 +223,7 @@ func (s *Server) handleVendorCancel(w http.ResponseWriter, r *http.Request) {
 	if cur.Provider == "payhere" && cur.PayHereSubscriptionID != nil {
 		if !s.PayHere.CanManageSubscriptions() {
 			writeErr(w, http.StatusServiceUnavailable,
-				"Online cancellation isn't set up yet. Please contact Spotto and we'll cancel your plan for you.")
+				"Online cancellation isn't set up yet. Please contact "+brand.Name+" and we'll cancel your plan for you.")
 			return
 		}
 		if err := s.PayHere.CancelSubscription(ctx, *cur.PayHereSubscriptionID); err != nil {
@@ -300,7 +301,7 @@ func (s *Server) handlePayHereNotify(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) applyVendorPayment(ctx context.Context, w http.ResponseWriter, ev postgres.BillingPaymentEvent) {
-	ev.Description = fmt.Sprintf("Spotto %s plan (%s)", ev.Order.PackageSlug, ev.Order.Interval)
+	ev.Description = fmt.Sprintf(brand.Name+" %s plan (%s)", ev.Order.PackageSlug, ev.Order.Interval)
 	out, err := s.Store.ApplySubscriptionPayment(ctx, ev, time.Now())
 	if err != nil {
 		log.Printf("billing: apply payment order=%s: %v", ev.Order.OrderID, err)
@@ -326,9 +327,9 @@ func (s *Server) applyVendorPayment(ctx context.Context, w http.ResponseWriter, 
 	if !out.Duplicate && !out.Stale {
 		switch {
 		case out.Activated:
-			s.emailVendorOwner(vendorID, "Your Spotto plan is active", billingActiveEmail(ev))
+			s.emailVendorOwner(vendorID, "Your "+brand.Name+" plan is active", billingActiveEmail(ev))
 		case ev.StatusCode == payhere.StatusFailed && out.Status == domain.SubPastDue:
-			s.emailVendorOwner(vendorID, "Your Spotto payment didn't go through", billingFailedEmail(s.VendorAppURL+"/subscription"))
+			s.emailVendorOwner(vendorID, "Your "+brand.Name+" payment didn't go through", billingFailedEmail(s.VendorAppURL+"/subscription"))
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "duplicate": out.Duplicate})
@@ -468,7 +469,7 @@ func (s *Server) handlePreapproveCard(w http.ResponseWriter, r *http.Request) {
 		"merchant_id": s.PayHere.MerchantID(),
 		"notify_url":  s.PublicAPIURL + "/billing/payhere/notify",
 		"order_id":    order.OrderID,
-		"items":       "Save card for Spotto bookings",
+		"items":       "Save card for " + brand.Name + " bookings",
 		"currency":    order.Currency,
 		"first_name":  first,
 		"last_name":   last,
@@ -546,7 +547,7 @@ func (s *Server) handleAdminGrantPlan(w http.ResponseWriter, r *http.Request) {
 func billingActiveEmail(ev postgres.BillingPaymentEvent) string {
 	return renderEmail(mailEmail(
 		"Your plan is active",
-		fmt.Sprintf("Thanks! Your Spotto %s plan is active and renews %s. You can change or cancel it any time from Plan & billing in your vendor portal.",
+		fmt.Sprintf("Thanks! Your "+brand.Name+" %s plan is active and renews %s. You can change or cancel it any time from Plan & billing in your vendor portal.",
 			ev.Order.PackageSlug, ev.Order.Interval),
 		fmt.Sprintf("Charged: Rs. %s", payhere.FormatAmount(ev.AmountCents)),
 	))
@@ -555,7 +556,7 @@ func billingActiveEmail(ev postgres.BillingPaymentEvent) string {
 func billingFailedEmail(billingURL string) string {
 	return renderEmail(mailEmail(
 		"Your payment didn't go through",
-		"PayHere couldn't charge your card for your Spotto plan. Your plan stays active for 7 days; please update your card at PayHere or choose your plan again to keep your features.",
+		"PayHere couldn't charge your card for your "+brand.Name+" plan. Your plan stays active for 7 days; please update your card at PayHere or choose your plan again to keep your features.",
 		"Plan & billing: "+billingURL,
 	))
 }

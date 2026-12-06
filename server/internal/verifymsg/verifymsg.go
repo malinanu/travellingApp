@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/phone"
 )
 
@@ -101,7 +102,7 @@ func (p *Providers) twilioReady() bool {
 
 // Message is the SMS text; WhatsApp uses its approved template's own copy.
 func Message(code string) string {
-	return fmt.Sprintf("Your Spotto verification code is %s. It expires in 10 minutes. Don't share it with anyone.", code)
+	return fmt.Sprintf("Your "+brand.Name+" verification code is %s. It expires in 10 minutes. Don't share it with anyone.", code)
 }
 
 func (p *Providers) Send(ctx context.Context, channel, rawPhone, code string) error {

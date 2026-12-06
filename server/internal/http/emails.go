@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/mail"
 	"github.com/spotto/server/internal/store/postgres"
@@ -39,7 +40,7 @@ func mailEmail(title string, paragraphs ...string) mail.Email {
 		Preheader: title,
 		Title:     title,
 		Intro:     paragraphs,
-		Footer:    "You're receiving this because you manage billing for a Spotto business.",
+		Footer:    "You're receiving this because you manage billing for a " + brand.Name + " business.",
 	}
 }
 
@@ -47,7 +48,7 @@ func resetEmailHTML(link string) string {
 	return renderEmail(mail.Email{
 		Preheader: "Use this link within the next hour to choose a new password.",
 		Title:     "Reset your password",
-		Intro:     []string{"We got a request to reset the password for your Spotto account. Tap the button below to choose a new one."},
+		Intro:     []string{"We got a request to reset the password for your " + brand.Name + " account. Tap the button below to choose a new one."},
 		Button:    mail.Button{Label: "Set a new password", URL: link},
 		Note:      "This link expires in 1 hour and can only be used once. If you didn't ask for a reset, you can safely ignore this email; your password won't change.",
 		Footer:    "You're receiving this because a password reset was requested for your account.",
@@ -58,12 +59,12 @@ func resetEmailHTML(link string) string {
 // moves the login to their email: they choose their own password.
 func accountSetupEmailHTML(vendorName, link string) string {
 	return renderEmail(mail.Email{
-		Preheader: "Choose a password to start managing " + vendorName + " on Spotto.",
+		Preheader: "Choose a password to start managing " + vendorName + " on " + brand.Name + ".",
 		Title:     "Your " + vendorName + " account is ready",
-		Intro:     []string{"Spotto support has moved the " + vendorName + " business account to this email address. Choose a password to sign in to the vendor portal."},
+		Intro:     []string{brand.Name + " support has moved the " + vendorName + " business account to this email address. Choose a password to sign in to the vendor portal."},
 		Button:    mail.Button{Label: "Choose a password", URL: link},
-		Note:      "This link expires in 24 hours and can only be used once. If you weren't expecting this, contact Spotto support.",
-		Footer:    "You're receiving this because Spotto support set this address as the login for a business account.",
+		Note:      "This link expires in 24 hours and can only be used once. If you weren't expecting this, contact " + brand.Name + " support.",
+		Footer:    "You're receiving this because " + brand.Name + " support set this address as the login for a business account.",
 	})
 }
 
@@ -71,11 +72,11 @@ func accountSetupEmailHTML(vendorName, link string) string {
 // owner moved their login to another email.
 func ownEmailChangedEmailHTML(newEmail string) string {
 	return renderEmail(mail.Email{
-		Preheader: "This address no longer signs in to your Spotto account.",
-		Title:     "Your Spotto login email was changed",
-		Intro:     []string{"The login email for your Spotto account was changed to " + newEmail + ", and every other device was signed out."},
-		Note:      "If you didn't do this, contact Spotto support straight away.",
-		Footer:    "You're receiving this because this address used to sign in to a Spotto account.",
+		Preheader: "This address no longer signs in to your " + brand.Name + " account.",
+		Title:     "Your " + brand.Name + " login email was changed",
+		Intro:     []string{"The login email for your " + brand.Name + " account was changed to " + newEmail + ", and every other device was signed out."},
+		Note:      "If you didn't do this, contact " + brand.Name + " support straight away.",
+		Footer:    "You're receiving this because this address used to sign in to a " + brand.Name + " account.",
 	})
 }
 
@@ -83,12 +84,12 @@ func ownEmailChangedEmailHTML(newEmail string) string {
 // password.
 func operatorSetupEmailHTML(link string) string {
 	return renderEmail(mail.Email{
-		Preheader: "Choose a password to sign in to the Spotto Command Center.",
+		Preheader: "Choose a password to sign in to the " + brand.Name + " Command Center.",
 		Title:     "You've been given Command Center access",
-		Intro:     []string{"A Spotto super-admin added this address as a Command Center operator. Choose a password to sign in, then turn on two-factor authentication."},
+		Intro:     []string{"A " + brand.Name + " super-admin added this address as a Command Center operator. Choose a password to sign in, then turn on two-factor authentication."},
 		Button:    mail.Button{Label: "Choose a password", URL: link},
-		Note:      "This link expires in 24 hours and can only be used once. If you weren't expecting this, ignore this email and tell Spotto support.",
-		Footer:    "You're receiving this because a Spotto super-admin added this address as an operator.",
+		Note:      "This link expires in 24 hours and can only be used once. If you weren't expecting this, ignore this email and tell " + brand.Name + " support.",
+		Footer:    "You're receiving this because a " + brand.Name + " super-admin added this address as an operator.",
 	})
 }
 
@@ -96,11 +97,11 @@ func operatorSetupEmailHTML(link string) string {
 // signs in to the account, so a hand-over is never silent.
 func loginEmailChangedEmailHTML(vendorName string) string {
 	return renderEmail(mail.Email{
-		Preheader: "This address no longer signs in to " + vendorName + " on Spotto.",
-		Title:     "Your Spotto login was changed",
-		Intro:     []string{"Spotto support moved the login for the " + vendorName + " business account to a different email address, and signed it out on every device. This address can no longer sign in to it."},
-		Note:      "If you think this was a mistake, reply to this email or contact Spotto support.",
-		Footer:    "You're receiving this because this address used to sign in to a Spotto business account.",
+		Preheader: "This address no longer signs in to " + vendorName + " on " + brand.Name + ".",
+		Title:     "Your " + brand.Name + " login was changed",
+		Intro:     []string{brand.Name + " support moved the login for the " + vendorName + " business account to a different email address, and signed it out on every device. This address can no longer sign in to it."},
+		Note:      "If you think this was a mistake, reply to this email or contact " + brand.Name + " support.",
+		Footer:    "You're receiving this because this address used to sign in to a " + brand.Name + " business account.",
 	})
 }
 
@@ -112,8 +113,8 @@ func bookingConfirmedEmailHTML(b domain.Booking, serviceName, paid string) strin
 		Intro:     []string{"Your booking for " + serviceName + " is confirmed. Show this code when you arrive:"},
 		Code:      b.Code,
 		Details:   bookingDetails(b, serviceName, paid),
-		Note:      "You can see and manage this booking any time in the Spotto app.",
-		Footer:    "You're receiving this because you made a booking on Spotto.",
+		Note:      "You can see and manage this booking any time in the " + brand.Name + " app.",
+		Footer:    "You're receiving this because you made a booking on " + brand.Name + ".",
 	})
 }
 
@@ -131,8 +132,8 @@ func bookingCancelledEmailHTML(b domain.Booking, serviceName string, refund post
 		Title:     "Your booking was cancelled",
 		Intro:     intro,
 		Details:   bookingDetails(b, serviceName, ""),
-		Note:      "Open the Spotto app to find another spot nearby.",
-		Footer:    "You're receiving this because you made a booking on Spotto.",
+		Note:      "Open the " + brand.Name + " app to find another spot nearby.",
+		Footer:    "You're receiving this because you made a booking on " + brand.Name + ".",
 	})
 }
 
@@ -143,7 +144,7 @@ func bookingReminderEmailHTML(b domain.Booking, paid string) string {
 		Intro:     []string{"Just a reminder: " + b.ServiceName + " is coming up soon. Show this code when you arrive:"},
 		Code:      b.Code,
 		Details:   bookingDetails(b, b.ServiceName, paid),
-		Footer:    "You're receiving this because you have an upcoming booking on Spotto.",
+		Footer:    "You're receiving this because you have an upcoming booking on " + brand.Name + ".",
 	})
 }
 
@@ -163,13 +164,13 @@ func bookingDetails(b domain.Booking, serviceName, paid string) []mail.Detail {
 
 func inviteEmailHTML(vendorName, role, code, link string) string {
 	return renderEmail(mail.Email{
-		Preheader: "Join " + vendorName + " on Spotto.",
+		Preheader: "Join " + vendorName + " on " + brand.Name + ".",
 		Title:     "You're invited to join " + vendorName,
-		Intro:     []string{"You've been invited to join " + vendorName + " on Spotto as a " + role + "."},
+		Intro:     []string{"You've been invited to join " + vendorName + " on " + brand.Name + " as a " + role + "."},
 		Button:    mail.Button{Label: "Accept invite", URL: link},
 		Details:   []mail.Detail{{Label: "Business", Value: vendorName}, {Label: "Role", Value: role}, {Label: "Invite code", Value: code}},
 		Note:      "This invite expires in 7 days. If you weren't expecting it, you can ignore this email.",
-		Footer:    "You're receiving this because a Spotto business owner invited this address to their team.",
+		Footer:    "You're receiving this because a " + brand.Name + " business owner invited this address to their team.",
 	})
 }
 
@@ -184,7 +185,7 @@ func profileGrantEmailHTML(vendorName, pin string, durationMins int) string {
 			{Label: "Edit access lasts", Value: fmt.Sprintf("%d minutes", durationMins)},
 		},
 		Note:   "Don't share this PIN. If you weren't expecting it, let the business owner know.",
-		Footer: "You're receiving this because a Spotto business owner granted you profile access.",
+		Footer: "You're receiving this because a " + brand.Name + " business owner granted you profile access.",
 	})
 }
 
@@ -219,12 +220,12 @@ func vendorReportEmailHTML(v domain.Vendor, r weeklyReport, reportsURL string) s
 		details = append(details, mail.Detail{Label: "Top offer", Value: fmt.Sprintf("%s (%d redeemed)", r.TopOffer, r.TopOfferN)})
 	}
 	return renderEmail(mail.Email{
-		Preheader: fmt.Sprintf("%d travellers saw %s on Spotto last week.", r.Cur.Impressions, v.Name),
-		Title:     "Your week on Spotto",
-		Intro:     []string{"Here's how " + v.Name + " did on Spotto, " + weekLabel + "."},
+		Preheader: fmt.Sprintf("%d travellers saw %s on "+brand.Name+" last week.", r.Cur.Impressions, v.Name),
+		Title:     "Your week on " + brand.Name,
+		Intro:     []string{"Here's how " + v.Name + " did on " + brand.Name + ", " + weekLabel + "."},
 		Details:   details,
 		Note:      "Tip: " + r.tip(),
 		Button:    mail.Button{Label: "See full report", URL: reportsURL},
-		Footer:    "You're receiving this weekly report as the owner of a Spotto business. Turn it off under Account > Notifications > Growth tips.",
+		Footer:    "You're receiving this weekly report as the owner of a " + brand.Name + " business. Turn it off under Account > Notifications > Growth tips.",
 	})
 }
