@@ -25,6 +25,9 @@ func (s *Server) StartOfferScheduler(ctx context.Context) {
 			if _, err := s.RunOfferSchedules(ctx, time.Now()); err != nil {
 				log.Printf("offer scheduler: %v", err)
 			}
+			if _, err := s.RunAdSchedules(ctx, time.Now()); err != nil {
+				log.Printf("ad scheduler: %v", err)
+			}
 		}
 	}
 }

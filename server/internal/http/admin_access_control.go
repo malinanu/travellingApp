@@ -87,6 +87,18 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "ads",
+		Name:        "Ads & Brand Campaigns",
+		Description: "Review in-feed ads, create campaigns for invoiced advertisers, and set ad pricing.",
+		Category:    "monetization",
+		Icon:        "Megaphone",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermAdsView, FeatureID: "ads", Name: "View ad campaigns", Description: "See every campaign, its creatives, venues and results", Risk: "low"},
+			{ID: PermAdsReview, FeatureID: "ads", Name: "Review ads", Description: "Approve or reject campaigns before they go live; mark a campaign invoiced", Risk: "medium"},
+			{ID: PermAdsManage, FeatureID: "ads", Name: "Manage campaigns & pricing", Description: "Create campaigns for advertisers, pause or end them, and set ad prices", Risk: "high"},
+		},
+	},
+	{
 		ID:          "geo",
 		Name:        "Geo-analytics & Foot-traffic",
 		Description: "Live geographic density heatmaps, traveler presence telemetry, and regional saturation metrics.",

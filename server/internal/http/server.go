@@ -381,6 +381,11 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// Payments: the gateway's signed notifications, the page that forwards
 	// a traveller to the hosted checkout, and where they come back to.
 	r.Post("/payments/{gateway}/notify", s.handlePaymentNotify)
+	// One-off purchases (ad campaigns, paid content): their own hosted
+	// checkout, return page and signed notification.
+	r.Get("/purchases/checkout/{id}", s.handlePurchaseCheckoutPage)
+	r.Get("/purchases/return", s.handlePurchaseReturn)
+	r.Post("/purchases/{gateway}/notify", s.handlePurchaseNotify)
 	r.Get("/payments/checkout/{id}", s.handleCheckoutPage)
 	r.Get("/payments/return", s.handlePaymentReturn)
 	r.Get("/payments/options", s.handlePaymentOptions)
@@ -444,6 +449,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/experiences", s.handleExperiences)
 		r.Post("/offers/{id}/view", s.handleOfferView)
 		r.Post("/analytics/events", s.handleIngestPlaceEvents)
+		r.Get("/me/purchases/{id}", s.handleMyPurchase)
 
 		// Media uploads (R2) â€” any authenticated role; per-owner authorisation
 		// is enforced inside the handlers (see canUploadFor).
@@ -484,6 +490,10 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/me/inspirations/{id}", s.handleGetInspiration)
 		r.Delete("/me/inspirations/{id}", s.handleDeleteInspiration)
 		r.Post("/me/inspirations/{id}/retry", s.handleRetryInspiration)
+		r.Get("/ads", s.handleServeAds)
+		r.Post("/ads/events", s.handleAdEvents)
+		r.Post("/ads/{id}/hide", s.handleHideAd)
+		r.Put("/me/adult-confirmation", s.handleSetAdultConfirmed)
 		r.Get("/me/saved-places", s.handleListSavedPlaces)
 		r.Post("/me/saved-places", s.handleAddSavedPlace)
 		r.Delete("/me/saved-places/{id}", s.handleDeleteSavedPlace)
@@ -528,6 +538,10 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/vendor/profile-grants/mine", s.handleMyVendorProfileGrant)
 		r.Post("/vendor/profile-grants/{id}/redeem", s.handleRedeemVendorProfileGrant)
 		r.Get("/vendor/support", s.handleVendorSupportList)
+		r.Get("/vendor/ads", s.handleVendorAdCampaigns)
+		r.Get("/vendor/ads/featuring-me", s.handleVendorAdsFeaturingMe)
+		r.Get("/vendor/ads-regions", s.handleAdRegions)
+		r.Get("/vendor/ads/{id}", s.handleVendorAdCampaign)
 		r.Post("/vendor/support", s.handleVendorSupportCreate)
 
 		// Offers/menu mutations, growth, and reports â€” staff has zero
@@ -553,6 +567,16 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Get("/vendor/growth", s.handleVendorGrowth)
 			r.Post("/vendor/growth/flash-sale", s.handleVendorFlashSale)
 			r.Get("/vendor/reports", s.handleVendorReports)
+			r.Post("/vendor/ads", s.handleVendorCreateAdCampaign)
+			r.Get("/vendor/ads-venues/search", s.handleVendorAdVenueSearch)
+			r.Put("/vendor/ads/{id}", s.handleVendorUpdateAdCampaign)
+			r.Delete("/vendor/ads/{id}", s.handleVendorDeleteAdCampaign)
+			r.Post("/vendor/ads/{id}/creatives", s.handleVendorAddAdCreative)
+			r.Delete("/vendor/ads/{id}/creatives/{creativeId}", s.handleVendorDeleteAdCreative)
+			r.Put("/vendor/ads/{id}/venues", s.handleVendorSetAdVenues)
+			r.Post("/vendor/ads/{id}/submit", s.handleVendorSubmitAdCampaign)
+			r.Post("/vendor/ads/{id}/pause", s.handleVendorPauseAdCampaign)
+			r.Post("/vendor/ads/{id}/opt-out", s.handleVendorAdOptOut)
 			// Answering a holiday-closure prompt is a lighter action than a
 			// full Business Profile edit, so it's gated here (owner+manager,
 			// no PIN grant needed) rather than by requireBusinessProfileAccess.
@@ -567,6 +591,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Get("/vendor/billing", s.handleVendorBilling)
 			r.Post("/vendor/billing/checkout", s.handleVendorCheckout)
 			r.Post("/vendor/billing/cancel", s.handleVendorCancel)
+			r.Post("/vendor/ads/{id}/checkout", s.handleVendorAdCheckout)
 			r.Post("/vendor/team/invite", s.handleCreateVendorInvite)
 			r.Put("/vendor/payout-account", s.handlePutPayoutAccount)
 			r.Delete("/vendor/team/members/{userId}", s.handleRemoveVendorTeamMember)
@@ -662,6 +687,23 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("local_guide.configure_limits")).Put("/admin/local-guide/quota", s.handleAdminPutAIQuota)
 		r.With(s.RequireAdminPermission("local_guide.system_health")).Post("/admin/local-guide/health", s.handleAdminGuideHealth)
 		r.With(s.RequireAdminPermission("local_guide.system_health")).Post("/admin/local-guide/reembed", s.handleAdminGuideReembed)
+
+		// Ads
+		r.With(s.RequireAdminPermission(PermAdsView)).Get("/admin/ads", s.handleAdminAdCampaigns)
+		r.With(s.RequireAdminPermission(PermAdsView)).Get("/admin/ads/pricing", s.handleAdminGetAdPricing)
+		r.With(s.RequireAdminPermission(PermAdsManage)).Put("/admin/ads/pricing", s.handleAdminSaveAdPricing)
+		r.With(s.RequireAdminPermission(PermAdsView)).Get("/admin/ads/{id}", s.handleAdminAdCampaign)
+		r.With(s.RequireAdminPermission(PermAdsManage)).Post("/admin/ads", s.handleAdminCreateAdCampaign)
+		r.With(s.RequireAdminPermission(PermAdsManage)).Put("/admin/ads/{id}", s.handleAdminUpdateAdCampaign)
+		r.With(s.RequireAdminPermission(PermAdsManage)).Post("/admin/ads/{id}/creatives", s.handleAdminAddAdCreative)
+		r.With(s.RequireAdminPermission(PermAdsManage)).Delete("/admin/ads/{id}/creatives/{creativeId}", s.handleAdminDeleteAdCreative)
+		r.With(s.RequireAdminPermission(PermAdsManage)).Put("/admin/ads/{id}/venues", s.handleAdminSetAdVenues)
+		r.With(s.RequireAdminPermission(PermAdsManage)).Get("/admin/ads-venues/search", s.handleVendorAdVenueSearch)
+		r.With(s.RequireAdminPermission(PermAdsView)).Get("/admin/ads-regions", s.handleAdRegions)
+		r.With(s.RequireAdminPermission(PermAdsReview)).Post("/admin/ads/{id}/approve", s.handleAdminApproveAdCampaign)
+		r.With(s.RequireAdminPermission(PermAdsReview)).Post("/admin/ads/{id}/reject", s.handleAdminRejectAdCampaign)
+		r.With(s.RequireAdminPermission(PermAdsManage)).Post("/admin/ads/{id}/pause", s.handleAdminPauseAdCampaign)
+		r.With(s.RequireAdminPermission(PermAdsManage)).Post("/admin/ads/{id}/end", s.handleAdminEndAdCampaign)
 
 		// Quests
 		r.With(s.RequireAdminPermission("quests.view")).Get("/admin/quests/sponsorships", s.handleAdminListSponsorships)
