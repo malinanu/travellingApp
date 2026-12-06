@@ -346,6 +346,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.With(publicCORS).Get("/content", s.handleContentList)
 	r.With(publicCORS).Get("/content/{key}", s.handleContentDetail)
 	r.Post("/content/{id}/play", s.handleContentPlay)
+	r.With(publicCORS).Get("/content/{id}/preview", s.handleContentPreview)
 
 	// Vendor subscription packages — public endpoint for the marketing website pricing page.
 	r.With(publicCORS).Get("/packages", s.handlePublicPackages)
@@ -490,6 +491,9 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/me/inspirations/{id}", s.handleGetInspiration)
 		r.Delete("/me/inspirations/{id}", s.handleDeleteInspiration)
 		r.Post("/me/inspirations/{id}/retry", s.handleRetryInspiration)
+		r.Get("/search", s.handleSearch)
+		r.Post("/content/{id}/purchase", s.handleContentPurchase)
+		r.Get("/me/library", s.handleMyLibrary)
 		r.Get("/ads", s.handleServeAds)
 		r.Post("/ads/events", s.handleAdEvents)
 		r.Post("/ads/{id}/hide", s.handleHideAd)
@@ -664,6 +668,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("content.publish")).Post("/admin/content/{id}/publish", s.handleAdminContentPublish)
 		r.With(s.RequireAdminPermission("content.publish")).Post("/admin/content/{id}/reject", s.handleAdminContentReject)
 		r.With(s.RequireAdminPermission("content.unpublish")).Post("/admin/content/{id}/unpublish", s.handleAdminContentUnpublish)
+		r.With(s.RequireAdminPermission("content.publish")).Put("/admin/content/{id}/pricing", s.handleAdminContentPricing)
 		r.With(s.RequireAdminPermission("content.view")).Get("/admin/content/{id}/variants", s.handleAdminContentVariants)
 		r.With(s.RequireAdminPermission("content.manage_transcripts")).Put("/admin/content/{id}/variants", s.handleAdminUpsertAudioVariant)
 		r.With(s.RequireAdminPermission("content.manage_transcripts")).Post("/admin/content/{id}/tts", s.handleAdminContentGenerateTTS)

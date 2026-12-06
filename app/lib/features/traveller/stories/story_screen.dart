@@ -15,6 +15,7 @@ import '../../../data/catalog/trip_catalog.dart';
 import '../../../data/models/content.dart';
 import '../../../data/repositories/content_repository.dart';
 import '../../../data/repositories/repositories.dart';
+import 'story_paywall.dart';
 import 'story_player.dart';
 import 'story_widgets.dart';
 
@@ -109,7 +110,7 @@ class _StoryBodyState extends ConsumerState<_StoryBody> {
             child: IconButton(
               tooltip: 'Back',
               icon: const Icon(Icons.arrow_back_rounded, color: SpottoColors.ink, size: 20),
-              onPressed: () => context.canPop() ? context.pop() : context.go('/t/stories'),
+              onPressed: () => context.canPop() ? context.pop() : context.go('/t'),
             ),
           ),
         ),
@@ -132,7 +133,11 @@ class _StoryBodyState extends ConsumerState<_StoryBody> {
             Text(item.summary, style: text.bodyLarge?.copyWith(color: SpottoColors.inkSoft, height: 1.45)),
           ],
           const SizedBox(height: 18),
-          if (item.kind == ContentKind.audio &&
+          if (item.locked && item.kind == ContentKind.audio) ...[
+            StoryPaywall(item: item),
+            const SizedBox(height: 22),
+          ],
+          if (item.kind == ContentKind.audio && !item.locked &&
               (playItem.audioUrl.isNotEmpty || readLaterText.isNotEmpty)) ...[
             if (langs.length > 1 || depths.length > 1) ...[
               Wrap(
@@ -214,8 +219,12 @@ class _StoryBodyState extends ConsumerState<_StoryBody> {
             ),
             const SizedBox(height: 22),
           ],
-          if (item.body.isNotEmpty) ...[
+          if (item.body.isNotEmpty && !(item.locked && item.kind == ContentKind.audio)) ...[
             StoryMarkdown(data: item.body),
+            const SizedBox(height: 22),
+          ],
+          if (item.locked && item.kind != ContentKind.audio) ...[
+            StoryPaywall(item: item),
             const SizedBox(height: 22),
           ],
           if (item.kind == ContentKind.guide && guidePlaces.isNotEmpty) ...[
@@ -404,7 +413,7 @@ class _StoryError extends StatelessWidget {
         IconButton(
           tooltip: 'Back',
           icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => context.canPop() ? context.pop() : context.go('/t/stories'),
+          onPressed: () => context.canPop() ? context.pop() : context.go('/t'),
         ),
         Expanded(
           child: Center(

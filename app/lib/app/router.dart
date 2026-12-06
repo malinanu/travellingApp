@@ -17,7 +17,8 @@ import '../features/traveller/profile/profile_screen.dart';
 import '../features/traveller/shell/traveller_shell.dart';
 import '../features/traveller/discover/discover_screen.dart';
 import '../features/traveller/spots/spots_screen.dart';
-import '../features/traveller/stories/stories_screen.dart';
+import '../features/traveller/search/library_screen.dart';
+import '../features/traveller/search/search_screen.dart';
 import '../features/traveller/stories/story_screen.dart';
 import '../features/traveller/trip/trip_screen.dart';
 import '../features/traveller/weather/weather_screen.dart';
@@ -79,6 +80,23 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/t/weather', builder: (context, state) => const WeatherScreen()),
       GoRoute(path: '/t/bookings', builder: (context, state) => const MyBookingsScreen()),
       GoRoute(path: '/t/experiences', builder: (context, state) => const ExperiencesScreen()),
+      // Search is how travellers find places, audio guides and stories
+      // (there's no Stories tab). A story opens full screen over the tabs.
+      GoRoute(
+        path: '/t/search',
+        builder: (context, state) => SearchScreen(initialQuery: state.uri.queryParameters['q'] ?? ''),
+      ),
+      GoRoute(path: '/t/library', builder: (context, state) => const LibraryScreen()),
+      GoRoute(
+        path: '/story/:id',
+        builder: (context, state) => StoryScreen(storyId: state.pathParameters['id']!),
+      ),
+      // Old links from before the Stories tab was removed.
+      GoRoute(path: '/t/stories', redirect: (context, state) => '/t/search'),
+      GoRoute(
+        path: '/t/stories/:id',
+        redirect: (context, state) => '/story/${Uri.encodeComponent(state.pathParameters['id']!)}',
+      ),
       GoRoute(
         path: '/t/inspiration',
         redirect: (context, state) => ref.read(authProvider) ? null : '/t/auth',
@@ -105,20 +123,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           StatefulShellBranch(
             routes: [GoRoute(path: '/t/spots', builder: (context, state) => const SpotsScreen())],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/t/stories',
-                builder: (context, state) => const StoriesScreen(),
-                routes: [
-                  GoRoute(
-                    path: ':id',
-                    builder: (context, state) => StoryScreen(storyId: state.pathParameters['id']!),
-                  ),
-                ],
-              ),
-            ],
           ),
           StatefulShellBranch(
             routes: [GoRoute(path: '/t/trip', builder: (context, state) => const TripScreen())],

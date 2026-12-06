@@ -17,7 +17,6 @@ import 'package:spotto/data/catalog/trip_catalog.dart';
 import 'package:spotto/data/models/content.dart';
 import 'package:spotto/data/repositories/content_repository.dart';
 import 'package:spotto/data/repositories/repositories.dart';
-import 'package:spotto/features/traveller/stories/stories_screen.dart';
 import 'package:spotto/features/traveller/stories/story_player.dart';
 import 'package:spotto/features/traveller/stories/story_screen.dart';
 
@@ -424,32 +423,6 @@ void main() {
       expect(trip.days.length, 1);
       expect(trip.days.single.stops, isEmpty);
     });
-  });
-
-  testWidgets('the Stories tab lists nearby towns first and filters by kind', (tester) async {
-    final container = ProviderContainer(overrides: [
-      storiesFeedProvider.overrideWith((ref) async => [
-            _post('jaffna', region: 'Jaffna', lat: 9.66, lng: 80.03),
-            _post('galle', region: 'Galle', lat: 6.05, lng: 80.22, kind: ContentKind.audio),
-          ]),
-      devicePositionProvider.overrideWith((ref) async => ((lat: 6.03, lng: 80.24), DeviceLocationResult.granted)),
-    ]);
-    addTearDown(container.dispose);
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: const MaterialApp(home: Scaffold(body: StoriesScreen())),
-    ));
-    await tester.pumpAndSettle();
-
-    expect(find.text('NEAR YOU'), findsOneWidget);
-    expect(find.text('MORE FROM SRI LANKA'), findsOneWidget);
-    final near = tester.getTopLeft(find.text('Post galle')).dy;
-    final far = tester.getTopLeft(find.text('Post jaffna')).dy;
-    expect(near, lessThan(far));
-
-    await tester.tap(find.text('Itineraries'));
-    await tester.pump();
-    expect(container.read(storiesKindProvider), ContentKind.itinerary);
   });
 
   testWidgets('an itinerary story can be added as the active trip', (tester) async {

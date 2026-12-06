@@ -9,6 +9,7 @@ import '../../../core/utils/vibe_matching.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -36,7 +37,9 @@ import '../../../core/widgets/spotto_icons.dart';
 import '../../../core/widgets/stat_chip.dart';
 import '../../../data/catalog/app_options.dart' as data;
 import '../../../data/models/models.dart';
+import '../../../data/repositories/content_repository.dart';
 import '../../../data/repositories/repositories.dart';
+import '../stories/story_paywall.dart' show StoryResultRow;
 import '../../../data/vendor_categories.dart';
 import '../bookings/booking_payment.dart';
 
@@ -429,6 +432,9 @@ class BusinessDrawerBody extends ConsumerWidget {
                   ),
                 ),
               ],
+
+              // paid and free guides about this place
+              _PlaceGuides(place: place),
 
               // traveller-contributed photos
               const SizedBox(height: 18),
@@ -3406,4 +3412,29 @@ Future<void> _showReportSheet(
     ),
   );
   detailsCtrl.dispose();
+}
+
+/// "Audio guides & stories" about this place, when any are published.
+class _PlaceGuides extends ConsumerWidget {
+  const _PlaceGuides({required this.place});
+  final Place place;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final items = ref.watch(placeStoriesProvider(place.id)).value ?? const [];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      key: const Key('place_guides'),
+      padding: const EdgeInsets.only(top: 18),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Audio guides & stories', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 4),
+        for (final item in items.take(5))
+          StoryResultRow(
+            item: item,
+            onTap: () => GoRouter.of(context).push('/story/${Uri.encodeComponent(item.id)}'),
+          ),
+      ]),
+    );
+  }
 }

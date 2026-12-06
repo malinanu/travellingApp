@@ -628,7 +628,7 @@ func (s *Server) handleContentList(w http.ResponseWriter, r *http.Request) {
 		offset = 0
 	}
 	items, err := s.Store.ListContent(r.Context(), postgres.ContentFilter{
-		Published: true, Type: q.Get("type"), RegionID: q.Get("region"), Tag: strings.ToLower(q.Get("tag")),
+		Published: true, Type: q.Get("type"), RegionID: q.Get("region"), Tag: strings.ToLower(q.Get("tag")), PlaceID: q.Get("place"),
 		Q: sanitizeText(q.Get("q"), 80), Limit: limit + 1, Offset: offset,
 	})
 	if err != nil {
@@ -640,9 +640,7 @@ func (s *Server) handleContentList(w http.ResponseWriter, r *http.Request) {
 	if hasMore {
 		items = items[:limit]
 	}
-	for i := range items {
-		items[i] = publicContent(s.signContent(items[i]))
-	}
+	items = s.listContentForViewer(r.Context(), s.optionalClaims(r), items)
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "hasMore": hasMore})
 }
 
@@ -672,7 +670,16 @@ func (s *Server) handleContentDetail(w http.ResponseWriter, r *http.Request) {
 	if err := s.Store.CountContentView(r.Context(), item.ID); err != nil {
 		log.Printf("content view id=%s: %v", item.ID, err)
 	}
-	writeJSON(w, http.StatusOK, publicContent(s.withPublicTranscript(r.Context(), s.signContent(item))))
+	owned := s.ownsContent(r.Context(), s.optionalClaims(r), item)
+	out := publicContent(s.withPublicTranscript(r.Context(), s.signContent(item)))
+	if !owned {
+		out = lockContent(out)
+	} else if item.PriceMinor > 0 {
+		out.Owned = true
+	}
+	one := []domain.ContentItem{out}
+	s.usdHint(r.Context(), one)
+	writeJSON(w, http.StatusOK, one[0])
 }
 
 // handleContentPlay counts a listen of a live audio post.
