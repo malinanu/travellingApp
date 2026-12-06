@@ -203,13 +203,19 @@ func (s *Store) LinkExtractionsByURLs(ctx context.Context, urls []string) (map[s
 // processing and returns it; ErrNotFound when there is nothing to do.
 // SKIP LOCKED keeps two API instances from taking the same job.
 func (s *Store) ClaimPendingExtraction(ctx context.Context) (domain.LinkExtraction, error) {
+	return s.claimPendingExtraction(ctx, "")
+}
+
+// claimPendingExtraction is ClaimPendingExtraction limited to one link when
+// onlyURL is set, so tests can claim their own job in a shared database.
+func (s *Store) claimPendingExtraction(ctx context.Context, onlyURL string) (domain.LinkExtraction, error) {
 	return scanLinkExtraction(s.Pool.QueryRow(ctx, `
 		UPDATE link_extractions SET status='processing', attempts=attempts+1, updated_at=now()
 		WHERE canonical_url = (
 			SELECT canonical_url FROM link_extractions
-			WHERE status='pending' AND next_attempt_at <= now()
+			WHERE status='pending' AND next_attempt_at <= now() AND ($1 = '' OR canonical_url = $1)
 			ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING `+linkExtractionCols))
+		RETURNING `+linkExtractionCols, onlyURL))
 }
 
 // ResetStuckExtractions puts jobs left in processing by a crash or deploy
