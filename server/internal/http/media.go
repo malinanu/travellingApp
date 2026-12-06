@@ -134,7 +134,7 @@ func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "file is too large")
 		return
 	}
-	key := fmt.Sprintf("%s/%s/%s%s", req.OwnerType, req.OwnerID, newID("m"), ext)
+	key := fmt.Sprintf("%s/%s/%s%s", mediaKeyPrefix(req.OwnerType), req.OwnerID, newID("m"), ext)
 	url, err := s.Media.PresignPut(r.Context(), key, req.ContentType, uploadTTL)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "could not start upload")
@@ -457,4 +457,18 @@ func (s *Server) resyncVendorMediaBestEffort(ctx context.Context, ownerType, own
 	if v, err := s.Store.VendorByID(ctx, ownerID); err == nil {
 		s.syncVendorPlaceBestEffort(ctx, v)
 	}
+}
+
+// mediaKeyPrefix is the first path segment of an uploaded object's key.
+// Ad media is stored under "campaign/" rather than "ad/": browser ad
+// blockers (EasyList-style rules in uBlock, AdBlock, Brave) block any URL
+// with an "/ad/" segment, which broke the vendor portal's direct-to-R2
+// upload and its previews with a bare network error. Nothing parses the
+// owner back out of a key (confirm matches the pending_uploads row), so
+// older "ad/..." keys keep working.
+func mediaKeyPrefix(ownerType string) string {
+	if ownerType == "ad" {
+		return "campaign"
+	}
+	return ownerType
 }

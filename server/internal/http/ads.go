@@ -506,7 +506,7 @@ func (s *Server) handleVendorCreateAdCampaign(w http.ResponseWriter, r *http.Req
 		return
 	}
 	camp := req.toCampaign()
-	camp.ID, camp.AdvertiserVendorID, camp.Status, camp.CreatedBy = newID("adc"), v.ID, domain.AdDraft, "vendor"
+	camp.ID, camp.AdvertiserVendorID, camp.Status, camp.CreatedBy = newID("cmp"), v.ID, domain.AdDraft, "vendor"
 	if err := s.Store.CreateAdCampaign(r.Context(), camp); err != nil {
 		storeErr(w, err)
 		return
@@ -593,7 +593,7 @@ func (s *Server) addCreative(w http.ResponseWriter, r *http.Request, camp domain
 		writeErr(w, http.StatusBadRequest, "Unknown button label.")
 		return
 	}
-	cr := domain.AdCreative{ID: newID("adcr"), CampaignID: camp.ID, Kind: "image", MediaURL: m.URL,
+	cr := domain.AdCreative{ID: newID("crv"), CampaignID: camp.ID, Kind: "image", MediaURL: m.URL,
 		Headline: req.Headline, Body: req.Body, CTA: req.CTA}
 	if m.Role == "ad_video" {
 		if m.Size > adMaxVideoBytes {
@@ -888,7 +888,7 @@ func (s *Server) handleAdminCreateAdCampaign(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	camp := req.toCampaign()
-	camp.ID, camp.AdvertiserVendorID, camp.Status, camp.CreatedBy = newID("adc"), v.ID, domain.AdDraft, "admin"
+	camp.ID, camp.AdvertiserVendorID, camp.Status, camp.CreatedBy = newID("cmp"), v.ID, domain.AdDraft, "admin"
 	if err := s.Store.CreateAdCampaign(r.Context(), camp); err != nil {
 		storeErr(w, err)
 		return

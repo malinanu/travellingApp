@@ -51,16 +51,17 @@ export async function uploadMedia(api: Api, file: File, target: UploadTarget): P
     });
   } catch {
     // fetch() throws its own bare "TypeError: Failed to fetch" — with no
-    // HTTP status at all — when the request never gets a response, which
-    // for this direct-to-R2 PUT almost always means R2's bucket CORS
-    // policy doesn't allow this origin (a Cloudflare dashboard setting,
+    // HTTP status at all — when the request never gets a response. For
+    // this direct-to-R2 PUT that is either a browser extension blocking it
+    // (net::ERR_BLOCKED_BY_CLIENT) or R2's bucket CORS policy not allowing
+    // this origin (a Cloudflare dashboard setting,
     // not something wrong with the file or a transient blip most of the
     // time). Rethrow something a vendor/admin can actually act on instead
     // of that cryptic browser string, naming the site that has to be in the
     // bucket's AllowedOrigins (each web app uploads from its own origin).
     const origin = typeof window === 'undefined' ? 'this site' : window.location.origin;
     throw new Error(
-      `Couldn't reach file storage. Try again in a moment; if it keeps failing, the storage isn't allowing uploads from ${origin} yet (Cloudflare R2 → bucket → Settings → CORS policy). It's not your file.`,
+      `Couldn't reach file storage. If you use an ad blocker or privacy extension, turn it off for this site and try again. Otherwise the storage may not allow uploads from ${origin} yet (Cloudflare R2 → bucket → Settings → CORS policy). It's not your file.`,
     );
   }
   if (!put.ok) {
