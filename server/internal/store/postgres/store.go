@@ -2637,20 +2637,26 @@ func (s *Store) CancelBookingAsVendor(ctx context.Context, id, vendorID string) 
 }
 
 // SetBookingStatus lets a vendor mark a booking no_show/completed by hand —
-// covers a phone booking or a no-show whose code was never scanned. The
-// update only applies from a status domain.CanTransition allows, so a
+// covers a phone booking or a no-show whose code was never scanned — or
+// undo a no-show (status confirmed). The update only applies from a status
+// domain.VendorSetStatusFrom allows; corrections out of no_show only while
+// the booking ended less than domain.VendorCorrectionWindow ago, so a
 // cancelled or completed booking can't be brought back. Marking a free
 // booking completed charges its per-guest fee, as a scan would.
 func (s *Store) SetBookingStatus(ctx context.Context, id, vendorID string, status domain.BookingStatus) error {
-	from := domain.AllowedFromStatuses(status)
-	if len(from) == 0 || status == domain.BookingCancelled {
+	normal, corrections := domain.VendorSetStatusFrom(status)
+	if len(normal)+len(corrections) == 0 {
 		// Cancelling goes through CancelBookingWithRefund.
 		return ErrInvalidTransition
 	}
-	fromStrs := make([]string, len(from))
-	for i, f := range from {
-		fromStrs[i] = string(f)
+	toStrs := func(list []domain.BookingStatus) []string {
+		out := make([]string, len(list))
+		for i, f := range list {
+			out[i] = string(f)
+		}
+		return out
 	}
+	fromStrs, correctionStrs := toStrs(normal), toStrs(corrections)
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -2659,7 +2665,9 @@ func (s *Store) SetBookingStatus(ctx context.Context, id, vendorID string, statu
 	tag, err := tx.Exec(ctx, `
 		UPDATE bookings SET status=$3,
 			checked_in_at = CASE WHEN $3='completed' THEN COALESCE(checked_in_at, now()) ELSE checked_in_at END
-		WHERE id=$1 AND vendor_id=$2 AND status = ANY($4)`, id, vendorID, status, fromStrs)
+		WHERE id=$1 AND vendor_id=$2 AND (status = ANY($4)
+			OR (status = ANY($5) AND end_at > now() - make_interval(secs => $6)))`,
+		id, vendorID, status, fromStrs, correctionStrs, domain.VendorCorrectionWindow.Seconds())
 	if err != nil {
 		return err
 	}

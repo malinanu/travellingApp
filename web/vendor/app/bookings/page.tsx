@@ -203,6 +203,8 @@ export default function BookingsPage() {
   );
 }
 
+const UNDO_WINDOW_MS = 48 * 60 * 60 * 1000;
+
 function BookingDrawer({ booking: b, canManage, onClose }: { booking: Booking; canManage: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const [confirm, confirmDialog] = useConfirm();
@@ -210,7 +212,7 @@ function BookingDrawer({ booking: b, canManage, onClose }: { booking: Booking; c
   const done = () => { qc.invalidateQueries({ queryKey: ['vendor-bookings'] }); onClose(); };
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : 'Something went wrong');
   const setStatus = useMutation({
-    mutationFn: (status: 'completed' | 'no_show') => api.patch(`/vendor/bookings/${b.id}/status`, { status }),
+    mutationFn: (status: 'completed' | 'no_show' | 'confirmed') => api.patch(`/vendor/bookings/${b.id}/status`, { status }),
     onSuccess: done, onError: fail,
   });
   const cancel = useMutation({
@@ -222,14 +224,19 @@ function BookingDrawer({ booking: b, canManage, onClose }: { booking: Booking; c
   const refundLeft = (b.amountMinor ?? 0) - (b.refundedMinor ?? 0);
   const isLive = b.status === 'confirmed';
   const started = new Date(b.startAt).getTime() <= Date.now();
+  // A no-show marked by mistake can be undone until 48h after the booking
+  // ends (the server enforces the same window).
+  const canUndoNoShow = b.status === 'no_show' && Date.now() < new Date(b.endAt).getTime() + UNDO_WINDOW_MS;
 
-  const ask = async (kind: 'seated' | 'no_show' | 'cancel') => {
+  const ask = async (kind: 'seated' | 'no_show' | 'undo_no_show' | 'cancel') => {
     setError(null);
-    if (kind === 'seated') {
+    if (kind === 'undo_no_show') {
+      if (await confirm({ title: 'Undo no-show?', body: 'The booking goes back to confirmed, as if you never marked it.', confirmLabel: 'Undo no-show' })) setStatus.mutate('confirmed');
+    } else if (kind === 'seated') {
       const fee = b.commissionMode === 'per_guest_fee' ? ` Spotto’s fee of ${formatMinor((b.feePerGuestMinor ?? 0) * b.partySize)} for ${b.partySize} guest(s) applies.` : '';
       if (await confirm({ title: 'Mark as checked in?', body: `Use this if you couldn’t scan their code.${fee}`, confirmLabel: 'Checked in' })) setStatus.mutate('completed');
     } else if (kind === 'no_show') {
-      if (await confirm({ title: 'Mark as no-show?', body: 'The guest didn’t come. This can’t be undone.', confirmLabel: 'No-show', tone: 'danger' })) setStatus.mutate('no_show');
+      if (await confirm({ title: 'Mark as no-show?', body: 'The guest didn’t come. You can undo this until 48 hours after the booking ends.', confirmLabel: 'No-show', tone: 'danger' })) setStatus.mutate('no_show');
     } else {
       const body = paid
         ? `The guest gets a full refund of ${formatMinor(refundLeft)}, and we email them. Your share of this booking is taken back from your next payout.`
@@ -245,7 +252,13 @@ function BookingDrawer({ booking: b, canManage, onClose }: { booking: Booking; c
       onClose={onClose}
       title={b.travellerName || 'Booking'}
       subtitle={<span className="inline-flex items-center gap-2">{b.serviceName} <StatusPill status={b.status} /></span>}
-      footer={canManage && (isLive || b.status === 'awaiting_payment') ? (
+      footer={canManage && canUndoNoShow ? (
+        <>
+          {error && <span className="mr-auto text-[12.5px] font-bold text-rose-600 self-center">{error}</span>}
+          <button className="btn btn-secondary" disabled={busy} onClick={() => ask('undo_no_show')}>Undo no-show</button>
+          <button className="btn btn-accent" disabled={busy} onClick={() => ask('seated')}>They came: mark checked in</button>
+        </>
+      ) : canManage && (isLive || b.status === 'awaiting_payment') ? (
         <>
           {error && <span className="mr-auto text-[12.5px] font-bold text-rose-600 self-center">{error}</span>}
           <button className="btn btn-danger-outline" disabled={busy} onClick={() => ask('cancel')}>Cancel booking</button>

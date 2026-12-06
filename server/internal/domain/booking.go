@@ -140,8 +140,9 @@ const (
 
 // bookingTransitions lists, for each target status, the statuses a
 // booking may move to it from. Nothing moves back to an earlier state: a
-// cancelled, completed or no-show booking is final, and an expired one can
-// only be revived by its own late payment.
+// cancelled or completed booking is final, a no-show is final once
+// VendorCorrectionWindow has passed (see vendorCorrections), and an expired
+// one can only be revived by its own late payment.
 var bookingTransitions = map[BookingStatus][]BookingStatus{
 	// expired → confirmed: a payment the gateway confirms after the hold
 	// lapsed is still honoured while the slot has room (else refunded).
@@ -162,6 +163,52 @@ func AllowedFromStatuses(target BookingStatus) []BookingStatus {
 // another.
 func CanTransition(from, to BookingStatus) bool {
 	for _, s := range bookingTransitions[to] {
+		if s == from {
+			return true
+		}
+	}
+	return false
+}
+
+// VendorCorrectionWindow is how long after a booking ends its vendor may
+// still correct a no-show they marked by mistake. After that the outcome
+// is final, so payouts and reports stop shifting.
+const VendorCorrectionWindow = 48 * time.Hour
+
+// vendorCorrections are the manual fixes a vendor may make on top of
+// bookingTransitions: undo a no-show (back to confirmed), or record that
+// the guest did come after all. Both only within VendorCorrectionWindow.
+var vendorCorrections = map[BookingStatus][]BookingStatus{
+	BookingConfirmed: {BookingNoShow},
+	BookingCompleted: {BookingNoShow},
+}
+
+// VendorSetStatusFrom returns the statuses a vendor may move a booking out
+// of when setting it to target by hand (completed, no_show, or confirmed
+// to undo a no-show), and which of those are corrections that only apply
+// within VendorCorrectionWindow of the booking's end.
+func VendorSetStatusFrom(target BookingStatus) (normal, corrections []BookingStatus) {
+	switch target {
+	case BookingCompleted, BookingNoShow:
+		normal = bookingTransitions[target]
+	}
+	return normal, vendorCorrections[target]
+}
+
+// VendorCanSetStatus reports whether a vendor may move a booking from one
+// status to another by hand. withinWindow says whether the booking ended
+// less than VendorCorrectionWindow ago.
+func VendorCanSetStatus(from, to BookingStatus, withinWindow bool) bool {
+	normal, corrections := VendorSetStatusFrom(to)
+	for _, s := range normal {
+		if s == from {
+			return true
+		}
+	}
+	if !withinWindow {
+		return false
+	}
+	for _, s := range corrections {
 		if s == from {
 			return true
 		}

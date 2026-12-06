@@ -125,6 +125,14 @@ abstract class AppStrings {
   // ── Bookings, payments & experiences ─────────────────────────────────────
   String get bookHeading;
   String get partySizeLabel;
+  /// Heading of the booking card for a service type ("Reserve a table").
+  String bookingTitle(String type);
+  String get noPaymentNeeded;
+  String get dateLabel;
+  String get timeLabel;
+  String get todayLabel;
+  String get tomorrowLabel;
+  String get pickTimeHint;
   String get guestsLabel;
   String get quantityLabel;
   String get checkInLabel;

@@ -263,8 +263,8 @@ func (s *Server) handleVendorCancelBooking(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]any{"status": "cancelled", "refundMinor": refund.AmountMinor, "currency": b.Currency})
 }
 
-// handleSetBookingStatus lets a vendor mark a booking no_show/completed/
-// cancelled by hand â€” covers a phone booking or a no-show whose code was
+// handleSetBookingStatus lets a vendor mark a booking no_show/completed
+// by hand, or undo a no-show, â€” covers a phone booking or a no-show whose code was
 // never scanned.
 func (s *Server) handleSetBookingStatus(w http.ResponseWriter, r *http.Request) {
 	v, ok := s.requireApprovedVendor(w, r)
@@ -278,11 +278,12 @@ func (s *Server) handleSetBookingStatus(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	// Cancelling goes through POST /vendor/bookings/{id}/cancel, which
-	// handles refunds; this endpoint only records how a booking ended.
+	// handles refunds; this endpoint only records how a booking ended, or
+	// undoes a no-show marked by mistake (confirmed).
 	switch req.Status {
-	case domain.BookingCompleted, domain.BookingNoShow:
+	case domain.BookingCompleted, domain.BookingNoShow, domain.BookingConfirmed:
 	default:
-		writeErr(w, http.StatusBadRequest, "status must be completed or no_show")
+		writeErr(w, http.StatusBadRequest, "status must be completed, no_show or confirmed")
 		return
 	}
 	if err := s.Store.SetBookingStatus(r.Context(), chi.URLParam(r, "id"), v.ID, req.Status); err != nil {

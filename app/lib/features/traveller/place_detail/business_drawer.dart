@@ -25,9 +25,7 @@ import '../../../core/theme/palette.dart';
 import '../discover/events_sheet.dart';
 import '../../../core/utils/debounced_saver.dart';
 import '../../../core/utils/money.dart';
-import '../../../core/utils/required_fields.dart';
 import '../../../core/utils/review_subratings.dart';
-import '../../../core/widgets/field_glow.dart';
 import '../../../core/widgets/illustration.dart';
 import '../../../core/widgets/pill.dart';
 import '../../../core/widgets/press_scale.dart';
@@ -44,7 +42,7 @@ import '../../../data/vendor_categories.dart';
 import '../bookings/booking_payment.dart';
 
 /// Shared cap for both the review-photo picker and the traveller-photo
-/// picker (see _ReviewsSectionState._pickPhoto and
+/// picker (see _ReviewComposerPageState._pickPhoto and
 /// _TravellerPhotosState._add) — kept as one constant so the two limits
 /// can't silently drift apart.
 const kMaxPhotosPerUpload = 5;
@@ -1872,24 +1870,73 @@ class _BookingForm extends ConsumerWidget {
     final optionsLoading = optionsAsync != null && optionsAsync.isLoading;
     final chosen = options.where((o) => o.gateway == gateway).firstOrNull ?? options.firstOrNull;
 
+    final partyLabel = isRental
+        ? l10n.quantityLabel
+        : isStay
+        ? l10n.guestsLabel
+        : l10n.partySizeLabel;
+    final priceText = servicePriceLine(l10n, selected);
+    final summary = _bookingSummary(l10n);
+    var step = 0;
+
     return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: SpottoColors.sand, borderRadius: BorderRadius.circular(16)),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: SpottoColors.line),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // ── Header: what you're booking and what it costs ──
           Row(
             children: [
-              const Icon(Icons.event_available_outlined, size: 14, color: SpottoColors.muted),
-              const SizedBox(width: 5),
-              Text(
-                l10n.bookHeading.toUpperCase(),
-                style: text.labelSmall?.copyWith(color: SpottoColors.muted, letterSpacing: 0.6),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: const BoxDecoration(color: SpottoColors.accentTint, shape: BoxShape.circle),
+                child: Icon(_bookingIcon(selected.type), size: 20, color: SpottoColors.accent),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.bookingTitle(selected.type),
+                      style: text.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    if (services.length == 1 && selected.name.trim().isNotEmpty)
+                      Text(
+                        selected.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.bodySmall?.copyWith(color: SpottoColors.muted, fontWeight: FontWeight.w600),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: selected.isFree ? SpottoColors.accent2.withValues(alpha: 0.14) : SpottoColors.sand,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  priceText,
+                  key: const Key('booking_price_line'),
+                  style: text.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: selected.isFree ? SpottoColors.accent2 : SpottoColors.ink,
+                  ),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
           if (services.length > 1) ...[
+            const SizedBox(height: 12),
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -1902,20 +1949,17 @@ class _BookingForm extends ConsumerWidget {
                   ),
               ],
             ),
-            const SizedBox(height: 10),
-          ] else
-            Text(selected.name, style: text.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
-          Padding(
-            padding: const EdgeInsets.only(top: 2, bottom: 8),
-            child: Text(
-              [servicePriceLine(l10n, selected), if (selected.priceLabel.isNotEmpty) selected.priceLabel].join(' · '),
-              key: const Key('booking_price_line'),
-              style: text.bodySmall?.copyWith(color: SpottoColors.muted, fontWeight: FontWeight.w700),
+          ],
+          if (selected.priceLabel.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              selected.priceLabel,
+              style: text.bodySmall?.copyWith(color: SpottoColors.muted, fontWeight: FontWeight.w600),
             ),
-          ),
+          ],
           if (selected.meetingPointNote.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.only(top: 8),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1930,7 +1974,40 @@ class _BookingForm extends ConsumerWidget {
                 ],
               ),
             ),
+          const SizedBox(height: 14),
+          const Divider(height: 1, color: SpottoColors.line),
+
+          // ── 1. How many ──
+          _BookingStep(
+            number: ++step,
+            label: partyLabel,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _RoundIconButton(
+                  icon: Icons.remove_circle_outline,
+                  onTap: partySize > (isStay ? 1 : selected.partySizeMin) ? () => onPartySize(partySize - 1) : null,
+                ),
+                SizedBox(
+                  width: 34,
+                  child: Text(
+                    '$partySize',
+                    textAlign: TextAlign.center,
+                    style: text.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                ),
+                _RoundIconButton(
+                  key: const Key('booking_party_plus'),
+                  icon: Icons.add_circle_outline,
+                  onTap: partySize < (isStay ? 20 : selected.partySizeMax) ? () => onPartySize(partySize + 1) : null,
+                ),
+              ],
+            ),
+          ),
+
+          // ── 2. When ──
           if (isStay) ...[
+            _BookingStep(number: ++step, label: l10n.dateLabel),
             Row(
               children: [
                 Expanded(
@@ -1969,6 +2046,7 @@ class _BookingForm extends ConsumerWidget {
               ],
             ),
           ] else if (selected.usesOccurrences) ...[
+            _BookingStep(number: ++step, label: l10n.dateLabel),
             _OccurrencePicker(
               place: place,
               service: selected,
@@ -1976,40 +2054,49 @@ class _BookingForm extends ConsumerWidget {
               onSelect: onSelectOccurrence,
             ),
           ] else ...[
+            _BookingStep(number: ++step, label: l10n.dateLabel),
             SizedBox(
-              height: 40,
+              height: 58,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: 14,
-                separatorBuilder: (_, _) => const SizedBox(width: 6),
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
                 itemBuilder: (context, i) {
                   final d = DateTime.now().add(Duration(days: i));
                   final on = d.year == selectedDate.year && d.month == selectedDate.month && d.day == selectedDate.day;
+                  final top = i == 0
+                      ? l10n.todayLabel
+                      : i == 1
+                      ? l10n.tomorrowLabel
+                      : DateFormat.E().format(d);
                   return PressScale(
                     onTap: () => onSelectDate(d),
-                    child: Container(
-                      width: 52,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      constraints: const BoxConstraints(minWidth: 58),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: on ? SpottoColors.accent : Colors.white,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: on ? SpottoColors.accent : SpottoColors.line),
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(
-                            DateFormat.E().format(d),
+                            top,
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: 11,
                               fontWeight: FontWeight.w700,
                               color: on ? Colors.white : SpottoColors.muted,
                             ),
                           ),
+                          const SizedBox(height: 2),
                           Text(
-                            '${d.day}',
+                            DateFormat.MMMd().format(d),
                             style: TextStyle(
-                              fontSize: 13,
+                              fontSize: 13.5,
                               fontWeight: FontWeight.w800,
                               color: on ? Colors.white : SpottoColors.ink,
                             ),
@@ -2021,7 +2108,7 @@ class _BookingForm extends ConsumerWidget {
                 },
               ),
             ),
-            const SizedBox(height: 10),
+            _BookingStep(number: ++step, label: l10n.timeLabel),
             _SlotPicker(
               place: place,
               service: selected,
@@ -2030,39 +2117,40 @@ class _BookingForm extends ConsumerWidget {
               onSelect: onSelectSlot,
             ),
           ],
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Text(
-                isRental
-                    ? l10n.quantityLabel
-                    : isStay
-                    ? l10n.guestsLabel
-                    : l10n.partySizeLabel,
-                style: text.bodySmall?.copyWith(fontWeight: FontWeight.w800),
+
+          // ── Payment ──
+          const SizedBox(height: 16),
+          if (selected.isFree)
+            Container(
+              key: const Key('booking_no_payment'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: SpottoColors.accent2.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(12),
               ),
-              const Spacer(),
-              IconButton(
-                icon: const Icon(Icons.remove_circle_outline, size: 20),
-                onPressed: partySize > (isStay ? 1 : selected.partySizeMin) ? () => onPartySize(partySize - 1) : null,
+              child: Row(
+                children: [
+                  const Icon(Icons.check_circle_outline, size: 18, color: SpottoColors.accent2),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l10n.noPaymentNeeded,
+                      style: text.bodySmall?.copyWith(fontWeight: FontWeight.w700, color: SpottoColors.ink),
+                    ),
+                  ),
+                ],
               ),
-              Text('$partySize', style: text.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
-              IconButton(
-                key: const Key('booking_party_plus'),
-                icon: const Icon(Icons.add_circle_outline, size: 20),
-                onPressed: partySize < (isStay ? 20 : selected.partySizeMax) ? () => onPartySize(partySize + 1) : null,
-              ),
-            ],
-          ),
-          if (!selected.isFree) ...[
+            )
+          else ...[
             Row(
               children: [
-                Text(l10n.totalLabel, style: text.bodySmall?.copyWith(fontWeight: FontWeight.w800)),
+                Text(l10n.totalLabel, style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w800)),
                 const Spacer(),
                 Text(
                   formatLkr(total),
                   key: const Key('booking_total'),
-                  style: text.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                  style: text.titleMedium?.copyWith(fontWeight: FontWeight.w800),
                 ),
               ],
             ),
@@ -2078,8 +2166,8 @@ class _BookingForm extends ConsumerWidget {
               style: text.bodySmall?.copyWith(color: SpottoColors.muted),
             ),
             if (options.length > 1) ...[
-              const SizedBox(height: 10),
-              Text(l10n.payWithLabel, style: text.bodySmall?.copyWith(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 12),
+              Text(l10n.payWithLabel, style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w800)),
               const SizedBox(height: 6),
               for (final o in options)
                 _PaymentOptionTile(option: o, selected: o.gateway == chosen?.gateway, onTap: () => onGateway(o.gateway)),
@@ -2091,11 +2179,32 @@ class _BookingForm extends ConsumerWidget {
                 ),
             ],
           ],
-          const SizedBox(height: 8),
+
+          // ── Summary + action ──
+          const SizedBox(height: 12),
+          if (summary != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.event_note_outlined, size: 16, color: SpottoColors.muted),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      summary,
+                      key: const Key('booking_summary'),
+                      style: text.bodySmall?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           SizedBox(
             width: double.infinity,
+            height: 50,
             child: FilledButton(
               key: const Key('booking_submit'),
+              style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
               onPressed: canSubmit && !submitting && !optionsLoading
                   ? () => onSubmit(selected, options.length > 1 ? chosen?.gateway : null)
                   : null,
@@ -2109,11 +2218,92 @@ class _BookingForm extends ConsumerWidget {
                             ? formatMoney(chosen.chargeAmountMinor, chosen.chargeCurrency)
                             : formatLkr(total),
                       ),
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
               ),
             ),
           ),
+          if (!canSubmit && !isStay && !selected.usesOccurrences)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Center(
+                child: Text(l10n.pickTimeHint, style: text.bodySmall?.copyWith(color: SpottoColors.muted)),
+              ),
+            ),
         ],
       ),
+    );
+  }
+
+  /// "Mon, Dec 7 · 3:30 PM · 2 people"-style recap once a time is chosen.
+  String? _bookingSummary(AppStrings l10n) {
+    if (selected.type == 'stay') {
+      if (checkIn == null || checkOut == null) return null;
+      return '${DateFormat.MMMd().format(checkIn!)} – ${DateFormat.MMMd().format(checkOut!)} · $partySize';
+    }
+    if (selectedSlotStart == null) return null;
+    final s = selectedSlotStart!.toLocal();
+    return '${DateFormat.MMMEd().format(s)} · ${DateFormat.jm().format(s)} · ${l10n.partySizeLabel}: $partySize';
+  }
+}
+
+IconData _bookingIcon(String type) => switch (type) {
+  'table' => Icons.restaurant_outlined,
+  'stay' => Icons.bed_outlined,
+  'rental' => Icons.two_wheeler_outlined,
+  'experience' || 'event' => Icons.confirmation_number_outlined,
+  _ => Icons.event_available_outlined,
+};
+
+/// A numbered step heading in the booking card ("1  Party size").
+class _BookingStep extends StatelessWidget {
+  final int number;
+  final String label;
+  final Widget? trailing;
+  const _BookingStep({required this.number, required this.label, this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(top: 14, bottom: trailing == null ? 8 : 0),
+      child: Row(
+        children: [
+          Container(
+            width: 22,
+            height: 22,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(color: SpottoColors.ink, shape: BoxShape.circle),
+            child: Text(
+              '$number',
+              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Colors.white),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w800),
+            ),
+          ),
+          ?trailing,
+        ],
+      ),
+    );
+  }
+}
+
+class _RoundIconButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback? onTap;
+  const _RoundIconButton({super.key, required this.icon, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      onPressed: onTap,
+      icon: Icon(icon, size: 26),
+      color: SpottoColors.accent,
+      disabledColor: SpottoColors.line,
+      visualDensity: VisualDensity.compact,
     );
   }
 }
@@ -2232,35 +2422,46 @@ class _SlotPicker extends ConsumerWidget {
             style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: SpottoColors.muted),
           );
         }
-        return Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final slot in slots)
-              PressScale(
-                onTap: slot.remaining > 0 ? () => onSelect(slot.start) : null,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: selected == slot.start
-                        ? SpottoColors.accent
-                        : (slot.remaining > 0 ? Colors.white : SpottoColors.line.withValues(alpha: 0.4)),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: selected == slot.start ? SpottoColors.accent : SpottoColors.line),
-                  ),
-                  child: Text(
-                    DateFormat.Hm().format(slot.start.toLocal()),
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: selected == slot.start
-                          ? Colors.white
-                          : (slot.remaining > 0 ? SpottoColors.ink : SpottoColors.muted),
+        return LayoutBuilder(
+          builder: (context, box) {
+            // Three equal columns on phones, four when there's room.
+            final cols = box.maxWidth >= 360 ? 4 : 3;
+            const gap = 8.0;
+            final w = (box.maxWidth - gap * (cols - 1)) / cols;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final slot in slots)
+                  PressScale(
+                    onTap: slot.remaining > 0 ? () => onSelect(slot.start) : null,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      width: w,
+                      height: 42,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: selected == slot.start
+                            ? SpottoColors.accent
+                            : (slot.remaining > 0 ? Colors.white : SpottoColors.line.withValues(alpha: 0.4)),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: selected == slot.start ? SpottoColors.accent : SpottoColors.line),
+                      ),
+                      child: Text(
+                        DateFormat.jm().format(slot.start.toLocal()),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: selected == slot.start
+                              ? Colors.white
+                              : (slot.remaining > 0 ? SpottoColors.ink : SpottoColors.muted),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
-          ],
+              ],
+            );
+          },
         );
       },
       loading: () => const SizedBox(
@@ -2396,20 +2597,273 @@ class _ContactLinks extends StatelessWidget {
 /// Reviews: existing list (rating + text) plus a form to submit or edit
 /// your own. Ratings of 1-2 count against the vendor for the admin map's
 /// red-flag threshold — this is the real write path behind that feature.
-class _ReviewsSection extends ConsumerStatefulWidget {
+/// Public alias so widget tests can pump the reviews section directly.
+typedef ReviewsSection = _ReviewsSection;
+
+class _ReviewsSection extends ConsumerWidget {
   final Place place;
   const _ReviewsSection({required this.place});
 
+  /// How many reviews show inline before "See all reviews".
+  static const _inlineCount = 3;
+
+  Future<void> _openComposer(BuildContext context, int rating) async {
+    final posted = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => ReviewComposerPage(place: place, initialRating: rating),
+      ),
+    );
+    if (posted == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Thanks! Your review is posted.')));
+    }
+  }
+
+  void _report(BuildContext context, WidgetRef ref, Review r) => _showReportSheet(
+    context,
+    ref,
+    targetType: 'review',
+    targetId: r.id,
+    placeId: place.id,
+    title: 'review',
+  );
+
   @override
-  ConsumerState<_ReviewsSection> createState() => _ReviewsSectionState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = Theme.of(context).textTheme;
+    final reviewsAsync = ref.watch(placeReviewsProvider(place.id));
+    final subRatings = ref.watch(placeDetailsProvider(place.id)).value?.subRatings ?? place.subRatings;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Reviews', style: text.titleMedium),
+        const SizedBox(height: 12),
+        reviewsAsync.when(
+          data: (reviews) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (reviews.isNotEmpty) ...[
+                _RatingSummary(reviews: reviews),
+                const SizedBox(height: 12),
+              ],
+              if (subRatings.isNotEmpty) ...[
+                _SubRatingsBreakdown(subRatings: subRatings),
+                const SizedBox(height: 12),
+              ],
+              _RateAndReviewCard(onRate: (i) => _openComposer(context, i)),
+              const SizedBox(height: 16),
+              if (reviews.isEmpty)
+                Text('No reviews yet. Be the first to share how it went.',
+                    style: text.bodySmall?.copyWith(color: SpottoColors.muted))
+              else ...[
+                for (final r in reviews.take(_inlineCount)) ...[
+                  _ReviewTile(review: r, onReport: () => _report(context, ref, r)),
+                  const Divider(height: 24, color: SpottoColors.line),
+                ],
+                if (reviews.length > _inlineCount)
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(
+                      key: const Key('reviews_see_all'),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => _AllReviewsPage(
+                            place: place,
+                            onReport: (r) => _report(context, ref, r),
+                          ),
+                        ),
+                      ),
+                      child: Text('See all ${reviews.length} reviews'),
+                    ),
+                  ),
+              ],
+            ],
+          ),
+          loading: () => const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          ),
+          error: (_, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _RateAndReviewCard(onRate: (i) => _openComposer(context, i)),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text("Couldn't load reviews.",
+                        style: text.bodySmall?.copyWith(color: SpottoColors.muted)),
+                  ),
+                  TextButton(
+                    key: const Key('reviews_retry'),
+                    onPressed: () => ref.invalidate(placeReviewsProvider(place.id)),
+                    child: const Text('Try again'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
-class _ReviewsSectionState extends ConsumerState<_ReviewsSection> with RequiredFields {
-  int _draftRating = 0;
-  final Map<String, int> _draftSubRatings = {};
+/// Google Maps-style summary: the average on the left, a 5→1 bar chart of
+/// how the ratings split on the right.
+class _RatingSummary extends StatelessWidget {
+  final List<Review> reviews;
+  const _RatingSummary({required this.reviews});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final counts = List<int>.filled(6, 0);
+    for (final r in reviews) {
+      if (r.rating >= 1 && r.rating <= 5) counts[r.rating]++;
+    }
+    final total = counts.skip(1).fold<int>(0, (a, b) => a + b);
+    final avg = total == 0 ? 0.0 : [for (var i = 1; i <= 5; i++) i * counts[i]].reduce((a, b) => a + b) / total;
+    final maxCount = counts.skip(1).fold<int>(1, (a, b) => b > a ? b : a);
+
+    return Row(
+      key: const Key('reviews_summary'),
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          flex: 3,
+          child: Column(
+            children: [
+              for (var star = 5; star >= 1; star--)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 12,
+                        child: Text('$star', style: text.labelSmall?.copyWith(color: SpottoColors.muted)),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: counts[star] / maxCount,
+                            minHeight: 8,
+                            backgroundColor: SpottoColors.ink.withValues(alpha: 0.07),
+                            valueColor: const AlwaysStoppedAnimation<Color>(SpottoColors.sun),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 20),
+        Column(
+          children: [
+            Text(avg.toStringAsFixed(1),
+                style: text.displaySmall?.copyWith(fontWeight: FontWeight.w800, color: SpottoColors.ink)),
+            _Stars(value: avg, size: 16),
+            const SizedBox(height: 4),
+            Text(total == 1 ? '1 review' : '$total reviews',
+                style: text.labelSmall?.copyWith(color: SpottoColors.muted)),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Read-only stars with half-star support.
+class _Stars extends StatelessWidget {
+  final double value;
+  final double size;
+  const _Stars({required this.value, this.size = 14});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 1; i <= 5; i++)
+          Icon(
+            value >= i
+                ? Icons.star_rounded
+                : value >= i - 0.5
+                ? Icons.star_half_rounded
+                : Icons.star_outline_rounded,
+            size: size,
+            color: SpottoColors.sun,
+          ),
+      ],
+    );
+  }
+}
+
+/// "Rate and review" row: five big empty stars. Tapping one opens the full
+/// review screen with that rating already picked, like Google Maps.
+class _RateAndReviewCard extends StatelessWidget {
+  final ValueChanged<int> onRate;
+  const _RateAndReviewCard({required this.onRate});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: SpottoColors.line),
+      ),
+      child: Column(
+        children: [
+          Text('Rate and review', style: text.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 2),
+          Text('Share your experience to help others',
+              style: text.bodySmall?.copyWith(color: SpottoColors.muted)),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 1; i <= 5; i++)
+                IconButton(
+                  key: Key('review_star_$i'),
+                  tooltip: _ratingWords[i],
+                  onPressed: () => onRate(i),
+                  icon: const Icon(Icons.star_outline_rounded, size: 36, color: SpottoColors.muted),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+const _ratingWords = ['', 'Terrible', 'Poor', 'Okay', 'Good', 'Excellent'];
+
+/// Full-screen review editor, opened from the stars in [_RateAndReviewCard].
+class ReviewComposerPage extends ConsumerStatefulWidget {
+  final Place place;
+  final int initialRating;
+  const ReviewComposerPage({super.key, required this.place, required this.initialRating});
+
+  @override
+  ConsumerState<ReviewComposerPage> createState() => _ReviewComposerPageState();
+}
+
+class _ReviewComposerPageState extends ConsumerState<ReviewComposerPage> {
+  late int _rating = widget.initialRating.clamp(1, 5);
+  final Map<String, int> _subRatings = {};
   final _textController = TextEditingController();
-  bool _submitting = false;
   final List<_PickedImage> _photos = [];
+  bool _submitting = false;
 
   @override
   void dispose() {
@@ -2438,25 +2892,19 @@ class _ReviewsSectionState extends ConsumerState<_ReviewsSection> with RequiredF
     if (picked.isNotEmpty) setState(() => _photos.addAll(picked));
   }
 
-  // The server requires a 1-5 rating; text and photos are optional.
-  void _onPostPressed() {
-    if (!checkRequired({'rating': Rules.when(_draftRating == 0, 'Tap a star to rate this spot')})) return;
-    _submit();
-  }
-
   Future<void> _submit() async {
-    if (_draftRating == 0 || _submitting) return;
+    if (_submitting) return;
     setState(() => _submitting = true);
     final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
     try {
       final reviewId = await submitReview(
         ref,
         widget.place.id,
-        _draftRating,
+        _rating,
         _textController.text.trim(),
-        subRatings: _draftSubRatings,
+        subRatings: _subRatings,
       );
-      // Attach any picked photos to the review just created/edited.
       for (final photo in _photos) {
         await ref
             .read(uploadServiceProvider)
@@ -2469,15 +2917,9 @@ class _ReviewsSectionState extends ConsumerState<_ReviewsSection> with RequiredF
             );
       }
       if (_photos.isNotEmpty) ref.invalidate(placeReviewsProvider(widget.place.id));
-      _textController.clear();
-      setState(() {
-        _draftRating = 0;
-        _draftSubRatings.clear();
-        _photos.clear();
-      });
+      navigator.pop(true);
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(ApiClient.errorMessage(e))));
-    } finally {
       if (mounted) setState(() => _submitting = false);
     }
   }
@@ -2485,201 +2927,179 @@ class _ReviewsSectionState extends ConsumerState<_ReviewsSection> with RequiredF
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final reviewsAsync = ref.watch(placeReviewsProvider(widget.place.id));
-    final subRatings = ref.watch(placeDetailsProvider(widget.place.id)).value?.subRatings ?? widget.place.subRatings;
     final catId = widget.place.categoryId.isNotEmpty ? widget.place.categoryId : widget.place.type;
     final dimensions = subRatingDimensionsForCategory(catId);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Reviews', style: text.titleMedium),
-        const SizedBox(height: 10),
-        if (subRatings.isNotEmpty) ...[
-          _SubRatingsBreakdown(subRatings: subRatings),
-          const SizedBox(height: 12),
-        ],
-
-        // write/edit form
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: SpottoColors.sand, borderRadius: BorderRadius.circular(16)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Your rating', style: text.labelMedium?.copyWith(color: SpottoColors.muted)),
-              const SizedBox(height: 4),
-              FieldGlow(
-                key: fieldKey('rating'),
-                error: hasFieldError('rating'),
-                message: fieldError('rating'),
-                radius: 10,
-                outline: true,
-                child: Padding(
-                padding: const EdgeInsets.all(4),
-                child: Row(
-                mainAxisSize: MainAxisSize.min,
+    return Scaffold(
+      backgroundColor: SpottoColors.sand,
+      appBar: AppBar(
+        backgroundColor: SpottoColors.sand,
+        leading: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.of(context).pop()),
+        title: Text(widget.place.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
                 children: [
-                  for (var i = 1; i <= 5; i++)
-                    PressScale(
-                      scale: 0.85,
-                      onTap: () {
-                        setState(() => _draftRating = i);
-                        recheckField('rating', null);
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 4),
-                        child: Icon(
-                          i <= _draftRating ? Icons.star : Icons.star_border,
-                          color: hasFieldError('rating') ? SpottoColors.coral : SpottoColors.sun,
-                          size: 26,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-                ),
-              ),
-              if (dimensions.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Text('Rate specifics (optional)', style: text.labelSmall?.copyWith(color: SpottoColors.muted)),
-                const SizedBox(height: 6),
-                for (final dim in dimensions)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Row(
-                      children: [
-                        Icon(dim.icon, size: 15, color: SpottoColors.muted),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(dim.label, style: text.labelMedium),
-                        ),
-                        for (var i = 1; i <= 5; i++)
-                          GestureDetector(
-                            onTap: () {
-                              setState(() {
-                                if (_draftSubRatings[dim.id] == i) {
-                                  _draftSubRatings.remove(dim.id);
-                                } else {
-                                  _draftSubRatings[dim.id] = i;
-                                }
-                              });
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.only(left: 2),
-                              child: Icon(
-                                i <= (_draftSubRatings[dim.id] ?? 0) ? Icons.star : Icons.star_border,
-                                color: SpottoColors.sun,
-                                size: 18,
-                              ),
-                            ),
+                  // Overall rating
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (var i = 1; i <= 5; i++)
+                        IconButton(
+                          key: Key('composer_star_$i'),
+                          onPressed: () => setState(() => _rating = i),
+                          icon: Icon(
+                            i <= _rating ? Icons.star_rounded : Icons.star_outline_rounded,
+                            size: 44,
+                            color: i <= _rating ? SpottoColors.sun : SpottoColors.muted,
                           ),
-                      ],
+                        ),
+                    ],
+                  ),
+                  Center(
+                    child: Text(
+                      _ratingWords[_rating],
+                      key: const Key('composer_rating_word'),
+                      style: text.titleSmall?.copyWith(fontWeight: FontWeight.w800),
                     ),
                   ),
-              ],
-              const SizedBox(height: 10),
-              TextField(
-                controller: _textController,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  hintText: 'Share how it went (optional)',
-                  filled: true,
-                  fillColor: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                height: 56,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    if (_photos.length < kMaxPhotosPerUpload)
-                      PressScale(
-                        onTap: _pickPhoto,
-                        child: Container(
-                          width: 56,
-                          height: 56,
-                          margin: const EdgeInsets.only(right: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: SpottoColors.accentTint, width: 1.5),
-                          ),
-                          child: const Icon(Icons.add_a_photo_outlined, color: SpottoColors.accent, size: 20),
-                        ),
-                      ),
-                    for (var i = 0; i < _photos.length; i++)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: Stack(
+                  const SizedBox(height: 22),
+
+                  // Review text
+                  TextField(
+                    key: const Key('composer_text'),
+                    controller: _textController,
+                    minLines: 4,
+                    maxLines: 8,
+                    maxLength: 2000,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      hintText: 'Share details of your own experience at this place',
+                      filled: true,
+                      fillColor: Colors.white,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+
+                  // Photos
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (var i = 0; i < _photos.length; i++)
+                        Stack(
                           children: [
                             ClipRRect(
                               borderRadius: BorderRadius.circular(12),
-                              child: Image.memory(_photos[i].bytes, width: 56, height: 56, fit: BoxFit.cover),
+                              child: Image.memory(_photos[i].bytes, width: 72, height: 72, fit: BoxFit.cover),
                             ),
                             Positioned(
-                              right: 0,
-                              top: 0,
+                              right: 2,
+                              top: 2,
                               child: PressScale(
                                 onTap: () => setState(() => _photos.removeAt(i)),
                                 child: Container(
                                   decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
-                                  padding: const EdgeInsets.all(2),
+                                  padding: const EdgeInsets.all(3),
                                   child: const Icon(Icons.close, size: 12, color: Colors.white),
                                 ),
                               ),
                             ),
                           ],
                         ),
+                      if (_photos.length < kMaxPhotosPerUpload)
+                        OutlinedButton.icon(
+                          key: const Key('composer_add_photo'),
+                          onPressed: _pickPhoto,
+                          icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+                          label: const Text('Add photos'),
+                        ),
+                    ],
+                  ),
+
+                  // Optional detail ratings
+                  if (dimensions.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    Text('Tell us more (optional)', style: text.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 8),
+                    for (final dim in dimensions)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          children: [
+                            Icon(dim.icon, size: 18, color: SpottoColors.muted),
+                            const SizedBox(width: 8),
+                            Expanded(child: Text(dim.label, style: text.bodyMedium)),
+                            for (var i = 1; i <= 5; i++)
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => setState(() {
+                                  if (_subRatings[dim.id] == i) {
+                                    _subRatings.remove(dim.id);
+                                  } else {
+                                    _subRatings[dim.id] = i;
+                                  }
+                                }),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(3),
+                                  child: Icon(
+                                    i <= (_subRatings[dim.id] ?? 0) ? Icons.star_rounded : Icons.star_outline_rounded,
+                                    color: i <= (_subRatings[dim.id] ?? 0) ? SpottoColors.sun : SpottoColors.muted,
+                                    size: 24,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                   ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: _submitting ? null : _onPostPressed,
-                  child: Text(_submitting ? 'Posting…' : 'Post review'),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        reviewsAsync.when(
-          data: (reviews) {
-            if (reviews.isEmpty) {
-              return Text('No reviews yet — be the first.', style: text.bodySmall?.copyWith(color: SpottoColors.muted));
-            }
-            return Column(
-              children: [
-                for (final r in reviews) ...[
-                  _ReviewTile(
-                    review: r,
-                    onReport: () => _showReportSheet(
-                      context,
-                      ref,
-                      targetType: 'review',
-                      targetId: r.id,
-                      placeId: widget.place.id,
-                      title: 'review',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
                 ],
-              ],
-            );
-          },
-          loading: () => const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-          ),
-          error: (_, _) => Text('Couldn\'t load reviews.', style: text.bodySmall?.copyWith(color: SpottoColors.muted)),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              child: SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: FilledButton(
+                  key: const Key('composer_post'),
+                  onPressed: _submitting ? null : _submit,
+                  child: Text(_submitting ? 'Posting…' : 'Post'),
+                ),
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
+    );
+  }
+}
+
+/// Every review for a place, newest first.
+class _AllReviewsPage extends ConsumerWidget {
+  final Place place;
+  final ValueChanged<Review> onReport;
+  const _AllReviewsPage({required this.place, required this.onReport});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final reviews = ref.watch(placeReviewsProvider(place.id)).value ?? const <Review>[];
+    return Scaffold(
+      backgroundColor: SpottoColors.sand,
+      appBar: AppBar(backgroundColor: SpottoColors.sand, title: Text(place.name)),
+      body: ListView.separated(
+        padding: const EdgeInsets.all(20),
+        itemCount: reviews.length + 1,
+        separatorBuilder: (_, _) => const Divider(height: 28, color: SpottoColors.line),
+        itemBuilder: (context, i) => i == 0
+            ? _RatingSummary(reviews: reviews)
+            : _ReviewTile(review: reviews[i - 1], onReport: () => onReport(reviews[i - 1])),
+      ),
     );
   }
 }
@@ -2737,123 +3157,147 @@ class _SubRatingsBreakdown extends StatelessWidget {
   }
 }
 
-class _ReviewTile extends StatelessWidget {
+/// One review, Google Maps style: avatar, name, stars and age, then the
+/// text (folded after a few lines), detail ratings and photos.
+class _ReviewTile extends StatefulWidget {
   final Review review;
   final VoidCallback? onReport;
   const _ReviewTile({required this.review, this.onReport});
 
   @override
+  State<_ReviewTile> createState() => _ReviewTileState();
+}
+
+class _ReviewTileState extends State<_ReviewTile> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
+    final review = widget.review;
     final text = Theme.of(context).textTheme;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: SpottoColors.ink.withValues(alpha: 0.06)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Row(
-                children: [
-                  for (var i = 1; i <= 5; i++)
-                    Icon(i <= review.rating ? Icons.star : Icons.star_border, color: SpottoColors.sun, size: 15),
-                ],
+    final name = (review.travellerName ?? '').trim().isEmpty ? 'Traveller' : review.travellerName!.trim();
+    final age = _timeAgo(review.createdAt);
+    final long = review.text.length > 220;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            CircleAvatar(
+              radius: 17,
+              backgroundColor: SpottoColors.accentTint,
+              child: Text(
+                name.characters.first.toUpperCase(),
+                style: const TextStyle(fontWeight: FontWeight.w800, color: SpottoColors.accent),
               ),
-              if (review.travellerName != null && review.travellerName!.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                Expanded(
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w800),
+              ),
+            ),
+            if (widget.onReport != null)
+              IconButton(
+                tooltip: 'Report review',
+                visualDensity: VisualDensity.compact,
+                onPressed: widget.onReport,
+                icon: const Icon(Icons.more_vert, size: 18, color: SpottoColors.muted),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            _Stars(value: review.rating.toDouble(), size: 15),
+            if (age.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              Text(age, style: text.labelSmall?.copyWith(color: SpottoColors.muted)),
+            ],
+          ],
+        ),
+        if (review.text.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            review.text,
+            maxLines: _expanded ? null : 4,
+            overflow: _expanded ? TextOverflow.visible : TextOverflow.ellipsis,
+            style: text.bodyMedium,
+          ),
+          if (long && !_expanded)
+            GestureDetector(
+              onTap: () => setState(() => _expanded = true),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text('More',
+                    style: text.bodySmall?.copyWith(fontWeight: FontWeight.w800, color: SpottoColors.accent)),
+              ),
+            ),
+        ],
+        if (review.subRatings.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final entry in review.subRatings.entries)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(color: SpottoColors.sand, borderRadius: BorderRadius.circular(8)),
                   child: Text(
-                    review.travellerName!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.labelSmall?.copyWith(fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ] else
-                const Spacer(),
-              if (onReport != null)
-                GestureDetector(
-                  onTap: onReport,
-                  child: const Padding(
-                    padding: EdgeInsets.only(left: 8),
-                    child: Icon(Icons.flag_outlined, size: 15, color: SpottoColors.muted),
+                    '${subRatingLabel(entry.key)} ${entry.value}/5',
+                    style: text.labelSmall?.copyWith(color: SpottoColors.ink, fontWeight: FontWeight.w700),
                   ),
                 ),
             ],
           ),
-          if (review.text.isNotEmpty) ...[const SizedBox(height: 6), Text(review.text, style: text.bodySmall)],
-          if (review.subRatings.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                for (final entry in review.subRatings.entries)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: SpottoColors.sand,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '${subRatingLabel(entry.key)} ${entry.value}/5',
-                      style: text.labelSmall?.copyWith(color: SpottoColors.ink, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-              ],
-            ),
-          ],
-          if (review.photos.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Builder(
-              builder: (context) {
-                // The grid shows the small thumbnail derivative (falling back
-                // to the full image for photos uploaded before thumbnails
-                // existed); the full-screen viewer always uses the original.
-                final fullUrls = [for (final p in review.photos) resolveMediaUrl(p.url)];
-                final thumbUrls = [
-                  for (final p in review.photos) resolveMediaUrl(p.thumbUrl.isNotEmpty ? p.thumbUrl : p.url),
-                ];
-                return SizedBox(
-                  height: 84,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    children: [
-                      for (final (i, url) in thumbUrls.indexed)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: GestureDetector(
-                            onTap: () => showDialog<void>(
-                              context: context,
-                              // Tapping still escalates to the genuine
-                              // full-resolution image — only the grid tile
-                              // itself is capped at the thumb tier.
-                              builder: (_) => _PhotoViewerDialog(urls: fullUrls, initialIndex: i),
-                            ),
-                            child: ProgressiveImage(
-                              url: url,
-                              microThumb: review.photos[i].microThumb,
-                              width: 84,
-                              height: 84,
-                              fit: BoxFit.cover,
-                              borderRadius: BorderRadius.circular(14),
-                              errorBuilder: (_) => Container(width: 84, height: 84, color: SpottoColors.sand),
-                            ),
+        ],
+        if (review.photos.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Builder(
+            builder: (context) {
+              // The grid shows the small thumbnail derivative (falling back
+              // to the full image for photos uploaded before thumbnails
+              // existed); the full-screen viewer always uses the original.
+              final fullUrls = [for (final p in review.photos) resolveMediaUrl(p.url)];
+              final thumbUrls = [
+                for (final p in review.photos) resolveMediaUrl(p.thumbUrl.isNotEmpty ? p.thumbUrl : p.url),
+              ];
+              return SizedBox(
+                height: 96,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (final (i, url) in thumbUrls.indexed)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: GestureDetector(
+                          onTap: () => showDialog<void>(
+                            context: context,
+                            builder: (_) => _PhotoViewerDialog(urls: fullUrls, initialIndex: i),
+                          ),
+                          child: ProgressiveImage(
+                            url: url,
+                            microThumb: review.photos[i].microThumb,
+                            width: 96,
+                            height: 96,
+                            fit: BoxFit.cover,
+                            borderRadius: BorderRadius.circular(12),
+                            errorBuilder: (_) => Container(width: 96, height: 96, color: SpottoColors.sand),
                           ),
                         ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ],
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
         ],
-      ),
+      ],
     );
   }
 }
