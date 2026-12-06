@@ -252,6 +252,27 @@ class DeStrings implements AppStrings {
   @override
   String bookAndPay(String amount) => 'Buchen & $amount zahlen';
   @override
+  String bookingTitle(String type) => switch (type) {
+        'table' => 'Tisch reservieren',
+        'rental' => 'Mieten',
+        'stay' => 'Zimmer buchen',
+        'session' => 'Termin buchen',
+        'experience' || 'event' => 'Platz buchen',
+        _ => 'Buchen',
+      };
+  @override
+  String get noPaymentNeeded => 'Keine Zahlung nötig. Komm einfach pünktlich.';
+  @override
+  String get dateLabel => 'Datum';
+  @override
+  String get timeLabel => 'Uhrzeit';
+  @override
+  String get todayLabel => 'Heute';
+  @override
+  String get tomorrowLabel => 'Morgen';
+  @override
+  String get pickTimeHint => 'Wähle eine Uhrzeit';
+  @override
   String get payWithLabel => 'Bezahlen mit';
   @override
   String chargedInCurrency(String currency) => 'Abgerechnet in $currency zum heutigen Kurs. Deine Bank kann eigene Gebühren berechnen.';

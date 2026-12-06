@@ -252,6 +252,27 @@ class SiStrings implements AppStrings {
   @override
   String bookAndPay(String amount) => 'වෙන්කර $amount ගෙවන්න';
   @override
+  String bookingTitle(String type) => switch (type) {
+        'table' => 'මේසයක් වෙන්කරන්න',
+        'rental' => 'කුලියට ගන්න',
+        'stay' => 'කාමරයක් වෙන්කරන්න',
+        'session' => 'වේලාවක් වෙන්කරන්න',
+        'experience' || 'event' => 'ස්ථානයක් වෙන්කරන්න',
+        _ => 'වෙන්කරන්න',
+      };
+  @override
+  String get noPaymentNeeded => 'ගෙවීමක් අවශ්‍ය නැත. නියමිත වේලාවට පැමිණෙන්න.';
+  @override
+  String get dateLabel => 'දිනය';
+  @override
+  String get timeLabel => 'වේලාව';
+  @override
+  String get todayLabel => 'අද';
+  @override
+  String get tomorrowLabel => 'හෙට';
+  @override
+  String get pickTimeHint => 'වේලාවක් තෝරන්න';
+  @override
   String get payWithLabel => 'ගෙවන ක්‍රමය';
   @override
   String chargedInCurrency(String currency) => 'අද විනිමය අනුපාතයට $currency වලින් අය කෙරේ. ඔබේ බැංකුව තමන්ගේ ගාස්තු එක් කළ හැක.';

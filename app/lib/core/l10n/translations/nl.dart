@@ -252,6 +252,27 @@ class NlStrings implements AppStrings {
   @override
   String bookAndPay(String amount) => 'Boek & betaal $amount';
   @override
+  String bookingTitle(String type) => switch (type) {
+        'table' => 'Tafel reserveren',
+        'rental' => 'Huren',
+        'stay' => 'Kamer boeken',
+        'session' => 'Tijd boeken',
+        'experience' || 'event' => 'Plek boeken',
+        _ => 'Boeken',
+      };
+  @override
+  String get noPaymentNeeded => 'Geen betaling nodig. Kom gewoon op tijd.';
+  @override
+  String get dateLabel => 'Datum';
+  @override
+  String get timeLabel => 'Tijd';
+  @override
+  String get todayLabel => 'Vandaag';
+  @override
+  String get tomorrowLabel => 'Morgen';
+  @override
+  String get pickTimeHint => 'Kies een tijd';
+  @override
   String get payWithLabel => 'Betalen met';
   @override
   String chargedInCurrency(String currency) => 'Afgerekend in $currency tegen de koers van vandaag. Je bank kan eigen kosten rekenen.';

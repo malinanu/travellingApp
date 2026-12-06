@@ -252,6 +252,27 @@ class FrStrings implements AppStrings {
   @override
   String bookAndPay(String amount) => 'Réserver et payer $amount';
   @override
+  String bookingTitle(String type) => switch (type) {
+        'table' => 'Réserver une table',
+        'rental' => 'Louer',
+        'stay' => 'Réserver une chambre',
+        'session' => 'Réserver un créneau',
+        'experience' || 'event' => 'Réserver une place',
+        _ => 'Réserver',
+      };
+  @override
+  String get noPaymentNeeded => 'Aucun paiement requis. Venez simplement à l\'heure.';
+  @override
+  String get dateLabel => 'Date';
+  @override
+  String get timeLabel => 'Heure';
+  @override
+  String get todayLabel => 'Aujourd\'hui';
+  @override
+  String get tomorrowLabel => 'Demain';
+  @override
+  String get pickTimeHint => 'Choisissez une heure';
+  @override
   String get payWithLabel => 'Payer avec';
   @override
   String chargedInCurrency(String currency) => 'Débité en $currency au taux du jour. Votre banque peut ajouter ses propres frais.';

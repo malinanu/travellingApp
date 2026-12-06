@@ -7,7 +7,7 @@
 // cost the traveller nothing (Spotto charges a small fee per seated guest).
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarCheck, CalendarPlus, Pause, Pencil, Play, Plus, Trash2, Users, X } from 'lucide-react';
+import { CalendarCheck, CalendarPlus, Eye, Pause, Pencil, Play, Plus, Trash2, TriangleAlert, Users, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import {
@@ -224,12 +224,126 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, intro, children }: { title: string; intro?: string; children: React.ReactNode }) {
   return (
     <section className="mb-6">
-      <h4 className="text-[11.5px] font-extrabold uppercase tracking-wide text-muted mb-2.5">{title}</h4>
+      <h4 className="text-[11.5px] font-extrabold uppercase tracking-wide text-muted mb-1">{title}</h4>
+      {intro && <p className="text-[12px] text-muted font-semibold mb-2.5 leading-snug">{intro}</p>}
+      {!intro && <div className="mb-1.5" />}
       <div className="space-y-3">{children}</div>
     </section>
+  );
+}
+
+const PRICING_HINT: Record<PricingMode, string> = {
+  free: 'Guests pay nothing to book.',
+  per_person: 'The price × the number of people.',
+  per_booking: 'One price, however many people come.',
+  per_night: 'The price × the number of nights.',
+};
+
+/** "90 minutes" → "1 hour 30 minutes". */
+function durationText(mins: number): string {
+  if (!mins || mins < 1) return 'Not set';
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  const hs = h ? `${h} hour${h === 1 ? '' : 's'}` : '';
+  const ms = m ? `${m} minute${m === 1 ? '' : 's'}` : '';
+  return [hs, ms].filter(Boolean).join(' ');
+}
+
+const toMinutes = (t: string) => {
+  const [h, m] = t.split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+const clock = (mins: number) => {
+  const h = Math.floor(mins / 60) % 24;
+  const m = mins % 60;
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+};
+
+/**
+ * The start times travellers are offered on one day: back to back from the
+ * start of each set of hours, each as long as the service, finishing by the
+ * end. Mirrors the server (handleServiceAvailability in booking_traveller.go).
+ */
+function slotTimes(windows: ServiceAvailabilityWindow[], durationMins: number): string[] {
+  const step = durationMins > 0 ? durationMins : 60;
+  const out: string[] = [];
+  for (const w of windows) {
+    const end = toMinutes(w.end);
+    for (let t = toMinutes(w.start); t + step <= end; t += step) out.push(clock(t));
+  }
+  return out;
+}
+
+/** A plain-language summary of what a traveller will see, updated as the vendor types. */
+function TravellerPreview({ form }: { form: FormState }) {
+  const isStay = form.type === 'stay';
+  const label = BOOKING_TYPE_INFO[form.type]?.label ?? 'Booking';
+  const price = parseMajorToMinor(form.price);
+  const priceLine = form.pricingMode === 'free'
+    ? form.type === 'table' ? 'Free for guests. You pay a small fee for each guest who turns up.' : 'Free for guests.'
+    : price
+      ? `${formatMinor(price)} ${form.pricingMode === 'per_person' ? 'per person' : form.pricingMode === 'per_night' ? 'per night' : 'per booking'}${form.priceLabel.trim() ? ` (${form.priceLabel.trim()})` : ''}.`
+      : 'Price not set yet.';
+  const group = form.partySizeMin === form.partySizeMax
+    ? `exactly ${form.partySizeMin} ${form.partySizeMin === 1 ? 'person' : 'people'}`
+    : `${form.partySizeMin} to ${form.partySizeMax} people`;
+  const capacityLine = isStay
+    ? `${form.capacity} room${form.capacity === 1 ? '' : 's'}, up to ${form.guestsPerRoom} guest${form.guestsPerRoom === 1 ? '' : 's'} each. Guests choose check-in and check-out dates.`
+    : form.capacityUnit === 'guests'
+      ? `Groups of ${group}. At most ${form.capacity} people in total at each time.`
+      : `Groups of ${group}. At most ${form.capacity} booking${form.capacity === 1 ? '' : 's'} at each time${form.capacity === 1 ? ', so the next group has to pick another time' : ''}.`;
+
+  // Days with the same times are shown together: "Mon–Fri: 9:00 am, 10:00 am …".
+  const rows: { days: string[]; times: string[]; empty: boolean }[] = [];
+  const problems: string[] = [];
+  if (!isStay && form.scheduling === 'weekly') {
+    for (const d of WEEKDAYS) {
+      const w = form.windows[d.id] ?? [];
+      if (!w.length) continue;
+      const times = slotTimes(w, form.durationMins);
+      if (!times.length) problems.push(d.label);
+      const last = rows[rows.length - 1];
+      if (last && last.times.join() === times.join()) last.days.push(d.label);
+      else rows.push({ days: [d.label], times, empty: !times.length });
+    }
+  }
+  const dayRange = (days: string[]) => (days.length > 2 ? `${days[0]}–${days[days.length - 1]}` : days.join(', '));
+  const timeList = (t: string[]) => (t.length > 6 ? `${t.slice(0, 5).join(', ')} … ${t[t.length - 1]} (${t.length} times)` : t.join(', '));
+
+  return (
+    <div className="rounded-xl border border-accent/30 bg-accent-tint/60 p-3.5 mb-6">
+      <p className="flex items-center gap-1.5 text-[11.5px] font-extrabold uppercase tracking-wide text-accent mb-1.5">
+        <Eye size={14} /> What travellers will see
+      </p>
+      <p className="font-extrabold text-[14px]">{form.name.trim() || `Your ${label.toLowerCase()}`}</p>
+      <ul className="mt-1 space-y-1 text-[12.5px] font-semibold leading-snug">
+        <li>{priceLine}</li>
+        <li>{capacityLine}</li>
+        {!isStay && form.scheduling === 'weekly' && (
+          rows.length === 0
+            ? <li className="text-rose-700">No days ticked, so nobody can book yet.</li>
+            : rows.map((r) => (
+              <li key={r.days.join()}>
+                <span className="font-extrabold">{dayRange(r.days)}:</span>{' '}
+                {r.empty ? <span className="text-rose-700">no times fit</span> : `${timeList(r.times)}. Each booking lasts ${durationText(form.durationMins).toLowerCase()}.`}
+              </li>
+            ))
+        )}
+        {!isStay && form.scheduling === 'occurrences' && <li>Only on the dates and times you add.</li>}
+        {(form.type === 'table' || form.type === 'session' || form.type === 'rental') && form.scheduling === 'weekly' && (
+          <li className="text-muted">Times when your Business Profile says you’re closed are hidden.</li>
+        )}
+      </ul>
+      {problems.length > 0 && (
+        <p className="flex gap-1.5 mt-2 text-[12px] font-bold text-rose-700">
+          <TriangleAlert size={14} className="shrink-0 mt-0.5" />
+          The hours on {problems.join(', ')} are shorter than one booking ({durationText(form.durationMins).toLowerCase()}), so no times fit. Make the hours longer or the booking shorter.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -288,7 +402,9 @@ function ServiceEditor({ form, types, isHost, onChange, onClose, onSaved }: {
         </button>
       </>}
     >
-      <Section title="What is it">
+      <TravellerPreview form={form} />
+
+      <Section title="What is it" intro="Pick the kind of booking, then name it the way travellers would search for it.">
         {!form.id && types.length > 1 && (
           <div className="grid grid-cols-2 gap-2">
             {types.map((t) => {
@@ -305,11 +421,11 @@ function ServiceEditor({ form, types, isHost, onChange, onClose, onSaved }: {
             })}
           </div>
         )}
-        <Field label="Name">
+        <Field label="Name" hint="Shown to travellers in the app.">
           <input className="input" value={form.name} onChange={(e) => set('name', e.target.value)}
             placeholder={people ? 'e.g. Sunrise whale watching' : isStay ? 'e.g. Deluxe sea-view room' : 'e.g. Dinner table'} />
         </Field>
-        <Field label="Description">
+        <Field label="Description" hint="Optional. A sentence or two is enough.">
           <textarea className="input" rows={3} value={form.description} onChange={(e) => set('description', e.target.value)}
             placeholder="What’s included, what to bring, who it suits." />
         </Field>
@@ -320,9 +436,9 @@ function ServiceEditor({ form, types, isHost, onChange, onClose, onSaved }: {
         )}
       </Section>
 
-      <Section title="Price">
+      <Section title="Price" intro="What travellers pay in the app when they book. You get it, minus the commission, after the booking takes place.">
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Charge">
+          <Field label="How guests pay" hint={PRICING_HINT[form.pricingMode]}>
             <select className="input" value={form.pricingMode} onChange={(e) => set('pricingMode', e.target.value as PricingMode)}>
               <option value="free">Free for guests</option>
               <option value="per_person">Per person</option>
@@ -331,20 +447,20 @@ function ServiceEditor({ form, types, isHost, onChange, onClose, onSaved }: {
             </select>
           </Field>
           {form.pricingMode !== 'free' && (
-            <Field label="Price (LKR)">
+            <Field label="Price (LKR)" hint={form.pricingMode === 'per_person' ? 'For one person.' : form.pricingMode === 'per_night' ? 'For one night.' : 'For the whole booking.'}>
               <input className="input" inputMode="decimal" value={form.price} onChange={(e) => set('price', e.target.value)} placeholder="4,500" />
             </Field>
           )}
         </div>
-        <Field label="Price note (optional)" hint="Shown next to the price, e.g. “includes breakfast”.">
+        <Field label="Price note (optional)" hint="A few words shown next to the price, e.g. “includes breakfast” or “kids under 5 free”.">
           <input className="input" value={form.priceLabel} onChange={(e) => set('priceLabel', e.target.value)} />
         </Field>
         {form.pricingMode !== 'free' && (
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Free cancellation until" hint="Hours before the start.">
+            <Field label="Full refund if they cancel at least" hint={`${form.freeCancelHours} hours before it starts.`}>
               <input className="input" type="number" min={0} max={1440} value={form.freeCancelHours} onChange={(e) => set('freeCancelHours', Number(e.target.value))} />
             </Field>
-            <Field label="Refund after that (%)" hint="0 means no refund for late cancellations.">
+            <Field label="Refund if they cancel later (%)" hint={form.lateCancelRefundPct === 0 ? 'Now: no refund for late cancellations.' : `Now: they get ${form.lateCancelRefundPct}% back.`}>
               <input className="input" type="number" min={0} max={100} value={form.lateCancelRefundPct} onChange={(e) => set('lateCancelRefundPct', Number(e.target.value))} />
             </Field>
           </div>
@@ -354,32 +470,37 @@ function ServiceEditor({ form, types, isHost, onChange, onClose, onSaved }: {
         )}
       </Section>
 
-      <Section title="Capacity">
+      <Section title={isStay ? 'Rooms' : 'How many people'} intro={isStay
+        ? 'How many rooms like this you have, and how many guests fit in one.'
+        : 'How many guests one booking can bring, and how many bookings you can take at the same time.'}>
         <div className="grid grid-cols-2 gap-3">
-          <Field label={form.capacityUnit === 'guests' ? 'Guests at once' : isStay ? 'Rooms of this type' : 'Bookings at once'}>
-            <input className="input" type="number" min={1} value={form.capacity} onChange={(e) => set('capacity', Number(e.target.value))} />
-          </Field>
           {!isStay && (
-            <Field label="Count capacity in">
+            <Field label="Limit by" hint={form.capacityUnit === 'guests' ? 'Use this when space is shared, like a boat or a class.' : 'Use this when each group gets its own table, car or spot.'}>
               <select className="input" value={form.capacityUnit} onChange={(e) => set('capacityUnit', e.target.value as CapacityUnit)}>
-                <option value="bookings">Bookings (tables, cars)</option>
-                <option value="guests">Guests (tours, classes)</option>
+                <option value="bookings">Number of bookings</option>
+                <option value="guests">Number of people</option>
               </select>
             </Field>
           )}
+          <Field
+            label={isStay ? 'Rooms of this type' : form.capacityUnit === 'guests' ? 'People at the same time' : 'Bookings at the same time'}
+            hint={isStay ? 'Each room can be booked once per night.'
+              : form.capacityUnit === 'guests' ? `E.g. a boat with ${form.capacity} seats.` : `E.g. ${form.capacity} table${form.capacity === 1 ? '' : 's'} free at each time.`}>
+            <input className="input" type="number" min={1} value={form.capacity} onChange={(e) => set('capacity', Number(e.target.value))} />
+          </Field>
           {isStay ? (
-            <Field label="Guests per room">
+            <Field label="Guests per room" hint="The most people one room sleeps.">
               <input className="input" type="number" min={1} value={form.guestsPerRoom} onChange={(e) => set('guestsPerRoom', Number(e.target.value))} />
             </Field>
           ) : (
             <>
-              <Field label="Smallest group">
+              <Field label="Smallest group" hint="Fewest people in one booking.">
                 <input className="input" type="number" min={1} value={form.partySizeMin} onChange={(e) => set('partySizeMin', Number(e.target.value))} />
               </Field>
-              <Field label="Largest group">
+              <Field label="Largest group" hint="Most people in one booking.">
                 <input className="input" type="number" min={1} value={form.partySizeMax} onChange={(e) => set('partySizeMax', Number(e.target.value))} />
               </Field>
-              <Field label="Length (minutes)">
+              <Field label="How long it lasts (minutes)" hint={`${durationText(form.durationMins)}. Booking times start this far apart.`}>
                 <input className="input" type="number" min={5} step={5} value={form.durationMins} onChange={(e) => set('durationMins', Number(e.target.value))} />
               </Field>
             </>
@@ -388,13 +509,15 @@ function ServiceEditor({ form, types, isHost, onChange, onClose, onSaved }: {
       </Section>
 
       {!isStay && (
-        <Section title="When">
+        <Section title="When" intro={form.scheduling === 'occurrences'
+          ? 'Guests can only book the dates and times you add.'
+          : 'Tick the days you take bookings and the hours. Booking times are made inside these hours, one after another, each as long as the length above.'}>
           {!isEvent && (
             <div className="flex gap-2">
               {(['weekly', 'occurrences'] as Scheduling[]).map((sc) => (
                 <button key={sc} type="button" onClick={() => set('scheduling', sc)}
                   className={`flex-1 rounded-xl border px-3 py-2 text-[13px] font-extrabold ${form.scheduling === sc ? 'border-accent bg-accent-tint text-accent' : 'border-line'}`}>
-                  {sc === 'weekly' ? 'Same times every week' : 'Set dates'}
+                  {sc === 'weekly' ? 'Same times every week' : 'Only on dates I choose'}
                 </button>
               ))}
             </div>
@@ -416,7 +539,7 @@ function ServiceEditor({ form, types, isHost, onChange, onClose, onSaved }: {
                         {d.label}
                       </label>
                       <div className="flex-1 space-y-1">
-                        {windows.length === 0 && <p className="pt-2 text-[12.5px] text-muted font-semibold">Closed</p>}
+                        {windows.length === 0 && <p className="pt-2 text-[12.5px] text-muted font-semibold">No bookings</p>}
                         {windows.map((w, i) => (
                           <div key={i} className="flex items-center gap-1.5">
                             <input className="input !py-1.5 w-28" type="time" value={w.start} onChange={(e) => setWindow(d.id, i, 'start', e.target.value)} />
@@ -428,7 +551,8 @@ function ServiceEditor({ form, types, isHost, onChange, onClose, onSaved }: {
                             )}
                             {i === windows.length - 1 && (
                               <button type="button" className="text-[12px] font-extrabold text-accent"
-                                onClick={() => set('windows', { ...form.windows, [d.id]: [...windows, { start: '18:00', end: '22:00' }] })}>+ time</button>
+                                title="Add a second set of hours, e.g. lunch and dinner"
+                                onClick={() => set('windows', { ...form.windows, [d.id]: [...windows, { start: '18:00', end: '22:00' }] })}>+ more hours</button>
                             )}
                           </div>
                         ))}
@@ -437,7 +561,7 @@ function ServiceEditor({ form, types, isHost, onChange, onClose, onSaved }: {
                   );
                 })}
               </div>
-              <Field label="Closed on these dates" hint="Holidays or days off; bookings can’t be made for them.">
+              <Field label="Days off" hint="Holidays or one-off closures. Nobody can book these dates.">
                 <div className="flex gap-2">
                   <input className="input" type="date" min={colomboToday()} value={newBlackout} onChange={(e) => setNewBlackout(e.target.value)} />
                   <button type="button" className="btn btn-secondary" disabled={!newBlackout}
