@@ -18,10 +18,18 @@ import '../../../core/widgets/progressive_image.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/repositories.dart';
 import '../../../data/vendor_categories.dart';
+import '../../../data/models/ads.dart';
+import '../../../data/repositories/ads_repository.dart';
+import '../ads/ad_tile.dart';
 import '../place_detail/business_drawer.dart';
 
 // Nearest-section tuning
 const _kNearRadiusKm = 10.0;
+
+/// A sponsored tile goes after every this many places in the "More Spots"
+/// grid; the feed asks for up to 3 ads.
+const _kAdEvery = 8;
+const AdRequest _kSpotsAdRequest = (placement: AdPlacement.spotsFeed, q: '', limit: 3);
 
 // Circular category avatar items
 class _CategoryCircleItem {
@@ -578,22 +586,41 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
         ),
       ));
 
-      // Virtualized Lazy SliverGrid — only builds ~6 cards visible on screen
-      slivers.add(SliverPadding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        sliver: SliverGrid(
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            childAspectRatio: 0.91,
+      // Virtualized lazy grid in chunks of [_kAdEvery] places, with one
+      // full-width sponsored tile between chunks (each campaign once).
+      final hiddenAds = ref.watch(hiddenAdsProvider);
+      final ads = (ref.watch(adsProvider(_kSpotsAdRequest)).value ?? const <Ad>[])
+          .where((a) => !hiddenAds.contains(a.campaignId))
+          .toList();
+      var adIndex = 0;
+      for (var start = 0; start < allToBrowse.length; start += _kAdEvery) {
+        final chunk = allToBrowse.sublist(start, (start + _kAdEvery).clamp(0, allToBrowse.length));
+        slivers.add(SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverGrid(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: 0.91,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, index) => _SpotTileCard(place: chunk[index]),
+              childCount: chunk.length,
+            ),
           ),
-          delegate: SliverChildBuilderDelegate(
-            (context, index) => _SpotTileCard(place: allToBrowse[index]),
-            childCount: allToBrowse.length,
-          ),
-        ),
-      ));
+        ));
+        final more = start + _kAdEvery < allToBrowse.length;
+        if (more && adIndex < ads.length) {
+          final ad = ads[adIndex++];
+          slivers.add(SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            sliver: SliverToBoxAdapter(child: AdTile(key: ValueKey('spots_ad_${ad.campaignId}'), ad: ad)),
+          ));
+        } else if (more) {
+          slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 12)));
+        }
+      }
     }
 
     // Bottom buffer for smooth tab-bar clearance

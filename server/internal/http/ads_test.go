@@ -48,6 +48,10 @@ func newAdsFixture(t *testing.T) *adsFixture {
 	srv := httptest.NewServer(api.Router(cfg))
 	t.Cleanup(srv.Close)
 	f := &adsFixture{t: t, ctx: context.Background(), store: store, api: api, srv: srv, suffix: suffix}
+	// Live campaigns left behind would be served to the next run's travellers.
+	t.Cleanup(func() {
+		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM ad_campaigns WHERE advertiser_vendor_id LIKE '%' || $1`, suffix)
+	})
 	pw, _ := auth.HashPassword("testpass123")
 	must(t, store.CreateUser(f.ctx, domain.User{ID: "usr_adadm_" + suffix, Email: adminEmail, PasswordHash: pw, Role: domain.RoleAdmin, CreatedAt: time.Now()}))
 	f.admin = loginAs(t, srv, adminEmail, "testpass123")
@@ -349,6 +353,22 @@ func TestAdsBrandCampaignNearestVenueAndAgeGate(t *testing.T) {
 	}
 	if nv := ad["nearestVenue"].(map[string]any); nv["offerNote"] != "2 for 1 till 8pm" {
 		t.Fatalf("nearest venue offer note: %v", nv)
+	}
+
+	// Tapping the ad is the click; picking a venue from its list counts for
+	// that venue without counting a second click.
+	_, ev := call(t, f.srv, http.MethodPost, "/ads/events", ttok, map[string]any{"events": []map[string]any{
+		{"campaignId": cid, "kind": "venue_click", "vendorId": mid},
+		{"campaignId": cid, "kind": "impression"}, {"campaignId": cid, "kind": "click"},
+		{"campaignId": cid, "kind": "venue_click", "vendorId": mid}}})
+	if ev["accepted"].(float64) != 3 {
+		t.Fatalf("want impression, click and one venue click accepted, got %v", ev["accepted"])
+	}
+	if c, _ := f.store.AdCampaignByID(f.ctx, cid); c.Clicks != 1 {
+		t.Fatalf("a venue pick must not add a click: %d", c.Clicks)
+	}
+	if totals, _ := f.store.AdVenueClickTotals(f.ctx, cid); len(totals) != 1 || totals[0].VendorID != mid || totals[0].Clicks != 1 {
+		t.Fatalf("venue clicks: %+v", totals)
 	}
 
 	// A venue that opts out is no longer listed.

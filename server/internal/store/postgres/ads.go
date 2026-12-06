@@ -542,7 +542,8 @@ type AdEvent struct {
 
 // RecordAdEvent counts one event if it matches a serve: an impression only
 // up to the number of times the campaign was served to this user that day,
-// and a click or video view only after an impression. Returns whether it
+// a click or video view only after an impression, and a venue click (a
+// venue picked from a brand ad's list) only after a click. Returns whether it
 // was counted.
 func (s *Store) RecordAdEvent(ctx context.Context, userID string, e AdEvent) (bool, error) {
 	tx, err := s.Pool.Begin(ctx)
@@ -558,6 +559,13 @@ func (s *Store) RecordAdEvent(ctx context.Context, userID string, e AdEvent) (bo
 		cond, set = "clicks < impressions", "clicks = clicks + 1"
 	case "video_view":
 		cond, set = "impressions > 0", "served = served"
+	case "venue_click":
+		// A venue picked from a brand ad's venue list, after the ad tap
+		// itself was counted as the click: per-venue stats only.
+		if e.VendorID == "" {
+			return false, nil
+		}
+		cond, set = "clicks > 0", "served = served"
 	default:
 		return false, nil
 	}
@@ -570,6 +578,16 @@ func (s *Store) RecordAdEvent(ctx context.Context, userID string, e AdEvent) (bo
 		return false, nil
 	}
 	col := map[string]string{"impression": "impressions", "click": "clicks", "video_view": "video_views"}[e.Kind]
+	if col == "" { // venue_click
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO ad_venue_clicks (campaign_id, vendor_id, day, clicks)
+			SELECT $1, $2, $3, 1 WHERE EXISTS (SELECT 1 FROM ad_campaign_venues WHERE campaign_id=$1 AND vendor_id=$2)
+			ON CONFLICT (campaign_id, vendor_id, day) DO UPDATE SET clicks = ad_venue_clicks.clicks + 1`,
+			e.CampaignID, e.VendorID, e.Day); err != nil {
+			return false, err
+		}
+		return true, tx.Commit(ctx)
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO ad_daily (campaign_id, day, `+col+`) VALUES ($1, $2, 1)
 		ON CONFLICT (campaign_id, day) DO UPDATE SET `+col+` = ad_daily.`+col+` + 1`, e.CampaignID, e.Day); err != nil {
 		return false, err
