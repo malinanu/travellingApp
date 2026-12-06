@@ -2,10 +2,10 @@ import type { Api } from './api';
 import type { Media } from './types';
 
 /** What role a piece of media plays for its owner. */
-export type MediaRole = 'cover' | 'gallery' | 'promo' | 'doc' | 'br_cert' | 'avatar' | 'review' | 'contrib' | 'menu_item' | 'audio' | 'inline' | 'chapter';
+export type MediaRole = 'cover' | 'gallery' | 'promo' | 'doc' | 'br_cert' | 'avatar' | 'review' | 'contrib' | 'menu_item' | 'audio' | 'inline' | 'chapter' | 'ad_image' | 'ad_video' | 'ad_poster';
 
 export interface UploadTarget {
-  ownerType: 'vendor' | 'user' | 'place' | 'review' | 'content';
+  ownerType: 'vendor' | 'user' | 'place' | 'review' | 'content' | 'ad';
   ownerId: string;
   role: MediaRole;
 }

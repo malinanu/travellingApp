@@ -1652,3 +1652,129 @@ export interface AdminGrowthPoint {
   bookings: number;
   revenueMinor: number;
 }
+
+// ---- Ads ----
+
+export type AdObjective = 'vendor' | 'offer' | 'brand';
+export type AdStatus = 'draft' | 'pending_review' | 'pending_payment' | 'scheduled' | 'live' | 'paused' | 'ended' | 'rejected';
+export type AdPlacement = 'spots_feed' | 'search' | 'discover';
+export type AdCTA = 'View' | 'Get offer' | 'Directions' | 'Book';
+
+export interface AdCreative {
+  id: string;
+  campaignId: string;
+  kind: 'image' | 'video';
+  mediaUrl: string;
+  posterUrl?: string;
+  headline: string;
+  body: string;
+  cta: AdCTA;
+  durationS?: number;
+  sort: number;
+}
+
+export interface AdVenue {
+  vendorId: string;
+  name: string;
+  town?: string;
+  offerNote?: string;
+  optedOutAt?: string;
+  placeId?: string;
+  deal?: string;
+}
+
+export interface AdCampaign {
+  id: string;
+  advertiserVendorId: string;
+  advertiserName?: string;
+  name: string;
+  objective: AdObjective;
+  offerId?: string;
+  status: AdStatus;
+  rejectReason?: string;
+  startsAt: string;
+  endsAt: string;
+  placements: AdPlacement[];
+  keywords: string[];
+  categoryIds: string[];
+  regionIds: string[];
+  totalImpressions: number;
+  dailyImpressionCap: number;
+  impressionsServed: number;
+  clicks: number;
+  adultsOnly: boolean;
+  priceMinor: number;
+  currency: string;
+  paidAt?: string;
+  paymentRef?: string;
+  createdBy: 'vendor' | 'admin';
+  createdAt: string;
+  updatedAt: string;
+  creatives: AdCreative[];
+  venues: AdVenue[];
+}
+
+export interface AdDay {
+  day: string;
+  impressions: number;
+  clicks: number;
+  videoViews: number;
+  hides: number;
+}
+
+export interface AdCampaignDetail {
+  campaign: AdCampaign;
+  days: AdDay[];
+  venueClicks: { vendorId: string; name: string; clicks: number }[];
+  quoteMinor: number;
+}
+
+export interface AdPricing {
+  currency: string;
+  cpmMinor: Record<AdPlacement, number>;
+  videoSurchargeBps: number;
+  minSpendMinor: number;
+  minImpressions: number;
+}
+
+export interface AdVenueCandidate {
+  vendorId: string;
+  name: string;
+  town: string;
+  category: string;
+}
+
+export interface PurchaseCheckout {
+  purchaseId: string;
+  gateway: string;
+  amountMinor: number;
+  currency: string;
+  url: string;
+  returnUrlPrefix: string;
+}
+
+export const AD_PLACEMENT_LABELS: Record<AdPlacement, string> = {
+  spots_feed: 'Spots feed',
+  search: 'Search results',
+  discover: 'Home "For you now"',
+};
+
+export const AD_STATUS_LABELS: Record<AdStatus, string> = {
+  draft: 'Draft',
+  pending_review: 'In review',
+  pending_payment: 'Awaiting payment',
+  scheduled: 'Scheduled',
+  live: 'Live',
+  paused: 'Paused',
+  ended: 'Ended',
+  rejected: 'Needs changes',
+};
+
+/** Same formula as domain.AdPricing.Quote on the server. */
+export function quoteAdPrice(p: AdPricing, impressions: number, placements: AdPlacement[], hasVideo: boolean): number {
+  let cpm = 0;
+  for (const pl of placements) cpm = Math.max(cpm, p.cpmMinor[pl] ?? 0);
+  let price = Math.ceil((impressions * cpm) / 1000);
+  if (hasVideo) price += Math.floor((price * p.videoSurchargeBps) / 10000);
+  return Math.max(price, p.minSpendMinor);
+}
