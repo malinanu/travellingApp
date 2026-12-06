@@ -16,7 +16,6 @@ import '../../../core_engine/core_engine.dart';
 import 'events_sheet.dart';
 import '../../../core/utils/required_fields.dart';
 import '../../../core/widgets/field_glow.dart';
-import '../../../core/api/google_places_service.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/maps/maps_bundle_check.dart';
 import '../../../core/theme/palette.dart';
@@ -31,12 +30,15 @@ import '../../../data/catalog/sri_lanka_locations.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/repositories.dart';
 import '../../../data/vendor_categories.dart';
+import '../../../data/models/ads.dart';
+import '../../../data/repositories/ads_repository.dart';
+import '../ads/ad_tile.dart';
 import '../group/group_sheet.dart';
+import 'for_you_card.dart';
 import '../group/group_ws_provider.dart';
 import 'categories_sheet.dart';
 import 'quest_sheet.dart';
 import '../place_detail/business_drawer.dart';
-import '../weather/activity_rules.dart';
 
 enum _LocationMode { idle, following, heading }
 
@@ -296,10 +298,6 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     }
   }
 
-  final _searchController = TextEditingController();
-  String _searchQuery = '';
-  List<GooglePlacesSearchResult> _googleResults = [];
-  bool _isSearchingGoogle = false;
   Set<String> _selectedCategories = {'All'};
   double _currentZoom = 15.0;
   String? _selectedPlaceId;
@@ -331,66 +329,35 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     return null;
   }
 
-  void _onSearchQueryChanged(String query) async {
-    setState(() => _searchQuery = query);
-    if (query.trim().length >= 2) {
-      setState(() => _isSearchingGoogle = true);
-      final placesService = ref.read(googlePlacesServiceProvider);
-      final results = await placesService.search(
-        query,
-        lat: _lastKnownLatLng?.latitude ?? kFallbackLat,
-        lng: _lastKnownLatLng?.longitude ?? kFallbackLng,
-      );
-      if (mounted && _searchQuery == query) {
-        setState(() {
-          _googleResults = results;
-          _isSearchingGoogle = false;
-        });
-      }
-    } else {
-      setState(() => _googleResults = []);
+  /// The moment bar's "Something else": a preset, typed or spoken moment.
+  Future<void> _somethingElse(MomentOverrideState overrideState, String time) async {
+    final result = await showSomethingElseSheet(context, currentOverride: overrideState, timeSlot: time);
+    if (!mounted || result == null) return;
+    final notifier = ref.read(momentOverrideProvider.notifier);
+    if (result.isCleared) {
+      notifier.clear();
+      return;
+    }
+    final moment = result.moment;
+    final source = result.source;
+    if (moment == null || source == null) return;
+    switch (source) {
+      case MomentOverrideSource.preset:
+        notifier.applyPreset(moment);
+      case MomentOverrideSource.text:
+        notifier.applyCustomText(result.query ?? moment.title, timeSlot: time);
+      case MomentOverrideSource.voice:
+        notifier.applyVoiceTranscript(result.query ?? moment.title, timeSlot: time);
     }
   }
 
   @override
   void dispose() {
     _spotlight.dispose();
-    _searchController.dispose();
     _positionSub?.cancel();
     _compassSub?.cancel();
     _mapController?.dispose();
     super.dispose();
-  }
-
-  List<Place> _searchResults(List<Place> localPlaces) {
-    final q = _searchQuery.trim().toLowerCase();
-    if (q.isEmpty) return const [];
-    return localPlaces
-        .where(
-          (p) =>
-              p.name.toLowerCase().contains(q) ||
-              p.type.toLowerCase().contains(q) ||
-              p.region.toLowerCase().contains(q),
-        )
-        .take(5)
-        .toList();
-  }
-
-  void _selectSearchResult(Place p) {
-    FocusScope.of(context).unfocus();
-    setState(() {
-      _searchQuery = '';
-      _searchController.clear();
-      _googleResults = [];
-      // Selected, so its pin shows even if the time filter would hide it.
-      _selectedPlaceId = p.id;
-    });
-    if (p.lat != 0 || p.lng != 0) {
-      _animateCamera(CameraUpdate.newLatLngZoom(LatLng(p.lat, p.lng), 16.5));
-    }
-    showBusinessDrawer(context, p, source: PlaceEventSource.search).whenComplete(() {
-      if (mounted && _selectedPlaceId == p.id) setState(() => _selectedPlaceId = null);
-    });
   }
 
   /// Resolves a cached marker bitmap for [key], kicking off an off-screen
@@ -605,7 +572,6 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     // Last saved snapshot while the live one loads (or if it fails).
     final weather = weatherAsync.value ?? ref.watch(cachedWeatherProvider);
     final prefs = ref.watch(prefsProvider);
-    final category = resolveCategory(prefs);
     final text = Theme.of(context).textTheme;
     final groupMode = ref.watch(groupModeProvider);
     final group = ref.watch(groupProvider);
@@ -679,10 +645,14 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
       liveLocations: liveLocations,
     );
 
-    final localResults = _searchResults(places);
-    final showSearchResults = _searchQuery.trim().length >= 2 || localResults.isNotEmpty || _googleResults.isNotEmpty || _isSearchingGoogle;
 
     final resignedBundleId = ref.watch(resignedBundleIdProvider).value;
+
+    // At most one sponsored slide in "For you now".
+    final hiddenAds = ref.watch(hiddenAdsProvider);
+    final discoverAd = (ref.watch(adsProvider(_kDiscoverAdRequest)).value ?? const <Ad>[])
+        .where((a) => !hiddenAds.contains(a.campaignId))
+        .firstOrNull;
 
     final topInset = MediaQuery.paddingOf(context).top;
 
@@ -754,170 +724,145 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
           ),
         ),
 
-        // top: weather bar & Google Places search bar
+        // top: one search pill and the avatar, then the weather chip and the
+        // map tools (filter, crew)
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                PressScale(
-                  scale: 0.98,
-                  onTap: () => context.push('/t/weather'),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 12, offset: Offset(0, 4))],
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(spottoIcon(weather?.now.icon ?? 'Sun'), color: SpottoColors.sun),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                Row(
+                  children: [
+                    Expanded(
+                      child: PressScale(
+                        key: const Key('discover_search_pill'),
+                        scale: 0.98,
+                        onTap: () => context.push('/t/search'),
+                        child: Container(
+                          height: 48,
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(999),
+                            boxShadow: const [
+                              BoxShadow(color: SpottoColors.inkShadow, blurRadius: 12, offset: Offset(0, 4)),
+                            ],
+                          ),
+                          child: Row(
                             children: [
-                              Text(
-                                weather != null
-                                    ? '${weather.now.conditionLabel} · ${weather.now.temp.round()}°'
-                                    : weatherAsync.hasError
-                                    ? 'Weather unavailable'
-                                    : 'Getting conditions…',
-                                style: text.labelLarge,
-                              ),
-                              Text(
-                                weather != null
-                                    ? headline(category, rateHours(category, weather.hourly))
-                                    : 'Tap for the full forecast',
-                                style: text.bodySmall,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                              const Icon(Icons.search_rounded, size: 20, color: SpottoColors.muted),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Search places, guides, stories…',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: text.bodyMedium?.copyWith(color: SpottoColors.muted),
+                                ),
                               ),
                             ],
                           ),
                         ),
-                        const Icon(Icons.chevron_right, size: 18, color: SpottoColors.muted),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                PressScale(
-                  key: const Key('discover_events_entry'),
-                  scale: 0.98,
-                  onTap: () => EventsSheet.show(context, (p) => showBusinessDrawer(context, p)),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 12, offset: Offset(0, 4))],
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.celebration_outlined, color: SpottoColors.accent, size: 20),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Events nearby', style: text.labelLarge),
-                              Text(
-                                'Live nights, pop-ups & cultural gatherings',
-                                style: text.bodySmall,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
+                    const SizedBox(width: 10),
+                    PressScale(
+                      scale: 0.95,
+                      onTap: () => context.push('/t/profile'),
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [SpottoColors.accent, SpottoColors.accent2],
                           ),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2.5),
+                          boxShadow: const [
+                            BoxShadow(color: SpottoColors.inkShadow, blurRadius: 10, offset: Offset(0, 3)),
+                          ],
                         ),
-                        const Icon(Icons.chevron_right, size: 18, color: SpottoColors.muted),
-                      ],
+                        child: Text(
+                          _myInitial(ref),
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white),
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
                 const SizedBox(height: 8),
-                Builder(
-                  builder: (context) {
-                    final predictedMoments = ref.watch(predictedMomentsProvider);
-                    final overrideState = ref.watch(momentOverrideProvider);
-                    final activeMoment = overrideState.activeMoment ?? predictedMoments.first;
-                    return MomentBar(
-                      activeMoment: activeMoment,
-                      alternatives: predictedMoments,
-                      isOverridden: overrideState.hasOverride,
-                      onSelectMoment: (m) =>
-                          ref.read(momentOverrideProvider.notifier).applyPreset(m),
-                      onClearOverride: () =>
-                          ref.read(momentOverrideProvider.notifier).clear(),
-                      onSomethingElse: () async {
-                        final result = await showSomethingElseSheet(
+                Row(
+                  children: [
+                    _MapChip(
+                      key: const Key('discover_weather_chip'),
+                      onTap: () => context.push('/t/weather'),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(spottoIcon(weather?.now.icon ?? 'Sun'), size: 16, color: SpottoColors.sun),
+                          const SizedBox(width: 6),
+                          Text(
+                            [
+                              if (weather != null) '${weather.now.temp.round()}°',
+                              data.timeSlots.firstWhere((t) => t.id == time, orElse: () => data.timeSlots.first).label,
+                            ].join(' · '),
+                            style: text.labelMedium?.copyWith(color: SpottoColors.ink, fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
+                    _MapChip(
+                      key: const Key('discover_filter_button'),
+                      tooltip: 'Filter the map',
+                      active: !_selectedCategories.contains('All'),
+                      onTap: () async {
+                        final newSelection = await showCategoriesSheet(
                           context,
-                          currentOverride: overrideState,
-                          timeSlot: time,
+                          selectedCategories: _selectedCategories,
+                          availableCategories: categories,
                         );
-                        if (!mounted || result == null) return;
-                        final notifier = ref.read(momentOverrideProvider.notifier);
-                        if (result.isCleared) {
-                          notifier.clear();
-                          return;
-                        }
-                        final moment = result.moment;
-                        final source = result.source;
-                        if (moment == null || source == null) return;
-                        switch (source) {
-                          case MomentOverrideSource.preset:
-                            notifier.applyPreset(moment);
-                          case MomentOverrideSource.text:
-                            notifier.applyCustomText(
-                              result.query ?? moment.title,
-                              timeSlot: time,
-                            );
-                          case MomentOverrideSource.voice:
-                            notifier.applyVoiceTranscript(
-                              result.query ?? moment.title,
-                              timeSlot: time,
-                            );
+                        if (newSelection != null && mounted) {
+                          setState(() => _selectedCategories = newSelection);
                         }
                       },
-                    );
-                  },
-                ),
-                const SizedBox(height: 8),
-                PressScale(
-                  key: const Key('discover_experiences_entry'),
-                  scale: 0.98,
-                  onTap: () => context.push('/t/experiences'),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 12, offset: Offset(0, 4))],
+                      child: Icon(
+                        Icons.tune_rounded,
+                        size: 18,
+                        color: _selectedCategories.contains('All') ? SpottoColors.accent : Colors.white,
+                      ),
                     ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.explore_outlined, color: SpottoColors.accent, size: 20),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(ref.watch(l10nProvider).experiencesTitle, style: text.labelLarge),
-                              Text(
-                                ref.watch(l10nProvider).experiencesEntrySubtitle,
-                                style: text.bodySmall,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Icon(Icons.chevron_right, size: 18, color: SpottoColors.muted),
-                      ],
+                    const SizedBox(width: 8),
+                    _MapChip(
+                      key: const Key('discover_crew_button'),
+                      tooltip: groupMode ? 'Crew: ${group.name}' : 'Explore with your crew',
+                      active: groupMode,
+                      onTap: () {
+                        if (!groupMode) {
+                          ref.read(groupModeProvider.notifier).state = true;
+                        }
+                        showGroupSheet(context);
+                      },
+                      onLongPress: groupMode ? () => ref.read(groupModeProvider.notifier).state = false : null,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.group_outlined, size: 18, color: groupMode ? Colors.white : SpottoColors.accent),
+                          if (groupMode) ...[
+                            const SizedBox(width: 4),
+                            Text(
+                              '${members.length + 1}',
+                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Colors.white),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
                 if (isDemoEligible) ...[
                   const SizedBox(height: 8),
@@ -936,280 +881,6 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                     onDismiss: () => setState(() => _bundleNoticeDismissed = true),
                   ),
                 ],
-                const SizedBox(height: 8),
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 12, offset: Offset(0, 4))],
-                  ),
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: _onSearchQueryChanged,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: (q) {
-                      if (q.trim().isNotEmpty) context.push('/t/search?q=${Uri.encodeQueryComponent(q.trim())}');
-                    },
-                    decoration: InputDecoration(
-                      hintText: ref.watch(l10nProvider).searchPlaceholder,
-                      prefixIcon: const Icon(Icons.search, size: 18, color: SpottoColors.muted),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.close, size: 18, color: SpottoColors.muted),
-                              onPressed: () => setState(() {
-                                _searchQuery = '';
-                                _searchController.clear();
-                                _googleResults = [];
-                              }),
-                            )
-                          : null,
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                // Category Filter Bar (Google Maps style pills)
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _categoryChip('All', Icons.apps_rounded),
-                      _categoryChip('Deals', Icons.local_offer_rounded),
-                      for (final cat in categories.take(9)) _categoryChip(cat.label, spottoIcon(cat.icon)),
-                      _categoryChip('Favorites', Icons.favorite_rounded),
-                      // "More" button
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: PressScale(
-                          scale: 0.95,
-                          onTap: () async {
-                            final newSelection = await showCategoriesSheet(
-                              context,
-                              selectedCategories: _selectedCategories,
-                              availableCategories: categories,
-                            );
-                            if (newSelection != null && mounted) {
-                              setState(() => _selectedCategories = newSelection);
-                            }
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(color: SpottoColors.line, width: 1.2),
-                              boxShadow: const [
-                                BoxShadow(color: Color(0x18103D3A), blurRadius: 6, offset: Offset(0, 2)),
-                              ],
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.more_horiz_rounded, size: 16, color: SpottoColors.ink),
-                                SizedBox(width: 6),
-                                Text(
-                                  'More',
-                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: SpottoColors.ink),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Live search results dropdown (Local Spots + Google Maps results)
-                if (showSearchResults)
-                  Container(
-                    margin: const EdgeInsets.only(top: 6),
-                    constraints: const BoxConstraints(maxHeight: 300),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 12, offset: Offset(0, 4))],
-                    ),
-                    child: ListView(
-                      shrinkWrap: true,
-                      padding: EdgeInsets.zero,
-                      children: [
-                        // Guides, stories and everything else live in the
-                        // full search.
-                        ListTile(
-                          key: const Key('discover_search_all'),
-                          dense: true,
-                          leading: const Icon(Icons.headphones_rounded, color: SpottoColors.accent),
-                          title: Text('Guides & stories for "${_searchQuery.trim()}"',
-                              maxLines: 1, overflow: TextOverflow.ellipsis),
-                          trailing: const Icon(Icons.chevron_right_rounded, color: SpottoColors.muted),
-                          onTap: () => context.push('/t/search?q=${Uri.encodeQueryComponent(_searchQuery.trim())}'),
-                        ),
-                        if (localResults.isNotEmpty) ...[
-                          const Padding(
-                            padding: EdgeInsets.fromLTRB(16, 10, 16, 4),
-                            child: Text(
-                              'SPOTTO SPOTS',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: SpottoColors.muted,
-                                letterSpacing: 0.8,
-                              ),
-                            ),
-                          ),
-                          for (final p in localResults)
-                            ListTile(
-                              dense: true,
-                              leading: Icon(
-                                spottoIcon(p.icon),
-                                color: SpottoColors.pinTones[p.color] ?? SpottoColors.accent,
-                              ),
-                              title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                              subtitle: Text(
-                                [p.type, if (p.region.isNotEmpty) p.region].join(' · '),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              onTap: () => _selectSearchResult(p),
-                            ),
-                        ],
-                        if (_googleResults.isNotEmpty) ...[
-                          const Padding(
-                            padding: EdgeInsets.fromLTRB(16, 10, 16, 4),
-                            child: Text(
-                              'GOOGLE MAPS PLACES',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: SpottoColors.accent,
-                                letterSpacing: 0.8,
-                              ),
-                            ),
-                          ),
-                          for (final gres in _googleResults)
-                            ListTile(
-                              dense: true,
-                              leading: const Icon(Icons.place_rounded, color: SpottoColors.accent),
-                              title: Text(gres.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                              subtitle: Text(gres.address, maxLines: 1, overflow: TextOverflow.ellipsis),
-                              trailing: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: SpottoColors.accent.withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: const Text(
-                                  'Google',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    color: SpottoColors.accent,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                              onTap: () => _selectSearchResult(gres.toPlace()),
-                            ),
-                        ],
-                        if (_isSearchingGoogle)
-                          const Padding(
-                            padding: EdgeInsets.all(12),
-                            child: Center(
-                              child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    PressScale(
-                      scale: 0.95,
-                      onTap: () {
-                        final on = ref.read(groupModeProvider);
-                        if (!on) {
-                          ref.read(groupModeProvider.notifier).state = true;
-                          showGroupSheet(context);
-                        } else {
-                          ref.read(groupModeProvider.notifier).state = false;
-                        }
-                      },
-                      child: Container(
-                        height: 40,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        decoration: BoxDecoration(
-                          color: groupMode ? SpottoColors.accent : Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          boxShadow: const [
-                            BoxShadow(color: SpottoColors.inkShadow, blurRadius: 10, offset: Offset(0, 3)),
-                          ],
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.group_outlined, size: 17, color: groupMode ? Colors.white : SpottoColors.accent),
-                            const SizedBox(width: 6),
-                            Text(
-                              groupMode ? '${group.name} · ${members.length + 1}' : 'Group',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w800,
-                                color: groupMode ? Colors.white : SpottoColors.ink,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (groupMode) ...[
-                      const SizedBox(width: 8),
-                      PressScale(
-                        scale: 0.95,
-                        onTap: () => showGroupSheet(context),
-                        child: Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: const [
-                              BoxShadow(color: SpottoColors.inkShadow, blurRadius: 10, offset: Offset(0, 3)),
-                            ],
-                          ),
-                          child: const Icon(Icons.person_add_outlined, size: 17, color: SpottoColors.accent),
-                        ),
-                      ),
-                    ],
-                    const Spacer(),
-                    PressScale(
-                      scale: 0.95,
-                      onTap: () => context.push('/t/profile'),
-                      child: Container(
-                        width: 40,
-                        height: 40,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [SpottoColors.accent, SpottoColors.accent2],
-                          ),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2.5),
-                          boxShadow: const [
-                            BoxShadow(color: SpottoColors.inkShadow, blurRadius: 10, offset: Offset(0, 3)),
-                          ],
-                        ),
-                        child: Text(
-                          _myInitial(ref),
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
               ],
             ),
           ),
@@ -1218,21 +889,54 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
         // Location / compass button
         Positioned(
           right: 16,
-          bottom: 150,
+          bottom: 172,
           child: _LocationCompassButton(mode: _locationMode, onTap: _onLocationButtonTap),
         ),
 
-        // bottom: daily quest chip + time filter pills
+        // bottom: one swipeable "For you now" card and the time switch
         Positioned(
           left: 16,
           right: 16,
           bottom: 16,
           child: Column(
             children: [
-              const _QuestChip(),
+              ForYouCard(
+                slides: [
+                  Builder(
+                    builder: (context) {
+                      final predictedMoments = ref.watch(predictedMomentsProvider);
+                      final overrideState = ref.watch(momentOverrideProvider);
+                      return MomentBar(
+                        activeMoment: overrideState.activeMoment ?? predictedMoments.first,
+                        alternatives: const [],
+                        isOverridden: overrideState.hasOverride,
+                        onSelectMoment: (m) => ref.read(momentOverrideProvider.notifier).applyPreset(m),
+                        onClearOverride: () => ref.read(momentOverrideProvider.notifier).clear(),
+                        onSomethingElse: () => _somethingElse(overrideState, time),
+                      );
+                    },
+                  ),
+                  if (discoverAd != null) AdTile(key: ValueKey('discover_ad_${discoverAd.campaignId}'), ad: discoverAd, compact: true),
+                  ForYouSlide(
+                    key: const Key('discover_events_entry'),
+                    icon: Icons.celebration_outlined,
+                    title: 'Events nearby',
+                    subtitle: 'Live nights, pop-ups & cultural gatherings',
+                    onTap: () => EventsSheet.show(context, (p) => showBusinessDrawer(context, p)),
+                  ),
+                  const _QuestChip(),
+                  ForYouSlide(
+                    key: const Key('discover_experiences_entry'),
+                    icon: Icons.explore_outlined,
+                    title: ref.watch(l10nProvider).experiencesTitle,
+                    subtitle: ref.watch(l10nProvider).experiencesEntrySubtitle,
+                    onTap: () => context.push('/t/experiences'),
+                  ),
+                ],
+              ),
               const SizedBox(height: 8),
               Container(
-                padding: const EdgeInsets.all(6),
+                padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(999),
@@ -1246,22 +950,25 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                           onTap: () => ref.read(timeFilterProvider.notifier).state = t.id,
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.symmetric(vertical: 9),
+                            padding: const EdgeInsets.symmetric(vertical: 7),
                             decoration: BoxDecoration(
                               color: time == t.id ? SpottoColors.accent : Colors.transparent,
                               borderRadius: BorderRadius.circular(999),
                             ),
-                            child: Column(
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Icon(
                                   spottoIcon(t.icon),
-                                  size: 18,
+                                  size: 15,
                                   color: time == t.id ? Colors.white : SpottoColors.muted,
                                 ),
+                                const SizedBox(width: 5),
                                 Text(
                                   t.label,
                                   style: text.labelSmall?.copyWith(
                                     color: time == t.id ? Colors.white : SpottoColors.muted,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ],
@@ -1307,62 +1014,42 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     ),
   };
 
-  Widget _categoryChip(String label, IconData icon) {
-    final isSelected = _selectedCategories.contains(label);
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
+}
+
+const AdRequest _kDiscoverAdRequest = (placement: AdPlacement.discover, q: '', limit: 1);
+
+/// A small round-ended button floating on the map.
+class _MapChip extends StatelessWidget {
+  const _MapChip({super.key, required this.child, required this.onTap, this.onLongPress, this.tooltip, this.active = false});
+  final Widget child;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final String? tooltip;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final chip = GestureDetector(
+      onLongPress: onLongPress,
       child: PressScale(
         scale: 0.95,
-        onTap: () {
-          setState(() {
-            if (label == 'All') {
-              _selectedCategories.clear();
-              _selectedCategories.add('All');
-              return;
-            }
-
-            _selectedCategories.remove('All');
-
-            if (_selectedCategories.contains(label)) {
-              _selectedCategories.remove(label);
-              if (_selectedCategories.isEmpty) {
-                _selectedCategories.add('All');
-              }
-            } else {
-              _selectedCategories.add(label);
-            }
-          });
-        },
+        onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          height: 38,
+          constraints: const BoxConstraints(minWidth: 38),
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: isSelected ? SpottoColors.accent : Colors.white,
-            borderRadius: BorderRadius.circular(999), // Google Maps style pill
-            border: Border.all(color: isSelected ? SpottoColors.accent : SpottoColors.line, width: 1.2),
-            boxShadow: const [BoxShadow(color: Color(0x18103D3A), blurRadius: 6, offset: Offset(0, 2))],
+            color: active ? SpottoColors.accent : Colors.white,
+            borderRadius: BorderRadius.circular(999),
+            boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 10, offset: Offset(0, 3))],
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: 16, // Slightly larger icon to match Maps style
-                color: isSelected ? Colors.white : SpottoColors.accent,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                  color: isSelected ? Colors.white : SpottoColors.ink,
-                ),
-              ),
-            ],
-          ),
+          child: child,
         ),
       ),
     );
+    final t = tooltip;
+    return t == null ? chip : Tooltip(message: t, child: chip);
   }
 }
 
