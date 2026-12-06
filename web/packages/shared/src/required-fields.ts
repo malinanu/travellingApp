@@ -102,12 +102,15 @@ export function FieldError({ id, message, className }: { id: string; message?: s
 }
 
 /** Shared message helpers, so every form words the same problem the same way. */
-export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Domain labels exclude '.', so each character has one way to match and the
+// test stays linear (the old `[^\s@]+\.[^\s@]+` backtracked polynomially).
+export const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
+const EMAIL_MAX_LENGTH = 254;
 
 export function emailRule(value: string, emptyMessage = 'Enter your email'): string | null {
   const v = value.trim();
   if (!v) return emptyMessage;
-  return EMAIL_PATTERN.test(v) ? null : 'Enter a valid email address';
+  return v.length <= EMAIL_MAX_LENGTH && EMAIL_PATTERN.test(v) ? null : 'Enter a valid email address';
 }
 
 export function requiredRule(value: string | null | undefined, message: string): string | null {
