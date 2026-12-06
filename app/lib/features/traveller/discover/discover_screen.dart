@@ -919,41 +919,6 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                     ),
                   ),
                 ),
-                const SizedBox(height: 8),
-                PressScale(
-                  key: const Key('discover_events_entry'),
-                  scale: 0.98,
-                  onTap: () => EventsSheet.show(context, (p) => showBusinessDrawer(context, p)),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 12, offset: Offset(0, 4))],
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.celebration_outlined, color: SpottoColors.accent, size: 20),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Events nearby', style: text.labelLarge),
-                              Text(
-                                'Live nights, pop-ups & cultural gatherings',
-                                style: text.bodySmall,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Icon(Icons.chevron_right, size: 18, color: SpottoColors.muted),
-                      ],
-                    ),
-                  ),
-                ),
                 if (isDemoEligible) ...[
                   const SizedBox(height: 8),
                   _DeveloperLocationBanner(
