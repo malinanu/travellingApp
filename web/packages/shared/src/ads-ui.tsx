@@ -12,7 +12,7 @@ import {
   type AdCampaign, type AdCampaignDetail, type AdCreative, type AdCTA, type AdPlacement, type AdPricing,
   type AdStatus, type AdVenueCandidate, type Offer,
 } from './types';
-import { resolveMediaUrl } from './api';
+import { safeMediaSrc } from './api';
 import { uploadMedia, validateFile, shrinkImage } from './upload';
 import { formatMinor } from './ui';
 
@@ -59,12 +59,13 @@ export function AdPreview({ creative, advertiser, venueName, offerNote }: {
   venueName?: string;
   offerNote?: string;
 }) {
-  const img = creative ? resolveMediaUrl(creative.kind === 'video' ? creative.posterUrl || '' : creative.mediaUrl) : '';
+  const img = creative ? safeMediaSrc(creative.kind === 'video' ? creative.posterUrl || '' : creative.mediaUrl) : '';
+  const video = creative?.kind === 'video' ? safeMediaSrc(creative.mediaUrl) : '';
   return (
     <div className="rounded-[18px] overflow-hidden border border-line bg-surface max-w-[420px]">
       <div className="relative aspect-video bg-black/5">
-        {creative?.kind === 'video' ? (
-          <video src={resolveMediaUrl(creative.mediaUrl)} poster={img} muted loop autoPlay playsInline className="w-full h-full object-cover" />
+        {video ? (
+          <video src={video} poster={img || undefined} muted loop autoPlay playsInline className="w-full h-full object-cover" />
         ) : img ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={img} alt="" className="w-full h-full object-cover" />

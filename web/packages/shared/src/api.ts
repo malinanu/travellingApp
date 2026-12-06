@@ -13,6 +13,13 @@ export function resolveMediaUrl(url: string): string {
   return url.startsWith('/') ? `${API_URL}${url}` : url;
 }
 
+/** A media URL safe for an img/video src: http(s), a same-origin path or a
+ * local blob: preview. Anything else (javascript:, data:, …) becomes ''. */
+export function safeMediaSrc(url: string): string {
+  const resolved = resolveMediaUrl(url || '');
+  return /^(?:https?:\/\/|blob:|\/(?!\/))/i.test(resolved) ? resolved : '';
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
