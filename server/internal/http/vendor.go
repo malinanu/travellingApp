@@ -745,52 +745,104 @@ func init() {
 	}
 }
 
-// isOpenNow compares the current vendor local time (Asia/Colombo UTC+5:30)
-// against open/close hours.
-func isOpenNow(at time.Time, open, close string) bool {
-	now := at.In(sriLankaLocation).Format("15:04")
-	if close > open {
-		return now >= open && now < close
-	}
-	// Overnight range (e.g. open 18:00, close 02:00).
-	return now >= open || now < close
-}
-
 // weekdayKeys maps time.Weekday's Sunday=0 ordering to the lowercase
 // keys vendorProfileDoc.Hours and the vendor web app both use.
 var weekdayKeys = [...]string{"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"}
 
 func weekdayKey(t time.Time) string { return weekdayKeys[t.Weekday()] }
 
+// closedOverrideFor returns the Closed:true holiday override for date
+// ("2006-01-02"), if the vendor recorded one.
+func closedOverrideFor(profile vendorProfileDoc, date string) (holidayOverrideDoc, bool) {
+	for _, ov := range profile.HolidayOverrides {
+		if ov.Date == date && ov.Closed {
+			return ov, true
+		}
+	}
+	return holidayOverrideDoc{}, false
+}
+
+// hoursEntry returns the weekday's hours if they describe an actual opening
+// (present, not marked closed, both times set).
+func hoursEntry(profile vendorProfileDoc, t time.Time) (dayHoursDoc, bool) {
+	day, ok := profile.Hours[weekdayKey(t)]
+	if !ok || day.Closed || day.Open == "" || day.Close == "" {
+		return dayHoursDoc{}, false
+	}
+	return day, true
+}
+
+// isOvernight reports whether a window runs past midnight into the next
+// day. open == close counts as overnight, i.e. a full 24h shift, so
+// "00:00–00:00" means open all day.
+func isOvernight(day dayHoursDoc) bool { return day.Close <= day.Open }
+
+// openWindowAt reports which shift, if any, has the vendor open at `at`
+// (evaluated in Sri Lanka time). An overnight window belongs to the day it
+// opens on: Monday 22:00–02:00 covers Monday 22:00–24:00 and Tuesday
+// 00:00–02:00, regardless of Tuesday's own entry.
+//
+// A Closed:true holiday override for date D closes every instant whose
+// local date is D, and also cancels D's own shift spilling into D+1 (that
+// shift never opened).
+func openWindowAt(profile vendorProfileDoc, at time.Time) (day dayHoursDoc, fromYesterday bool, ok bool) {
+	at = at.In(sriLankaLocation)
+	if _, closed := closedOverrideFor(profile, at.Format("2006-01-02")); closed {
+		return dayHoursDoc{}, false, false
+	}
+	t := at.Format("15:04")
+	if today, has := hoursEntry(profile, at); has {
+		if isOvernight(today) {
+			if t >= today.Open {
+				return today, false, true
+			}
+		} else if t >= today.Open && t < today.Close {
+			return today, false, true
+		}
+	}
+	y := at.AddDate(0, 0, -1)
+	if _, closed := closedOverrideFor(profile, y.Format("2006-01-02")); closed {
+		return dayHoursDoc{}, false, false
+	}
+	if yday, has := hoursEntry(profile, y); has && isOvernight(yday) && t < yday.Close {
+		return yday, true, true
+	}
+	return dayHoursDoc{}, false, false
+}
+
 // todayHoursAndOpenNow computes the traveller-facing "hours" display string
 // and "openNow" bool for `now`'s date: a Closed:true holiday override for
 // today always wins over the regular weekly schedule (see
 // vendorProfileDoc.HolidayOverrides), otherwise today's weekday entry in
-// Hours is used (or "closed today" if absent/marked closed).
+// Hours is used (or "closed today" if absent/marked closed). While
+// yesterday's overnight shift is still running (e.g. 01:00 after a
+// 22:00–02:00 day), the label shows that shift's window so the traveller
+// doesn't see "Closed today" next to an open badge.
 func todayHoursAndOpenNow(profile vendorProfileDoc, now time.Time) (string, bool) {
 	if now.IsZero() {
-		now = time.Now().In(sriLankaLocation)
-	} else {
-		now = now.In(sriLankaLocation)
+		now = time.Now()
 	}
-	todayDate := now.Format("2006-01-02")
-	for _, ov := range profile.HolidayOverrides {
-		if ov.Date == todayDate && ov.Closed {
-			name := ov.Name
-			if name == "" {
-				name = "public holiday"
-			}
-			return "Closed today — " + name, false
+	now = now.In(sriLankaLocation)
+	if ov, closed := closedOverrideFor(profile, now.Format("2006-01-02")); closed {
+		name := ov.Name
+		if name == "" {
+			name = "public holiday"
 		}
+		return "Closed today — " + name, false
 	}
-	day, ok := profile.Hours[weekdayKey(now)]
-	if !ok || day.Closed || day.Open == "" || day.Close == "" {
-		if ok && day.Closed {
+	label := func(d dayHoursDoc) string { return formatHourLabel(d.Open) + " – " + formatHourLabel(d.Close) }
+	shift, fromYesterday, open := openWindowAt(profile, now)
+	if open && fromYesterday {
+		return label(shift), true
+	}
+	day, ok := hoursEntry(profile, now)
+	if !ok {
+		if raw, present := profile.Hours[weekdayKey(now)]; present && raw.Closed {
 			return "Closed today", false
 		}
 		return "", false
 	}
-	return formatHourLabel(day.Open) + " – " + formatHourLabel(day.Close), isOpenNow(now, day.Open, day.Close)
+	return label(day), open
 }
 
 // syncVendorPlace mirrors vendor v's current profile â€” headline offer,

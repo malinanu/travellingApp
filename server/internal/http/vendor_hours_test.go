@@ -26,7 +26,8 @@ func TestVendorHoursAndHolidays(t *testing.T) {
 	tokens := auth.NewTokens("test-secret-" + t.Name())
 	testTOTPKey := make([]byte, 32)
 	cfg := config.Config{CORSOrigins: []string{"http://localhost:3000"}, TOTPEncryptionKey: testTOTPKey, VendorAppURL: "http://localhost:3000"}
-	srv := httptest.NewServer(httpapi.New(store, tokens, cfg).Router(cfg))
+	api := httpapi.New(store, tokens, cfg)
+	srv := httptest.NewServer(api.Router(cfg))
 	defer srv.Close()
 
 	// The server evaluates hours in Sri Lanka time; build the fixture in the
@@ -47,10 +48,36 @@ func TestVendorHoursAndHolidays(t *testing.T) {
 	managerToken := loginAs(t, srv, "manager@hourstest.dev", "testpass123")
 	staffToken := loginAs(t, srv, "staff@hourstest.dev", "testpass123")
 
+	// Every write re-syncs the place using the server's own time.Now(), which
+	// can land on a different day than the test's `now` when a run straddles
+	// midnight. So each hours assertion first re-evaluates the place at a
+	// fixed instant (noon Colombo on the test's date) via RefreshPlaceHours,
+	// making the stored hours/openNow independent of the wall clock.
+	at := time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, colombo)
 	weekdayKeys := [...]string{"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"}
-	todayKey := weekdayKeys[now.Weekday()]
-	openTime := now.Add(-1 * time.Hour).Format("15:04")
-	closeTime := now.Add(1 * time.Hour).Format("15:04")
+	todayKey := weekdayKeys[at.Weekday()]
+	openTime := at.Add(-1 * time.Hour).Format("15:04")
+	closeTime := at.Add(1 * time.Hour).Format("15:04")
+
+	type placeHours struct {
+		Hours   string `json:"hours"`
+		OpenNow bool   `json:"openNow"`
+	}
+	// placeAt re-evaluates every vendor place at `when` and returns this
+	// vendor's place as travellers see it.
+	placeAt := func(t *testing.T, when time.Time) placeHours {
+		t.Helper()
+		api.RefreshPlaceHours(ctx, when)
+		var placeID string
+		if err := store.Pool.QueryRow(ctx, `SELECT id FROM places WHERE vendor_id=$1`, vendor.ID).Scan(&placeID); err != nil {
+			t.Fatalf("place should have been lazily created: %v", err)
+		}
+		var out placeHours
+		if got := doReqJSON(t, srv, http.MethodGet, "/places/"+placeID, ownerToken, nil, &out); got != http.StatusOK {
+			t.Fatalf("GET /places/%s: want 200, got %d", placeID, got)
+		}
+		return out
+	}
 
 	t.Run("per-day hours reflect in the synced place", func(t *testing.T) {
 		status := doReq(t, srv, http.MethodPut, "/vendor/business", ownerToken, map[string]any{
@@ -62,19 +89,32 @@ func TestVendorHoursAndHolidays(t *testing.T) {
 			t.Fatalf("PUT /vendor/business: want 200, got %d", status)
 		}
 
-		var placeID string
-		if err := store.Pool.QueryRow(ctx, `SELECT id FROM places WHERE vendor_id=$1`, vendor.ID).Scan(&placeID); err != nil {
-			t.Fatalf("place should have been lazily created: %v", err)
-		}
-		var out struct {
-			Hours   string `json:"hours"`
-			OpenNow bool   `json:"openNow"`
-		}
-		if got := doReqJSON(t, srv, http.MethodGet, "/places/"+placeID, ownerToken, nil, &out); got != http.StatusOK {
-			t.Fatalf("GET /places/%s: want 200, got %d", placeID, got)
-		}
+		out := placeAt(t, at)
 		if !out.OpenNow {
-			t.Errorf("expected openNow=true for today's %s..%s window (now=%s), got hours=%q openNow=%v", openTime, closeTime, now.Format("15:04"), out.Hours, out.OpenNow)
+			t.Errorf("expected openNow=true for today's %s..%s window (at=%s), got hours=%q openNow=%v", openTime, closeTime, at.Format("15:04"), out.Hours, out.OpenNow)
+		}
+	})
+
+	t.Run("overnight window stays open past midnight, then closes", func(t *testing.T) {
+		status := doReq(t, srv, http.MethodPut, "/vendor/business", ownerToken, map[string]any{
+			"hours": map[string]any{
+				todayKey: map[string]any{"open": "22:00", "close": "02:00"},
+			},
+		})
+		if status != http.StatusOK {
+			t.Fatalf("PUT /vendor/business: want 200, got %d", status)
+		}
+		day := func(offset, h, m int) time.Time {
+			return time.Date(at.Year(), at.Month(), at.Day()+offset, h, m, 0, 0, colombo)
+		}
+		if out := placeAt(t, day(0, 23, 30)); !out.OpenNow {
+			t.Errorf("23:30 on the overnight day: want openNow=true, got hours=%q openNow=%v", out.Hours, out.OpenNow)
+		}
+		if out := placeAt(t, day(1, 0, 30)); !out.OpenNow || out.Hours != "10:00 PM – 2:00 AM" {
+			t.Errorf("00:30 next day (no hours of its own): want openNow=true hours=%q, got hours=%q openNow=%v", "10:00 PM – 2:00 AM", out.Hours, out.OpenNow)
+		}
+		if out := placeAt(t, day(1, 2, 30)); out.OpenNow {
+			t.Errorf("02:30 next day: want openNow=false, got hours=%q openNow=%v", out.Hours, out.OpenNow)
 		}
 	})
 
@@ -89,36 +129,24 @@ func TestVendorHoursAndHolidays(t *testing.T) {
 		if got := doReq(t, srv, http.MethodPatch, "/vendor/business/identity", ownerToken, map[string]any{"name": vendor.Name, "town": "Weligama"}); got != http.StatusOK {
 			t.Fatalf("identity no-op: want 200, got %d", got)
 		}
-		var placeID string
-		store.Pool.QueryRow(ctx, `SELECT id FROM places WHERE vendor_id=$1`, vendor.ID).Scan(&placeID)
-		var out struct {
-			Hours   string `json:"hours"`
-			OpenNow bool   `json:"openNow"`
-		}
-		doReqJSON(t, srv, http.MethodGet, "/places/"+placeID, ownerToken, nil, &out)
+		out := placeAt(t, at)
 		if out.Hours == "" {
 			t.Error("legacy {open,close} hours should still produce a non-empty display string, got empty")
 		}
 		if !out.OpenNow {
-			t.Errorf("expected openNow=true for a 06:00-23:59 window covering now, got hours=%q openNow=%v", out.Hours, out.OpenNow)
+			t.Errorf("expected openNow=true for a legacy %s..%s window covering %s, got hours=%q openNow=%v", openTime, closeTime, at.Format("15:04"), out.Hours, out.OpenNow)
 		}
 	})
 
 	t.Run("holiday override closes today regardless of regular hours", func(t *testing.T) {
-		todayDate := now.Format("2006-01-02")
+		todayDate := at.Format("2006-01-02")
 		if got := doReq(t, srv, http.MethodPost, "/vendor/holidays/decision", ownerToken, map[string]any{
 			"date": todayDate, "name": "Test Holiday", "closed": true,
 		}); got != http.StatusOK {
 			t.Fatalf("POST /vendor/holidays/decision: want 200, got %d", got)
 		}
 
-		var placeID string
-		store.Pool.QueryRow(ctx, `SELECT id FROM places WHERE vendor_id=$1`, vendor.ID).Scan(&placeID)
-		var out struct {
-			Hours   string `json:"hours"`
-			OpenNow bool   `json:"openNow"`
-		}
-		doReqJSON(t, srv, http.MethodGet, "/places/"+placeID, ownerToken, nil, &out)
+		out := placeAt(t, at)
 		if out.OpenNow {
 			t.Errorf("expected openNow=false on a closed holiday override, got hours=%q openNow=%v", out.Hours, out.OpenNow)
 		}
