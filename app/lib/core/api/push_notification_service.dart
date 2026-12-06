@@ -9,6 +9,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 
 import '../../firebase_options.dart';
 import 'api_client.dart';
+import 'package:spotto/core/brand.g.dart';
 
 class PushNotificationService {
   static final PushNotificationService instance = PushNotificationService._();
@@ -82,7 +83,7 @@ class PushNotificationService {
 
   /// Formats push payload for local presentation.
   void handleIncomingPayload(Map<String, dynamic> payload) {
-    final title = payload['title'] as String? ?? 'Spotto Alert';
+    final title = payload['title'] as String? ?? '$kBrandName Alert';
     final body = payload['body'] as String? ?? '';
     developer.log('[PushNotificationReceived] $title — $body');
   }

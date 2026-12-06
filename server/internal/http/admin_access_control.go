@@ -15,6 +15,7 @@ import (
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/store/postgres"
+	"github.com/spotto/server/internal/brand"
 )
 
 // MasterCommandCenterFeatures lists all features in the Command Center and
@@ -123,7 +124,7 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 	{
 		ID:          "finance",
 		Name:        "Finance: commission, refunds & payouts",
-		Description: "Spotto's booking revenue, the vendor ledger, refunds that need a person, weekly payouts and commission rates.",
+		Description: brand.Name + "'s booking revenue, the vendor ledger, refunds that need a person, weekly payouts and commission rates.",
 		Category:    "monetization",
 		Icon:        "Banknote",
 		SubPermissions: []domain.CommandCenterPermission{
@@ -594,7 +595,7 @@ func (s *Server) sendOperatorSetupLink(ctx context.Context, userID, email string
 	if !s.Mail.Enabled() {
 		return link, false
 	}
-	if err := s.Mail.Send(email, "Set up your Spotto Command Center access", operatorSetupEmailHTML(link)); err != nil {
+	if err := s.Mail.Send(email, "Set up your " +brand.Name+" Command Center access", operatorSetupEmailHTML(link)); err != nil {
 		log.Printf("operator setup email user=%s: %v", userID, err)
 		return link, false
 	}

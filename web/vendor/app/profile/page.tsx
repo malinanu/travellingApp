@@ -23,8 +23,7 @@ import type {
 } from '@spotto/shared';
 import {
   ApiError, FieldError, VENDOR_BUSINESS_MODES, VENDOR_FACT_VERIFICATION_ITEMS,
-  fieldErrorId, requiredRule, useAutoSave, useRequiredFields, WEEKDAYS,
-} from '@spotto/shared';
+  fieldErrorId, requiredRule, useAutoSave, useRequiredFields, WEEKDAYS, BRAND_NAME, BRAND_PARTNERS_EMAIL } from '@spotto/shared';
 import AddressSearchField from '../../components/address-search-field';
 import LocationPicker from '../../components/location-picker-auto';
 import Shell, { isFoodCategory, useBusiness, useMe } from '../../components/shell';
@@ -361,7 +360,7 @@ export default function ProfilePage() {
         <div className="flex items-start justify-between mb-5 gap-4">
           <div>
             <h1 className="text-2xl font-extrabold font-display">Business profile</h1>
-            <p className="text-muted font-semibold mt-0.5">This is what travelers see on the Spotto map.</p>
+            <p className="text-muted font-semibold mt-0.5">This is what travelers see on the {BRAND_NAME} map.</p>
           </div>
           {hasAccess && (
             <button className="btn-accent flex items-center gap-2 px-4 py-2.5 shrink-0 whitespace-nowrap"
@@ -665,7 +664,7 @@ export default function ProfilePage() {
           </div>
 
           <div className="card p-6">
-            <CardHeader icon={Clock} title="Best time to visit" sub="Helps Spotto rank you at the right hours" />
+            <CardHeader icon={Clock} title="Best time to visit" sub={`Helps ${BRAND_NAME} rank you at the right hours`} />
             <div className="grid grid-cols-3 gap-2.5">
               {TIME_SLOTS.map((t) => {
                 const Icon = t.icon;
@@ -875,8 +874,8 @@ function BusinessPhoneHint({ phone }: { phone: string }) {
   }
   return (
     <span className="block text-[12px] font-bold text-coral mt-1.5">
-      This number is listed for “{other}” on Spotto. If your business has a different number, please use that.
-      If “{other}” is your business, contact partners@spotto.dev to claim it.
+      This number is listed for “{other}” on {BRAND_NAME}. If your business has a different number, please use that.
+      If “{other}” is your business, contact {BRAND_PARTNERS_EMAIL} to claim it.
     </span>
   );
 }

@@ -11,6 +11,7 @@ import '../../../core/widgets/sheet_scaffold.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/repositories.dart';
 import '../trip/widgets/trip_common.dart';
+import 'package:spotto/core/brand.g.dart';
 
 const _green = Color(0xFF3EC97A);
 const _coral = Color(0xFFC2666F);
@@ -62,7 +63,7 @@ class _GroupSheetState extends ConsumerState<_GroupSheet> {
         .where((t) => !group.memberIds.contains(t.id))
         .map(Traveler.fromNearby)
         .toList();
-    final link = 'spotto.app/g/${group.code}';
+    final link = '$kBrandDomain/g/${group.code}';
 
     return SheetScaffold(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),

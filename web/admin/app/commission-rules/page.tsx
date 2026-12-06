@@ -12,8 +12,7 @@ import { useMemo, useState } from 'react';
 
 import {
   DataTable, Drawer, EmptyState, VENDOR_CATEGORIES, formatLocalDate, formatMinor, parseMajorToMinor, useConfirm,
-  type CommissionRule, type CommissionScope,
-} from '@spotto/shared';
+  type CommissionRule, type CommissionScope, BRAND_NAME } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { PageHeader } from '../../lib/money-ui';
@@ -60,10 +59,10 @@ export default function CommissionRulesPage() {
           loading={isLoading}
           rows={data}
           rowKey={(r) => r.id}
-          empty={<EmptyState title="No rules" body="Without a rule Spotto earns nothing on bookings." />}
+          empty={<EmptyState title="No rules" body={`Without a rule ${BRAND_NAME} earns nothing on bookings.`} />}
           columns={[
             { key: 'scope', header: 'Applies to', render: (r) => <span><span className="font-semibold">{SCOPE_LABEL[r.scope]}</span>{r.scopeKey ? <span className="text-muted"> · {r.scopeKey}</span> : null}</span> },
-            { key: 'rate', header: 'Spotto takes', render: (r) => (r.mode === 'percent' ? `${r.rateBps / 100}% of paid bookings` : `${formatMinor(r.feePerGuestMinor)} per seated guest (free bookings)`) },
+            { key: 'rate', header: `${BRAND_NAME} takes`, render: (r) => (r.mode === 'percent' ? `${r.rateBps / 100}% of paid bookings` : `${formatMinor(r.feePerGuestMinor)} per seated guest (free bookings)`) },
             { key: 'from', header: 'From', sortValue: (r) => r.activeFrom, render: (r) => formatLocalDate(r.activeFrom) },
             {
               key: 'state', header: '',

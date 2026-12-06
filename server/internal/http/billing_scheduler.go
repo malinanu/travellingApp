@@ -5,6 +5,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
 )
 
@@ -36,9 +37,9 @@ func (s *Server) RunBillingExpiry(ctx context.Context, now time.Time) []string {
 	}
 	for _, id := range ids {
 		s.resyncVendorPlaceByID(ctx, id)
-		s.emailVendorOwner(id, "Your Spotto plan has ended", renderEmail(mailEmail(
+		s.emailVendorOwner(id, "Your "+brand.Name+" plan has ended", renderEmail(mailEmail(
 			"Your plan has ended",
-			"Your paid Spotto plan has ended, so your business is now on the Free plan. Your listing stays live; paid features like extra offers and flash sales are paused.",
+			"Your paid "+brand.Name+" plan has ended, so your business is now on the Free plan. Your listing stays live; paid features like extra offers and flash sales are paused.",
 			"Choose a plan again any time: "+s.VendorAppURL+"/subscription",
 		)))
 	}

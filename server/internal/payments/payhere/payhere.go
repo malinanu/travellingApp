@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/payments"
 )
 
@@ -63,7 +64,7 @@ func (g *Gateway) CreateCheckout(_ context.Context, req payments.CheckoutRequest
 	}
 	first, last := req.Customer.FirstName, req.Customer.LastName
 	if first == "" {
-		first = "Spotto"
+		first = brand.Name
 	}
 	if last == "" {
 		last = "Traveller"

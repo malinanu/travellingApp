@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '@spotto/shared/brand';
 // Labels, icons and colours for travel content types and review statuses,
 // shared by the Content list and editor.
 
@@ -8,7 +9,7 @@ import type { ContentStatus, ContentType } from '@spotto/shared';
 export const CONTENT_TYPES: { type: ContentType; label: string; icon: LucideIcon; color: string; hint: string }[] = [
   { type: 'audio', label: 'Audio guide', icon: Headphones, color: '#7c3aed', hint: 'An audio guide or audiobook: an MP3 or M4A file, with chapters.' },
   { type: 'blog', label: 'Blog post', icon: BookOpen, color: '#0b6f86', hint: 'A story or article. Also shown on the website blog.' },
-  { type: 'guide', label: 'Travel guide', icon: Map, color: '#059669', hint: 'A long guide to a town or theme, linking Spotto places.' },
+  { type: 'guide', label: 'Travel guide', icon: Map, color: '#059669', hint: `A long guide to a town or theme, linking ${BRAND_NAME} places.` },
   { type: 'itinerary', label: 'Itinerary', icon: CalendarRange, color: '#d97706', hint: 'A day-by-day plan travellers can add to their trip.' },
   { type: 'tip', label: 'Tip', icon: Lightbulb, color: '#db2777', hint: 'A short tip or piece of news.' },
 ];

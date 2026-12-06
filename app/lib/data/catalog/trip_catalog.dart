@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:intl/intl.dart';
 
 import '../models/models.dart' show Place;
+import 'package:spotto/core/brand.g.dart';
 
 class TripCatalogItem {
   final String id;
@@ -413,7 +414,7 @@ const _legacySampleCollaborators = {'theo', 'mia'};
 Trip cleanLegacySampleTrip(Trip t) {
   if (t.code != _legacySampleTripCode) return t;
   return t.copyWith(
-    name: t.name == 'Weligama Weekend' ? 'Spotto Trip' : t.name,
+    name: t.name == 'Weligama Weekend' ? '$kBrandName Trip' : t.name,
     collaborators: t.collaborators.where((c) => !_legacySampleCollaborators.contains(c)).toList(),
     days: [
       for (final d in t.days)

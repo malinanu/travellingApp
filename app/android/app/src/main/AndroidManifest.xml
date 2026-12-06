@@ -15,7 +15,7 @@
     <!-- tools:replace: the PayHere SDK declares its own android:label. -->
     <application
         tools:replace="android:label"
-        android:label="spotto"
+        android:label="@string/app_name"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <meta-data

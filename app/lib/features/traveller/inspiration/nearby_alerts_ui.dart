@@ -7,6 +7,7 @@ import 'package:geolocator/geolocator.dart';
 
 import '../../../core/theme/palette.dart';
 import '../../../data/repositories/nearby_alerts_repository.dart';
+import 'package:spotto/core/brand.g.dart';
 
 /// Explains the feature, then asks for permissions and turns alerts on.
 Future<void> enableNearbyAlertsFlow(BuildContext context, WidgetRef ref) async {
@@ -15,9 +16,9 @@ Future<void> enableNearbyAlertsFlow(BuildContext context, WidgetRef ref) async {
     builder: (ctx) => AlertDialog(
       title: const Text('Heads-up near saved places', style: TextStyle(fontWeight: FontWeight.w800)),
       content: const Text(
-        "We'll let you know when you're close to a place you saved, even when Spotto is closed.\n\n"
+        "We'll let you know when you're close to a place you saved, even when $kBrandName is closed.\n\n"
         'To do that, your phone needs location set to "Allow all the time". Your phone does the '
-        'checking on its own: your location isn\'t sent to Spotto. At most 3 alerts a day, and '
+        'checking on its own: your location isn\'t sent to $kBrandName. At most 3 alerts a day, and '
         'never twice in a day for the same place.',
       ),
       actions: [
@@ -32,9 +33,9 @@ Future<void> enableNearbyAlertsFlow(BuildContext context, WidgetRef ref) async {
   final message = switch (result) {
     NearbyEnableResult.enabled => "Done. We'll give you a heads-up near your saved places.",
     NearbyEnableResult.openedSettings =>
-      'In Settings, open Location and choose "Allow all the time", then come back to Spotto.',
-    NearbyEnableResult.locationDenied => 'Location is turned off for Spotto, so we can\'t tell when you\'re nearby.',
-    NearbyEnableResult.notificationsDenied => 'Notifications are turned off for Spotto, so we can\'t alert you.',
+      'In Settings, open Location and choose "Allow all the time", then come back to $kBrandName.',
+    NearbyEnableResult.locationDenied => 'Location is turned off for $kBrandName, so we can\'t tell when you\'re nearby.',
+    NearbyEnableResult.notificationsDenied => 'Notifications are turned off for $kBrandName, so we can\'t alert you.',
   };
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 }
@@ -55,13 +56,13 @@ class NearbyAlertsCard extends ConsumerWidget {
         ),
       NearbyAlertsState(issue: NearbyAlertsIssue.needsAlwaysLocation) => (
           'One more step for nearby alerts',
-          'Set location to "Allow all the time" so alerts work while Spotto is closed.',
+          'Set location to "Allow all the time" so alerts work while $kBrandName is closed.',
           'Open settings',
           () => Geolocator.openAppSettings(),
         ),
       NearbyAlertsState(issue: NearbyAlertsIssue.locationDenied) => (
           'Nearby alerts are paused',
-          'Location is turned off for Spotto.',
+          'Location is turned off for $kBrandName.',
           'Open settings',
           () => Geolocator.openAppSettings(),
         ),

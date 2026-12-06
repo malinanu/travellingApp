@@ -10,8 +10,7 @@ import { useState } from 'react';
 
 import {
   DataTable, DetailList, Drawer, EmptyState, Money, StatusPill, formatFxRate, formatLocalDateTime, useConfirm,
-  type Booking, type LedgerEntry, type PaymentRecord, type Refund,
-} from '@spotto/shared';
+  type Booking, type LedgerEntry, type PaymentRecord, type Refund, BRAND_NAME } from '@spotto/shared';
 import { hasAdminPerm, useMe } from './shell';
 import { api } from '../lib/api';
 import { RefundAmount, Tabs, colomboDay } from '../lib/money-ui';
@@ -72,7 +71,7 @@ export function BookingsTable({ vendorId }: { vendorId?: string }) {
             { key: 'guest', header: 'Guest', render: (b) => b.travellerName || '—' },
             { key: 'party', header: 'Guests', align: 'right', render: (b) => b.partySize },
             { key: 'amount', header: 'Amount', align: 'right', sortValue: (b) => b.amountMinor ?? 0, render: (b) => (b.amountMinor ? <Money minor={b.amountMinor} /> : <span className="text-muted">Free</span>) },
-            { key: 'commission', header: 'Spotto', align: 'right', sortValue: (b) => b.commissionMinor ?? 0, render: (b) => <Money minor={b.commissionMinor} /> },
+            { key: 'commission', header: BRAND_NAME, align: 'right', sortValue: (b) => b.commissionMinor ?? 0, render: (b) => <Money minor={b.commissionMinor} /> },
             { key: 'status', header: 'Status', render: (b) => <StatusPill status={b.status} /> },
             { key: 'payment', header: 'Payment', render: (b) => <StatusPill status={b.paymentStatus ?? 'not_required'} /> },
           ]}

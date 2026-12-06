@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/phone"
 	"github.com/spotto/server/internal/store/postgres"
@@ -765,7 +766,7 @@ func (s *Server) handleChangeMyEmail(w http.ResponseWriter, r *http.Request) {
 	}
 	if old := u.Email; !strings.HasSuffix(old, "@spotto.dev") {
 		body := ownEmailChangedEmailHTML(email)
-		s.Jobs.Enqueue(func() { s.Mail.Send(old, "Your Spotto login email was changed", body) })
+		s.Jobs.Enqueue(func() { s.Mail.Send(old, "Your "+brand.Name+" login email was changed", body) })
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"email": email, "token": token})
 }
@@ -844,7 +845,7 @@ func (s *Server) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 			}
 			to, body := u.Email, resetEmailHTML(link)
 			s.Jobs.Enqueue(func() {
-				if err := s.Mail.Send(to, "Reset your Spotto password", body); err != nil {
+				if err := s.Mail.Send(to, "Reset your "+brand.Name+" password", body); err != nil {
 					log.Printf("forgot password mail error user=%s email=%s: %v", u.ID, to, err)
 				} else {
 					log.Printf("forgot password mail sent user=%s email=%s", u.ID, to)

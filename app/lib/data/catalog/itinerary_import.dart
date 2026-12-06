@@ -3,6 +3,7 @@
 
 import '../models/content.dart';
 import 'trip_catalog.dart';
+import 'package:spotto/core/brand.g.dart';
 
 /// A new trip with one day per itinerary day and the same stops.
 ///
@@ -43,7 +44,7 @@ Trip tripFromItinerary(ContentItem item, {required String name, required String 
   if (days.isEmpty) days.add(TripDay(id: tripNewId('d'), stops: const []));
   final trimmed = name.trim();
   return Trip(
-    name: trimmed.isEmpty ? (item.title.isEmpty ? 'Spotto Trip' : item.title) : trimmed,
+    name: trimmed.isEmpty ? (item.title.isEmpty ? '$kBrandName Trip' : item.title) : trimmed,
     code: newTripCode(),
     startDate: startDate,
     collaborators: const [],

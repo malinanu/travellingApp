@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '@spotto/shared/brand';
 import type { Metadata } from 'next';
 import { Fredoka, Nunito } from 'next/font/google';
 import 'leaflet/dist/leaflet.css';
@@ -8,8 +9,8 @@ const nunito = Nunito({ subsets: ['latin'], variable: '--font-nunito' });
 const fredoka = Fredoka({ subsets: ['latin'], variable: '--font-fredoka' });
 
 export const metadata: Metadata = {
-  title: 'Spotto Vendor Portal',
-  description: 'Manage your Spotto business — offers, validation, growth.',
+  title: `${BRAND_NAME} Vendor Portal`,
+  description: `Manage your ${BRAND_NAME} business — offers, validation, growth.`,
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

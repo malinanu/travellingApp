@@ -1,4 +1,5 @@
 'use client';
+import { BRAND_NAME } from '@spotto/shared';
 
 import { useEffect } from 'react';
 
@@ -43,7 +44,7 @@ export default function Error({
         ⚠️
       </div>
       <h1 className="font-display font-extrabold text-[32px] text-ink mb-2">
-        {staleDeploy ? 'Spotto was just updated' : '500 — Something Went Wrong'}
+        {staleDeploy ? `${BRAND_NAME} was just updated` : '500 — Something Went Wrong'}
       </h1>
       <p className="text-[15px] font-semibold text-muted max-w-md mb-6">
         {staleDeploy

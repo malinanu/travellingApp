@@ -20,6 +20,7 @@ import '../../../data/repositories/nearby_alerts_repository.dart';
 import '../../../data/repositories/repositories.dart';
 import '../inspiration/nearby_alerts_ui.dart';
 import 'profile_screen.dart';
+import 'package:spotto/core/brand.g.dart';
 
 class _SubPage extends StatelessWidget {
   final String title;
@@ -699,7 +700,7 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path, mimeType: 'application/json')],
-          subject: 'Spotto Data Export',
+          subject: '$kBrandName Data Export',
           sharePositionOrigin: origin,
         ),
       );
@@ -859,7 +860,7 @@ class HelpPage extends StatelessWidget {
             (q: 'How do deal codes work?', a: 'Claim a deal in the app, then show the SPOTTO code at the counter. The vendor validates it on their side — no printouts needed.'),
             (q: 'What is the Daily Quest?', a: "Check in at the day's number of spots to unlock its reward, then show the quest screen at the sponsor to claim it."),
             (q: 'Can friends edit my trip?', a: 'Yes — invite them from the trip planner. Collaborators can add and reorder stops; only you can confirm deletions.'),
-            (q: 'Does Spotto work offline?', a: 'The map and your claimed codes are cached on your phone. Live features like group location need a connection.'),
+            (q: 'Does $kBrandName work offline?', a: 'The map and your claimed codes are cached on your phone. Live features like group location need a connection.'),
           ].indexed) ...[
             if (i > 0) const Divider(height: 1),
             Theme(
@@ -886,7 +887,7 @@ class HelpPage extends StatelessWidget {
           profRow(context, Icons.chat_bubble_outline, 'Chat with support',
               sub: 'Usually replies within an hour', onTap: () {}),
           const Divider(height: 1),
-          profRow(context, Icons.mail_outline, 'hello@spotto.app', onTap: () {}),
+          profRow(context, Icons.mail_outline, kBrandHelloEmail, onTap: () {}),
         ]),
       ],
     );

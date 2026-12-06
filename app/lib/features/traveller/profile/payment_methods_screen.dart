@@ -17,6 +17,7 @@ import 'package:payhere_mobilesdk_flutter/payhere_mobilesdk_flutter.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/widgets/spotto_card.dart';
 import '../../../data/repositories/repositories.dart';
+import 'package:spotto/core/brand.g.dart';
 
 class PaymentMethodsScreen extends ConsumerStatefulWidget {
   const PaymentMethodsScreen({super.key});
@@ -157,7 +158,7 @@ class _PaymentMethodsScreenState extends ConsumerState<PaymentMethodsScreen> {
                       const SizedBox(height: 8),
                       Text(
                         'Save a card to pay for bookings and experiences in a tap. '
-                        'Your card is entered on PayHere\'s secure screen and never stored by Spotto.',
+                        'Your card is entered on PayHere\'s secure screen and never stored by $kBrandName.',
                         textAlign: TextAlign.center,
                         style: text.bodySmall?.copyWith(color: SpottoColors.muted),
                       ),
@@ -186,7 +187,7 @@ class _PaymentMethodsScreenState extends ConsumerState<PaymentMethodsScreen> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          'Cards are stored by PayHere. Spotto keeps only a payment token.',
+                          'Cards are stored by PayHere. $kBrandName keeps only a payment token.',
                           style: text.bodySmall?.copyWith(color: SpottoColors.muted),
                         ),
                       ),

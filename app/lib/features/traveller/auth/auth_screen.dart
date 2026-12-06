@@ -15,6 +15,7 @@ import '../../../core/utils/required_fields.dart';
 import '../../../core/widgets/field_glow.dart';
 import '../../../core/widgets/illustration.dart';
 import '../../../data/repositories/repositories.dart';
+import 'package:spotto/core/brand.g.dart';
 
 enum _Mode { login, register, forgot, twoFactor }
 
@@ -336,7 +337,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> with RequiredFields {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Spotto',
+                      Text(kBrandName,
                           style: text.displaySmall?.copyWith(color: Colors.white)),
                       Text(l10n.welcomeSubtitle,
                           style: text.bodyLarge

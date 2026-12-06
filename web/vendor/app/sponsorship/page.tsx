@@ -29,8 +29,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import {
   FieldError, fieldErrorId, requiredRule, timeAgo, useRequiredFields,
-  type QuestCompletion, type QuestSchedule, type VendorSponsorship,
-} from '@spotto/shared';
+  type QuestCompletion, type QuestSchedule, type VendorSponsorship, BRAND_NAME } from '@spotto/shared';
 import Shell from '../../components/shell';
 import { api } from '../../lib/api';
 
@@ -273,7 +272,7 @@ export default function SponsorshipPage() {
 
             <div className="bg-white p-3.5 rounded-xl border border-line/70">
               <span className="w-6 h-6 rounded-full bg-accent/15 text-accent text-[12px] font-black flex items-center justify-center mb-2">2</span>
-              <p className="font-extrabold text-[13px] text-ink">Spotto Approval</p>
+              <p className="font-extrabold text-[13px] text-ink">{BRAND_NAME} Approval</p>
               <p className="text-[11.5px] text-muted font-medium mt-0.5 leading-snug">
                 Admins review and approve your proposed perk so it can be scheduled for upcoming dates.
               </p>
@@ -328,7 +327,7 @@ export default function SponsorshipPage() {
               <div className="max-w-md mx-auto space-y-1">
                 <h3 className="font-extrabold text-[15px] text-ink">No Quest Rewards Yet</h3>
                 <p className="text-[12.5px] text-muted font-medium">
-                  Partner with Spotto by offering a complimentary perk for travelers. Submit your first reward to get started!
+                  Partner with {BRAND_NAME} by offering a complimentary perk for travelers. Submit your first reward to get started!
                 </p>
               </div>
               <button
@@ -514,7 +513,7 @@ export default function SponsorshipPage() {
             <div className="p-6 rounded-xl bg-sand/30 border border-line text-center space-y-1">
               <p className="font-extrabold text-[14px] text-ink">No scheduled dates yet</p>
               <p className="text-[12.5px] text-muted font-semibold max-w-md mx-auto">
-                Once an offered reward is approved, Spotto Command Center admins will schedule dates for your business. They will appear right here.
+                Once an offered reward is approved, {BRAND_NAME} Command Center admins will schedule dates for your business. They will appear right here.
               </p>
             </div>
           ) : (
@@ -680,7 +679,7 @@ export default function SponsorshipPage() {
                   <div>
                     <p className="text-[13px] font-extrabold text-ink">Active for Daily Quest Scheduling</p>
                     <p className="text-[11.5px] text-muted font-medium">
-                      Keep enabled so Spotto Command Center admins can schedule this reward on featured days.
+                      Keep enabled so {BRAND_NAME} Command Center admins can schedule this reward on featured days.
                     </p>
                   </div>
                 </label>
@@ -689,7 +688,7 @@ export default function SponsorshipPage() {
                 <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-800 text-[12px] font-semibold flex items-start gap-2">
                   <Clock size={14} className="shrink-0 mt-0.5 text-amber-600" />
                   <span>
-                    New proposals or changes to reward description are reviewed by the Spotto team to ensure guest safety and quality standards before going live.
+                    New proposals or changes to reward description are reviewed by the {BRAND_NAME} team to ensure guest safety and quality standards before going live.
                   </span>
                 </div>
               </div>

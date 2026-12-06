@@ -13,7 +13,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
-import { ApiError, isAnyBookableCategory, isBookableCategory, normalizeCategories, resolveMediaUrl, type User, type Vendor, type VendorNotification } from '@spotto/shared';
+import { ApiError, isAnyBookableCategory, isBookableCategory, normalizeCategories, resolveMediaUrl, type User, type Vendor, type VendorNotification, BRAND_NAME, BRAND_PARTNERS_EMAIL } from '@spotto/shared';
 import { api } from '../lib/api';
 
 // staffHidden marks nav items staff has zero access to on the backend
@@ -78,7 +78,7 @@ function toneStyle(tone: string) {
 export function SpottoMark({ size = 28, light = false }: { size?: number; light?: boolean }) {
   return (
     // Small-size cut of the brand symbol (brand/logo/spotto-symbol-small.svg): sun over the horizon.
-    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" role="img" aria-label="Spotto">
+    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" role="img" aria-label={BRAND_NAME}>
       <path d="M5.42 17.19A10.58 10.58 0 0 1 26.58 17.19Z" fill="var(--sun)" />
       <path d="M3.3 19.05H28.7" stroke={light ? '#FBF6ED' : 'var(--ink)'} strokeWidth="3.22" strokeLinecap="round" />
       <path d="M8.59 23.54H23.41" stroke={light ? '#0E8C8A' : 'var(--accent)'} strokeWidth="3.22" strokeLinecap="round" />
@@ -281,7 +281,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <div className="h-16 px-5 flex items-center gap-2.5 border-b border-line shrink-0">
           <SpottoMark size={28} />
           <div className="leading-none">
-            <p className="font-display font-extrabold text-[18px] tracking-tight">Spotto</p>
+            <p className="font-display font-extrabold text-[18px] tracking-tight">{BRAND_NAME}</p>
             <p className="text-[10.5px] font-extrabold uppercase tracking-widest mt-0.5 text-accent">Vendor</p>
           </div>
         </div>
@@ -418,8 +418,8 @@ function PendingGate({ status }: { status: 'rejected' | 'suspended' }) {
         </h1>
         <p className="text-muted font-semibold text-[14px] leading-relaxed">
           {status === 'suspended'
-            ? 'Your account has been suspended after an admin review. Contact partners@spotto.dev if you believe this is a mistake.'
-            : 'Your application was not approved. Contact partners@spotto.dev for details.'}
+            ? `Your account has been suspended after an admin review. Contact ${BRAND_PARTNERS_EMAIL} if you believe this is a mistake.`
+            : `Your application was not approved. Contact ${BRAND_PARTNERS_EMAIL} for details.`}
         </p>
         <button
           onClick={() => {
@@ -463,7 +463,7 @@ function NoBusinessGate({ email }: { email: string }) {
             <LogOut size={16} /> Sign out
           </button>
         </div>
-        <p className="text-muted font-semibold text-[12px] mt-4">Think this is a mistake? Contact partners@spotto.dev.</p>
+        <p className="text-muted font-semibold text-[12px] mt-4">Think this is a mistake? Contact {BRAND_PARTNERS_EMAIL}.</p>
       </div>
     </div>
   );

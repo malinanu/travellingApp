@@ -22,6 +22,7 @@ import '../../../data/models/models.dart';
 import '../../../data/repositories/nearby_alerts_repository.dart';
 import '../../../data/repositories/repositories.dart';
 import '../inspiration/nearby_alerts_ui.dart';
+import 'package:spotto/core/brand.g.dart';
 
 class _OnboardingStepMeta {
   final String code;
@@ -374,7 +375,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               Text('Ayubowan 👋', style: text.displaySmall),
               const SizedBox(height: 8),
               Text(
-                'Let’s tune Spotto to how you travel. A few quick questions.',
+                'Let’s tune $kBrandName to how you travel. A few quick questions.',
                 style: text.bodyLarge,
               ),
               const Spacer(),

@@ -12,6 +12,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show TargetPlatform, debugPrint, defaultTargetPlatform, kReleaseMode, visibleForTesting;
 
 import '../storage/local_store.dart';
+import 'package:spotto/core/brand.g.dart';
 
 const apiBaseUrl = String.fromEnvironment('API_URL', defaultValue: 'https://spottoapi.threelogiq.com');
 
@@ -47,7 +48,7 @@ String _validatedBaseUrl() {
 /// idle limit is longer than the web apps') and label the device for admins.
 final Map<String, String> _clientHeaders = {
   'X-Spotto-Client': 'app',
-  'X-Spotto-Device': 'Spotto app (${defaultTargetPlatform.name})',
+  'X-Spotto-Device': '$kBrandName app (${defaultTargetPlatform.name})',
 };
 
 enum _Refresh { refreshed, rejected, failed }

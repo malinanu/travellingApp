@@ -34,6 +34,7 @@ import (
 	"github.com/spotto/server/internal/gemini"
 	"github.com/spotto/server/internal/geo"
 	"github.com/spotto/server/internal/googleplaces"
+	"github.com/spotto/server/internal/brand"
 )
 
 // guideMaxFindPlaces caps Google Places searches per reply (each is billed).
@@ -304,7 +305,7 @@ func plannerTools() []gemini.Tool {
 			Type: "function",
 			Function: gemini.ToolFunction{
 				Name: "add_to_calendar",
-				Description: "Add a trip plan, or some of its places, to the traveller's Spotto Trip calendar when they ask " +
+				Description: "Add a trip plan, or some of its places, to the traveller's " +brand.Name+" Trip calendar when they ask " +
 					"(\"add this to my calendar\", \"put Pidurangala on day 2\"). Use mode \"ask\" unless they said whether it's a new trip " +
 					"or their current trip.",
 				Parameters: map[string]any{

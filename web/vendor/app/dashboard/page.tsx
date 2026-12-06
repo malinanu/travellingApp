@@ -11,7 +11,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 
 import { Donut, TrafficChart } from '@spotto/charts';
-import { timeAgo, type Claim, type DashboardBlob, type Offer, type OfferStatus } from '@spotto/shared';
+import { timeAgo, type Claim, type DashboardBlob, type Offer, type OfferStatus, BRAND_NAME, BRAND_SUPPORT_EMAIL } from '@spotto/shared';
 import Shell, { useBusiness, useMe } from '../../components/shell';
 import OfferDetailDrawer from '../../components/offer-detail-drawer';
 import { api } from '../../lib/api';
@@ -101,7 +101,7 @@ export default function DashboardPage() {
         </div>
         {business?.status === 'edits' && (
           <div className="rounded-2xl p-5 bg-[#fff8e6] border border-[#f6b81e] text-[#a97b00]">
-            <h3 className="font-extrabold text-[16px] mb-1">Edits requested by Spotto admin</h3>
+            <h3 className="font-extrabold text-[16px] mb-1">Edits requested by {BRAND_NAME} admin</h3>
             <p className="text-[13.5px] font-medium mb-3">
               {business.note ? business.note : 'Please update your business profile details before your listing can go live.'}
             </p>
@@ -117,7 +117,7 @@ export default function DashboardPage() {
             <p className="text-[13.5px] font-medium mb-3">
               {business.note ? business.note : 'Your business application did not meet our listing criteria. If you believe this is an error, please reach out to support.'}
             </p>
-            <a href="mailto:support@spotto.dev" className="btn-accent rounded-xl px-4 py-2 text-[13px] font-extrabold inline-flex items-center gap-1.5">
+            <a href={`mailto:${BRAND_SUPPORT_EMAIL}`} className="btn-accent rounded-xl px-4 py-2 text-[13px] font-extrabold inline-flex items-center gap-1.5">
               Contact Support
             </a>
           </div>
@@ -127,7 +127,7 @@ export default function DashboardPage() {
           <div className="rounded-2xl p-5 bg-accent-tint border border-accent/20 text-accent">
             <h3 className="font-extrabold text-[16px] mb-1">Application under review</h3>
             <p className="text-[13.5px] font-medium">
-              Your business listing is currently being reviewed by the Spotto team. Reviews typically take less than 24 hours.
+              Your business listing is currently being reviewed by the {BRAND_NAME} team. Reviews typically take less than 24 hours.
             </p>
           </div>
         )}
@@ -194,7 +194,7 @@ export default function DashboardPage() {
             <div>
               <h3 className="font-extrabold text-[16px]">No traveller activity yet this week</h3>
               <p className="text-[13.5px] text-muted font-semibold mt-1">
-                These numbers count real travellers who see you on the Spotto map, open your profile, tap for directions and redeem your offers.
+                These numbers count real travellers who see you on the {BRAND_NAME} map, open your profile, tap for directions and redeem your offers.
                 Make sure your map pin, photos and opening hours are set, and post an offer so you stand out nearby.
               </p>
               <div className="flex flex-wrap gap-2 mt-3">

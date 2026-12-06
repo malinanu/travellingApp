@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"github.com/spotto/server/internal/brand"
 	"html/template"
 	"log"
 	"net/http"
@@ -70,7 +71,7 @@ var resetPageTmpl = template.Must(template.New("reset").Parse(`<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light">
-<title>Reset password · Spotto</title>
+<title>Reset password · ` + brand.Name + `</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap">
@@ -100,17 +101,17 @@ var resetPageTmpl = template.Must(template.New("reset").Parse(`<!doctype html>
 </head>
 <body>
 <main>
-  <header><p class="brand">Spotto<span>.</span></p></header>
+  <header><p class="brand">` + brand.Name + `<span>.</span></p></header>
   <div class="body">
   {{if .Done}}
     <div class="done">
       <div class="badge" aria-hidden="true">&#10003;</div>
       <h1>Password updated</h1>
-      <p class="lead">Your new password is set. Head back to the Spotto app and sign in with it.</p>
+      <p class="lead">Your new password is set. Head back to the ` + brand.Name + ` app and sign in with it.</p>
     </div>
   {{else}}
     <h1>Set a new password</h1>
-    <p class="lead">Choose a new password for your Spotto account.</p>
+    <p class="lead">Choose a new password for your ` + brand.Name + ` account.</p>
     {{with .Error}}<p class="err" role="alert">{{.}}</p>{{end}}
     {{if not .Invalid}}
     <form method="post" action="/reset-password">
@@ -125,7 +126,7 @@ var resetPageTmpl = template.Must(template.New("reset").Parse(`<!doctype html>
     {{end}}
   {{end}}
   </div>
-  <footer>Spotto · Sri Lanka travel, local spots</footer>
+  <footer>` + brand.Name + ` · Sri Lanka travel, local spots</footer>
 </main>
 </body>
 </html>

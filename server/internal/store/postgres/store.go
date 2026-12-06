@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/brand"
 )
 
 //go:embed migrations/*.sql
@@ -3607,7 +3608,7 @@ func (s *Store) ListQuestCompletions(ctx context.Context, f domain.QuestCompleti
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT qc.traveller_id, COALESCE(u.name, ''), COALESCE(u.email, ''), qc.date, qc.vendor_id,
-		       COALESCE(v.name, 'Spotto'), qc.goal, qc.reward_description, qc.completed_at, cl.claimed_at
+		       COALESCE(v.name, $7), qc.goal, qc.reward_description, qc.completed_at, cl.claimed_at
 		FROM quest_completions qc
 		LEFT JOIN users u ON u.id = qc.traveller_id
 		LEFT JOIN vendors v ON v.id = qc.vendor_id
@@ -3619,7 +3620,7 @@ func (s *Store) ListQuestCompletions(ctx context.Context, f domain.QuestCompleti
 		  AND ($5::timestamptz IS NULL OR qc.completed_at < $5)
 		ORDER BY qc.completed_at DESC
 		LIMIT $6`,
-		f.Date, f.Since, f.VendorID, f.TravellerID, f.Before, limit)
+		f.Date, f.Since, f.VendorID, f.TravellerID, f.Before, limit, brand.Name)
 	if err != nil {
 		return nil, err
 	}

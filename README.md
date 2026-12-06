@@ -10,6 +10,8 @@ Three platforms sharing one Go API:
 | `server/` | API | Go (chi + pgx) + PostgreSQL | 8080 |
 | `Prototype/` | Original React JSX design prototype (reference only) | — | — |
 
+**Renaming the product?** The name, app IDs, emails and icons all come from `brand/brand.json`; one command applies them. See [BRANDING.md](BRANDING.md).
+
 ## Quick start
 
 ```powershell

@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Spotto</string>
+	<string>$(BRAND_APP_NAME)</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>spotto</string>
+	<string>$(BRAND_APP_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -27,9 +27,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>If you turn on nearby alerts, Spotto lets you know when you're close to a place you saved, even when the app is closed. Your phone does the checking; your location isn't sent to Spotto for this.</string>
+	<string>If you turn on nearby alerts, $(BRAND_NAME) lets you know when you're close to a place you saved, even when the app is closed. Your phone does the checking; your location isn't sent to $(BRAND_NAME) for this.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Spotto uses your location to show nearby travellers who've also opted in to sharing theirs, sort spots by distance, get local weather from your Local Guide, and confirm check-ins.</string>
+	<string>$(BRAND_NAME) uses your location to show nearby travellers who've also opted in to sharing theirs, sort spots by distance, get local weather from your Local Guide, and confirm check-ins.</string>
 	<key>GMSApiKey</key>
 	<string>$(MAPS_API_KEY)</string>
 	<key>UIApplicationSceneManifest</key>
@@ -54,9 +54,9 @@
 		</dict>
 	</dict>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Spotto needs access to your photos so you can set a profile picture and add photos to reviews and spots.</string>
+	<string>$(BRAND_NAME) needs access to your photos so you can set a profile picture and add photos to reviews and spots.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Spotto needs camera access so you can take photos for your profile, reviews, and spots.</string>
+	<string>$(BRAND_NAME) needs camera access so you can take photos for your profile, reviews, and spots.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>

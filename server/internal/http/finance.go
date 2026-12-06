@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/store/postgres"
 )
@@ -210,7 +211,7 @@ func (s *Server) handlePutPayoutAccount(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if len(s.PayoutKey) != 32 {
-		writeErr(w, http.StatusServiceUnavailable, "Bank details can't be saved yet. Please contact Spotto support.")
+		writeErr(w, http.StatusServiceUnavailable, "Bank details can't be saved yet. Please contact "+brand.Name+" support.")
 		return
 	}
 	var req struct {

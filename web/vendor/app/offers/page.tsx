@@ -36,7 +36,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 
 import type { GrowthBlob, Offer, OfferStatus } from '@spotto/shared';
-import { FieldError, fieldErrorId, requiredRule, useAutoSave, useRequiredFields, type FieldRules } from '@spotto/shared';
+import { FieldError, fieldErrorId, requiredRule, useAutoSave, useRequiredFields, type FieldRules, BRAND_NAME } from '@spotto/shared';
 import Shell, { useBusiness, useMe } from '../../components/shell';
 import OfferDetailDrawer from '../../components/offer-detail-drawer';
 import { api } from '../../lib/api';
@@ -828,7 +828,7 @@ function OffersPageInner() {
                       <span className="font-extrabold text-ink">{growth?.flash?.reachable ?? 0} opted in to offer alerts</span>
                     </p>
                     <p className="text-[12px] text-muted font-medium mt-1">
-                      Counts Spotto users seen around you today. 1 flash sale every 3 hours ·{' '}
+                      Counts {BRAND_NAME} users seen around you today. 1 flash sale every 3 hours ·{' '}
                       {flashLastSent == null
                         ? 'never sent'
                         : flashCoolingDown
@@ -996,11 +996,11 @@ function OffersPageInner() {
                 </li>
                 <li className="flex items-start gap-2">
                   <Check size={15} className="text-accent shrink-0 mt-0.5" />
-                  <span>No paper cards to lose — stamps stay securely saved in their Spotto digital wallet.</span>
+                  <span>No paper cards to lose — stamps stay securely saved in their {BRAND_NAME} digital wallet.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <Check size={15} className="text-accent shrink-0 mt-0.5" />
-                  <span>Spotto notifies travelers when they are close to completing a card while still in town.</span>
+                  <span>{BRAND_NAME} notifies travelers when they are close to completing a card while still in town.</span>
                 </li>
               </ul>
             </div>

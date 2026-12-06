@@ -24,6 +24,7 @@ import '../../../data/models/models.dart';
 import '../../../data/repositories/ads_repository.dart';
 import '../../../data/repositories/repositories.dart';
 import '../place_detail/business_drawer.dart';
+import 'package:spotto/core/brand.g.dart';
 
 class AdTile extends ConsumerStatefulWidget {
   const AdTile({super.key, required this.ad, this.compact = false});
@@ -348,7 +349,7 @@ class _AdMenu extends ConsumerWidget {
             builder: (ctx) => AlertDialog(
               title: const Text('Why am I seeing this?'),
               content: Text(
-                '${ad.advertiserName} paid to show this ad on Spotto. '
+                '${ad.advertiserName} paid to show this ad on $kBrandName. '
                 'Ads are chosen by your area${ad.placement == AdPlacement.search.wire ? ' and what you searched for' : ''}, '
                 'never by your personal details. You see each ad at most a few times a day.',
               ),

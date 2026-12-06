@@ -1,10 +1,11 @@
+import { BRAND_NAME, BRAND_PARTNERS_EMAIL } from '@spotto/shared/brand';
 import type { Metadata } from 'next';
 
 import LegalPage from '../../components/legal-page';
 
 export const metadata: Metadata = {
-  title: 'Terms of Service · Spotto Vendor Portal',
-  description: 'The terms for listing a business on Spotto and using the vendor portal.',
+  title: `Terms of Service · ${BRAND_NAME} Vendor Portal`,
+  description: `The terms for listing a business on ${BRAND_NAME} and using the vendor portal.`,
 };
 
 export default function TermsPage() {
@@ -14,7 +15,7 @@ export default function TermsPage() {
       updated="23 October 2026"
       intro={
         <p>
-          These terms cover listing your business on Spotto and using the Spotto Vendor Portal (the
+          These terms cover listing your business on {BRAND_NAME} and using the {BRAND_NAME} Vendor Portal (the
           &ldquo;portal&rdquo;) to manage it. By creating a vendor account you agree to them on behalf of yourself
           and the business you register.
         </p>
@@ -29,7 +30,7 @@ export default function TermsPage() {
                 everything done with your account, including by team members you invite, so keep your password
                 private and turn on two-factor authentication if you can.
               </p>
-              <p>Tell us straight away at <a href="mailto:partners@spotto.dev">partners@spotto.dev</a> if you think someone else has used your account.</p>
+              <p>Tell us straight away at <a href={`mailto:${BRAND_PARTNERS_EMAIL}`}>{BRAND_PARTNERS_EMAIL}</a> if you think someone else has used your account.</p>
             </>
           ),
         },
@@ -50,8 +51,8 @@ export default function TermsPage() {
             <>
               <p>
                 You keep ownership of the business details, photos, menus, offers and other content you add. You
-                give Spotto a non-exclusive, worldwide, royalty-free licence to host, display, adapt and promote that
-                content in the Spotto apps, website and marketing for as long as it is on Spotto.
+                give {BRAND_NAME} a non-exclusive, worldwide, royalty-free licence to host, display, adapt and promote that
+                content in the {BRAND_NAME} apps, website and marketing for as long as it is on {BRAND_NAME}.
               </p>
               <p>
                 Only upload content you have the right to use. It must be accurate and must not be misleading,
@@ -66,7 +67,7 @@ export default function TermsPage() {
             <p>
               You decide which offers you publish and are responsible for honouring them, as described, for
               travellers who redeem them within their terms and limits. The same applies to bookings you accept.
-              Spotto records claims, redemptions and bookings to run the service but is not a party to your
+              {BRAND_NAME} records claims, redemptions and bookings to run the service but is not a party to your
               transactions with travellers.
             </p>
           ),
@@ -86,7 +87,7 @@ export default function TermsPage() {
             <ul>
               <li>Don&rsquo;t post fake reviews, misleading offers or another business&rsquo;s listing as your own.</li>
               <li>Don&rsquo;t scrape, overload or try to break into the portal or other users&rsquo; accounts.</li>
-              <li>Use traveller information you receive through Spotto only to serve that traveller.</li>
+              <li>Use traveller information you receive through {BRAND_NAME} only to serve that traveller.</li>
             </ul>
           ),
         },
@@ -94,7 +95,7 @@ export default function TermsPage() {
           heading: 'Suspension and closing your account',
           body: (
             <p>
-              You can stop using Spotto at any time and ask us to remove your listing. We may suspend or close an
+              You can stop using {BRAND_NAME} at any time and ask us to remove your listing. We may suspend or close an
               account that breaks these terms or puts travellers at risk, and will tell you why unless the law
               prevents it.
             </p>
@@ -106,7 +107,7 @@ export default function TermsPage() {
             <p>
               The portal is provided &ldquo;as is&rdquo;. We work to keep it available and accurate but can&rsquo;t
               guarantee it will be uninterrupted or error-free, or that listing will bring you a particular number
-              of customers. To the extent the law allows, Spotto is not liable for indirect or consequential losses,
+              of customers. To the extent the law allows, {BRAND_NAME} is not liable for indirect or consequential losses,
               such as lost profits, arising from your use of the portal.
             </p>
           ),
@@ -117,7 +118,7 @@ export default function TermsPage() {
             <p>
               We may update these terms; if a change is significant we will let you know in the portal or by email
               before it takes effect. These terms are governed by the laws of Sri Lanka. Questions? Email{' '}
-              <a href="mailto:partners@spotto.dev">partners@spotto.dev</a>. See also our <a href="/privacy">Privacy Policy</a>.
+              <a href={`mailto:${BRAND_PARTNERS_EMAIL}`}>{BRAND_PARTNERS_EMAIL}</a>. See also our <a href="/privacy">Privacy Policy</a>.
             </p>
           ),
         },

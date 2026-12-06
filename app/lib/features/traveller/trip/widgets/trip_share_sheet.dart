@@ -12,6 +12,7 @@ import '../../../../data/catalog/travellers.dart' as data;
 import '../../../../data/catalog/trip_catalog.dart';
 import '../../../../data/repositories/repositories.dart';
 import 'trip_common.dart';
+import 'package:spotto/core/brand.g.dart';
 
 /// Deterministic avatar colors for group members, who don't have one stored
 /// server-side (unlike the mock traveler list, which hardcoded a color).
@@ -36,7 +37,7 @@ class _TripShareSheetState extends ConsumerState<_TripShareSheet> {
   bool _copied = false;
   final Set<String> _sentIds = {};
 
-  String get _link => 'spotto.app/t/${ref.read(tripProvider).code}';
+  String get _link => '$kBrandDomain/t/${ref.read(tripProvider).code}';
 
   void _copy() {
     Clipboard.setData(ClipboardData(text: 'https://$_link'));
@@ -520,7 +521,7 @@ class _TripInvitationDialog extends ConsumerWidget {
                   onPressed: () {
                     Clipboard.setData(ClipboardData(
                         text:
-                            'You\'re invited to "${trip.name}" on Spotto — $range. Join: https://$link'));
+                            'You\'re invited to "${trip.name}" on $kBrandName — $range. Join: https://$link'));
                     ScaffoldMessenger.of(context)
                         .showSnackBar(const SnackBar(content: Text('Invitation copied')));
                   },

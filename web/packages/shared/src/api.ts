@@ -1,3 +1,4 @@
+import { BRAND_NAME } from './brand';
 // Tiny fetch wrapper with localStorage token auth (localhost demo trade-off;
 // see README for the production cookie/CSRF caveat).
 
@@ -172,7 +173,7 @@ export function createApi(tokenKey: string, client: 'admin' | 'vendor' = 'vendor
       // fetch() rejects with a bare "TypeError: Failed to fetch" when no
       // response arrives at all (offline, server down, or a CORS refusal);
       // say that in words instead of showing the browser's string.
-      throw new ApiError(0, 'Can’t reach Spotto right now. Check your connection and try again.');
+      throw new ApiError(0, `Can’t reach ${BRAND_NAME} right now. Check your connection and try again.`);
     }
     if (res.status === 401 && !retried && !path.startsWith('/auth/')) {
       const result = await refreshSession(token);

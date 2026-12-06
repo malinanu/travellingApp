@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/payments"
 	"github.com/spotto/server/internal/payments/fake"
 	"github.com/spotto/server/internal/store/postgres"
@@ -97,19 +98,19 @@ func writePurchaseErr(w http.ResponseWriter, err error) {
 func (s *Server) handlePurchaseCheckoutPage(w http.ResponseWriter, r *http.Request) {
 	p, err := s.Store.PurchaseByID(r.Context(), chi.URLParam(r, "id"))
 	if err != nil || p.Status != "created" {
-		writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to Spotto to try again.")
+		writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to "+brand.Name+" to try again.")
 		return
 	}
 	gateway, known := s.Payments.Get(p.Gateway)
 	action, err := url.Parse(p.CheckoutURL)
 	if !known || err != nil {
-		writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to Spotto to try again.")
+		writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to "+brand.Name+" to try again.")
 		return
 	}
 	if p.CheckoutMethod == payments.CheckoutGet {
 		rd, ok := gateway.(payments.Redirector)
 		if !ok || !rd.RedirectAllowed(action) {
-			writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to Spotto to try again.")
+			writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to "+brand.Name+" to try again.")
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
@@ -133,10 +134,10 @@ func (s *Server) handlePurchaseCheckoutPage(w http.ResponseWriter, r *http.Reque
 // GET /me/purchases/{id}.
 func (s *Server) handlePurchaseReturn(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("cancelled") == "1" {
-		writeHTMLMessage(w, http.StatusOK, "Payment cancelled", "Nothing was charged. Go back to Spotto to try again.")
+		writeHTMLMessage(w, http.StatusOK, "Payment cancelled", "Nothing was charged. Go back to "+brand.Name+" to try again.")
 		return
 	}
-	writeHTMLMessage(w, http.StatusOK, "Thanks! Back to Spotto", "We're confirming your payment. It shows in Spotto in a moment.")
+	writeHTMLMessage(w, http.StatusOK, "Thanks! Back to "+brand.Name, "We're confirming your payment. It shows in "+brand.Name+" in a moment.")
 }
 
 // handlePurchaseNotify applies the gateway's signed server-to-server result

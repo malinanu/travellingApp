@@ -2,6 +2,7 @@ package mail
 
 import (
 	"bytes"
+	"github.com/spotto/server/internal/brand"
 	"html/template"
 )
 
@@ -68,7 +69,7 @@ var layoutTmpl = template.Must(template.New("email").Parse(`<!doctype html>
 <tr><td align="center" style="padding:28px 16px;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
     <tr><td style="background:#0B4A54;border-radius:16px 16px 0 0;padding:22px 28px;">
-      <span style="font-family:'Fredoka','Nunito','Arial Rounded MT Bold',Arial,sans-serif;font-size:26px;font-weight:700;color:#FBF6ED;letter-spacing:-0.3px;">Spotto</span><span style="font-family:Arial,sans-serif;font-size:26px;font-weight:700;color:#F6B81E;">.</span>
+      <span style="font-family:'Fredoka','Nunito','Arial Rounded MT Bold',Arial,sans-serif;font-size:26px;font-weight:700;color:#FBF6ED;letter-spacing:-0.3px;">` + brand.Name + `</span><span style="font-family:Arial,sans-serif;font-size:26px;font-weight:700;color:#F6B81E;">.</span>
     </td></tr>
     <tr><td style="background:#FFFFFF;border:1px solid #E7E1D4;border-top:0;border-radius:0 0 16px 16px;padding:32px 28px 28px;font-family:'Nunito','Segoe UI',Arial,sans-serif;color:#103D3A;">
       <h1 style="margin:0 0 14px;font-family:'Fredoka','Nunito','Arial Rounded MT Bold',Arial,sans-serif;font-size:24px;line-height:1.25;font-weight:600;color:#103D3A;">{{.Title}}</h1>
@@ -103,7 +104,7 @@ var layoutTmpl = template.Must(template.New("email").Parse(`<!doctype html>
       {{- end}}
     </td></tr>
     <tr><td align="center" style="padding:20px 12px 0;font-family:'Nunito','Segoe UI',Arial,sans-serif;font-size:12px;line-height:1.6;color:#6C8582;">
-      <strong style="color:#0B4A54;">Spotto</strong> &middot; Sri Lanka travel, local spots
+      <strong style="color:#0B4A54;">` + brand.Name + `</strong> &middot; Sri Lanka travel, local spots
       {{- with .Footer}}<br>{{.}}{{end}}
     </td></tr>
   </table>

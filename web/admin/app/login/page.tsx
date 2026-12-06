@@ -21,8 +21,7 @@ import {
   requiredRule,
   useRequiredFields,
   type AuthResponse,
-  type TwoFactorRequiredResponse,
-} from '@spotto/shared';
+  type TwoFactorRequiredResponse, BRAND_NAME } from '@spotto/shared';
 import { SpottoMark } from '../../components/shell';
 import { api } from '../../lib/api';
 
@@ -188,7 +187,7 @@ function AdminLoginPageInner() {
       <div className="hidden lg:flex flex-col justify-between p-12 text-white" style={{ background: '#103d3a' }}>
         <div className="flex items-center gap-3">
           <SpottoMark size={30} />
-          <span className="font-bold text-lg">Spotto Command Center</span>
+          <span className="font-bold text-lg">{BRAND_NAME} Command Center</span>
         </div>
         <div>
           <h1 className="text-4xl font-bold leading-tight max-w-md">
@@ -207,7 +206,7 @@ function AdminLoginPageInner() {
         {mode === 'creds' && (
           <form onSubmit={submitCreds} noValidate className="w-full max-w-md">
             <h2 className="text-2xl font-bold" style={{ color: 'var(--ink)' }}>Admin sign in</h2>
-            <p className="text-muted font-medium mt-1 mb-6">Restricted to Spotto staff accounts.</p>
+            <p className="text-muted font-medium mt-1 mb-6">Restricted to {BRAND_NAME} staff accounts.</p>
             <label className="block text-[13px] font-bold mb-1.5">Email</label>
             <input className="input" type="email" value={email} {...fieldProps('email')}
               onChange={(e) => { setEmail(e.target.value); if (emailRule(e.target.value) === null) clear('email'); }} suppressHydrationWarning />

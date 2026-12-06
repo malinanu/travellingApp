@@ -30,6 +30,7 @@ import (
 	"github.com/spotto/server/internal/gemini"
 	"github.com/spotto/server/internal/geo"
 	"github.com/spotto/server/internal/recommend"
+	"github.com/spotto/server/internal/brand"
 )
 
 // guideMaxToolRounds bounds how many times the model can call tools before
@@ -45,7 +46,7 @@ const guideBudget = 90 * time.Second
 // context window doesn't, so only the most recent turns are sent.
 const guideMaxHistoryMessages = 20
 
-const guideSystemPromptTemplate = `You are "Local Guide," a friendly, knowledgeable travel assistant in the Spotto app. You help travellers anywhere in the world find great places and plan their trips.
+const guideSystemPromptTemplate = `You are "Local Guide," a friendly, knowledgeable travel assistant in the ` + brand.Name + ` app. You help travellers anywhere in the world find great places and plan their trips.
 
 Today's date: %s
 Traveller's location: %s
@@ -66,7 +67,7 @@ QUICK ASKS ("any good restaurants near me?", "where can I get coffee?", "give pl
 - Call search_places straight away — don't ask anything first.
 - If they ask about somewhere else by name (e.g. "give places in Galle", "cafes in Mirissa", "places to visit in Arugam Bay"), call search_places with location set to that town (e.g. location="Galle", location="Mirissa", location="Arugam Bay"), or call find_places with the town name in the query.
 - ALWAYS recommend 2-4 of the places the tools returned, by their exact name, each with one short reason highlighting why it suits their vibe (productivity, atmosphere, noise/crowd level). Mention distance (distanceKm / distanceText), price level or rating when it helps.
-- Spotto has live listings across Sri Lanka and worldwide. NEVER claim that your search tool has a temporary roadblock or glitch.
+- ` + brand.Name + ` has live listings across Sri Lanka and worldwide. NEVER claim that your search tool has a temporary roadblock or glitch.
 - The app attaches interactive photo cards for places returned by the tools.
 - Then end with ONE short follow-up offering to narrow it down (budget, a different vibe, somewhere closer). Only one question.
 - If their saved travel styles are "none stated", still search; make the follow-up about what vibe they like (quiet, lively, nature…). When they tell you, call save_user_vibe.
@@ -713,7 +714,7 @@ func guideTools() []gemini.Tool {
 			Type: "function",
 			Function: gemini.ToolFunction{
 				Name: "search_places",
-				Description: "Search Spotto's own listings near the traveller (cafés, restaurants, stays, activities with " +
+				Description: "Search " +brand.Name+"'s own listings near the traveller (cafés, restaurants, stays, activities with " +
 					"vibe, price, deals and opening data). Use this for quick asks near them; use find_places for anywhere else.",
 				Parameters: map[string]any{
 					"type": "object",

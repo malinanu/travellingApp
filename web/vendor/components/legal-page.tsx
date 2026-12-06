@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '@spotto/shared/brand';
 // Shared frame for the public legal pages (/terms, /privacy) linked from the
 // registration wizard's agreement checkbox. Deliberately outside <Shell>, so
 // they open without an account.
@@ -24,7 +25,7 @@ export default function LegalPage({ title, updated, intro, sections }: {
           <Link href="/login" className="flex items-center gap-2.5">
             <SpottoMark size={26} />
             <span className="leading-none">
-              <span className="block font-display font-extrabold text-[17px] tracking-tight text-ink">Spotto</span>
+              <span className="block font-display font-extrabold text-[17px] tracking-tight text-ink">{BRAND_NAME}</span>
               <span className="block text-[9.5px] font-extrabold uppercase tracking-[0.2em] mt-0.5 text-muted">Vendor Portal</span>
             </span>
           </Link>

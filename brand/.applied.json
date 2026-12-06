@@ -1,0 +1,13 @@
+{
+  "name": "Spotto",
+  "appName": "Spotto",
+  "tagline": "Sri Lanka travel, local spots",
+  "androidApplicationId": "com.spotto.spotto",
+  "iosBundleId": "com.spotto.spotto",
+  "domain": "spotto.app",
+  "helloEmail": "hello@spotto.app",
+  "supportEmail": "support@spotto.app",
+  "partnersEmail": "partners@spotto.dev",
+  "iconBackground": "#FBF6ED",
+  "iconHash": "ccf551f0a028d9892ae5bcadf8a01f657b1e6f8d1a18d1545e271c0c17fe1334:86ad24d1d6080309cded3c3aa96e5b375c74ec7e4888133e22975a671edfbe72:#FBF6ED"
+}

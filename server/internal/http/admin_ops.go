@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
 )
 
@@ -179,7 +180,7 @@ func (s *Server) handleVendorSupportCreate(w http.ResponseWriter, r *http.Reques
 		for to := range s.SuperAdminEmails {
 			addr := to
 			s.Jobs.Enqueue(func() {
-				_ = s.Mail.Send(addr, "[Spotto Support] "+subject, body)
+				_ = s.Mail.Send(addr, "["+brand.Name+" Support] "+subject, body)
 			})
 			break
 		}
@@ -228,7 +229,7 @@ func (s *Server) handleAdminSupportReply(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if s.Mail != nil && tkt.UserEmail != "" {
-		body := "<p>Spotto Support replied to your ticket <strong>" + html.EscapeString(tkt.Subject) + "</strong>:</p>" +
+		body := "<p>" + brand.Name + " Support replied to your ticket <strong>" + html.EscapeString(tkt.Subject) + "</strong>:</p>" +
 			"<p>" + html.EscapeString(reply) + "</p>"
 		s.Jobs.Enqueue(func() {
 			_ = s.Mail.Send(tkt.UserEmail, "Re: "+tkt.Subject, body)

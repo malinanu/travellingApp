@@ -23,6 +23,7 @@ import '../models/models.dart';
 import '../vendor_categories.dart';
 import 'inspiration_repository.dart';
 import 'nearby_alerts_repository.dart';
+import 'package:spotto/core/brand.g.dart';
 
 /// Parses a string-list field from server JSON that may still be in an
 /// older single-string shape (e.g. travelStyle before it became
@@ -851,7 +852,7 @@ class GroupNotifier extends Notifier<Group> {
     // WLG-4K2), so a saved copy of it isn't really this user's. The server
     // gives a saved one a new code, which the pull above picks up.
     if (json != null && json['code'] != _legacySampleGroupCode) return Group.fromJson(json);
-    final blank = Group(name: 'Spotto Crew', code: newGroupCode(), memberIds: const []);
+    final blank = Group(name: '$kBrandName Crew', code: newGroupCode(), memberIds: const []);
     store.setJson(StoreKeys.group, blank.toJson());
     return blank;
   }
@@ -978,7 +979,7 @@ class TripNotifier extends Notifier<Trip> {
 
   /// A new user's first trip: three empty days from today.
   static Trip _blankTrip() => Trip(
-        name: 'Spotto Trip',
+        name: '$kBrandName Trip',
         code: newTripCode(),
         startDate: todayIso(),
         collaborators: const [],
@@ -1256,7 +1257,7 @@ class TripNotifier extends Notifier<Trip> {
   void createTrip(String name, int days, String startDate) {
     update(
       Trip(
-        name: name.trim().isEmpty ? 'Spotto Trip' : name.trim(),
+        name: name.trim().isEmpty ? '$kBrandName Trip' : name.trim(),
         code: newTripCode(),
         startDate: startDate,
         collaborators: const [],
@@ -1277,7 +1278,7 @@ class TripNotifier extends Notifier<Trip> {
     if (remaining.isNotEmpty) {
       update(remaining.first);
     } else {
-      createTrip('Spotto Trip', 3, todayIso());
+      createTrip('$kBrandName Trip', 3, todayIso());
     }
   }
 

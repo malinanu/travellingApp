@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '@spotto/shared/brand';
 import type { Metadata } from 'next';
 import { IBM_Plex_Sans } from 'next/font/google';
 import 'leaflet/dist/leaflet.css';
@@ -11,8 +12,8 @@ const plex = IBM_Plex_Sans({
 });
 
 export const metadata: Metadata = {
-  title: 'Spotto Command Center',
-  description: 'Spotto platform administration.',
+  title: `${BRAND_NAME} Command Center`,
+  description: `${BRAND_NAME} platform administration.`,
 };
 
 const themeInit = `try{document.documentElement.dataset.theme=localStorage.getItem('spotto_admin_theme')||'light'}catch(e){}`;

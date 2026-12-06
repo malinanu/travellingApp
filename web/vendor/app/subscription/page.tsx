@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, CreditCard, Crown, Loader2, ShieldCheck, Sparkles, Zap, LucideIcon } from 'lucide-react';
 
-import { formatCurrency } from '@spotto/shared';
+import { formatCurrency, BRAND_NAME } from '@spotto/shared';
 import type { CheckoutForm, VendorBilling, VendorPackage } from '@spotto/shared';
 import Shell, { RoleLockedCard, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
@@ -140,7 +140,7 @@ export default function SubscriptionPage() {
       )}
       {billing && !billing.paymentsEnabled && (
         <Banner tone="muted" icon={CreditCard} title="Online payments aren't switched on yet">
-          You can see the plans below, but card payments open soon. To upgrade now, contact the Spotto team.
+          You can see the plans below, but card payments open soon. To upgrade now, contact the {BRAND_NAME} team.
         </Banner>
       )}
 

@@ -12,6 +12,7 @@ import '../core/widgets/press_scale.dart';
 import '../core/widgets/sheet_scaffold.dart';
 import '../data/catalog/tag_taxonomy.dart';
 import '../data/models/core_engine_models.dart';
+import 'package:spotto/core/brand.g.dart';
 
 /// Overall traveller sentiment after visiting a place.
 enum PostVisitSentiment {
@@ -226,7 +227,7 @@ class _PostVisitFeedbackSheetState extends State<PostVisitFeedbackSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Your quick check-in tunes future Spotto recommendations.',
+              'Your quick check-in tunes future $kBrandName recommendations.',
               style: text.bodySmall?.copyWith(color: SpottoColors.muted),
             ),
             const SizedBox(height: 16),

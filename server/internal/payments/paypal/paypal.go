@@ -32,6 +32,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/payments"
 )
 
@@ -286,7 +287,7 @@ func (g *Gateway) CreateCheckout(ctx context.Context, req payments.CheckoutReque
 			"amount":       money{CurrencyCode: req.Currency, Value: payments.FormatAmount(req.AmountMinor)},
 		}},
 		"payment_source": map[string]any{"paypal": map[string]any{"experience_context": map[string]any{
-			"brand_name":          "Spotto",
+			"brand_name":          brand.Name,
 			"user_action":         "PAY_NOW",
 			"shipping_preference": "NO_SHIPPING",
 			"return_url":          req.ReturnURL,

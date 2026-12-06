@@ -10,8 +10,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import {
-  FieldError, emailRule, fieldErrorId, minLengthRule, requiredRule, useRequiredFields, type AuthResponse,
-} from '@spotto/shared';
+  FieldError, emailRule, fieldErrorId, minLengthRule, requiredRule, useRequiredFields, type AuthResponse, BRAND_NAME } from '@spotto/shared';
 import { api } from '../../../lib/api';
 
 const nameRule = (v: string) => requiredRule(v, 'Enter your name');
@@ -48,7 +47,7 @@ export default function JoinPage() {
   return (
     <div className="min-h-screen flex items-center justify-center p-8">
       <form onSubmit={submit} noValidate className="w-full max-w-md">
-        <h2 className="text-2xl font-extrabold">Join your team on Spotto</h2>
+        <h2 className="text-2xl font-extrabold">Join your team on {BRAND_NAME}</h2>
         <p className="text-muted font-semibold mt-1 mb-6">
           Create your staff login to start scanning codes and managing offers.
         </p>
