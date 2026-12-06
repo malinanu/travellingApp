@@ -145,3 +145,28 @@ func TestCanTransition(t *testing.T) {
 		}
 	}
 }
+
+func TestVendorCanSetStatus(t *testing.T) {
+	cases := []struct {
+		from, to BookingStatus
+		within   bool
+		want     bool
+	}{
+		{BookingConfirmed, BookingNoShow, false, true},
+		{BookingConfirmed, BookingCompleted, false, true},
+		{BookingNoShow, BookingConfirmed, true, true},
+		{BookingNoShow, BookingCompleted, true, true},
+		{BookingNoShow, BookingConfirmed, false, false},
+		{BookingNoShow, BookingCompleted, false, false},
+		{BookingCompleted, BookingConfirmed, true, false},
+		{BookingCompleted, BookingNoShow, true, false},
+		{BookingCancelled, BookingConfirmed, true, false},
+		{BookingAwaitingPayment, BookingConfirmed, true, false},
+		{BookingConfirmed, BookingCancelled, true, false},
+	}
+	for _, c := range cases {
+		if got := VendorCanSetStatus(c.from, c.to, c.within); got != c.want {
+			t.Errorf("%s -> %s (within=%v): want %v, got %v", c.from, c.to, c.within, c.want, got)
+		}
+	}
+}
