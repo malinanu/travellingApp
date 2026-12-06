@@ -1,6 +1,6 @@
-// Traveller shell: 4 bottom tabs (Discover / Spots / Stories / Trip), the
-// Stories mini-player above them while audio is loaded, and the floating
-// Guide FAB.
+// Traveller shell: 3 bottom tabs (Discover / Spots / Trip), the story
+// mini-player above them while audio is loaded, and the floating Guide FAB.
+// Guides and stories are found through search (/t/search).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,7 +30,7 @@ class _TravellerShellState extends ConsumerState<TravellerShell> {
     final l10n = ref.watch(l10nProvider);
     final nearbyGuide = ref.watch(nearbyAudioGuideProvider);
     final hideNearbyPrompt = nearbyGuide == null ||
-        widget.location.startsWith('/t/stories/${nearbyGuide.item.id}');
+        widget.location.startsWith('/story/${nearbyGuide.item.id}');
 
     return PopScope(
       canPop: widget.shell.currentIndex == 0,
@@ -90,7 +90,7 @@ class _TravellerShellState extends ConsumerState<TravellerShell> {
                             ref.read(dismissedProximityGuidesProvider.notifier).update(
                                   (s) => {...s, id},
                                 );
-                            context.push('/t/stories/$id');
+                            context.push('/story/$id');
                           },
                           child: const Text(
                             'Listen',
@@ -170,11 +170,6 @@ class _TravellerShellState extends ConsumerState<TravellerShell> {
                   icon: const Icon(Icons.place_outlined),
                   selectedIcon: const Icon(Icons.place),
                   label: l10n.navSpots,
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.auto_stories_outlined),
-                  selectedIcon: const Icon(Icons.auto_stories),
-                  label: l10n.navStories,
                 ),
                 NavigationDestination(
                   icon: const Icon(Icons.route_outlined),

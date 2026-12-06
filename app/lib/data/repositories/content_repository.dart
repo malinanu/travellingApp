@@ -2,26 +2,15 @@
 // approved in the Command Center — see server/internal/http/content.go).
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/legacy.dart';
 
 import '../../core/api/api_client.dart';
 import '../models/content.dart';
 import 'repositories.dart';
 
-/// Stories tab filters: one kind of post (null = all) and a search.
-final storiesKindProvider = StateProvider<ContentKind?>((ref) => null);
-final storiesQueryProvider = StateProvider<String>((ref) => '');
-
-/// The newest live posts matching the Stories filters (the API's page
-/// limit, 50 — far more than are published today).
+/// The newest live posts (the API's page limit, 50), unfiltered: what the
+/// nearby-audio-guide prompt picks from. Finding posts is search's job.
 final storiesFeedProvider = FutureProvider<List<ContentItem>>((ref) async {
-  final kind = ref.watch(storiesKindProvider);
-  final q = ref.watch(storiesQueryProvider).trim();
-  final res = await ref.read(apiProvider).dio.get('/content', queryParameters: {
-    'limit': 50,
-    if (kind != null) 'type': kind.id,
-    if (q.isNotEmpty) 'q': q,
-  });
+  final res = await ref.read(apiProvider).dio.get('/content', queryParameters: {'limit': 50});
   final data = res.data;
   final items = data is Map ? data['items'] : null;
   return [
@@ -45,4 +34,54 @@ Future<void> countStoryPlay(ApiClient api, String id) async {
   } catch (_) {
     // A missed count never matters to the listener.
   }
+}
+
+/// Live posts linked to one place (its "Audio guides & stories").
+final placeStoriesProvider = FutureProvider.autoDispose.family<List<ContentItem>, String>((ref, placeId) async {
+  final res = await ref.read(apiProvider).dio.get('/content', queryParameters: {'place': placeId, 'limit': 20});
+  final data = res.data;
+  final items = data is Map ? data['items'] : null;
+  return [
+    for (final v in items is List ? items : const [])
+      if (v is Map<String, dynamic>) ContentItem.fromJson(v),
+  ];
+});
+
+/// The guides and stories this traveller has bought ("My guides").
+final libraryProvider = FutureProvider.autoDispose<List<ContentItem>>((ref) async {
+  final res = await ref.read(apiProvider).dio.get('/me/library');
+  final data = res.data;
+  final items = data is Map ? data['items'] : null;
+  return [
+    for (final v in items is List ? items : const [])
+      if (v is Map<String, dynamic>) ContentItem.fromJson(v),
+  ];
+});
+
+/// A started purchase: the hosted checkout page to open.
+class PurchaseCheckout {
+  final String purchaseId;
+  final String url;
+  final int amountMinor;
+  final String currency;
+  const PurchaseCheckout({required this.purchaseId, required this.url, required this.amountMinor, required this.currency});
+
+  factory PurchaseCheckout.fromJson(Map<String, dynamic> j) => PurchaseCheckout(
+        purchaseId: j['purchaseId'] as String? ?? '',
+        url: j['url'] as String? ?? '',
+        amountMinor: (j['amountMinor'] as num?)?.toInt() ?? 0,
+        currency: j['currency'] as String? ?? 'LKR',
+      );
+}
+
+/// POST /content/{id}/purchase.
+Future<PurchaseCheckout> startStoryPurchase(ApiClient api, String id) async {
+  final res = await api.dio.post('/content/${Uri.encodeComponent(id)}/purchase');
+  return PurchaseCheckout.fromJson(Map<String, dynamic>.from(res.data as Map));
+}
+
+/// A purchase's status: created, paid, failed or refunded.
+Future<String> purchaseStatus(ApiClient api, String purchaseId) async {
+  final res = await api.dio.get('/me/purchases/${Uri.encodeComponent(purchaseId)}');
+  return (res.data as Map)['status'] as String? ?? 'created';
 }

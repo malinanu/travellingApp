@@ -464,6 +464,8 @@ function Editor() {
             )}
           </div>
 
+          {isAdmin && id && item && <PricingPanel item={item} onSaved={applyItem} />}
+
           <div className="panel p-5 space-y-3.5">
             <PanelTitle>Details</PanelTitle>
             <Field label="Type">
@@ -573,6 +575,56 @@ function TranscriptState({ transcript, busy, error, onRedo }: {
         {!busy && !status && redo('Make a transcript')}
       </div>
       {error && <p style={{ color: RED }}>{error}</p>}
+    </div>
+  );
+}
+
+/** Paid posts: travellers get the summary, the start of the text and a
+ * short audio preview (MP3 or AAC only) until they unlock it. */
+function PricingPanel({ item, onSaved }: { item: ContentItem; onSaved: (it: ContentItem) => void }) {
+  const [price, setPrice] = useState(String((item.priceMinor ?? 0) / 100));
+  const [preview, setPreview] = useState(String(item.previewSeconds ?? 60));
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    setPrice(String((item.priceMinor ?? 0) / 100));
+    setPreview(String(item.previewSeconds ?? 60));
+  }, [item.id, item.priceMinor, item.previewSeconds]);
+  const audioPath = (item.audioUrl ?? '').split('?')[0].toLowerCase();
+  const noPreview = item.type === 'audio' && !!audioPath && !(audioPath.endsWith('.mp3') || audioPath.endsWith('.aac'));
+
+  async function save() {
+    setBusy(true);
+    setMsg('');
+    try {
+      const it = await api.put<ContentItem>(`/admin/content/${encodeURIComponent(item.id)}/pricing`, {
+        priceMinor: Math.round(Number(price || 0) * 100), previewSeconds: Math.round(Number(preview || 0)),
+      });
+      onSaved(it);
+      setMsg(it.priceMinor ? 'Saved. Travellers now see a preview and an unlock button.' : 'Saved. Free for everyone.');
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Could not save.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="panel p-5 space-y-3">
+      <PanelTitle>Price</PanelTitle>
+      <Field label="Price to unlock (LKR, 0 = free)">
+        <input className="input" type="number" min={0} step={50} value={price} onChange={(e) => setPrice(e.target.value)} />
+      </Field>
+      <Field label="Free audio preview (seconds)">
+        <input className="input" type="number" min={0} max={600} step={15} value={preview} onChange={(e) => setPreview(e.target.value)} />
+      </Field>
+      {noPreview && (
+        <p className="text-[11.5px] font-semibold" style={{ color: RED }}>
+          This audio is M4A, which can&apos;t be previewed. Upload an MP3 to give travellers a free preview.
+        </p>
+      )}
+      <button className="btn w-full" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save price'}</button>
+      {msg && <p className="text-[12px] font-semibold text-muted">{msg}</p>}
     </div>
   );
 }

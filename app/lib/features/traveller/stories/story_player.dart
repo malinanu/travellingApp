@@ -648,7 +648,7 @@ class StoryMiniPlayer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final item = ref.watch(nowPlayingProvider).value;
-    if (item == null || location == '/t/stories/${Uri.encodeComponent(item.id)}') return const SizedBox.shrink();
+    if (item == null || location == '/story/${Uri.encodeComponent(item.id)}') return const SizedBox.shrink();
     final handler = ref.watch(audioHandlerProvider);
     final state = ref.watch(playbackStateProvider).value;
     final playing = (state?.playing ?? false) && state?.processingState != AudioProcessingState.completed;
@@ -658,7 +658,7 @@ class StoryMiniPlayer extends ConsumerWidget {
     return Material(
       color: Colors.white,
       child: InkWell(
-        onTap: () => context.go('/t/stories/${Uri.encodeComponent(item.id)}'),
+        onTap: () => context.go('/story/${Uri.encodeComponent(item.id)}'),
         child: Container(
           decoration: const BoxDecoration(border: Border(top: BorderSide(color: SpottoColors.line))),
           child: Column(mainAxisSize: MainAxisSize.min, children: [

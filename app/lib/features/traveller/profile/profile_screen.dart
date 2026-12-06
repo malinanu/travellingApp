@@ -562,6 +562,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     const Divider(height: 1),
                     profRow(
                       context,
+                      Icons.headphones_rounded,
+                      'My guides',
+                      sub: 'Audio guides and stories you unlocked',
+                      onTap: () => context.push('/t/library'),
+                    ),
+                    const Divider(height: 1),
+                    profRow(
+                      context,
                       Icons.lock_outline,
                       l10n.passwordAndSecurity,
                       sub: l10n.passwordAndSecuritySubtitle,

@@ -1177,6 +1177,15 @@ export interface ContentItem {
   updatedAt: string;
   views: number;
   plays: number;
+  /** Price to unlock the full post, in minor units (0 = free). */
+  priceMinor?: number;
+  currency?: string;
+  /** Length of the free audio preview of a paid post. */
+  previewSeconds?: number;
+  /** A paid post this viewer hasn't unlocked: audio and most of the body are withheld. */
+  locked?: boolean;
+  owned?: boolean;
+  previewUrl?: string;
   /** A live post's linked places (GET /content/{key} only). */
   places?: ContentPlace[];
   /** Audio posts: the transcript, if one was made (the Command Center also

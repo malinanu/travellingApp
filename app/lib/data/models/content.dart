@@ -228,6 +228,25 @@ class ContentItem {
   /// Approved language/depth audio tracks on an audio guide.
   final List<AudioVariant> audioVariants;
 
+  /// Unlock price in minor units (0 = free) and its currency.
+  final int priceMinor;
+  final String currency;
+
+  /// A paid post this user hasn't unlocked: the server withholds its audio,
+  /// tracks, chapters' images and most of the text. [previewUrl] (relative
+  /// to the API) plays the free preview.
+  final bool locked;
+
+  /// A paid post this user has unlocked.
+  final bool owned;
+  final String previewUrl;
+  final int previewSeconds;
+
+  /// The price in US cents at today's rate (0 when unknown), for visitors.
+  final int approxUsdMinor;
+
+  bool get isPaid => priceMinor > 0;
+
   const ContentItem({
     required this.id,
     required this.kind,
@@ -252,6 +271,13 @@ class ContentItem {
     this.places = const [],
     this.transcript,
     this.audioVariants = const [],
+    this.priceMinor = 0,
+    this.currency = 'LKR',
+    this.locked = false,
+    this.owned = false,
+    this.previewUrl = '',
+    this.previewSeconds = 0,
+    this.approxUsdMinor = 0,
   });
 
   factory ContentItem.fromJson(Map<String, dynamic> json) {
@@ -287,6 +313,13 @@ class ContentItem {
       places: list('places', ContentPlace.fromJson),
       transcript: ContentTranscript.fromJson(json['transcript']),
       audioVariants: list('audioVariants', AudioVariant.fromJson),
+      priceMinor: (json['priceMinor'] as num?)?.toInt() ?? 0,
+      currency: json['currency'] as String? ?? 'LKR',
+      locked: json['locked'] as bool? ?? false,
+      owned: json['owned'] as bool? ?? false,
+      previewUrl: json['previewUrl'] as String? ?? '',
+      previewSeconds: (json['previewSeconds'] as num?)?.toInt() ?? 0,
+      approxUsdMinor: (json['approxUsdMinor'] as num?)?.toInt() ?? 0,
     );
   }
 

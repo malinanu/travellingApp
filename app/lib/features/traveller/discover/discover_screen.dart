@@ -680,7 +680,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     );
 
     final localResults = _searchResults(places);
-    final showSearchResults = localResults.isNotEmpty || _googleResults.isNotEmpty || _isSearchingGoogle;
+    final showSearchResults = _searchQuery.trim().length >= 2 || localResults.isNotEmpty || _googleResults.isNotEmpty || _isSearchingGoogle;
 
     final resignedBundleId = ref.watch(resignedBundleIdProvider).value;
 
@@ -946,6 +946,10 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                   child: TextField(
                     controller: _searchController,
                     onChanged: _onSearchQueryChanged,
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: (q) {
+                      if (q.trim().isNotEmpty) context.push('/t/search?q=${Uri.encodeQueryComponent(q.trim())}');
+                    },
                     decoration: InputDecoration(
                       hintText: ref.watch(l10nProvider).searchPlaceholder,
                       prefixIcon: const Icon(Icons.search, size: 18, color: SpottoColors.muted),
@@ -1031,6 +1035,17 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                       shrinkWrap: true,
                       padding: EdgeInsets.zero,
                       children: [
+                        // Guides, stories and everything else live in the
+                        // full search.
+                        ListTile(
+                          key: const Key('discover_search_all'),
+                          dense: true,
+                          leading: const Icon(Icons.headphones_rounded, color: SpottoColors.accent),
+                          title: Text('Guides & stories for "${_searchQuery.trim()}"',
+                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                          trailing: const Icon(Icons.chevron_right_rounded, color: SpottoColors.muted),
+                          onTap: () => context.push('/t/search?q=${Uri.encodeQueryComponent(_searchQuery.trim())}'),
+                        ),
                         if (localResults.isNotEmpty) ...[
                           const Padding(
                             padding: EdgeInsets.fromLTRB(16, 10, 16, 4),

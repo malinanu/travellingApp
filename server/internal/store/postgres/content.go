@@ -28,7 +28,8 @@ func contentSelect(withBody bool) string {
 	return `SELECT c.id, c.type, c.slug, c.title, c.summary, ` + body + `, c.cover_path, c.audio_path,
 		c.audio_seconds, c.chapters, c.place_ids, c.days, c.tags, c.region_id, COALESCE(rg.name, ''),
 		rg.lat, rg.lng, c.language, c.author_id, COALESCE(au.name, ''), c.status, c.review_note,
-		c.reviewed_by, c.submitted_at, c.published_at, c.created_at, c.updated_at, c.views, c.plays
+		c.reviewed_by, c.submitted_at, c.published_at, c.created_at, c.updated_at, c.views, c.plays,
+		c.price_minor, c.currency, c.preview_seconds
 		FROM content_items c
 		LEFT JOIN regions rg ON rg.id = c.region_id
 		LEFT JOIN users au ON au.id = c.author_id`
@@ -40,7 +41,8 @@ func scanContent(row pgx.Row) (domain.ContentItem, error) {
 	err := row.Scan(&c.ID, &c.Type, &c.Slug, &c.Title, &c.Summary, &c.Body, &c.CoverURL, &c.AudioURL,
 		&c.AudioSeconds, &chapters, &placeIDs, &days, &c.Tags, &c.RegionID, &c.RegionName,
 		&c.RegionLat, &c.RegionLng, &c.Language, &c.AuthorID, &c.AuthorName, &c.Status, &c.ReviewNote,
-		&c.ReviewedBy, &c.SubmittedAt, &c.PublishedAt, &c.CreatedAt, &c.UpdatedAt, &c.Views, &c.Plays)
+		&c.ReviewedBy, &c.SubmittedAt, &c.PublishedAt, &c.CreatedAt, &c.UpdatedAt, &c.Views, &c.Plays,
+		&c.PriceMinor, &c.Currency, &c.PreviewSeconds)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -135,6 +137,7 @@ type ContentFilter struct {
 	Type      string
 	RegionID  string
 	Tag       string
+	PlaceID   string // linked to this place
 	Q         string // title or summary contains
 	Published bool   // only live posts, newest first
 	Limit     int
@@ -166,6 +169,10 @@ func (f ContentFilter) where() (string, []any) {
 	}
 	if f.Tag != "" {
 		add(`? = ANY(c.tags)`, f.Tag)
+	}
+	if f.PlaceID != "" {
+		// (not the jsonb ? operator: add() turns every ? into the argument)
+		add(`c.place_ids @> jsonb_build_array(?::text)`, f.PlaceID)
 	}
 	if q := strings.TrimSpace(f.Q); q != "" {
 		// Words spoken in an audio guide count too (its finished transcript).

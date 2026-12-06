@@ -99,6 +99,21 @@ type ContentItem struct {
 	UpdatedAt   time.Time  `json:"updatedAt"`
 	Views       int        `json:"views"`
 	Plays       int        `json:"plays"`
+	// PriceMinor is what unlocking the full post costs (0 = free), in
+	// Currency's minor unit. A paid post shows a preview to everyone else:
+	// the first PreviewSeconds of its audio and the start of its body.
+	PriceMinor     int64  `json:"priceMinor"`
+	Currency       string `json:"currency"`
+	PreviewSeconds int    `json:"previewSeconds"`
+	// ApproxUSDMinor: the price in US cents at the current rate, a hint for
+	// visitors (they're charged in Currency).
+	ApproxUSDMinor int64 `json:"approxUsdMinor,omitempty"`
+	// Locked: a paid post this viewer hasn't unlocked (detail responses).
+	// Its audio, variants, chapters and transcript are withheld and the
+	// body is cut short; PreviewURL plays the free preview.
+	Locked     bool   `json:"locked,omitempty"`
+	Owned      bool   `json:"owned,omitempty"`
+	PreviewURL string `json:"previewUrl,omitempty"`
 	// Places is filled on a published post's detail: its linked places and
 	// the Spotto places its itinerary stops at.
 	Places []ContentPlace `json:"places,omitempty"`
