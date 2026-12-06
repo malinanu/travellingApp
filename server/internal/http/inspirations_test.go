@@ -23,6 +23,10 @@ func TestInspirationAndSavedPlacesAPI(t *testing.T) {
 	defer srv.Close()
 
 	stamp := time.Now().UnixNano()
+	t.Cleanup(func() { // nothing processes these jobs here; keep them out of the shared queue
+		_, _ = store.Pool.Exec(context.Background(), `UPDATE link_extractions SET status='failed'
+			WHERE status='pending' AND canonical_url LIKE '%' || $1 || '%'`, fmt.Sprint(stamp))
+	})
 	email := fmt.Sprintf("insp-%d@example.com", stamp)
 	reg, _ := json.Marshal(map[string]string{"name": "Board Tester", "email": email, "password": "Original-Pass-123"})
 	res, err := http.Post(srv.URL+"/auth/register", "application/json", bytes.NewReader(reg))

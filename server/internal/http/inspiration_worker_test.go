@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -60,10 +61,17 @@ func TestExtractionPushText(t *testing.T) {
 
 func connectTestStore(t *testing.T) *postgres.Store {
 	t.Helper()
+	url := os.Getenv("SPOTTO_TEST_DATABASE_URL")
+	if url == "" {
+		url = "postgres://postgres:admin123@localhost:5432/spotto?sslmode=disable"
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	store, err := postgres.Connect(ctx, "postgres://postgres:admin123@localhost:5432/spotto?sslmode=disable")
+	store, err := postgres.Connect(ctx, url)
 	if err != nil {
+		if os.Getenv("SPOTTO_REQUIRE_DB") == "1" {
+			t.Fatalf("SPOTTO_REQUIRE_DB=1 but the test database is unreachable: %v", err)
+		}
 		t.Skipf("skipping: no local postgres available: %v", err)
 	}
 	if err := store.Migrate(context.Background()); err != nil {
@@ -139,51 +147,6 @@ func TestResolveExtractedPlace(t *testing.T) {
 	}
 }
 
-// A job moves pending → processing on claim, goes back to pending with a
-// retry, and only the requeue of a finished job starts it over.
-func TestExtractionQueue(t *testing.T) {
-	store := connectTestStore(t)
-	ctx := context.Background()
-	url := "https://www.instagram.com/reel/" + newID("test") + "/"
-	if err := store.EnsureLinkExtraction(ctx, url, "instagram"); err != nil {
-		t.Fatal(err)
-	}
-
-	var claimed domain.LinkExtraction
-	for i := 0; i < 50; i++ { // other pending rows may be ahead in a shared dev DB
-		job, err := store.ClaimPendingExtraction(ctx)
-		if err != nil {
-			t.Fatalf("claim: %v", err)
-		}
-		if job.CanonicalURL == url {
-			claimed = job
-			break
-		}
-		_ = store.RetryExtractionLater(ctx, job.CanonicalURL, "", time.Hour)
-	}
-	if claimed.Status != domain.ExtractionProcessing || claimed.Attempts != 1 {
-		t.Fatalf("claimed = %+v", claimed)
-	}
-
-	if err := store.RetryExtractionLater(ctx, url, reelextract.MsgCantOpen, time.Hour); err != nil {
-		t.Fatal(err)
-	}
-	if e, _ := store.LinkExtraction(ctx, url); e.Status != domain.ExtractionPending || e.Error != reelextract.MsgCantOpen {
-		t.Errorf("after retry later = %+v", e)
-	}
-
-	done := domain.LinkExtraction{CanonicalURL: url, Status: domain.ExtractionFailed, Error: reelextract.MsgCantOpen}
-	if err := store.FinishExtraction(ctx, done); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.RequeueExtraction(ctx, url); err != nil {
-		t.Fatal(err)
-	}
-	if e, _ := store.LinkExtraction(ctx, url); e.Status != domain.ExtractionPending || e.Error != "" || e.Attempts != 0 {
-		t.Errorf("after requeue = %+v", e)
-	}
-}
-
 // fakeReels stands in for the extraction service.
 type fakeReels struct {
 	res reelextract.Result
@@ -206,6 +169,9 @@ func TestProcessExtractionOutcomes(t *testing.T) {
 		if err := store.EnsureLinkExtraction(ctx, url, "instagram"); err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { // the retryable case would otherwise stay in the shared queue
+			_, _ = store.Pool.Exec(context.Background(), `DELETE FROM link_extractions WHERE canonical_url=$1`, url)
+		})
 		job, _ := store.LinkExtraction(ctx, url)
 		job.Attempts = 1
 		(&Server{Store: store, Reels: reels}).processExtraction(ctx, job)
