@@ -749,6 +749,20 @@ func (s *Server) handleFakeComplete(w http.ResponseWriter, r *http.Request) {
 	}
 	req, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, "/", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	orderID := r.PostForm.Get("order_id")
+	if strings.HasPrefix(orderID, "pur_") {
+		// A one-off purchase (ad campaign, paid content), not a booking.
+		if ev, err := g.VerifyNotify(req); err == nil {
+			s.Store.ApplyPurchaseEvent(r.Context(), postgres.PurchaseEvent{Gateway: g.Name(), OrderID: ev.OrderID,
+				GatewayPaymentID: ev.GatewayPaymentID, Status: string(ev.Status), AmountMinor: ev.AmountMinor, Currency: ev.Currency})
+		}
+		target := "/purchases/return?purchase=" + url.QueryEscape(orderID)
+		if status != "succeeded" {
+			target += "&cancelled=1"
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
+		return
+	}
 	if ev, err := g.VerifyNotify(req); err == nil {
 		s.applyPaymentEvent(r.Context(), g.Name(), ev)
 	}

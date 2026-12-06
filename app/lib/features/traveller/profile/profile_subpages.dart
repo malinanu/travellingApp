@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/utils/required_fields.dart';
+import '../../../data/repositories/ads_repository.dart';
 import '../../../data/repositories/nearby_alerts_repository.dart';
 import '../../../data/repositories/repositories.dart';
 import '../inspiration/nearby_alerts_ui.dart';
@@ -666,6 +667,20 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
     }
   }
 
+  Future<void> _setAdult(bool value) async {
+    setState(() => _busyField = 'adultConfirmed');
+    try {
+      await setAdultConfirmed(ref, value);
+      await ref.read(meProvider.notifier).refresh();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiClient.errorMessage(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _busyField = null);
+    }
+  }
+
   Future<void> _downloadMyData() async {
     if (_exporting) return;
     setState(() => _exporting = true);
@@ -801,6 +816,15 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
             value: me['personalisedOffers'] as bool? ?? false,
             onChanged: (v) => _setPrivacy('personalisedOffers', v),
             busy: _busyField == 'personalisedOffers',
+          ),
+          const Divider(height: 1),
+          toggleRow(
+            "I'm 18 or older",
+            'Lets you see ads for alcohol brands. Off unless you turn it on.',
+            Icons.verified_user_outlined,
+            value: me['adultConfirmed'] as bool? ?? false,
+            onChanged: _setAdult,
+            busy: _busyField == 'adultConfirmed',
           ),
         ]),
         const SizedBox(height: 22),

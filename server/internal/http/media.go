@@ -32,7 +32,7 @@ var singleValueRoles = map[string]bool{"cover": true, "promo": true, "avatar": t
 // a scanned image, everything else is an image.
 func roleAllowsKind(role, kind string) bool {
 	switch role {
-	case "promo":
+	case "promo", "ad_video":
 		return kind == media.KindVideo
 	case "audio":
 		return kind == media.KindAudio
@@ -65,6 +65,11 @@ func (s *Server) canUploadFor(ctx context.Context, c *auth.Claims, ownerType, ow
 	case "review":
 		rv, err := s.Store.ReviewByID(ctx, ownerID)
 		return err == nil && rv.TravellerID == c.Subject
+	case "ad":
+		// An ad campaign's files: its advertiser, while it's editable.
+		camp, err := s.Store.AdCampaignByID(ctx, ownerID)
+		return err == nil && c.VendorID != "" && camp.AdvertiserVendorID == c.VendorID &&
+			(camp.Status == domain.AdDraft || camp.Status == domain.AdRejected)
 	case "content":
 		item, err := s.Store.ContentByID(ctx, ownerID)
 		if err != nil || item.AuthorID == nil || *item.AuthorID != c.Subject || !authorCanEdit(item.Status) {

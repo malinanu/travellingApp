@@ -8,7 +8,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity, Banknote, Bell, CalendarCheck, CreditCard, Flag, History, KeyRound, Landmark, LayoutDashboard, Layers, Map, MapPin, MessageSquare, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, Tag, UserCheck, Users, LucideIcon,
+  Activity, Banknote, Bell, CalendarCheck, CreditCard, Flag, History, KeyRound, Landmark, LayoutDashboard, Layers, Map, MapPin, Megaphone, MessageSquare, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, Tag, UserCheck, Users, LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -36,6 +36,7 @@ const NAV: NavItem[] = [
   { group: 'Bookings & money', href: '/finance', label: 'Finance', icon: Banknote, perm: 'finance.view' },
   { group: 'Bookings & money', href: '/payouts', label: 'Payouts', icon: Landmark, perm: 'finance.view' },
   { group: 'Bookings & money', href: '/commission-rules', label: 'Commission rules', icon: Percent, perm: 'finance.view' },
+  { group: 'Growth & content', href: '/ads', label: 'Ads & brand campaigns', icon: Megaphone, perm: 'ads.view' },
   { group: 'Growth & content', href: '/quests', label: 'Quests', icon: Activity },
   { group: 'Growth & content', href: '/content', label: 'Content', icon: Newspaper, forPublishers: true },
   { group: 'Growth & content', href: '/local-guide', label: 'Local Guide', icon: Sparkles },

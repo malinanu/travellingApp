@@ -51,7 +51,9 @@ func doReqJSON(t *testing.T, srv *httptest.Server, method, path, token string, b
 // grants.filter() throws "Cannot read properties of null".
 func TestAdminVendorGrantsNeverNull(t *testing.T) {
 	store := mustConnect(t)
-	defer store.Close()
+	// t.Cleanup, not defer: the cleanup below deletes the test admin and
+	// needs the pool, and cleanups run after deferred calls.
+	t.Cleanup(store.Close)
 	ctx := context.Background()
 
 	tokens := auth.NewTokens("test-secret-" + t.Name())

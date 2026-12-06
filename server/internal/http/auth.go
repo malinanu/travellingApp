@@ -444,6 +444,9 @@ type meResp struct {
 	// (super-admins always; other admins when granted, see superadmin.go).
 	CanManageVendorLogins bool     `json:"canManageVendorLogins,omitempty"`
 	AdminPermissions      []string `json:"adminPermissions,omitempty"`
+	// AdultConfirmed: the traveller said they're 18 or older, which
+	// age-restricted (alcohol) ads need.
+	AdultConfirmed bool `json:"adultConfirmed"`
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
@@ -455,6 +458,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	}
 	u.AvatarURL = s.signMediaPath(u.AvatarURL)
 	resp := meResp{User: u}
+	resp.AdultConfirmed, _ = s.Store.UserAdultConfirmed(r.Context(), u.ID)
 	if u.VendorID != nil {
 		if v, err := s.Store.VendorByID(r.Context(), *u.VendorID); err == nil {
 			resp.VendorStatus = &v.Status

@@ -5,7 +5,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, BarChart3, Bell, CalendarCheck, CalendarClock, ChevronDown, LayoutDashboard, Lock, Menu, QrCode, Rocket, Search,
+  AlertTriangle, BarChart3, Bell, CalendarCheck, CalendarClock, ChevronDown, LayoutDashboard, Lock, Megaphone, Menu, QrCode, Rocket, Search,
   Store, Tag, Ticket, TrendingUp, UtensilsCrossed, Star, Clock, Wallet, LogOut,
   LucideIcon,
 } from 'lucide-react';
@@ -41,6 +41,7 @@ const NAV: NavItem[] = [
   { group: 'Today', href: '/bookings', label: 'Bookings', icon: CalendarClock, bookableOnly: true, approvedOnly: true },
   { group: 'Sell', href: '/services', label: 'Services & experiences', hostLabel: 'Experiences', icon: CalendarCheck, bookableOnly: true, staffHidden: true, approvedOnly: true },
   { group: 'Sell', href: '/offers', label: 'Promotions', icon: Tag, approvedOnly: true },
+  { group: 'Sell', href: '/ads', label: 'Ads', icon: Megaphone, approvedOnly: true, staffHidden: true },
   { group: 'Sell', href: '/sponsorship', label: 'Daily Quest', icon: Star, approvedOnly: true, staffHidden: true },
   { group: 'Sell', href: '/menu', label: 'Menu', icon: UtensilsCrossed, foodOnly: true, staffHidden: true, venueOnly: true },
   { group: 'Money', href: '/earnings', label: 'Earnings & payouts', icon: Wallet, bookableOnly: true, staffHidden: true, approvedOnly: true },
