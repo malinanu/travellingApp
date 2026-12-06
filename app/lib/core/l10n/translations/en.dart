@@ -251,6 +251,27 @@ class EnStrings implements AppStrings {
   @override
   String bookAndPay(String amount) => 'Book & pay $amount';
   @override
+  String bookingTitle(String type) => switch (type) {
+        'table' => 'Reserve a table',
+        'rental' => 'Rent',
+        'stay' => 'Book a room',
+        'session' => 'Book a time',
+        'experience' || 'event' => 'Book a place',
+        _ => 'Book',
+      };
+  @override
+  String get noPaymentNeeded => 'No payment needed. Just turn up on time.';
+  @override
+  String get dateLabel => 'Date';
+  @override
+  String get timeLabel => 'Time';
+  @override
+  String get todayLabel => 'Today';
+  @override
+  String get tomorrowLabel => 'Tomorrow';
+  @override
+  String get pickTimeHint => 'Pick a time to continue';
+  @override
   String get payWithLabel => 'Pay with';
   @override
   String chargedInCurrency(String currency) => 'Charged in $currency at today\'s rate. Your bank may add its own fees.';

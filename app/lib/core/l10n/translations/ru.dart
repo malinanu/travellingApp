@@ -251,6 +251,27 @@ class RuStrings implements AppStrings {
   @override
   String bookAndPay(String amount) => 'Забронировать и оплатить $amount';
   @override
+  String bookingTitle(String type) => switch (type) {
+        'table' => 'Забронировать столик',
+        'rental' => 'Арендовать',
+        'stay' => 'Забронировать номер',
+        'session' => 'Записаться на время',
+        'experience' || 'event' => 'Забронировать место',
+        _ => 'Забронировать',
+      };
+  @override
+  String get noPaymentNeeded => 'Оплата не нужна. Просто приходите вовремя.';
+  @override
+  String get dateLabel => 'Дата';
+  @override
+  String get timeLabel => 'Время';
+  @override
+  String get todayLabel => 'Сегодня';
+  @override
+  String get tomorrowLabel => 'Завтра';
+  @override
+  String get pickTimeHint => 'Выберите время';
+  @override
   String get payWithLabel => 'Способ оплаты';
   @override
   String chargedInCurrency(String currency) => 'Списание в $currency по сегодняшнему курсу. Банк может взять свою комиссию.';

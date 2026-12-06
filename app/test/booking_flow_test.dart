@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spotto/core/api/api_client.dart';
 import 'package:spotto/core/storage/local_store.dart';
@@ -117,6 +118,8 @@ void main() {
 
     expect(find.text('Book for free'), findsOneWidget);
     expect(find.byKey(const Key('booking_total')), findsNothing);
+    expect(find.byKey(const Key('booking_no_payment')), findsOneWidget);
+    expect(find.text('Pick a time to continue'), findsOneWidget);
     await tester.tap(find.text(DateFormatForTest.hm(slotStart.toLocal())));
     await tester.pump();
     await tester.tap(find.byKey(const Key('booking_submit')));
@@ -389,5 +392,5 @@ void main() {
 
 /// The slot picker shows 24h "HH:mm" times.
 class DateFormatForTest {
-  static String hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  static String hm(DateTime d) => DateFormat.jm().format(d);
 }
