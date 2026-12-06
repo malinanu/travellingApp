@@ -67,9 +67,8 @@
   document.querySelectorAll('.photo[data-img]').forEach(function (fig) {
     var rawSrc = fig.getAttribute('data-img');
     if (!rawSrc) return;
-    var s = String(rawSrc).trim();
-    if (/^\s*javascript:/i.test(s)) return;
-    var src = s;
+    var src = httpUrl(rawSrc);
+    if (!src) return;
     var probe = new Image();
     probe.onload = function () {
       var img = document.createElement('img');
@@ -186,14 +185,26 @@
   var bodyEl = document.body;
   var plansContainer = document.getElementById('pricingPlansContainer');
 
+  // Returns an absolute http(s) URL (no trailing slash) or '' — anything
+  // else (javascript:, data:, garbage) is dropped before it can reach a
+  // src/href built from it.
+  function httpUrl(u) {
+    if (!u) return '';
+    try {
+      var parsed = new URL(String(u).trim(), window.location.href);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || (parsed.protocol === 'file:' && window.location.protocol === 'file:')) return parsed.href.replace(/\/$/, '');
+    } catch (e) {}
+    return '';
+  }
+
   // Resolve Spotto Go API base URL
-  var localApi = isLocal ? query.get('api') : null;
+  var localApi = isLocal ? httpUrl(query.get('api')) || null : null;
   var baseApi = (bodyEl.getAttribute('data-api') || (plansContainer && plansContainer.getAttribute('data-api')) || window.SPOTTO_API_URL || '').replace(/\/$/, '');
   if (localApi) baseApi = localApi.replace(/\/$/, '');
   if (!baseApi && isLocal) baseApi = 'http://localhost:8080';
 
   // Resolve Payload CMS base URL
-  var localCms = isLocal ? query.get('cms') : null;
+  var localCms = isLocal ? httpUrl(query.get('cms')) || null : null;
   var baseCms = (bodyEl.getAttribute('data-cms') || bodyEl.getAttribute('data-cms-api') || window.SPOTTO_CMS_URL || '').replace(/\/$/, '');
   if (localCms) baseCms = localCms.replace(/\/$/, '');
   if (!baseCms && isLocal) baseCms = 'http://localhost:3002';
@@ -974,16 +985,8 @@
     var mediaUrl = function (u) {
       if (!u) return '';
       var s = String(u).trim();
-      if (s.charAt(0) === '/' && s.charAt(1) !== '/') {
-        return (baseCms || baseApi) + s;
-      }
-      try {
-        var parsed = new URL(s, window.location.origin);
-        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-          return parsed.href;
-        }
-      } catch (e) {}
-      return '';
+      if (s.charAt(0) === '/' && s.charAt(1) !== '/') s = (baseCms || baseApi) + s;
+      return httpUrl(s);
     };
     var storyHref = function (slug) {
       return 'blog.html?post=' + encodeURIComponent(slug) + (localApi ? '&api=' + encodeURIComponent(localApi) : '') + (localCms ? '&cms=' + encodeURIComponent(localCms) : '');
