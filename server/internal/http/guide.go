@@ -792,6 +792,21 @@ func guideTools() []gemini.Tool {
 				},
 			},
 		},
+		{
+			Type: "function",
+			Function: gemini.ToolFunction{
+				Name:        "search_events",
+				Description: "Search upcoming published events (live music, workshops, pop-ups, markets, community gatherings) by location/region, category, or keyword.",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"location": map[string]any{"type": "string", "description": "Optional town or region name (e.g. 'Galle', 'Mirissa', 'Colombo')."},
+						"category": map[string]any{"type": "string", "description": "Optional category (e.g. 'music', 'wellness', 'food', 'art', 'community')."},
+						"query":    map[string]any{"type": "string", "description": "Optional free-text search query."},
+					},
+				},
+			},
+		},
 	}, plannerTools()...)
 }
 
@@ -1025,6 +1040,32 @@ func (s *Server) runGuideTool(ctx context.Context, tc gemini.ToolCall, loc guide
 			"high":              snap.High,
 			"low":               snap.Low,
 		})
+		return string(b), nil, false
+
+	case "search_events":
+		var args struct {
+			Location string `json:"location"`
+			Category string `json:"category"`
+			Query    string `json:"query"`
+		}
+		_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
+		var regionID string
+		if r := geo.FindRegion(args.Location); r != nil {
+			regionID = r.ID
+		}
+		from := time.Now().Add(-2 * time.Hour)
+		events, err := s.Store.ListEvents(ctx, postgres.EventFilter{
+			Status:   domain.EventPublished,
+			Category: strings.TrimSpace(args.Category),
+			RegionID: regionID,
+			Query:    strings.TrimSpace(args.Query),
+			From:     &from,
+			Limit:    20,
+		})
+		if err != nil {
+			return `{"error":"events unavailable"}`, nil, false
+		}
+		b, _ := json.Marshal(map[string]any{"events": events})
 		return string(b), nil, false
 
 	default:

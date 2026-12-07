@@ -959,21 +959,59 @@
 
   hydrateTestimonials(currentSlug);
 
-  /* ---------- Forms: success swap ---------- */
+  /* ---------- Forms: API submit + success swap ---------- */
   document.querySelectorAll('form.js-form').forEach(function (form) {
     form.addEventListener('submit', function (e) {
       e.preventDefault();
-      var box = document.createElement('div');
-      box.className = 'form-success';
-      box.innerHTML = '<h3></h3><p></p>';
-      box.querySelector('h3').textContent = form.dataset.successTitle || 'Got it.';
-      box.querySelector('p').textContent = form.dataset.successBody || 'Thanks, we will be in touch soon.';
-      if (form.closest('.band')) {
-        box.style.color = 'inherit';
-        box.querySelector('p').style.color = 'rgba(245,240,230,0.75)';
-        box.style.padding = '20px 0 0';
+      var btn = form.querySelector('button[type="submit"]');
+      if (btn) btn.disabled = true;
+
+      var fd = new FormData(form);
+      var payload = { source: window.location.pathname || '/' };
+      fd.forEach(function (v, k) { payload[k] = String(v || '').trim(); });
+      var endpoint = form.dataset.endpoint || (payload.message ? '/public/contact' : '/public/newsletter');
+
+      var swapSuccess = function () {
+        var box = document.createElement('div');
+        box.className = 'form-success';
+        box.innerHTML = '<h3></h3><p></p>';
+        box.querySelector('h3').textContent = form.dataset.successTitle || 'Got it.';
+        box.querySelector('p').textContent = form.dataset.successBody || 'Thanks, we will be in touch soon.';
+        if (form.closest('.band')) {
+          box.style.color = 'inherit';
+          box.querySelector('p').style.color = 'rgba(245,240,230,0.75)';
+          box.style.padding = '20px 0 0';
+        }
+        form.replaceWith(box);
+      };
+
+      if (!baseApi) {
+        swapSuccess();
+        return;
       }
-      form.replaceWith(box);
+
+      fetch(baseApi + endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+        .then(function (res) {
+          if (!res.ok) throw new Error('Request failed');
+          swapSuccess();
+        })
+        .catch(function () {
+          if (btn) btn.disabled = false;
+          var errEl = form.querySelector('.form-error');
+          if (!errEl) {
+            errEl = document.createElement('p');
+            errEl.className = 'form-error';
+            errEl.style.color = '#b91c1c';
+            errEl.style.fontWeight = '700';
+            errEl.style.marginTop = '8px';
+            form.appendChild(errEl);
+          }
+          errEl.textContent = 'Could not send right now. Please try again or email hello@spotto.dev.';
+        });
     });
   });
 

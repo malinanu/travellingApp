@@ -874,6 +874,38 @@ class ExperienceListing {
             : null,
         distanceKm: (json['distanceKm'] as num?)?.toDouble(),
       );
+
+  factory ExperienceListing.fromEventJson(Map<String, dynamic> json) {
+    final startsAt = DateTime.tryParse(json['startsAt'] as String? ?? '');
+    final endsAt = DateTime.tryParse(json['endsAt'] as String? ?? '');
+    final id = json['id'] as String? ?? '';
+    return ExperienceListing(
+      service: BookableService.fromJson({
+        'id': id,
+        'name': json['title'] as String? ?? '',
+        'description': json['description'] as String? ?? '',
+        'type': 'event',
+        'priceMinor': json['priceMinor'] ?? 0,
+        'currency': json['currency'] ?? 'LKR',
+      }),
+      vendorName: json['venueName'] as String? ?? '',
+      vendorKind: (json['isCommunity'] as bool? ?? false) ? 'community' : 'venue',
+      category: json['category'] as String? ?? 'event',
+      placeId: json['placeId'] as String? ?? '',
+      town: json['regionId'] as String? ?? '',
+      nextOccurrence: startsAt == null
+          ? null
+          : ServiceOccurrence.fromJson({
+              'id': id,
+              'serviceId': id,
+              'startAt': startsAt.toIso8601String(),
+              if (endsAt != null) 'endAt': endsAt.toIso8601String(),
+              'capacity': 0,
+              'remaining': 0,
+            }),
+      distanceKm: (json['distanceKm'] as num?)?.toDouble(),
+    );
+  }
 }
 
 /// One open time window a service is bookable within on a given weekday

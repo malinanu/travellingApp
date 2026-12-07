@@ -21,7 +21,7 @@ class IncomingLinks {
 
   /// Starts listening. Call once, after runApp.
   static void start(ProviderContainer container) {
-    if (defaultTargetPlatform != TargetPlatform.android) return; // iOS Share Extension not set up yet
+    if (defaultTargetPlatform != TargetPlatform.android && defaultTargetPlatform != TargetPlatform.iOS) return;
     void handle(List<SharedMediaFile> files) {
       final text = files.map((f) => '${f.path} ${f.message ?? ''}').join(' ');
       final link = findSupportedLink(text);

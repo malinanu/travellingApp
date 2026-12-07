@@ -439,6 +439,67 @@ function OffersPageInner() {
                   </div>
                 )}
 
+                <label className="block text-[13px] font-extrabold mb-2">Quick templates</label>
+                <div className="flex flex-wrap gap-2 mb-5">
+                  {[
+                    {
+                      label: 'Happy hour',
+                      typeId: 'pct',
+                      percent: '25',
+                      title: 'Happy Hour 25% Off Drinks',
+                      offerCategory: 'happy_hour',
+                      terms: 'Valid 4 PM – 7 PM on selected drinks. Dine-in only.',
+                      reservationRequired: false,
+                    },
+                    {
+                      label: 'Off-peak',
+                      typeId: 'pct',
+                      percent: '20',
+                      title: 'Midday Off-Peak 20% Off',
+                      offerCategory: 'off_peak',
+                      terms: 'Valid Tue–Thu between 12 PM and 4 PM.',
+                      reservationRequired: false,
+                    },
+                    {
+                      label: 'Empty slot',
+                      typeId: 'pct',
+                      percent: '30',
+                      title: 'Last-Minute Empty Slot 30% Off',
+                      offerCategory: 'empty_slot',
+                      terms: 'Limited same-day slots. Reservation required.',
+                      reservationRequired: true,
+                    },
+                    {
+                      label: 'Group deal',
+                      typeId: 'bundle',
+                      bundleText: '4-for-3 Group Platter & Drinks',
+                      title: 'Group Deal (4+ Guests)',
+                      offerCategory: 'group',
+                      terms: 'Minimum 4 guests per table. Cannot combine with other promos.',
+                      reservationRequired: true,
+                    },
+                  ].map((tpl) => (
+                    <button
+                      key={tpl.label}
+                      type="button"
+                      onClick={() => {
+                        setTypeId(tpl.typeId);
+                        if (tpl.percent) setPercent(tpl.percent);
+                        if (tpl.bundleText) setBundleText(tpl.bundleText);
+                        setTitle(tpl.title);
+                        setOfferCategory(tpl.offerCategory);
+                        setTerms(tpl.terms);
+                        setReservationRequired(tpl.reservationRequired);
+                        clear('title');
+                        clear('discountValue');
+                      }}
+                      className="rounded-full border border-line bg-sand px-3 py-1.5 text-[12px] font-bold hover:border-accent hover:text-accent transition-colors"
+                    >
+                      {tpl.label}
+                    </button>
+                  ))}
+                </div>
+
                 <label className="block text-[13px] font-extrabold mb-2">Discount type</label>
                 <div className="grid grid-cols-4 gap-2 mb-5">
                   {DISCOUNT_TYPES.map((t) => {

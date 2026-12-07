@@ -64,6 +64,7 @@ void prefetchBusinessDrawer(WidgetRef ref, String placeId) {
   ref.read(placeDetailsProvider(placeId));
   ref.read(placeServicesProvider(placeId));
   ref.read(placeReviewsProvider(placeId));
+  ref.read(placeEventsListProvider(placeId));
 }
 
 /// Opens a place's detail sheet. [source] says where the traveller found it
@@ -74,6 +75,7 @@ Future<void> showBusinessDrawer(BuildContext context, Place place, {PlaceEventSo
   container.read(placeDetailsProvider(place.id));
   container.read(placeServicesProvider(place.id));
   container.read(placeReviewsProvider(place.id));
+  container.read(placeEventsListProvider(place.id));
   logPlaceEvent(context, place.id, PlaceEventKind.profileView, source);
   return showModalBottomSheet(
     context: context,
@@ -1604,7 +1606,11 @@ class _PlaceEventsSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final services = ref.watch(placeServicesProvider(place.id)).value ?? const <BookableService>[];
-    final events = services.where((s) => s.type == 'event').toList();
+    final standalone = ref.watch(placeEventsListProvider(place.id)).value ?? const <ExperienceListing>[];
+    final events = <BookableService>[
+      ...services.where((s) => s.type == 'event'),
+      for (final e in standalone) e.service,
+    ];
     if (events.isEmpty) return const SizedBox.shrink();
     final text = Theme.of(context).textTheme;
     return Padding(

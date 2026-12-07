@@ -1746,22 +1746,46 @@ final experiencesProvider = FutureProvider.autoDispose.family<List<ExperienceLis
   },
 );
 
-/// Live ticketed events (`GET /experiences?type=event`), nearest first when
-/// a position is known.
+/// Live events (`GET /events` + `GET /experiences?type=event`), nearest first
+/// when a position is known.
 final eventsFeedProvider = FutureProvider.autoDispose.family<List<ExperienceListing>, ({double? lat, double? lng})>(
   (ref, args) async {
-    final res = await ref.read(apiProvider).dio.get(
-      '/experiences',
-      queryParameters: {
-        'type': 'event',
-        if (args.lat != null) 'lat': args.lat,
-        if (args.lng != null) 'lng': args.lng,
-        if (args.lat != null) 'radiusKm': 150,
-      },
-    );
-    return [for (final e in (res.data as List)) ExperienceListing.fromJson((e as Map).cast<String, dynamic>())];
+    final dio = ref.read(apiProvider).dio;
+    final qp = <String, dynamic>{
+      if (args.lat != null) 'lat': args.lat,
+      if (args.lng != null) 'lng': args.lng,
+      if (args.lat != null) 'radiusKm': 150,
+    };
+    final results = await Future.wait([
+      dio.get('/events', queryParameters: qp).then((r) => r.data as List).catchError((_) => const <dynamic>[]),
+      dio
+          .get('/experiences', queryParameters: {'type': 'event', ...qp})
+          .then((r) => r.data as List)
+          .catchError((_) => const <dynamic>[]),
+    ]);
+    final out = <ExperienceListing>[];
+    final seen = <String>{};
+    for (final raw in results[0]) {
+      final ev = ExperienceListing.fromEventJson((raw as Map).cast<String, dynamic>());
+      if (seen.add(ev.service.id)) out.add(ev);
+    }
+    for (final raw in results[1]) {
+      final ev = ExperienceListing.fromJson((raw as Map).cast<String, dynamic>());
+      if (seen.add(ev.service.id)) out.add(ev);
+    }
+    return out;
   },
 );
+
+/// Upcoming published events for a single place (`GET /places/{id}/events`).
+final placeEventsListProvider = FutureProvider.family<List<ExperienceListing>, String>((ref, placeId) async {
+  try {
+    final res = await ref.read(apiProvider).dio.get('/places/$placeId/events');
+    return [for (final e in (res.data as List)) ExperienceListing.fromEventJson((e as Map).cast<String, dynamic>())];
+  } catch (_) {
+    return const [];
+  }
+});
 
 final bookingsProvider = NotifierProvider<BookingsNotifier, List<Booking>>(BookingsNotifier.new);
 

@@ -40,6 +40,7 @@ const NAV: NavItem[] = [
   { group: 'Today', href: '/validate', label: 'Validate', icon: QrCode, approvedOnly: true },
   { group: 'Today', href: '/bookings', label: 'Bookings', icon: CalendarClock, bookableOnly: true, approvedOnly: true },
   { group: 'Sell', href: '/services', label: 'Services & experiences', hostLabel: 'Experiences', icon: CalendarCheck, bookableOnly: true, staffHidden: true, approvedOnly: true },
+  { group: 'Sell', href: '/events', label: 'Events', icon: CalendarClock, approvedOnly: true, staffHidden: true },
   { group: 'Sell', href: '/offers', label: 'Promotions', icon: Tag, approvedOnly: true },
   { group: 'Sell', href: '/ads', label: 'Ads', icon: Megaphone, approvedOnly: true, staffHidden: true },
   { group: 'Sell', href: '/sponsorship', label: 'Daily Quest', icon: Star, approvedOnly: true, staffHidden: true },

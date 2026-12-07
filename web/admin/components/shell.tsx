@@ -38,6 +38,7 @@ const NAV: NavItem[] = [
   { group: 'Bookings & money', href: '/commission-rules', label: 'Commission rules', icon: Percent, perm: 'finance.view' },
   { group: 'Growth & content', href: '/ads', label: 'Ads & brand campaigns', icon: Megaphone, perm: 'ads.view' },
   { group: 'Growth & content', href: '/quests', label: 'Quests', icon: Activity },
+  { group: 'Growth & content', href: '/events', label: 'Events', icon: CalendarCheck },
   { group: 'Growth & content', href: '/content', label: 'Content', icon: Newspaper, forPublishers: true },
   { group: 'Growth & content', href: '/local-guide', label: 'Local Guide', icon: Sparkles },
   { group: 'Growth & content', href: '/geo', label: 'Geo-analytics', icon: Map },
