@@ -7,6 +7,8 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log"
+	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -194,10 +196,15 @@ type Config struct {
 	KafkaBrokers  []string
 	KafkaClientID string
 
-	// RedisURL connects to the shared Redis instance (e.g.
-	// redis://spotto:PASS@redis:6379/0) for shared caches and distributed
-	// rate limiting. Empty falls back to in-memory.
-	RedisURL string
+	// Redis connects to the shared redis-central instance via REDIS_HOST/PORT/
+	// USERNAME/PASSWORD/DB (preferred) or REDIS_URL (legacy fallback). Empty
+	// falls back to in-memory.
+	RedisHost     string
+	RedisPort     string
+	RedisUsername string
+	RedisPassword string
+	RedisDB       int
+	RedisURL      string
 }
 
 // R2Configured reports whether all R2 settings needed to sign uploads and
@@ -322,8 +329,61 @@ func Load() Config {
 		DefaultLocationMirissa: getenvBool("DEFAULT_LOCATION_MIRISSA", false),
 		KafkaBrokers:           splitNonEmpty(getenv("KAFKA_BROKERS", "")),
 		KafkaClientID:          getenv("KAFKA_CLIENT_ID", "spotto-api"),
-		RedisURL:               strings.TrimSpace(getenv("REDIS_URL", "")),
+		RedisHost:              strings.TrimSpace(getenv("REDIS_HOST", "")),
+		RedisPort:              strings.TrimSpace(getenv("REDIS_PORT", "6379")),
+		RedisUsername:          strings.TrimSpace(getenv("REDIS_USERNAME", "spotto")),
+		RedisPassword:          strings.TrimSpace(getenv("REDIS_PASSWORD", "")),
+		RedisDB:                getenvInt("REDIS_DB", 1),
+		RedisURL:               ResolveRedisURL(getenv("REDIS_URL", ""), getenv("REDIS_HOST", ""), getenv("REDIS_PORT", "6379"), getenv("REDIS_USERNAME", "spotto"), getenv("REDIS_PASSWORD", ""), getenvInt("REDIS_DB", 1), getenv("APP_ENV", "development")),
 	}
+}
+
+// ResolveRedisURL builds the effective Redis connection URL from REDIS_HOST +
+// ACL credentials (preferred) or falls back to legacy REDIS_URL. In production,
+// configuring Redis without both username and password fails fast at startup.
+func ResolveRedisURL(redisURL, host, port, username, password string, db int, appEnv string) string {
+	host = strings.TrimSpace(host)
+	port = strings.TrimSpace(port)
+	if port == "" {
+		port = "6379"
+	}
+	username = strings.TrimSpace(username)
+	password = strings.TrimSpace(password)
+	redisURL = strings.TrimSpace(redisURL)
+
+	if host == "" && redisURL == "" {
+		return ""
+	}
+	if strings.EqualFold(strings.TrimSpace(appEnv), "production") {
+		if host != "" && (username == "" || password == "") {
+			log.Fatalf("REDIS_USERNAME and REDIS_PASSWORD must both be set when REDIS_HOST is configured in production")
+		}
+		if host == "" && redisURL != "" {
+			if p, err := url.Parse(redisURL); err == nil {
+				u := ""
+				pw := ""
+				if p.User != nil {
+					u = p.User.Username()
+					pw, _ = p.User.Password()
+				}
+				if u == "" || pw == "" {
+					log.Fatalf("REDIS_URL must include both username and password in production")
+				}
+			}
+		}
+	}
+	if host != "" {
+		u := url.URL{
+			Scheme: "redis",
+			Host:   net.JoinHostPort(host, port),
+			Path:   fmt.Sprintf("/%d", db),
+		}
+		if username != "" || password != "" {
+			u.User = url.UserPassword(username, password)
+		}
+		return u.String()
+	}
+	return redisURL
 }
 
 // ResolveVendorAppURL determines the vendor app base URL, giving precedence to

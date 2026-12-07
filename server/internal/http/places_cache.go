@@ -7,7 +7,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/spotto/server/internal/cache"
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/rkeys"
 )
 
 // placesCache keeps the built /places list (every visible place, already
@@ -45,7 +47,7 @@ func (s *Server) placesList(ctx context.Context) ([]domain.Place, []map[string]a
 			Maps   []map[string]any `json:"maps"`
 		}
 		if s.Cache != nil && s.Cache.IsRedis() {
-			if raw, ok, err := s.Cache.Get(ctx, "places:all"); err == nil && ok {
+			if raw, ok, err := s.Cache.Get(ctx, rkeys.K("places", "all")); err == nil && ok {
 				var payload cachedPlacesPayload
 				if json.Unmarshal(raw, &payload) == nil && payload.Maps != nil {
 					c.places, c.maps, c.at = payload.Places, payload.Maps, time.Now()
@@ -60,7 +62,7 @@ func (s *Server) placesList(ctx context.Context) ([]domain.Place, []map[string]a
 			c.places, c.maps, c.at = places, ms, time.Now()
 			if s.Cache != nil && s.Cache.IsRedis() {
 				if raw, err := json.Marshal(cachedPlacesPayload{Places: places, Maps: ms}); err == nil {
-					_ = s.Cache.Set(ctx, "places:all", raw, c.ttl)
+					_ = s.Cache.Set(ctx, rkeys.K("places", "all"), raw, cache.TTLWithJitter(c.ttl, 0.15))
 				}
 			}
 		}

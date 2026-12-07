@@ -165,6 +165,30 @@ func TestRedisStoreRESP2Mock(t *testing.T) {
 	}
 }
 
+func TestEnforceKeyPrefixAndPositiveTTL(t *testing.T) {
+	prev := cache.EnforceKeyPrefix
+	cache.EnforceKeyPrefix = true
+	defer func() { cache.EnforceKeyPrefix = prev }()
+
+	st := cache.NewMemoryStore()
+	ctx := context.Background()
+
+	if err := st.Set(ctx, "raw_unprefixed", []byte("1"), time.Minute); err == nil {
+		t.Fatal("expected error for unprefixed key when EnforceKeyPrefix is enabled")
+	}
+	if err := st.Set(ctx, "spotto:ok", []byte("1"), 0); err == nil {
+		t.Fatal("expected error for zero TTL")
+	}
+	if err := st.Set(ctx, "spotto:ok", []byte("1"), time.Minute); err != nil {
+		t.Fatalf("expected prefixed key with positive TTL to succeed: %v", err)
+	}
+
+	j := cache.TTLWithJitter(60*time.Second, 0.2)
+	if j < 48*time.Second || j > 72*time.Second {
+		t.Fatalf("jittered TTL out of expected bounds: %v", j)
+	}
+}
+
 func readRESPArray(r *bufio.Reader) ([]string, error) {
 	line, err := r.ReadString('\n')
 	if err != nil {

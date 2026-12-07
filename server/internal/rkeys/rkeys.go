@@ -1,0 +1,31 @@
+// Package rkeys centralizes Redis key construction for Spotto so every key
+// carries the "spotto:" ACL prefix required by the shared redis-central host.
+//
+// Spotto Redis key inventory (DB 1, ACL user "spotto"):
+//   - spotto:places:all          (cache, TTL ~30s + jitter)
+//   - spotto:categories:all      (cache, TTL ~5m + jitter)
+//   - spotto:rl:<bucket>:<id>    (ephemeral rate-limit window, TTL = window)
+//
+// Durable keys: none. Sessions, bookings, outbox, and tokens live in Postgres.
+package rkeys
+
+import "strings"
+
+// Prefix is the ACL-enforced namespace for every Spotto key on redis-central.
+const Prefix = "spotto:"
+
+// K builds a prefixed Redis key from colon-delimited segments.
+func K(parts ...string) string {
+	cleaned := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p != "" {
+			cleaned = append(cleaned, p)
+		}
+	}
+	return Prefix + strings.Join(cleaned, ":")
+}
+
+// HasPrefix reports whether key already starts with Prefix.
+func HasPrefix(key string) bool {
+	return strings.HasPrefix(key, Prefix)
+}

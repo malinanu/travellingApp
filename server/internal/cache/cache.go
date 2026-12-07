@@ -12,23 +12,54 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/rand/v2"
 	"net"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/spotto/server/internal/rkeys"
 )
 
 // KeyPrefix isolates all Spotto keys on a shared Redis server.
-const KeyPrefix = "spotto:"
+const KeyPrefix = rkeys.Prefix
+
+// EnforceKeyPrefix, when true (set in tests), causes cache operations to reject
+// keys that were not built with rkeys.K().
+var EnforceKeyPrefix bool
 
 // PrefixKey prepends KeyPrefix if not already present.
 func PrefixKey(key string) string {
-	if strings.HasPrefix(key, KeyPrefix) {
+	if rkeys.HasPrefix(key) {
 		return key
 	}
-	return KeyPrefix + key
+	return rkeys.Prefix + key
+}
+
+func checkKey(key string) (string, error) {
+	if EnforceKeyPrefix && !rkeys.HasPrefix(key) {
+		return "", fmt.Errorf("cache: key %q must be built with rkeys.K()", key)
+	}
+	return PrefixKey(key), nil
+}
+
+// TTLWithJitter adds symmetric random jitter (up to +-pct of base) to avoid
+// thundering-herd cache stampedes.
+func TTLWithJitter(base time.Duration, pct float64) time.Duration {
+	if base <= 0 || pct <= 0 {
+		return base
+	}
+	if pct > 0.5 {
+		pct = 0.5
+	}
+	delta := float64(base) * pct * (2*rand.Float64() - 1)
+	out := time.Duration(float64(base) + delta)
+	if out < time.Second {
+		return time.Second
+	}
+	return out
 }
 
 // Store is the shared cache and counter interface used by HTTP handlers and
@@ -82,7 +113,10 @@ func (m *MemoryStore) IsRedis() bool { return false }
 func (m *MemoryStore) Close() error  { return nil }
 
 func (m *MemoryStore) Get(_ context.Context, key string) ([]byte, bool, error) {
-	k := PrefixKey(key)
+	k, err := checkKey(key)
+	if err != nil {
+		return nil, false, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	e, ok := m.entries[k]
@@ -99,13 +133,16 @@ func (m *MemoryStore) Get(_ context.Context, key string) ([]byte, bool, error) {
 }
 
 func (m *MemoryStore) Set(_ context.Context, key string, val []byte, ttl time.Duration) error {
-	k := PrefixKey(key)
+	if ttl <= 0 {
+		return errors.New("cache: Set requires positive TTL")
+	}
+	k, err := checkKey(key)
+	if err != nil {
+		return err
+	}
 	cp := make([]byte, len(val))
 	copy(cp, val)
-	var exp time.Time
-	if ttl > 0 {
-		exp = time.Now().Add(ttl)
-	}
+	exp := time.Now().Add(ttl)
 	m.mu.Lock()
 	m.entries[k] = memEntry{val: cp, expiresAt: exp}
 	m.mu.Unlock()
@@ -113,16 +150,27 @@ func (m *MemoryStore) Set(_ context.Context, key string, val []byte, ttl time.Du
 }
 
 func (m *MemoryStore) Del(_ context.Context, keys ...string) error {
-	m.mu.Lock()
+	prefixed := make([]string, 0, len(keys))
 	for _, key := range keys {
-		delete(m.entries, PrefixKey(key))
+		k, err := checkKey(key)
+		if err != nil {
+			return err
+		}
+		prefixed = append(prefixed, k)
+	}
+	m.mu.Lock()
+	for _, k := range prefixed {
+		delete(m.entries, k)
 	}
 	m.mu.Unlock()
 	return nil
 }
 
 func (m *MemoryStore) IncrWithWindow(_ context.Context, key string, window time.Duration) (int64, error) {
-	k := PrefixKey(key)
+	k, err := checkKey(key)
+	if err != nil {
+		return 0, err
+	}
 	now := time.Now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -306,7 +354,11 @@ func (r *RedisStore) exec(ctx context.Context, args ...string) (respVal, error) 
 }
 
 func (r *RedisStore) Get(ctx context.Context, key string) ([]byte, bool, error) {
-	v, err := r.exec(ctx, "GET", PrefixKey(key))
+	k, err := checkKey(key)
+	if err != nil {
+		return nil, false, err
+	}
+	v, err := r.exec(ctx, "GET", k)
 	if err != nil {
 		return nil, false, err
 	}
@@ -317,15 +369,18 @@ func (r *RedisStore) Get(ctx context.Context, key string) ([]byte, bool, error) 
 }
 
 func (r *RedisStore) Set(ctx context.Context, key string, val []byte, ttl time.Duration) error {
-	if ttl > 0 {
-		secs := int64(math.Ceil(ttl.Seconds()))
-		if secs < 1 {
-			secs = 1
-		}
-		_, err := r.exec(ctx, "SET", PrefixKey(key), string(val), "EX", strconv.FormatInt(secs, 10))
+	if ttl <= 0 {
+		return errors.New("cache: Set requires positive TTL")
+	}
+	k, err := checkKey(key)
+	if err != nil {
 		return err
 	}
-	_, err := r.exec(ctx, "SET", PrefixKey(key), string(val))
+	secs := int64(math.Ceil(ttl.Seconds()))
+	if secs < 1 {
+		secs = 1
+	}
+	_, err = r.exec(ctx, "SET", k, string(val), "EX", strconv.FormatInt(secs, 10))
 	return err
 }
 

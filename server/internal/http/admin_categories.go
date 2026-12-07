@@ -8,20 +8,22 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/spotto/server/internal/cache"
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/rkeys"
 )
 
 const categoriesCacheTTL = 60 * time.Second
 
 func (s *Server) invalidateCategoriesCache(ctx context.Context) {
 	if s.Cache != nil {
-		_ = s.Cache.Del(ctx, "categories:all")
+		_ = s.Cache.Del(ctx, rkeys.K("categories", "all"))
 	}
 }
 
 func (s *Server) handleAdminCategories(w http.ResponseWriter, r *http.Request) {
 	if s.Cache != nil {
-		if raw, ok, err := s.Cache.Get(r.Context(), "categories:all"); err == nil && ok {
+		if raw, ok, err := s.Cache.Get(r.Context(), rkeys.K("categories", "all")); err == nil && ok {
 			var cached []domain.VendorCategory
 			if json.Unmarshal(raw, &cached) == nil {
 				writeJSONWithETag(w, r, http.StatusOK, cached)
@@ -39,7 +41,7 @@ func (s *Server) handleAdminCategories(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Cache != nil {
 		if raw, err := json.Marshal(cats); err == nil {
-			_ = s.Cache.Set(r.Context(), "categories:all", raw, categoriesCacheTTL)
+			_ = s.Cache.Set(r.Context(), rkeys.K("categories", "all"), raw, cache.TTLWithJitter(categoriesCacheTTL, 0.15))
 		}
 	}
 	writeJSONWithETag(w, r, http.StatusOK, cats)

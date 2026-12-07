@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/spotto/server/internal/cache"
+	"github.com/spotto/server/internal/rkeys"
 )
 
 // loginLimiter is a simple per-key sliding-window attempt counter — enough
@@ -190,8 +191,11 @@ func newRateLimiterWithCache(max int, window time.Duration, bucket string, store
 }
 
 func (l *rateLimiter) allowInc(key string) bool {
+	// Deliberate degradation policy: if Redis is unreachable or returns an
+	// error, fall back to the per-instance in-memory window so transient Redis
+	// blips never cause API 500s or lock out legitimate users.
 	if l.store != nil && l.store.IsRedis() {
-		count, err := l.store.IncrWithWindow(context.Background(), "rl:"+l.bucket+":"+key, l.window)
+		count, err := l.store.IncrWithWindow(context.Background(), rkeys.K("rl", l.bucket, key), l.window)
 		if err == nil {
 			return count <= int64(l.max)
 		}
