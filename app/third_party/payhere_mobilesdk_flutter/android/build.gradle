@@ -1,0 +1,41 @@
+// Patched copy of payhere_mobilesdk_flutter 3.2.3's android/build.gradle;
+// see ../PATCHES.md. The plugin no longer applies the Kotlin Gradle Plugin
+// itself: its Kotlin is compiled by AGP's built-in Kotlin, like the app's
+// other plugins.
+group = "lk.payhere.payhere_mobilesdk_flutter"
+version = "1.0-SNAPSHOT"
+
+apply plugin: "com.android.library"
+
+android {
+    namespace = "lk.payhere.payhere_mobilesdk_flutter"
+
+    compileSdk = 35
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    sourceSets {
+        main.java.srcDirs += "src/main/kotlin"
+    }
+
+    defaultConfig {
+        minSdk = 21
+    }
+
+    // No consumerProguardFiles: the upstream file holds global ProGuard
+    // options that AGP 9 rejects in a consumer file. The keep rules the SDK
+    // needs are in the app's android/app/proguard-rules.pro.
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11
+    }
+}
+
+dependencies {
+    implementation("com.github.PayHereDevs:payhere-android-sdk:v3.0.19")
+}

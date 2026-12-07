@@ -52,7 +52,8 @@ app/lib/
 ## Saved cards (PayHere)
 
 Travellers save cards on Profile > Payment Methods. The card is entered in
-PayHere's own sheet (`payhere_mobilesdk_flutter`); Spotto's API only receives
+PayHere's own sheet (`payhere_mobilesdk_flutter`, a patched copy in
+`third_party/`, see its PATCHES.md); Spotto's API only receives
 a token from PayHere's server callback, so card numbers never pass through
 the app's code or our server.
 
