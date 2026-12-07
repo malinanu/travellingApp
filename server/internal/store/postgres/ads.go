@@ -546,74 +546,144 @@ type AdEvent struct {
 // venue picked from a brand ad's list) only after a click. Returns whether it
 // was counted.
 func (s *Store) RecordAdEvent(ctx context.Context, userID string, e AdEvent) (bool, error) {
+	n, err := s.RecordAdEvents(ctx, userID, []AdEvent{e})
+	return n > 0, err
+}
+
+// RecordAdEvents counts a batch of ad events in a single transaction and
+// pgx.Batch round trip, preserving sequential ordering so an impression
+// followed by a click in the same batch is evaluated accurately.
+func (s *Store) RecordAdEvents(ctx context.Context, userID string, events []AdEvent) (int, error) {
+	if len(events) == 0 {
+		return 0, nil
+	}
+	var batch pgx.Batch
+	for _, e := range events {
+		switch e.Kind {
+		case "impression":
+			batch.Queue(`
+				WITH updated AS (
+					UPDATE ad_serves SET impressions = impressions + 1
+					WHERE user_id=$1 AND campaign_id=$2 AND day=$3 AND impressions < served
+					RETURNING 1
+				),
+				daily AS (
+					INSERT INTO ad_daily (campaign_id, day, impressions)
+					SELECT $2, $3, 1 FROM updated
+					ON CONFLICT (campaign_id, day) DO UPDATE SET impressions = ad_daily.impressions + 1
+				),
+				camp AS (
+					UPDATE ad_campaigns SET impressions_served = impressions_served + 1,
+						status = CASE WHEN impressions_served + 1 >= total_impressions AND status = 'live' THEN 'ended' ELSE status END
+					FROM updated WHERE ad_campaigns.id = $2
+				)
+				SELECT count(*) FROM updated`,
+				userID, e.CampaignID, e.Day)
+		case "click":
+			if e.VendorID != "" {
+				batch.Queue(`
+					WITH updated AS (
+						UPDATE ad_serves SET clicks = clicks + 1
+						WHERE user_id=$1 AND campaign_id=$2 AND day=$3 AND clicks < impressions
+						RETURNING 1
+					),
+					daily AS (
+						INSERT INTO ad_daily (campaign_id, day, clicks)
+						SELECT $2, $3, 1 FROM updated
+						ON CONFLICT (campaign_id, day) DO UPDATE SET clicks = ad_daily.clicks + 1
+					),
+					camp AS (
+						UPDATE ad_campaigns SET clicks = clicks + 1
+						FROM updated WHERE ad_campaigns.id = $2
+					),
+					venue AS (
+						INSERT INTO ad_venue_clicks (campaign_id, vendor_id, day, clicks)
+						SELECT $2, $4, $3, 1 FROM updated
+						WHERE EXISTS (SELECT 1 FROM ad_campaign_venues WHERE campaign_id=$2 AND vendor_id=$4)
+						ON CONFLICT (campaign_id, vendor_id, day) DO UPDATE SET clicks = ad_venue_clicks.clicks + 1
+					)
+					SELECT count(*) FROM updated`,
+					userID, e.CampaignID, e.Day, e.VendorID)
+			} else {
+				batch.Queue(`
+					WITH updated AS (
+						UPDATE ad_serves SET clicks = clicks + 1
+						WHERE user_id=$1 AND campaign_id=$2 AND day=$3 AND clicks < impressions
+						RETURNING 1
+					),
+					daily AS (
+						INSERT INTO ad_daily (campaign_id, day, clicks)
+						SELECT $2, $3, 1 FROM updated
+						ON CONFLICT (campaign_id, day) DO UPDATE SET clicks = ad_daily.clicks + 1
+					),
+					camp AS (
+						UPDATE ad_campaigns SET clicks = clicks + 1
+						FROM updated WHERE ad_campaigns.id = $2
+					)
+					SELECT count(*) FROM updated`,
+					userID, e.CampaignID, e.Day)
+			}
+		case "video_view":
+			batch.Queue(`
+				WITH updated AS (
+					UPDATE ad_serves SET served = served
+					WHERE user_id=$1 AND campaign_id=$2 AND day=$3 AND impressions > 0
+					RETURNING 1
+				),
+				daily AS (
+					INSERT INTO ad_daily (campaign_id, day, video_views)
+					SELECT $2, $3, 1 FROM updated
+					ON CONFLICT (campaign_id, day) DO UPDATE SET video_views = ad_daily.video_views + 1
+				)
+				SELECT count(*) FROM updated`,
+				userID, e.CampaignID, e.Day)
+		case "venue_click":
+			if e.VendorID == "" {
+				continue
+			}
+			batch.Queue(`
+				WITH updated AS (
+					UPDATE ad_serves SET served = served
+					WHERE user_id=$1 AND campaign_id=$2 AND day=$3 AND clicks > 0
+					RETURNING 1
+				),
+				venue AS (
+					INSERT INTO ad_venue_clicks (campaign_id, vendor_id, day, clicks)
+					SELECT $2, $4, $3, 1 FROM updated
+					WHERE EXISTS (SELECT 1 FROM ad_campaign_venues WHERE campaign_id=$2 AND vendor_id=$4)
+					ON CONFLICT (campaign_id, vendor_id, day) DO UPDATE SET clicks = ad_venue_clicks.clicks + 1
+				)
+				SELECT count(*) FROM updated`,
+				userID, e.CampaignID, e.Day, e.VendorID)
+		}
+	}
+	if batch.Len() == 0 {
+		return 0, nil
+	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	defer tx.Rollback(ctx)
-	var cond, set string
-	switch e.Kind {
-	case "impression":
-		cond, set = "impressions < served", "impressions = impressions + 1"
-	case "click":
-		cond, set = "clicks < impressions", "clicks = clicks + 1"
-	case "video_view":
-		cond, set = "impressions > 0", "served = served"
-	case "venue_click":
-		// A venue picked from a brand ad's venue list, after the ad tap
-		// itself was counted as the click: per-venue stats only.
-		if e.VendorID == "" {
-			return false, nil
+	br := tx.SendBatch(ctx, &batch)
+	var accepted int
+	for i := 0; i < batch.Len(); i++ {
+		var cnt int
+		if err := br.QueryRow().Scan(&cnt); err != nil {
+			_ = br.Close()
+			return 0, err
 		}
-		cond, set = "clicks > 0", "served = served"
-	default:
-		return false, nil
-	}
-	tag, err := tx.Exec(ctx, `UPDATE ad_serves SET `+set+` WHERE user_id=$1 AND campaign_id=$2 AND day=$3 AND `+cond,
-		userID, e.CampaignID, e.Day)
-	if err != nil {
-		return false, err
-	}
-	if tag.RowsAffected() == 0 {
-		return false, nil
-	}
-	col := map[string]string{"impression": "impressions", "click": "clicks", "video_view": "video_views"}[e.Kind]
-	if col == "" { // venue_click
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO ad_venue_clicks (campaign_id, vendor_id, day, clicks)
-			SELECT $1, $2, $3, 1 WHERE EXISTS (SELECT 1 FROM ad_campaign_venues WHERE campaign_id=$1 AND vendor_id=$2)
-			ON CONFLICT (campaign_id, vendor_id, day) DO UPDATE SET clicks = ad_venue_clicks.clicks + 1`,
-			e.CampaignID, e.VendorID, e.Day); err != nil {
-			return false, err
-		}
-		return true, tx.Commit(ctx)
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO ad_daily (campaign_id, day, `+col+`) VALUES ($1, $2, 1)
-		ON CONFLICT (campaign_id, day) DO UPDATE SET `+col+` = ad_daily.`+col+` + 1`, e.CampaignID, e.Day); err != nil {
-		return false, err
-	}
-	switch e.Kind {
-	case "impression":
-		if _, err := tx.Exec(ctx, `UPDATE ad_campaigns SET impressions_served = impressions_served + 1,
-			status = CASE WHEN impressions_served + 1 >= total_impressions AND status = 'live' THEN 'ended' ELSE status END
-			WHERE id=$1`, e.CampaignID); err != nil {
-			return false, err
-		}
-	case "click":
-		if _, err := tx.Exec(ctx, `UPDATE ad_campaigns SET clicks = clicks + 1 WHERE id=$1`, e.CampaignID); err != nil {
-			return false, err
-		}
-		if e.VendorID != "" {
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO ad_venue_clicks (campaign_id, vendor_id, day, clicks)
-				SELECT $1, $2, $3, 1 WHERE EXISTS (SELECT 1 FROM ad_campaign_venues WHERE campaign_id=$1 AND vendor_id=$2)
-				ON CONFLICT (campaign_id, vendor_id, day) DO UPDATE SET clicks = ad_venue_clicks.clicks + 1`,
-				e.CampaignID, e.VendorID, e.Day); err != nil {
-				return false, err
-			}
+		if cnt > 0 {
+			accepted++
 		}
 	}
-	return true, tx.Commit(ctx)
+	if err := br.Close(); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return accepted, nil
 }
 
 // HideAdCampaign stops a campaign being shown to this user.

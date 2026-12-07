@@ -22,6 +22,7 @@ abstract final class StoreKeys {
   static const redeemedDeals = 'spotto_redeemed_deals'; // placeIds of redeemed/used offers
   static const bookings = 'spotto_bookings'; // last good /me/bookings response
   static const places = 'spotto_places'; // last good /places response
+  static const placesEtag = 'spotto_places_etag'; // ETag for conditional GET /places
   static const weatherPins = 'spotto_weather_pins'; // saved Weather-screen locations
   static const checkIns = 'spotto_checkins'; // placeIds checked into (artisan quest)
   static const favorites = 'spotto_favorites'; // bookmarked placeIds
@@ -31,6 +32,7 @@ abstract final class StoreKeys {
   static const savedPlaces = 'spotto_saved_places'; // last /me/saved-places response
   static const categories = 'spotto_categories'; // fetched dynamic categories
   static const categoriesAt = 'spotto_categories_at'; // when categories were last fetched (ms epoch)
+  static const categoriesEtag = 'spotto_categories_etag'; // ETag for conditional GET /categories
   static const lastPosition = 'spotto_last_pos'; // {lat, lng, at} of the last device fix
   // Last good responses for the rest of the Discover screen, so it opens
   // fully populated instead of on placeholders while the network catches up.

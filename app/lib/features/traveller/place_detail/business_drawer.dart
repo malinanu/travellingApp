@@ -58,10 +58,22 @@ String _mapsQuery(Place place) {
   return Uri.encodeComponent('${place.name}, $locality');
 }
 
+/// Prefetches the place detail, bookable services, and reviews into Riverpod's
+/// cache so the business drawer opens without waiting on cold fetches.
+void prefetchBusinessDrawer(WidgetRef ref, String placeId) {
+  ref.read(placeDetailsProvider(placeId));
+  ref.read(placeServicesProvider(placeId));
+  ref.read(placeReviewsProvider(placeId));
+}
+
 /// Opens a place's detail sheet. [source] says where the traveller found it
 /// (map, list, guide...) and is counted as a profile view for the vendor's
 /// analytics.
 Future<void> showBusinessDrawer(BuildContext context, Place place, {PlaceEventSource source = PlaceEventSource.map}) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  container.read(placeDetailsProvider(place.id));
+  container.read(placeServicesProvider(place.id));
+  container.read(placeReviewsProvider(place.id));
   logPlaceEvent(context, place.id, PlaceEventKind.profileView, source);
   return showModalBottomSheet(
     context: context,

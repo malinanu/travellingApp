@@ -502,6 +502,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
           zIndexInt: isSponsoredMatch ? 100 : (isSelected ? 50 : (spotlight ? 10 : 1)),
           anchor: const Offset(0.5, 0.5),
           onTap: () {
+            prefetchBusinessDrawer(ref, p.id);
             setState(() => _selectedPlaceId = p.id);
             // The banner goes away again with the drawer.
             showBusinessDrawer(context, p).whenComplete(() {

@@ -641,7 +641,7 @@ func (s *Server) handleContentList(w http.ResponseWriter, r *http.Request) {
 		items = items[:limit]
 	}
 	items = s.listContentForViewer(r.Context(), s.optionalClaims(r), items)
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "hasMore": hasMore})
+	writeJSONWithETag(w, r, http.StatusOK, map[string]any{"items": items, "hasMore": hasMore})
 }
 
 // handleContentDetail is one live post by id or slug, with its linked

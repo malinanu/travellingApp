@@ -2,6 +2,7 @@
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,45 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
+}
+
+// writeJSONWithETag serializes v as JSON, sets a strong ETag header from the
+// SHA-256 digest of the payload, and returns 304 Not Modified when the
+// request's If-None-Match header matches.
+func writeJSONWithETag(w http.ResponseWriter, r *http.Request, status int, v any) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		return
+	}
+	sum := sha256.Sum256(raw)
+	etag := fmt.Sprintf(`"%x"`, sum[:16])
+	w.Header().Set("ETag", etag)
+	if etagMatches(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(raw)
+}
+
+func etagMatches(headerVal, current string) bool {
+	if headerVal == "" {
+		return false
+	}
+	normCurrent := strings.TrimPrefix(strings.TrimSpace(current), "W/")
+	for _, part := range strings.Split(headerVal, ",") {
+		tag := strings.TrimSpace(part)
+		if tag == "*" {
+			return true
+		}
+		tag = strings.TrimPrefix(tag, "W/")
+		if tag == normCurrent {
+			return true
+		}
+	}
+	return false
 }
 
 func writeErr(w http.ResponseWriter, status int, msg string) {

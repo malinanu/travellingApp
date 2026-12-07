@@ -115,15 +115,37 @@ class SpotsScreen extends ConsumerStatefulWidget {
 }
 
 class _SpotsScreenState extends ConsumerState<SpotsScreen> {
+  static const int _kPageSize = 24;
   final _searchController = TextEditingController();
+  final _scrollController = ScrollController();
   String _query = '';
   String? _category;
   String? _regionId;
+  int _visibleCount = _kPageSize;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    if (pos.pixels >= pos.maxScrollExtent - 350) {
+      setState(() {
+        _visibleCount += _kPageSize;
+      });
+      ref.read(placesProvider.notifier).loadMore();
+    }
   }
 
   List<Place> _applyFilters(List<Place> places, [UserPrefs? prefs]) {
@@ -244,7 +266,12 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
         ),
       ),
     );
-    if (picked != null) setState(() => _regionId = picked.isEmpty ? null : picked);
+    if (picked != null) {
+      setState(() {
+        _regionId = picked.isEmpty ? null : picked;
+        _visibleCount = _kPageSize;
+      });
+    }
   }
 
   @override
@@ -296,7 +323,10 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         child: _SearchField(
           controller: _searchController,
-          onChanged: (v) => setState(() => _query = v),
+          onChanged: (v) => setState(() {
+            _query = v;
+            _visibleCount = _kPageSize;
+          }),
         ),
       ),
     ));
@@ -354,6 +384,7 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
                   setState(() {
                     _query = '';
                     _category = null;
+                    _visibleCount = _kPageSize;
                   });
                 },
                 child: const Text('Reset', style: TextStyle(color: SpottoColors.accent, fontWeight: FontWeight.w600)),
@@ -387,7 +418,8 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
           ),
         ));
       } else {
-        // True Virtualized 120fps Grid
+        // True Virtualized 120fps Grid (paginated incrementally)
+        final pagedFiltered = filtered.take(_visibleCount).toList();
         slivers.add(SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           sliver: SliverGrid(
@@ -398,11 +430,19 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
               childAspectRatio: 0.91,
             ),
             delegate: SliverChildBuilderDelegate(
-              (context, index) => _SpotTileCard(place: filtered[index]),
-              childCount: filtered.length,
+              (context, index) => _SpotTileCard(place: pagedFiltered[index]),
+              childCount: pagedFiltered.length,
             ),
           ),
         ));
+        if (pagedFiltered.length < filtered.length) {
+          slivers.add(const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))),
+            ),
+          ));
+        }
       }
     } else {
       // ── Discovery Mode: Fully Virtualized Multi-Section Feed ───────────────
@@ -592,9 +632,10 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
       final ads = (ref.watch(adsProvider(_kSpotsAdRequest)).value ?? const <Ad>[])
           .where((a) => !hiddenAds.contains(a.campaignId))
           .toList();
+      final visibleBrowse = allToBrowse.take(_visibleCount).toList();
       var adIndex = 0;
-      for (var start = 0; start < allToBrowse.length; start += _kAdEvery) {
-        final chunk = allToBrowse.sublist(start, (start + _kAdEvery).clamp(0, allToBrowse.length));
+      for (var start = 0; start < visibleBrowse.length; start += _kAdEvery) {
+        final chunk = visibleBrowse.sublist(start, (start + _kAdEvery).clamp(0, visibleBrowse.length));
         slivers.add(SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           sliver: SliverGrid(
@@ -610,7 +651,7 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
             ),
           ),
         ));
-        final more = start + _kAdEvery < allToBrowse.length;
+        final more = start + _kAdEvery < visibleBrowse.length;
         if (more && adIndex < ads.length) {
           final ad = ads[adIndex++];
           slivers.add(SliverPadding(
@@ -621,6 +662,14 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
           slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 12)));
         }
       }
+      if (visibleBrowse.length < allToBrowse.length) {
+        slivers.add(const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))),
+          ),
+        ));
+      }
     }
 
     // Bottom buffer for smooth tab-bar clearance
@@ -630,6 +679,7 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
       child: RefreshIndicator(
         onRefresh: () => ref.read(placesProvider.notifier).refresh(),
         child: CustomScrollView(
+          controller: _scrollController,
           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
           slivers: slivers,
         ),

@@ -5,6 +5,8 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"net/http/pprof"
+	"os"
 	"time"
 
 	firebase "firebase.google.com/go/v4"
@@ -293,6 +295,20 @@ func (s *Server) Authenticated(next http.Handler) http.Handler {
 	})
 }
 
+func slowRequestLogger(threshold time.Duration) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			start := time.Now()
+			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			next.ServeHTTP(ww, r)
+			if dur := time.Since(start); dur >= threshold && ww.Status() != http.StatusSwitchingProtocols {
+				log.Printf("slow_request method=%s path=%s status=%d duration_ms=%d req_id=%s",
+					r.Method, r.URL.Path, ww.Status(), dur.Milliseconds(), middleware.GetReqID(r.Context()))
+			}
+		})
+	}
+}
+
 func maxBytesMiddleware(maxBytes int64) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -320,6 +336,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	}))
 	r.Use(s.GlobalRateLimitMiddleware)
 	r.Use(middleware.Logger)
+	r.Use(slowRequestLogger(200 * time.Millisecond))
 	r.Use(middleware.Recoverer)
 	// Gzip JSON and HTML responses when the client accepts it (the app's
 	// http client and every browser do). Media and other binary types are
@@ -344,6 +361,20 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": "v1"})
 	})
+
+	if os.Getenv("ENABLE_PPROF") == "true" {
+		r.Group(func(r chi.Router) {
+			r.Use(s.Authenticated, auth.RequireRole(domain.RoleAdmin))
+			r.Get("/debug/pprof", func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, "/debug/pprof/", http.StatusMovedPermanently)
+			})
+			r.HandleFunc("/debug/pprof/*", pprof.Index)
+			r.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+			r.HandleFunc("/debug/pprof/profile", pprof.Profile)
+			r.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+			r.HandleFunc("/debug/pprof/trace", pprof.Trace)
+		})
+	}
 
 	// Proxies a private R2 object read â€” deliberately outside the
 	// Authenticated group below: it's loaded via plain <img>/<video>/<a>

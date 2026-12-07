@@ -43,6 +43,7 @@ class _AdTileState extends ConsumerState<AdTile> {
   bool _visible = false;
   VideoPlayerController? _video;
   bool _videoReady = false;
+  bool _initializing = false;
   bool _muted = true;
   int _loops = 0;
   bool _videoViewLogged = false;
@@ -80,8 +81,9 @@ class _AdTileState extends ConsumerState<AdTile> {
       ad.creative.isVideo && !widget.compact && !MediaQuery.disableAnimationsOf(context) && _loops < 2;
 
   Future<void> _startVideo() async {
-    if (!_mayPlayVideo) return;
+    if (!_mayPlayVideo || _initializing) return;
     if (_video == null) {
+      _initializing = true;
       final c = VideoPlayerController.networkUrl(Uri.parse(ad.creative.mediaUrl),
           videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
       _video = c;
@@ -89,11 +91,18 @@ class _AdTileState extends ConsumerState<AdTile> {
         await c.initialize();
         await c.setVolume(0);
         c.addListener(_onVideoTick);
-        if (!mounted) return;
+        if (!mounted) {
+          c.dispose();
+          return;
+        }
         setState(() => _videoReady = true);
       } catch (_) {
         // A video that won't load just shows its cover image.
+        _video?.dispose();
+        _video = null;
         return;
+      } finally {
+        _initializing = false;
       }
     }
     if (_visible && _videoReady) await _video!.play();
@@ -176,6 +185,16 @@ class _AdTileState extends ConsumerState<AdTile> {
                       decoration: const BoxDecoration(color: Color(0x8C000000), shape: BoxShape.circle),
                       child: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, size: 16, color: Colors.white),
                     ),
+                  ),
+                )
+              else if (ad.creative.isVideo)
+                Positioned(
+                  right: 10,
+                  bottom: 10,
+                  child: Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: const BoxDecoration(color: Color(0x8C000000), shape: BoxShape.circle),
+                    child: const Icon(Icons.play_arrow_rounded, size: 16, color: Colors.white),
                   ),
                 ),
             ],

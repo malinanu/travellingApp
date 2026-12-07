@@ -246,19 +246,22 @@ func (s *Server) handleAdEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	day := colomboToday(time.Now())
-	var accepted int
+	events := make([]postgres.AdEvent, 0, len(req.Events))
 	for _, e := range req.Events {
 		if e.CampaignID == "" || len(e.CampaignID) > 64 || len(e.VendorID) > 64 {
 			continue
 		}
-		ok, err := s.Store.RecordAdEvent(r.Context(), c.Subject, postgres.AdEvent{CampaignID: e.CampaignID, Kind: e.Kind, VendorID: e.VendorID, Day: day})
-		if err != nil {
-			storeErr(w, err)
-			return
-		}
-		if ok {
-			accepted++
-		}
+		events = append(events, postgres.AdEvent{
+			CampaignID: e.CampaignID,
+			Kind:       e.Kind,
+			VendorID:   e.VendorID,
+			Day:        day,
+		})
+	}
+	accepted, err := s.Store.RecordAdEvents(r.Context(), c.Subject, events)
+	if err != nil {
+		storeErr(w, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"accepted": accepted})
 }

@@ -240,16 +240,26 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Promote the first sponsored place (if any) into the labelled sponsored slot
+	// at index 0 while preserving relative order of all remaining organic results.
+	PromoteSponsoredSlot(out)
+
+	if offsetStr := r.URL.Query().Get("offset"); offsetStr != "" {
+		if offset, err := strconv.Atoi(offsetStr); err == nil && offset > 0 {
+			if offset >= len(out) {
+				out = []map[string]any{}
+			} else {
+				out = out[offset:]
+			}
+		}
+	}
 	if limitStr := r.URL.Query().Get("limit"); limitStr != "" {
 		if limit, err := strconv.Atoi(limitStr); err == nil && limit > 0 && limit < len(out) {
 			out = out[:limit]
 		}
 	}
 
-	// Promote the first sponsored place (if any) into the labelled sponsored slot
-	// at index 0 while preserving relative order of all remaining organic results.
-	PromoteSponsoredSlot(out)
-	writeJSON(w, http.StatusOK, out)
+	writeJSONWithETag(w, r, http.StatusOK, out)
 }
 
 // PromoteSponsoredSlot promotes the first sponsored place into index 0 with

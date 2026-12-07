@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -659,7 +660,14 @@ List<Place> _parsePlaces(List raw) {
   return places;
 }
 
+const kPlacesPageSize = 30;
+
+final placesHasMoreProvider = StateProvider<bool>((ref) => false);
+
 class PlacesNotifier extends Notifier<List<Place>> {
+  bool _loadingMore = false;
+  LatLngAt? _lastFetchAt;
+
   @override
   List<Place> build() {
     Future.microtask(refresh);
@@ -697,6 +705,7 @@ class PlacesNotifier extends Notifier<List<Place>> {
       }
     }
     final pos = await freshPos;
+    if (!ref.mounted) return;
     if (pos != null) rememberPosition(store, pos);
     final moved =
         saved != null &&
@@ -711,30 +720,74 @@ class PlacesNotifier extends Notifier<List<Place>> {
     try {
       await _fetch(pos == null ? null : (lat: pos.latitude, lng: pos.longitude));
     } catch (e) {
-      // Offline or unauthenticated — keep the cached/seed state, but log so
-      // a real failure (bad API_URL, server error) isn't indistinguishable
-      // from "not logged in yet". _currentPosition() may have already set
-      // status to sorted before this request failed; whatever list is on
-      // screen isn't sorted around where the user is now (if a saved-position
-      // list loaded, the fresh fix has just shown it's more than
-      // kRefetchDistanceMeters off), so say so.
+      if (!ref.mounted) return;
       ref.read(placesLocationStatusProvider.notifier).state = PlacesLocationStatus.unavailable;
       debugPrint('placesProvider refresh failed: $e');
     }
   }
 
   Future<void> _fetch(LatLngAt? at) async {
-    final res = await ref
-        .read(apiProvider)
-        .dio
-        .get('/places', queryParameters: at == null ? null : {'lat': at.lat, 'lng': at.lng});
+    _lastFetchAt = at;
+    final store = ref.read(localStoreProvider);
+    final cachedEtag = state.isNotEmpty ? store.getString(StoreKeys.placesEtag) : null;
+    final res = await ref.read(apiProvider).dio.get(
+          '/places',
+          queryParameters: at == null ? null : {'lat': at.lat, 'lng': at.lng},
+          options: Options(
+            headers: cachedEtag != null ? {'If-None-Match': cachedEtag} : null,
+            validateStatus: (s) => s != null && ((s >= 200 && s < 300) || s == 304),
+          ),
+        );
+    if (res.statusCode == 304) return;
     final list = res.data as List;
     if (list.isEmpty) return;
     final places = _parsePlaces(list);
     if (places.isEmpty) return;
     state = places;
     _syncTripCatalog(places);
-    await ref.read(localStoreProvider).setJsonList(StoreKeys.places, list);
+    ref.read(placesHasMoreProvider.notifier).state = places.length >= kPlacesPageSize;
+    await store.setJsonList(StoreKeys.places, list);
+    final etag = res.headers.value('etag');
+    if (etag != null && etag.isNotEmpty) {
+      await store.setString(StoreKeys.placesEtag, etag);
+    }
+  }
+
+  /// Fetches the next page of places using offset/limit pagination and appends
+  /// unseen items to [state] without disturbing existing map/list items.
+  Future<void> loadMore() async {
+    if (_loadingMore || !ref.read(placesHasMoreProvider)) return;
+    _loadingMore = true;
+    try {
+      final at = _lastFetchAt;
+      final res = await ref.read(apiProvider).dio.get('/places', queryParameters: {
+        if (at != null) 'lat': at.lat,
+        if (at != null) 'lng': at.lng,
+        'offset': state.length,
+        'limit': kPlacesPageSize,
+      });
+      final list = res.data as List;
+      final next = _parsePlaces(list);
+      if (!ref.mounted) return;
+      if (next.isEmpty) {
+        ref.read(placesHasMoreProvider.notifier).state = false;
+        return;
+      }
+      final seen = {for (final p in state) p.id};
+      final additions = [for (final p in next) if (!seen.contains(p.id)) p];
+      if (additions.isNotEmpty) {
+        final merged = [...state, ...additions];
+        state = merged;
+        _syncTripCatalog(merged);
+      }
+      if (next.length < kPlacesPageSize || additions.isEmpty) {
+        ref.read(placesHasMoreProvider.notifier).state = false;
+      }
+    } catch (e) {
+      debugPrint('placesProvider loadMore failed: $e');
+    } finally {
+      _loadingMore = false;
+    }
   }
 
   /// Best-effort device position for nearest-first sorting — delegates to
@@ -743,6 +796,7 @@ class PlacesNotifier extends Notifier<List<Place>> {
   /// silently looking unsorted.
   Future<Position?> _currentPosition() async {
     final (pos, result) = await bestEffortPosition();
+    if (!ref.mounted) return pos;
     ref.read(placesLocationStatusProvider.notifier).state = switch (result) {
       DeviceLocationResult.granted => PlacesLocationStatus.sorted,
       DeviceLocationResult.deniedForever => PlacesLocationStatus.deniedForever,
@@ -811,7 +865,19 @@ class CategoriesNotifier extends Notifier<List<VendorCategory>> {
 
   Future<void> refresh() async {
     try {
-      final res = await ref.read(apiProvider).dio.get('/categories');
+      final store = ref.read(localStoreProvider);
+      final cachedEtag = state.isNotEmpty ? store.getString(StoreKeys.categoriesEtag) : null;
+      final res = await ref.read(apiProvider).dio.get(
+            '/categories',
+            options: Options(
+              headers: cachedEtag != null ? {'If-None-Match': cachedEtag} : null,
+              validateStatus: (s) => s != null && ((s >= 200 && s < 300) || s == 304),
+            ),
+          );
+      if (res.statusCode == 304) {
+        await store.setString(StoreKeys.categoriesAt, '${DateTime.now().millisecondsSinceEpoch}');
+        return;
+      }
       final list = res.data as List;
       if (list.isEmpty) return;
       final categories = <VendorCategory>[];
@@ -829,9 +895,12 @@ class CategoriesNotifier extends Notifier<List<VendorCategory>> {
       if (categories.isEmpty) return;
       state = categories;
       vendorCategories = categories; // update global fallback synchronously
-      final store = ref.read(localStoreProvider);
       await store.setJsonList(StoreKeys.categories, list);
       await store.setString(StoreKeys.categoriesAt, '${DateTime.now().millisecondsSinceEpoch}');
+      final etag = res.headers.value('etag');
+      if (etag != null && etag.isNotEmpty) {
+        await store.setString(StoreKeys.categoriesEtag, etag);
+      }
     } catch (e) {
       debugPrint('categoriesProvider refresh failed: $e');
     }
@@ -1485,14 +1554,27 @@ class BookingsNotifier extends Notifier<List<Booking>> {
   List<Booking> build() {
     Future.microtask(_pull);
     final cached = ref.read(localStoreProvider).getJsonList(StoreKeys.bookings);
-    return cached == null ? [] : [for (final b in cached) Booking.fromJson((b as Map).cast<String, dynamic>())];
+    return _parseBookings(cached);
+  }
+
+  List<Booking> _parseBookings(List<dynamic>? rawList) {
+    if (rawList == null || rawList.isEmpty) return const [];
+    final out = <Booking>[];
+    for (final b in rawList) {
+      try {
+        out.add(Booking.fromJson((b as Map).cast<String, dynamic>()));
+      } catch (e) {
+        debugPrint('BookingsNotifier: skipping unparseable booking: $e');
+      }
+    }
+    return out;
   }
 
   Future<void> _pull() async {
     if (!ref.read(authProvider)) return;
     try {
       final res = await ref.read(apiProvider).dio.get('/me/bookings');
-      state = [for (final b in (res.data as List)) Booking.fromJson((b as Map).cast<String, dynamic>())];
+      state = _parseBookings(res.data as List);
       _persist();
     } catch (_) {}
   }

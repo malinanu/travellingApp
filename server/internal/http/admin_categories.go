@@ -24,7 +24,7 @@ func (s *Server) handleAdminCategories(w http.ResponseWriter, r *http.Request) {
 		if raw, ok, err := s.Cache.Get(r.Context(), "categories:all"); err == nil && ok {
 			var cached []domain.VendorCategory
 			if json.Unmarshal(raw, &cached) == nil {
-				writeJSON(w, http.StatusOK, cached)
+				writeJSONWithETag(w, r, http.StatusOK, cached)
 				return
 			}
 		}
@@ -42,7 +42,7 @@ func (s *Server) handleAdminCategories(w http.ResponseWriter, r *http.Request) {
 			_ = s.Cache.Set(r.Context(), "categories:all", raw, categoriesCacheTTL)
 		}
 	}
-	writeJSON(w, http.StatusOK, cats)
+	writeJSONWithETag(w, r, http.StatusOK, cats)
 }
 
 func (s *Server) handleAdminCreateCategory(w http.ResponseWriter, r *http.Request) {
