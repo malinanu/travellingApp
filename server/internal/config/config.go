@@ -193,6 +193,11 @@ type Config struct {
 	// disables the relay so deployments without a broker run uninterrupted.
 	KafkaBrokers  []string
 	KafkaClientID string
+
+	// RedisURL connects to the shared Redis instance (e.g.
+	// redis://spotto:PASS@redis:6379/0) for shared caches and distributed
+	// rate limiting. Empty falls back to in-memory.
+	RedisURL string
 }
 
 // R2Configured reports whether all R2 settings needed to sign uploads and
@@ -317,6 +322,7 @@ func Load() Config {
 		DefaultLocationMirissa: getenvBool("DEFAULT_LOCATION_MIRISSA", false),
 		KafkaBrokers:           splitNonEmpty(getenv("KAFKA_BROKERS", "")),
 		KafkaClientID:          getenv("KAFKA_CLIENT_ID", "spotto-api"),
+		RedisURL:               strings.TrimSpace(getenv("REDIS_URL", "")),
 	}
 }
 

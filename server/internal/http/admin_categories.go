@@ -1,15 +1,34 @@
 ﻿package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/spotto/server/internal/domain"
 )
 
+const categoriesCacheTTL = 60 * time.Second
+
+func (s *Server) invalidateCategoriesCache(ctx context.Context) {
+	if s.Cache != nil {
+		_ = s.Cache.Del(ctx, "categories:all")
+	}
+}
+
 func (s *Server) handleAdminCategories(w http.ResponseWriter, r *http.Request) {
+	if s.Cache != nil {
+		if raw, ok, err := s.Cache.Get(r.Context(), "categories:all"); err == nil && ok {
+			var cached []domain.VendorCategory
+			if json.Unmarshal(raw, &cached) == nil {
+				writeJSON(w, http.StatusOK, cached)
+				return
+			}
+		}
+	}
 	cats, err := s.Store.GetVendorCategories(r.Context())
 	if err != nil {
 		storeErr(w, err)
@@ -17,6 +36,11 @@ func (s *Server) handleAdminCategories(w http.ResponseWriter, r *http.Request) {
 	}
 	if cats == nil {
 		cats = []domain.VendorCategory{}
+	}
+	if s.Cache != nil {
+		if raw, err := json.Marshal(cats); err == nil {
+			_ = s.Cache.Set(r.Context(), "categories:all", raw, categoriesCacheTTL)
+		}
 	}
 	writeJSON(w, http.StatusOK, cats)
 }
@@ -45,6 +69,7 @@ func (s *Server) handleAdminCreateCategory(w http.ResponseWriter, r *http.Reques
 
 	// Update in-memory cache
 	domain.AddVendorCategory(req)
+	s.invalidateCategoriesCache(r.Context())
 
 	writeJSON(w, http.StatusCreated, req)
 }
@@ -74,6 +99,7 @@ func (s *Server) handleAdminUpdateCategory(w http.ResponseWriter, r *http.Reques
 
 	// Update in-memory cache
 	domain.AddVendorCategory(req)
+	s.invalidateCategoriesCache(r.Context())
 
 	writeJSON(w, http.StatusOK, req)
 }
@@ -89,6 +115,7 @@ func (s *Server) handleAdminDeleteCategory(w http.ResponseWriter, r *http.Reques
 
 	// Update in-memory cache
 	domain.RemoveVendorCategory(id)
+	s.invalidateCategoriesCache(r.Context())
 
 	w.WriteHeader(http.StatusNoContent)
 }

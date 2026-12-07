@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"sync"
 	"time"
@@ -39,11 +40,30 @@ func (s *Server) placesList(ctx context.Context) ([]domain.Place, []map[string]a
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.maps == nil || time.Since(c.at) >= c.ttl {
-		places, ms, err := s.buildPlacesList(ctx)
-		if err != nil {
-			return nil, nil, err
+		type cachedPlacesPayload struct {
+			Places []domain.Place   `json:"places"`
+			Maps   []map[string]any `json:"maps"`
 		}
-		c.places, c.maps, c.at = places, ms, time.Now()
+		if s.Cache != nil && s.Cache.IsRedis() {
+			if raw, ok, err := s.Cache.Get(ctx, "places:all"); err == nil && ok {
+				var payload cachedPlacesPayload
+				if json.Unmarshal(raw, &payload) == nil && payload.Maps != nil {
+					c.places, c.maps, c.at = payload.Places, payload.Maps, time.Now()
+				}
+			}
+		}
+		if c.maps == nil || time.Since(c.at) >= c.ttl {
+			places, ms, err := s.buildPlacesList(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			c.places, c.maps, c.at = places, ms, time.Now()
+			if s.Cache != nil && s.Cache.IsRedis() {
+				if raw, err := json.Marshal(cachedPlacesPayload{Places: places, Maps: ms}); err == nil {
+					_ = s.Cache.Set(ctx, "places:all", raw, c.ttl)
+				}
+			}
+		}
 	}
 	out := make([]map[string]any, len(c.maps))
 	for i, m := range c.maps {

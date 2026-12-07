@@ -3,6 +3,7 @@ package httpapi
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"time"
 
@@ -14,10 +15,11 @@ import (
 	"golang.org/x/oauth2/google"
 	"google.golang.org/api/option"
 
-	"github.com/spotto/server/internal/gemini"
 	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/cache"
 	"github.com/spotto/server/internal/config"
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/gemini"
 	"github.com/spotto/server/internal/jobs"
 	"github.com/spotto/server/internal/mail"
 	"github.com/spotto/server/internal/payments"
@@ -87,6 +89,7 @@ type Server struct {
 	// placesCache holds the built /places list for cfg.PlacesCacheTTL
 	// (places_cache.go); nil or a zero TTL means no caching.
 	placesCache *placesCache
+	Cache       cache.Store
 	// Inspiration Board extraction (inspiration_worker.go). Places is nil
 	// when no Places key is configured: places then stay unresolved.
 	Places *googleplaces.Client
@@ -161,6 +164,14 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		initialGuideLimit = 15
 	}
 
+	sharedCache, cacheErr := cache.New(cfg.RedisURL)
+	if cacheErr != nil {
+		log.Printf("cache: Redis unavailable (%v); falling back to in-memory", cacheErr)
+		sharedCache = cache.NewMemoryStore()
+	} else if sharedCache.IsRedis() {
+		log.Printf("cache: connected to shared Redis (prefix %q)", cache.KeyPrefix)
+	}
+
 	s := &Server{
 		Store:   store,
 		Tokens:  tokens,
@@ -188,6 +199,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		GooglePlacesAPIKey: cfg.GooglePlacesAPIKey,
 		PlaceDetailsCache:  placedetails.NewCache(),
 		placesCache:        &placesCache{ttl: cfg.PlacesCacheTTL},
+		Cache:              sharedCache,
 		InspirationDailyLimit: cfg.InspirationDailyLimit,
 		TranscriberToken:      cfg.TranscriberToken,
 		PayHere: payhere.New(payhere.Config{
@@ -201,7 +213,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		grantPinLimit:      newLoginLimiter(5, 15*time.Minute),
 		phoneCheckLimit:    newLoginLimiter(30, time.Hour),
 		// The app flushes about every 30s; 20/min allows bursts on resume.
-		analyticsLimit:     newRateLimiter(20, time.Minute),
+		analyticsLimit:     newRateLimiterWithCache(20, time.Minute, "analytics", sharedCache),
 		Verify: verifymsg.New(verifymsg.Config{
 			Production:     cfg.AppEnv == "production",
 			TextLKAPIToken: cfg.TextLKAPIToken, TextLKSenderID: cfg.TextLKSenderID,

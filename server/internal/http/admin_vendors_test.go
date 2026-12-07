@@ -263,7 +263,6 @@ func purgeVendorStatsTestData(t *testing.T, store *postgres.Store, ctx context.C
 		`DELETE FROM offers WHERE vendor_id LIKE 'ven_stats_%'`,
 		`DELETE FROM vendor_subscriptions WHERE vendor_id LIKE 'ven_stats_%'`,
 		`DELETE FROM vendor_invites WHERE vendor_id LIKE 'ven_stats_%'`,
-		`DELETE FROM vendor_blobs WHERE vendor_id LIKE 'ven_stats_%'`,
 		`DELETE FROM vendor_notifications WHERE vendor_id LIKE 'ven_stats_%'`,
 		`DELETE FROM places WHERE id LIKE 'plc_stats_%'`,
 		`DELETE FROM users WHERE id LIKE 'usr_stats_%'`,

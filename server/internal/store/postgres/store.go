@@ -1754,26 +1754,6 @@ func (s *Store) VendorsPendingBRCertVerify(ctx context.Context) ([]domain.Vendor
 	return out, rows.Err()
 }
 
-// ---- vendor blobs (dashboard/growth/reports documents) ----
-
-func (s *Store) UpsertVendorBlob(ctx context.Context, vendorID, kind string, data json.RawMessage) error {
-	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO vendor_blobs (vendor_id, kind, data) VALUES ($1,$2,$3)
-		ON CONFLICT (vendor_id, kind) DO UPDATE SET data=EXCLUDED.data`,
-		vendorID, kind, data)
-	return err
-}
-
-func (s *Store) VendorBlob(ctx context.Context, vendorID, kind string) (json.RawMessage, error) {
-	var data json.RawMessage
-	err := s.Pool.QueryRow(ctx,
-		`SELECT data FROM vendor_blobs WHERE vendor_id=$1 AND kind=$2`, vendorID, kind).Scan(&data)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	return data, err
-}
-
 // ---- offers ----
 
 const offerCols = `id, vendor_id, title, type, value, status, start_at, end_at, starts_at, ends_at, terms, category, reservation_required, lim, views, updated_at`
@@ -4009,7 +3989,7 @@ func (s *Store) Wipe(ctx context.Context) error {
 	_, err := s.Pool.Exec(ctx, `
 		TRUNCATE users, offers, claims, trips, groups,
 			regions, vendor_subscriptions, payment_orders, payment_transactions, payment_methods, content_items, vibe_checkins, checkins,
-			vendor_notifications, vendor_blobs, reviews, vendor_invites, admin_audit_log,
+			vendor_notifications, reviews, vendor_invites, admin_audit_log,
 			admin_notification_reads`)
 	return err
 }

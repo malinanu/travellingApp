@@ -1,11 +1,14 @@
 package httpapi
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/spotto/server/internal/cache"
 )
 
 // loginLimiter is a simple per-key sliding-window attempt counter — enough
@@ -164,6 +167,8 @@ type rateLimiter struct {
 	requests map[string]*requestWindow
 	max      int
 	window   time.Duration
+	bucket   string
+	store    cache.Store
 }
 
 type requestWindow struct {
@@ -177,7 +182,20 @@ func newRateLimiter(max int, window time.Duration) *rateLimiter {
 	return l
 }
 
+func newRateLimiterWithCache(max int, window time.Duration, bucket string, store cache.Store) *rateLimiter {
+	l := newRateLimiter(max, window)
+	l.bucket = bucket
+	l.store = store
+	return l
+}
+
 func (l *rateLimiter) allowInc(key string) bool {
+	if l.store != nil && l.store.IsRedis() {
+		count, err := l.store.IncrWithWindow(context.Background(), "rl:"+l.bucket+":"+key, l.window)
+		if err == nil {
+			return count <= int64(l.max)
+		}
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
