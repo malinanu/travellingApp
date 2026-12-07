@@ -85,40 +85,30 @@ func main() {
 	srv := httpapi.New(store, auth.NewTokens(cfg.JWTSecret), cfg)
 
 	var wg sync.WaitGroup
-	startWorker := func(fn func(context.Context)) {
+	if os.Getenv("DISABLE_WORKERS") != "true" {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			fn(ctx)
+			srv.StartWorkers(ctx)
 		}()
+	} else {
+		log.Printf("background workers disabled (DISABLE_WORKERS=true)")
 	}
-
-	startWorker(srv.StartHolidayScheduler)
-	startWorker(srv.StartWeatherScheduler)
-	startWorker(srv.StartBRCertScheduler)
-	startWorker(srv.StartBookingReminderScheduler)
-	startWorker(srv.StartBookingHoldScheduler)
-	startWorker(srv.StartOfferScheduler)
-	startWorker(srv.StartPlaceHoursScheduler)
-	startWorker(srv.StartPayoutScheduler)
-	startWorker(srv.StartVendorReportScheduler)
-	startWorker(srv.StartBillingScheduler)
-	startWorker(srv.StartHousekeepingScheduler)
-	startWorker(srv.StartPresencePruner)
-	startWorker(srv.StartThumbnailWorker)
-	startWorker(srv.StartEmbeddingWorker)
-	startWorker(srv.StartInspirationWorker)
 
 	pub := events.NewPublisher(events.Config{
 		Brokers:  cfg.KafkaBrokers,
 		ClientID: cfg.KafkaClientID,
 	})
 	defer pub.Close()
-	if len(cfg.KafkaBrokers) > 0 {
+	if os.Getenv("DISABLE_WORKERS") != "true" && len(cfg.KafkaBrokers) > 0 {
 		relay := events.NewRelay(store, pub)
-		startWorker(relay.Start)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			relay.Start(ctx)
+		}()
 		log.Printf("outbox relay enabled (brokers=%v)", cfg.KafkaBrokers)
-	} else {
+	} else if len(cfg.KafkaBrokers) == 0 {
 		log.Printf("outbox relay disabled (KAFKA_BROKERS unset)")
 	}
 

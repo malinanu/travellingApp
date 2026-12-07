@@ -22,6 +22,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -o /out/api ./cmd/api
+RUN CGO_ENABLED=0 GOOS=linux go build -o /out/worker ./cmd/worker
 RUN CGO_ENABLED=0 GOOS=linux go build -o /out/seed ./cmd/seed
 RUN CGO_ENABLED=0 GOOS=linux go build -o /out/gendata ./cmd/gendata
 RUN CGO_ENABLED=0 GOOS=linux go build -o /out/importsrilanka ./cmd/importsrilanka
@@ -67,6 +68,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     groupadd -r app && useradd -r -g app app
 WORKDIR /app
 COPY --from=builder --chown=app:app /out/api /app/api
+COPY --from=builder --chown=app:app /out/worker /app/worker
 COPY --from=builder --chown=app:app /out/seed /app/seed
 COPY --from=builder --chown=app:app /out/gendata /app/gendata
 COPY --from=builder --chown=app:app /out/importsrilanka /app/importsrilanka
