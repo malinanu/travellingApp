@@ -171,16 +171,13 @@ func (s *Server) handleVendorCreateEvent(w http.ResponseWriter, r *http.Request)
 	if req.Status == string(domain.EventPublished) {
 		status = domain.EventPublished
 	}
-	placeID := req.PlaceID
-	if placeID == "" {
-		placeID = v.PlaceID
-	}
+	placeID := strings.TrimSpace(req.PlaceID)
 	lat, lng, regionID, venueName := req.Lat, req.Lng, req.RegionID, req.VenueName
 	if lat == 0 && lng == 0 {
 		lat, lng = v.Lat, v.Lng
 	}
-	if regionID == "" {
-		regionID = v.RegionID
+	if regionID == "" && v.RegionID != nil {
+		regionID = *v.RegionID
 	}
 	if venueName == "" {
 		venueName = v.Name

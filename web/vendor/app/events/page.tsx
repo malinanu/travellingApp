@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Eye, EyeOff, Plus, Repeat, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 
+import { BRAND_NAME } from '@spotto/shared';
 import Shell from '../../components/shell';
 import { api } from '../../lib/api';
 
@@ -161,7 +162,7 @@ function VendorEvents() {
         <div className="rounded-2xl border border-dashed border-line bg-surface p-10 text-center">
           <Calendar className="mx-auto mb-2 text-muted" size={28} />
           <p className="font-bold">No events yet</p>
-          <p className="mt-1 text-sm text-muted">Create your first event to appear in Spotto&apos;s nearby Events feed.</p>
+          <p className="mt-1 text-sm text-muted">Create your first event to appear in {BRAND_NAME}&apos;s nearby Events feed.</p>
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">

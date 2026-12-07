@@ -30,6 +30,7 @@ import (
 	"github.com/spotto/server/internal/gemini"
 	"github.com/spotto/server/internal/geo"
 	"github.com/spotto/server/internal/recommend"
+	"github.com/spotto/server/internal/store/postgres"
 	"github.com/spotto/server/internal/brand"
 )
 
