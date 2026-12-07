@@ -71,6 +71,9 @@ void main() {
     expect(find.text('Ana'), findsOneWidget);
     expect(find.text('Dee'), findsNothing, reason: 'only three inline');
     expect(find.text('See all 4 reviews'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
   });
 
   testWidgets('tapping a star opens the review screen with that rating and posts it', (tester) async {
@@ -97,6 +100,9 @@ void main() {
     expect(posted.single['text'], 'Great coffee');
     expect(find.byType(ReviewComposerPage), findsNothing);
     expect(find.text('Thanks! Your review is posted.'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
   });
 }
 
