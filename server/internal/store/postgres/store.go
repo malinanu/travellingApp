@@ -67,7 +67,7 @@ const MaxPoolConns = 1000
 
 // PoolConfig parses url and applies the pool sizing: pool_max_conns in the
 // URL wins, then DB_MAX_CONNS (passed as maxConns > 0), then DefaultMaxConns.
-func PoolConfig(url string, maxConns int) (*pgxpool.Config, error) {
+func PoolConfig(url string, maxConns int32) (*pgxpool.Config, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, err
@@ -76,12 +76,11 @@ func PoolConfig(url string, maxConns int) (*pgxpool.Config, error) {
 		if maxConns <= 0 {
 			maxConns = DefaultMaxConns
 		}
-		// Postgres can't serve more than a few hundred connections anyway;
-		// the cap also keeps the int32 conversion in range.
+		// Postgres can't serve more than a few hundred connections anyway.
 		if maxConns > MaxPoolConns {
 			maxConns = MaxPoolConns
 		}
-		cfg.MaxConns = int32(maxConns)
+		cfg.MaxConns = maxConns
 	}
 	if !strings.Contains(url, "pool_max_conn_idle_time") {
 		cfg.MaxConnIdleTime = 5 * time.Minute
@@ -94,8 +93,9 @@ func PoolConfig(url string, maxConns int) (*pgxpool.Config, error) {
 
 // Connect opens the pool sized by DB_MAX_CONNS (see PoolConfig).
 func Connect(ctx context.Context, url string) (*Store, error) {
-	maxConns, _ := strconv.Atoi(strings.TrimSpace(os.Getenv("DB_MAX_CONNS")))
-	cfg, err := PoolConfig(url, maxConns)
+	// bitSize 32: an out-of-range value fails to parse and falls back to the default.
+	maxConns, _ := strconv.ParseInt(strings.TrimSpace(os.Getenv("DB_MAX_CONNS")), 10, 32)
+	cfg, err := PoolConfig(url, int32(maxConns))
 	if err != nil {
 		return nil, err
 	}

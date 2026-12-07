@@ -24,7 +24,7 @@ func TestPoolConfig(t *testing.T) {
 		t.Fatalf("DB_MAX_CONNS ignored: %d", cfg.MaxConns)
 	}
 
-	cfg, _ = PoolConfig(base, 1<<40)
+	cfg, _ = PoolConfig(base, 1<<30)
 	if cfg.MaxConns != MaxPoolConns {
 		t.Fatalf("huge DB_MAX_CONNS not capped: %d", cfg.MaxConns)
 	}
