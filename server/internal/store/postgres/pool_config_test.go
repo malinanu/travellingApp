@@ -24,6 +24,11 @@ func TestPoolConfig(t *testing.T) {
 		t.Fatalf("DB_MAX_CONNS ignored: %d", cfg.MaxConns)
 	}
 
+	cfg, _ = PoolConfig(base, 1<<40)
+	if cfg.MaxConns != MaxPoolConns {
+		t.Fatalf("huge DB_MAX_CONNS not capped: %d", cfg.MaxConns)
+	}
+
 	// pool_max_conns in the URL wins over DB_MAX_CONNS.
 	cfg, _ = PoolConfig(base+"&pool_max_conns=7", 40)
 	if cfg.MaxConns != 7 {

@@ -62,6 +62,9 @@ func (s *Store) hasEmbeddingVec(ctx context.Context) bool {
 // max(4, NumCPU), which queues requests under load on a small VM.
 const DefaultMaxConns = 25
 
+// MaxPoolConns caps DB_MAX_CONNS.
+const MaxPoolConns = 1000
+
 // PoolConfig parses url and applies the pool sizing: pool_max_conns in the
 // URL wins, then DB_MAX_CONNS (passed as maxConns > 0), then DefaultMaxConns.
 func PoolConfig(url string, maxConns int) (*pgxpool.Config, error) {
@@ -72,6 +75,11 @@ func PoolConfig(url string, maxConns int) (*pgxpool.Config, error) {
 	if !strings.Contains(url, "pool_max_conns") {
 		if maxConns <= 0 {
 			maxConns = DefaultMaxConns
+		}
+		// Postgres can't serve more than a few hundred connections anyway;
+		// the cap also keeps the int32 conversion in range.
+		if maxConns > MaxPoolConns {
+			maxConns = MaxPoolConns
 		}
 		cfg.MaxConns = int32(maxConns)
 	}
