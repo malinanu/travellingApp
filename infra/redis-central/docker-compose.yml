@@ -1,0 +1,27 @@
+services:
+  redis-central:
+    image: redis:7.4-alpine
+    container_name: redis-central
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    volumes:
+      - /opt/redis-central/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - /opt/redis-central/users.acl:/usr/local/etc/redis/users.acl:ro
+      - redis-central-data:/data
+    environment:
+      - REDIS_HEALTHCHECK_PASSWORD=${REDIS_HEALTHCHECK_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --user healthcheck --pass \"$$REDIS_HEALTHCHECK_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    mem_limit: 1400m
+    restart: unless-stopped
+    networks:
+      - internal-services
+
+volumes:
+  redis-central-data:
+
+networks:
+  internal-services:
+    external: true

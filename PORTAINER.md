@@ -242,3 +242,16 @@ container or in the reverse proxy.)
 - Web auth tokens are kept in browser localStorage with client-side fetch —
   acceptable for a test deployment, not hardened for production (no
   cookie/CSRF story yet).
+
+## Shared `redis-central` Cutover (Part A – Part C)
+
+1. **Oracle VM (`redis-central` stack)**: Run `scripts/redis-central-setup.sh` (with `REDIS_PASSWORD` set) to audit the existing instance, prepare `/opt/redis-central/redis.conf` & transition `users.acl`, and deploy `infra/redis-central/docker-compose.yml` on `internal-services`.
+2. **Spotto Portainer stack**: Attach `api` to the external `internal-services` network alongside `default`, and set:
+   ```
+   REDIS_HOST=redis-central
+   REDIS_PORT=6379
+   REDIS_USERNAME=spotto
+   REDIS_PASSWORD=<generated spotto password>
+   REDIS_DB=1
+   ```
+3. **Cutover**: Once `CLIENT LIST` shows `0` `user=default` connections across all services, change line 1 of `/opt/redis-central/users.acl` to `user default off` and run `ACL LOAD`.
