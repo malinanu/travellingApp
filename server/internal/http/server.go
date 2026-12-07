@@ -84,6 +84,9 @@ type Server struct {
 	// place ID (see internal/placedetails/cache.go) to keep paid API spend
 	// down â€” these attributes rarely change, so the TTL is long.
 	PlaceDetailsCache *placedetails.Cache
+	// placesCache holds the built /places list for cfg.PlacesCacheTTL
+	// (places_cache.go); nil or a zero TTL means no caching.
+	placesCache *placesCache
 	// Inspiration Board extraction (inspiration_worker.go). Places is nil
 	// when no Places key is configured: places then stay unresolved.
 	Places *googleplaces.Client
@@ -184,6 +187,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		// is unset, so Places and Calendar keys can be independently restricted in GCP.
 		GooglePlacesAPIKey: cfg.GooglePlacesAPIKey,
 		PlaceDetailsCache:  placedetails.NewCache(),
+		placesCache:        &placesCache{ttl: cfg.PlacesCacheTTL},
 		InspirationDailyLimit: cfg.InspirationDailyLimit,
 		TranscriberToken:      cfg.TranscriberToken,
 		PayHere: payhere.New(payhere.Config{
@@ -305,6 +309,10 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Use(s.GlobalRateLimitMiddleware)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
+	// Gzip JSON and HTML responses when the client accepts it (the app's
+	// http client and every browser do). Media and other binary types are
+	// left alone: they are already compressed.
+	r.Use(middleware.Compress(5, "application/json", "text/html", "text/plain", "text/css", "application/javascript"))
 	r.Use(maxBytesMiddleware(10 * 1024 * 1024))
 
 	r.Use(func(next http.Handler) http.Handler {

@@ -1,0 +1,79 @@
+package httpapi
+
+import (
+	"context"
+	"maps"
+	"sync"
+	"time"
+
+	"github.com/spotto/server/internal/domain"
+)
+
+// placesCache keeps the built /places list (every visible place, already
+// serialised with its vibe aggregate and signed media URLs) for a short TTL,
+// so the busiest traveller endpoint doesn't reload and re-serialise every
+// place on every request. Per-request work (filters, distance, vibe-match
+// sort, sponsored slot) still runs on shallow copies of the cached maps.
+//
+// A vendor's edit shows in the list within one TTL; place detail
+// (GET /places/{id}) is never cached. TTL 0 (the default in tests) disables it.
+type placesCache struct {
+	ttl time.Duration
+
+	mu     sync.Mutex
+	at     time.Time
+	places []domain.Place
+	maps   []map[string]any
+}
+
+// placesList returns every visible place and its JSON map. The maps are
+// shallow copies: callers may set top-level keys but must not mutate nested
+// values, which are shared with the cache.
+func (s *Server) placesList(ctx context.Context) ([]domain.Place, []map[string]any, error) {
+	c := s.placesCache
+	if c == nil || c.ttl <= 0 {
+		return s.buildPlacesList(ctx)
+	}
+	// Holding the lock while rebuilding makes concurrent misses wait for one
+	// rebuild instead of all hitting the database at once.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.maps == nil || time.Since(c.at) >= c.ttl {
+		places, ms, err := s.buildPlacesList(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		c.places, c.maps, c.at = places, ms, time.Now()
+	}
+	out := make([]map[string]any, len(c.maps))
+	for i, m := range c.maps {
+		out[i] = maps.Clone(m)
+	}
+	return c.places, out, nil
+}
+
+// buildPlacesList loads every visible place and serialises it, fetching all
+// vibe aggregates in one query rather than one query per place.
+func (s *Server) buildPlacesList(ctx context.Context) ([]domain.Place, []map[string]any, error) {
+	places, err := s.Store.Places(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	ids := make([]string, len(places))
+	for i, p := range places {
+		ids[i] = p.ID
+	}
+	vibes, err := s.Store.VibeAggregates(ctx, ids)
+	if err != nil {
+		vibes = nil // best-effort, as placeJSON treats a vibe error
+	}
+	out := make([]map[string]any, len(places))
+	for i, p := range places {
+		var vibe *domain.VibeAggregate
+		if v, ok := vibes[p.ID]; ok {
+			vibe = &v
+		}
+		out[i] = s.placeJSONWithVibe(p, vibe)
+	}
+	return places, out, nil
+}

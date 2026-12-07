@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -75,6 +76,9 @@ type Config struct {
 	YoutubeAPIKey         string
 	YtdlpCookiesFile      string
 	InspirationDailyLimit int
+	// PlacesCacheTTL keeps the built /places list in memory this long
+	// (PLACES_CACHE_SECONDS, default 30). Zero disables it.
+	PlacesCacheTTL time.Duration
 	// TranscriberToken is shared with the transcriber service (transcriber/),
 	// which claims audio guides to transcribe through /internal/transcripts.
 	// Empty turns transcripts off.
@@ -284,6 +288,7 @@ func Load() Config {
 		YoutubeAPIKey:         getenv("YOUTUBE_API_KEY", getenv("GOOGLE_PLACES_API_KEY", getenv("GOOGLE_CALENDAR_API_KEY", ""))),
 		YtdlpCookiesFile:      getenv("YTDLP_COOKIES_FILE", ""),
 		InspirationDailyLimit: getenvInt("INSPIRATION_DAILY_LIMIT", 20),
+		PlacesCacheTTL:        time.Duration(getenvNonNegInt("PLACES_CACHE_SECONDS", 30)) * time.Second,
 		TranscriberToken:         strings.TrimSpace(getenv("TRANSCRIBER_TOKEN", "")),
 		PayHereAppMerchantSecret: strings.TrimSpace(getenv("PAYHERE_APP_MERCHANT_SECRET", "")),
 		PayHereAppID:             strings.TrimSpace(getenv("PAYHERE_APP_ID", "")),
@@ -456,4 +461,19 @@ func getenvBool(key string, fallback bool) bool {
 		return fallback
 	}
 	return v == "true" || v == "1" || v == "yes" || v == "on"
+}
+
+// getenvNonNegInt reads a whole number >= 0 (0 is meaningful, e.g. "off"),
+// logging and falling back on a bad value.
+func getenvNonNegInt(key string, fallback int) int {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		log.Printf("config: %s=%q is not a whole number >= 0; using %d", key, v, fallback)
+		return fallback
+	}
+	return n
 }
