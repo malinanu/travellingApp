@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -56,8 +57,49 @@ func (s *Store) hasEmbeddingVec(ctx context.Context) bool {
 	return s.embeddingVecOK
 }
 
+// DefaultMaxConns is the pool size when neither DATABASE_URL's
+// pool_max_conns nor DB_MAX_CONNS sets one. pgx's own default is
+// max(4, NumCPU), which queues requests under load on a small VM.
+const DefaultMaxConns = 25
+
+// MaxPoolConns caps DB_MAX_CONNS.
+const MaxPoolConns = 1000
+
+// PoolConfig parses url and applies the pool sizing: pool_max_conns in the
+// URL wins, then DB_MAX_CONNS (passed as maxConns > 0), then DefaultMaxConns.
+func PoolConfig(url string, maxConns int32) (*pgxpool.Config, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.Contains(url, "pool_max_conns") {
+		if maxConns <= 0 {
+			maxConns = DefaultMaxConns
+		}
+		// Postgres can't serve more than a few hundred connections anyway.
+		if maxConns > MaxPoolConns {
+			maxConns = MaxPoolConns
+		}
+		cfg.MaxConns = maxConns
+	}
+	if !strings.Contains(url, "pool_max_conn_idle_time") {
+		cfg.MaxConnIdleTime = 5 * time.Minute
+	}
+	if !strings.Contains(url, "pool_max_conn_lifetime") {
+		cfg.MaxConnLifetime = time.Hour
+	}
+	return cfg, nil
+}
+
+// Connect opens the pool sized by DB_MAX_CONNS (see PoolConfig).
 func Connect(ctx context.Context, url string) (*Store, error) {
-	pool, err := pgxpool.New(ctx, url)
+	// bitSize 32: an out-of-range value fails to parse and falls back to the default.
+	maxConns, _ := strconv.ParseInt(strings.TrimSpace(os.Getenv("DB_MAX_CONNS")), 10, 32)
+	cfg, err := PoolConfig(url, int32(maxConns))
+	if err != nil {
+		return nil, err
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -3217,6 +3259,46 @@ func (s *Store) UpsertVibeCheckin(ctx context.Context, placeID, travellerID stri
 // VibeAggregate averages each traveller's most recent check-in at placeID
 // from the last 30 days — a rolling "current vibe" reading, not an all-time
 // blend that would never reflect a place's vibe actually changing.
+// VibeAggregates is VibeAggregate for many places in one query (the places
+// list used to run one query per place). Places with no recent check-ins
+// get a zero aggregate, matching VibeAggregate's coalesce.
+func (s *Store) VibeAggregates(ctx context.Context, placeIDs []string) (map[string]domain.VibeAggregate, error) {
+	out := make(map[string]domain.VibeAggregate, len(placeIDs))
+	if len(placeIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT place_id, avg(productive), avg(loud), avg(crowded), count(*)
+		FROM (
+			SELECT DISTINCT ON (place_id, traveller_id) place_id, productive, loud, crowded
+			FROM vibe_checkins
+			WHERE place_id = ANY($1) AND created_at > now() - interval '30 days'
+			ORDER BY place_id, traveller_id, created_at DESC
+		) latest
+		GROUP BY place_id`, placeIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var agg domain.VibeAggregate
+		if err := rows.Scan(&id, &agg.Productive, &agg.Loud, &agg.Crowded, &agg.SampleSize); err != nil {
+			return nil, err
+		}
+		out[id] = agg
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, id := range placeIDs {
+		if _, ok := out[id]; !ok {
+			out[id] = domain.VibeAggregate{}
+		}
+	}
+	return out, nil
+}
+
 func (s *Store) VibeAggregate(ctx context.Context, placeID string) (domain.VibeAggregate, error) {
 	var agg domain.VibeAggregate
 	err := s.Pool.QueryRow(ctx, `

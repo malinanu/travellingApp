@@ -103,6 +103,7 @@ func main() {
 	startWorker(srv.StartPayoutScheduler)
 	startWorker(srv.StartVendorReportScheduler)
 	startWorker(srv.StartBillingScheduler)
+	startWorker(srv.StartHousekeepingScheduler)
 	startWorker(srv.StartPresencePruner)
 	startWorker(srv.StartThumbnailWorker)
 	startWorker(srv.StartEmbeddingWorker)

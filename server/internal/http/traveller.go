@@ -47,6 +47,16 @@ func normalizePlaceCategory(m map[string]any) {
 // hardcoded vibe seed even on a place's first load, before anyone in this
 // session has checked in.
 func (s *Server) placeJSON(ctx context.Context, p domain.Place) map[string]any {
+	var vibe *domain.VibeAggregate
+	if v, err := s.Store.VibeAggregate(ctx, p.ID); err == nil {
+		vibe = &v
+	}
+	return s.placeJSONWithVibe(p, vibe)
+}
+
+// placeJSONWithVibe is placeJSON with the vibe aggregate already loaded
+// (nil = unknown, left out), so lists can fetch every aggregate at once.
+func (s *Server) placeJSONWithVibe(p domain.Place, vibe *domain.VibeAggregate) map[string]any {
 	m := map[string]any{}
 	json.Unmarshal(p.Data, &m)
 	delete(m, "apiKey")
@@ -60,8 +70,8 @@ func (s *Server) placeJSON(ctx context.Context, p domain.Place) map[string]any {
 		m["vendorId"] = *p.VendorID
 	}
 	normalizePlaceCategory(m)
-	if vibe, err := s.Store.VibeAggregate(ctx, p.ID); err == nil {
-		m["vibe"] = vibe
+	if vibe != nil {
+		m["vibe"] = *vibe
 	}
 	s.signMediaRefs(m)
 	return m
@@ -95,7 +105,7 @@ func (s *Server) signMediaRefs(v any) {
 }
 
 func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
-	places, err := s.Store.Places(r.Context())
+	places, placeMaps, err := s.placesList(r.Context())
 	if err != nil {
 		storeErr(w, err)
 		return
@@ -107,9 +117,8 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 		searchFilter = strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 	}
 
-	out := make([]map[string]any, 0, len(places))
-	for _, p := range places {
-		m := s.placeJSON(r.Context(), p)
+	out := make([]map[string]any, 0, len(placeMaps))
+	for _, m := range placeMaps {
 
 		if categoryFilter != "" {
 			pCat, _ := m["category"].(string)
