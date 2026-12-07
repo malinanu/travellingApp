@@ -158,7 +158,11 @@ BRAND_APP_NAME = ${xcconfigStr(brand.appName)}
   const rel = 'app/ios/Runner.xcodeproj/project.pbxproj';
   const src = readFileSync(join(ROOT, rel), 'utf8');
   const out = src.replace(/PRODUCT_BUNDLE_IDENTIFIER = ("?)([^;"]+)\1;/g, (_, _q, id) => {
-    const suffix = id.endsWith('.RunnerTests') ? '.RunnerTests' : '';
+    const suffix = id.endsWith('.RunnerTests')
+      ? '.RunnerTests'
+      : id.endsWith('.ShareExtension')
+        ? '.ShareExtension'
+        : '';
     return `PRODUCT_BUNDLE_IDENTIFIER = ${brand.iosBundleId}${suffix};`;
   });
   put(rel, out);
