@@ -15,6 +15,7 @@ import '../../../core/analytics/place_events.dart';
 import '../../../core_engine/core_engine.dart';
 import 'events_sheet.dart';
 import '../../../core/utils/required_fields.dart';
+import '../../../core/utils/analytics_service.dart';
 import '../../../core/widgets/field_glow.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/maps/maps_bundle_check.dart';
@@ -63,8 +64,8 @@ String _colorKey(Color c) {
 }
 
 String _myInitial(WidgetRef ref) {
-  final name = ref.watch(meProvider)?['name'] as String?;
-  return name != null && name.isNotEmpty ? name[0].toUpperCase() : '?';
+  final name = ref.watch(meProvider)?['name'];
+  return name is String && name.isNotEmpty ? name[0].toUpperCase() : '?';
 }
 
 class DiscoverScreen extends ConsumerStatefulWidget {
@@ -421,7 +422,9 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     // 1. Places markers: a compact pin, or the name banner for the tapped place
     var hasSpotlight = false;
     for (final p in filteredPlaces) {
-      if (p.lat == 0 && p.lng == 0) continue;
+      if (!p.lat.isFinite || !p.lng.isFinite || (p.lat == 0 && p.lng == 0)) continue;
+      // One malformed place costs its own pin, not the whole Discover screen.
+      try {
       // Morning / Afternoon / Evening: only places open in that slot.
       if (_selectedPlaceId != p.id && !placeShownAt(p, time)) continue;
       _drawnPins[p.id] = LatLng(p.lat, p.lng);
@@ -511,6 +514,9 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
           },
         ),
       );
+      } catch (e, st) {
+        AnalyticsService.instance.logCrash(e, st, context: 'Discover pin for place ${p.id}');
+      }
     }
     _hasSpotlight = hasSpotlight;
 
@@ -520,7 +526,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
         final livePos = liveLocations[m.id];
         final lat = livePos?.latitude ?? m.lat;
         final lng = livePos?.longitude ?? m.lng;
-        if (lat == 0 && lng == 0) continue;
+        if (!lat.isFinite || !lng.isFinite || (lat == 0 && lng == 0)) continue;
 
         final key = 'avatar|${m.initial}|${m.color}';
         final icon = _resolveBitmap(
@@ -591,7 +597,8 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
         .toSet();
     final userInterests = prefs?.styles ?? const <String>[];
     final me = ref.watch(meProvider);
-    final isDemoEligible = (me?['demoPrivilege'] as bool? ?? false) ||
+    // Checked, not cast: an unexpected type from the API must not throw here.
+    final isDemoEligible = me?['demoPrivilege'] == true ||
         (me?['role'] == 'admin') ||
         (serverDefaultLocation != null);
 
@@ -614,10 +621,10 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     });
 
     ref.listen<Map<String, dynamic>?>(meProvider, (prev, next) {
-      final wasDemo = prev?['demoPrivilege'] as bool? ?? false;
-      final isDemo = next?['demoPrivilege'] as bool? ?? false;
-      final prevLoc = prev?['demoLocation'] as String?;
-      final nextLoc = next?['demoLocation'] as String?;
+      final wasDemo = prev?['demoPrivilege'] == true;
+      final isDemo = next?['demoPrivilege'] == true;
+      final prevLoc = prev?['demoLocation'];
+      final nextLoc = next?['demoLocation'];
       final prevLat = prev?['demoLat'];
       final nextLat = next?['demoLat'];
       final prevLng = prev?['demoLng'];
@@ -717,7 +724,8 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  stops: [0, topInset / (topInset + 28), 1],
+                  // Strictly between 0 and 1, so the stops always increase.
+                  stops: [0, (topInset / (topInset + 28)).clamp(0.01, 0.99), 1],
                   colors: const [Color(0xFFF5F1E8), Color(0xE6F5F1E8), Color(0x00F5F1E8)],
                 ),
               ),
@@ -907,8 +915,11 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                     builder: (context) {
                       final predictedMoments = ref.watch(predictedMomentsProvider);
                       final overrideState = ref.watch(momentOverrideProvider);
+                      final active = overrideState.activeMoment ?? predictedMoments.firstOrNull;
+                      // No prediction (everything filtered out): no moment card.
+                      if (active == null) return const SizedBox.shrink();
                       return MomentBar(
-                        activeMoment: overrideState.activeMoment ?? predictedMoments.first,
+                        activeMoment: active,
                         alternatives: const [],
                         isOverridden: overrideState.hasOverride,
                         onSelectMoment: (m) => ref.read(momentOverrideProvider.notifier).applyPreset(m),

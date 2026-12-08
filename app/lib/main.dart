@@ -10,6 +10,7 @@ import 'core/share/incoming_links.dart';
 import 'core/storage/local_store.dart';
 import 'core/theme/theme.dart';
 import 'core/utils/analytics_service.dart';
+import 'core/widgets/build_error_fallback.dart';
 import 'data/repositories/inspiration_repository.dart';
 import 'data/repositories/nearby_alerts_repository.dart';
 import 'core/api/api_client.dart';
@@ -19,7 +20,11 @@ import 'package:spotto/core/brand.g.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await ApiClient.detectDevice();
+  // initialize() also routes FlutterError.onError to logCrash.
   AnalyticsService.instance.initialize();
+  // A widget that throws while building shows the error (with a copy
+  // button) instead of release mode's blank grey box.
+  ErrorWidget.builder = buildErrorFallback;
   final LocalStore store;
   try {
     store = await LocalStore.init();
