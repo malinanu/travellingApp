@@ -63,8 +63,8 @@ String _colorKey(Color c) {
 }
 
 String _myInitial(WidgetRef ref) {
-  final name = ref.watch(meProvider)?['name'] as String?;
-  return name != null && name.isNotEmpty ? name[0].toUpperCase() : '?';
+  final name = ref.watch(meProvider)?['name'];
+  return name is String && name.isNotEmpty ? name[0].toUpperCase() : '?';
 }
 
 class DiscoverScreen extends ConsumerStatefulWidget {
@@ -421,7 +421,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     // 1. Places markers: a compact pin, or the name banner for the tapped place
     var hasSpotlight = false;
     for (final p in filteredPlaces) {
-      if (p.lat == 0 && p.lng == 0) continue;
+      if (!p.lat.isFinite || !p.lng.isFinite || (p.lat == 0 && p.lng == 0)) continue;
       // Morning / Afternoon / Evening: only places open in that slot.
       if (_selectedPlaceId != p.id && !placeShownAt(p, time)) continue;
       _drawnPins[p.id] = LatLng(p.lat, p.lng);
@@ -520,7 +520,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
         final livePos = liveLocations[m.id];
         final lat = livePos?.latitude ?? m.lat;
         final lng = livePos?.longitude ?? m.lng;
-        if (lat == 0 && lng == 0) continue;
+        if (!lat.isFinite || !lng.isFinite || (lat == 0 && lng == 0)) continue;
 
         final key = 'avatar|${m.initial}|${m.color}';
         final icon = _resolveBitmap(
@@ -591,7 +591,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
         .toSet();
     final userInterests = prefs?.styles ?? const <String>[];
     final me = ref.watch(meProvider);
-    final isDemoEligible = (me?['demoPrivilege'] as bool? ?? false) ||
+    final isDemoEligible = (me?['demoPrivilege'] == true) ||
         (me?['role'] == 'admin') ||
         (serverDefaultLocation != null);
 
@@ -656,6 +656,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
         .firstOrNull;
 
     final topInset = MediaQuery.paddingOf(context).top;
+    final scrimStop = (topInset / (topInset + 28)).clamp(0.01, 0.99);
 
     // Dark status bar icons: the scrim below keeps the clock and battery on a
     // light surface whatever the map is showing underneath.
@@ -717,7 +718,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  stops: [0, topInset / (topInset + 28), 1],
+                  stops: [0, scrimStop, 1],
                   colors: const [Color(0xFFF5F1E8), Color(0xE6F5F1E8), Color(0x00F5F1E8)],
                 ),
               ),
@@ -907,8 +908,19 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                     builder: (context) {
                       final predictedMoments = ref.watch(predictedMomentsProvider);
                       final overrideState = ref.watch(momentOverrideProvider);
+                      final activeMoment = overrideState.activeMoment ??
+                          (predictedMoments.isNotEmpty
+                              ? predictedMoments.first
+                              : Moment(
+                                  id: 'explore_nearby',
+                                  title: 'Explore Nearby',
+                                  subtitle: 'Curated spots nearby',
+                                  areaId: '',
+                                  bestTimeSlots: [time],
+                                  relevanceScore: 0.5,
+                                ));
                       return MomentBar(
-                        activeMoment: overrideState.activeMoment ?? predictedMoments.first,
+                        activeMoment: activeMoment,
                         alternatives: const [],
                         isOverridden: overrideState.hasOverride,
                         onSelectMoment: (m) => ref.read(momentOverrideProvider.notifier).applyPreset(m),
