@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/router.dart';
@@ -10,7 +11,6 @@ import 'core/share/incoming_links.dart';
 import 'core/storage/local_store.dart';
 import 'core/theme/theme.dart';
 import 'core/utils/analytics_service.dart';
-import 'core/widgets/build_error_fallback.dart';
 import 'data/repositories/inspiration_repository.dart';
 import 'data/repositories/nearby_alerts_repository.dart';
 import 'core/api/api_client.dart';
@@ -20,10 +20,7 @@ import 'package:spotto/core/brand.g.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await ApiClient.detectDevice();
-  // initialize() also routes FlutterError.onError to logCrash.
   AnalyticsService.instance.initialize();
-  // A widget that throws while building shows the error (with a copy
-  // button) instead of release mode's blank grey box.
   ErrorWidget.builder = buildErrorFallback;
   final LocalStore store;
   try {
@@ -96,6 +93,92 @@ class _StartupErrorApp extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Text("$kBrandName couldn't start.\n\n$error", textAlign: TextAlign.center),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Replaces Flutter's silent release-mode grey box with a readable diagnostic
+/// card so sideloaded/TestFlight builds surface build errors on-device.
+Widget buildErrorFallback(FlutterErrorDetails details) => _BuildErrorFallback(details: details);
+
+class _BuildErrorFallback extends StatefulWidget {
+  const _BuildErrorFallback({required this.details});
+  final FlutterErrorDetails details;
+
+  @override
+  State<_BuildErrorFallback> createState() => _BuildErrorFallbackState();
+}
+
+class _BuildErrorFallbackState extends State<_BuildErrorFallback> {
+  bool _copied = false;
+
+  String get _summary {
+    final exc = widget.details.exceptionAsString();
+    final stackLines = (widget.details.stack?.toString() ?? '')
+        .split('\n')
+        .where((l) => l.trim().isNotEmpty)
+        .take(8)
+        .join('\n');
+    return stackLines.isEmpty ? exc : '$exc\n\n$stackLines';
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: _summary));
+    if (mounted) setState(() => _copied = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Material(
+        color: const Color(0xFFFAF8F4),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 420),
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFFE5DED2)),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.error_outline_rounded, color: Color(0xFFB45309), size: 22),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Something went wrong',
+                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xFF1F2421)),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    SelectableText(
+                      _summary,
+                      style: const TextStyle(fontSize: 12, height: 1.4, color: Color(0xFF4B5563)),
+                    ),
+                    const SizedBox(height: 14),
+                    TextButton.icon(
+                      onPressed: _copy,
+                      icon: Icon(_copied ? Icons.check_rounded : Icons.copy_rounded, size: 16),
+                      label: Text(_copied ? 'Copied' : 'Copy details'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ),
