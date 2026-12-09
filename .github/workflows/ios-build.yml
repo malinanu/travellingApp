@@ -81,6 +81,10 @@ jobs:
       # Secrets.xcconfig is gitignored, so without this the CI build has an
       # empty Google Maps key and the map shows no tiles. Also disable code
       # signing at the Runner target xcconfig level for headless CI builds.
+      # EXPANDED_CODE_SIGN_IDENTITY stays empty, not "-": with an identity set,
+      # Xcode runs ValidateEmbeddedBinary on the (unsigned) Share Extension
+      # and fails with "Embedded binary is not signed with the same
+      # certificate as the parent app".
       - name: Write Google Maps key for iOS
         env:
           IOS_MAPS_API_KEY: ${{ secrets.IOS_MAPS_API_KEY || vars.IOS_MAPS_API_KEY }}
@@ -99,7 +103,7 @@ jobs:
             'CODE_SIGNING_REQUIRED = NO' \
             'CODE_SIGN_IDENTITY =' \
             'CODE_SIGN_IDENTITY[sdk=iphoneos*] =' \
-            'EXPANDED_CODE_SIGN_IDENTITY = -' \
+            'EXPANDED_CODE_SIGN_IDENTITY =' \
             'CODE_SIGN_STYLE = Manual' \
             'DEVELOPMENT_TEAM = 0000000000' \
             'CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES = YES' >> ios/Flutter/Secrets.xcconfig
@@ -114,6 +118,7 @@ jobs:
           with open('ios/Runner.xcodeproj/project.pbxproj', 'r', encoding='utf-8') as f:
               s = f.read()
           s = s.replace('CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;', '')
+          s = s.replace('CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;', '')
           s = s.replace('"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Developer";', '"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "";')
           s = s.replace('CODE_SIGN_STYLE = Automatic;', 'CODE_SIGN_STYLE = Manual;')
           with open('ios/Runner.xcodeproj/project.pbxproj', 'w', encoding='utf-8') as f:
