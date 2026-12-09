@@ -1000,7 +1000,7 @@ class NearbyTravellersNotifier extends Notifier<List<NearbyTraveller>> {
       Future.microtask(_tick);
       _timer = Timer.periodic(const Duration(minutes: 2), (_) => _tick());
     }
-    return shareLocation ? state : [];
+    return shareLocation ? (stateOrNull ?? const []) : const [];
   }
 
   Future<void> _tick() async {

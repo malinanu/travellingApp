@@ -31,7 +31,7 @@ class GroupLiveLocationsNotifier extends Notifier<Map<String, LatLng>> {
       _connect(group.code);
     }
     
-    return state;
+    return stateOrNull ?? const {};
   }
 
   void _connect(String groupId) {
