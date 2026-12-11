@@ -384,4 +384,86 @@ class EnStrings implements AppStrings {
   String get payAtCheckoutTitle => 'You pay at checkout';
   @override
   String get payAtCheckoutBody => 'When you book something paid, you pay on the payment provider\'s secure page. $kBrandName doesn\'t store your cards.';
+
+  // ── Today's plan & vibe circle ─────────────────────────────────────────────
+  @override
+  String get planQuestionToday => 'What\'s the plan today?';
+  @override
+  String get planQuestionTonight => 'What\'s the plan tonight?';
+  @override
+  String get planQuestionHint => 'Pick one and we\'ll show the spots near you that fit.';
+  @override
+  String get planSomethingElse => 'Something else';
+  @override
+  String get planSkipToday => 'Not today';
+  @override
+  String get planClear => 'Clear today\'s plan';
+  @override
+  String planChipToday(String plan) => 'Today: $plan';
+  @override
+  String planChipTonight(String plan) => 'Tonight: $plan';
+  @override
+  String get occDrinksFriends => 'Drinks with friends';
+  @override
+  String get occDinnerDate => 'Dinner date';
+  @override
+  String get occFamilyDinner => 'Family dinner';
+  @override
+  String get occCoffeeWork => 'Coffee & work';
+  @override
+  String get occLiveMusic => 'Live music & events';
+  @override
+  String get occExplore => 'Explore & sights';
+  @override
+  String get refineLiveMusic => 'Live music';
+  @override
+  String get refineCocktails => 'Cocktails';
+  @override
+  String get refineDeals => 'Deals';
+  @override
+  String get refineSeaView => 'Sea view';
+  @override
+  String get refineRomantic => 'Romantic';
+  @override
+  String get refineKidFriendly => 'Kid-friendly';
+  @override
+  String get refineLocalFood => 'Local food';
+  @override
+  String get refineWorkFriendly => 'Work-friendly';
+  @override
+  String get refineStrongWifi => 'Strong Wi-Fi';
+  @override
+  String get refineOpenNow => 'Open now';
+  @override
+  String get refineHiddenGems => 'Hidden gems';
+  @override
+  String vibeMatchCount(int n) => '$n spots match your vibe';
+  @override
+  String get vibeOneMatch => '1 spot matches your vibe';
+  @override
+  String vibeNoMatches(int km) => 'No spots match within $km km';
+  @override
+  String vibeWithin(int km, String when) => 'Within $km km · $when';
+  @override
+  String vibeMatchLine(int pct, String km) => '$pct% vibe match · $km km';
+  @override
+  String vibeTryWider(int km) => 'Try $km km';
+  @override
+  String get vibeChangePlan => 'Change plan';
+  @override
+  String get vibeBestDeal => 'Best deal';
+  @override
+  String get vibeShowAll => 'Show all spots';
+  @override
+  String get vibeOnlyMatches => 'Only matches';
+  @override
+  String get vibeAroundMap => 'around the map centre';
+  @override
+  String get vibeTravelAlerts => 'Alert me near matches while I travel';
+  @override
+  String get planReminderTitle => 'Plans tonight?';
+  @override
+  String get planReminderBody => 'Tell us and we\'ll find spots near you.';
+  @override
+  String get planReminderSetting => 'Evening plan reminder';
 }

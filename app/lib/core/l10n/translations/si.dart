@@ -384,4 +384,86 @@ class SiStrings implements AppStrings {
   String get payAtCheckoutTitle => 'ඔබ ගෙවන්නේ වෙන්කරන විටයි';
   @override
   String get payAtCheckoutBody => 'ගෙවිය යුතු දෙයක් වෙන්කරන විට ඔබ ගෙවන්නේ ගෙවීම් සේවාවේ ආරක්ෂිත පිටුවේ ය. $kBrandName ඔබේ කාඩ්පත් ගබඩා නොකරයි.';
+
+  // ── Today's plan & vibe circle ─────────────────────────────────────────────
+  @override
+  String get planQuestionToday => 'අද සැලැස්ම මොකක්ද?';
+  @override
+  String get planQuestionTonight => 'අද රෑ සැලැස්ම මොකක්ද?';
+  @override
+  String get planQuestionHint => 'එකක් තෝරන්න, ඔබ අසල ගැළපෙන ස්ථාන අපි පෙන්වන්නෙමු.';
+  @override
+  String get planSomethingElse => 'වෙනත් දෙයක්';
+  @override
+  String get planSkipToday => 'අද නම් නෑ';
+  @override
+  String get planClear => 'අද සැලැස්ම ඉවත් කරන්න';
+  @override
+  String planChipToday(String plan) => 'අද: $plan';
+  @override
+  String planChipTonight(String plan) => 'අද රෑ: $plan';
+  @override
+  String get occDrinksFriends => 'යාළුවෝ එක්ක බීමක්';
+  @override
+  String get occDinnerDate => 'දෙන්නෙක්ට රාත්‍රී ආහාරය';
+  @override
+  String get occFamilyDinner => 'පවුලේ රාත්‍රී ආහාරය';
+  @override
+  String get occCoffeeWork => 'කෝපි සහ වැඩ';
+  @override
+  String get occLiveMusic => 'සජීවී සංගීතය සහ උත්සව';
+  @override
+  String get occExplore => 'ගවේෂණය සහ දර්ශනීය ස්ථාන';
+  @override
+  String get refineLiveMusic => 'සජීවී සංගීතය';
+  @override
+  String get refineCocktails => 'කොක්ටේල්';
+  @override
+  String get refineDeals => 'දීමනා';
+  @override
+  String get refineSeaView => 'මුහුදු දසුන';
+  @override
+  String get refineRomantic => 'ආදර';
+  @override
+  String get refineKidFriendly => 'ළමා හිතකාමී';
+  @override
+  String get refineLocalFood => 'දේශීය ආහාර';
+  @override
+  String get refineWorkFriendly => 'වැඩට සුදුසු';
+  @override
+  String get refineStrongWifi => 'ශක්තිමත් Wi-Fi';
+  @override
+  String get refineOpenNow => 'දැන් විවෘතයි';
+  @override
+  String get refineHiddenGems => 'සැඟවුණු මැණික්';
+  @override
+  String vibeMatchCount(int n) => 'ඔබේ රුචියට ගැළපෙන ස්ථාන $n ක්';
+  @override
+  String get vibeOneMatch => 'ඔබේ රුචියට ගැළපෙන ස්ථාන 1 ක්';
+  @override
+  String vibeNoMatches(int km) => 'කි.මී. $km ක් ඇතුළත ගැළපෙන ස්ථාන නැත';
+  @override
+  String vibeWithin(int km, String when) => 'කි.මී. $km ක් ඇතුළත · $when';
+  @override
+  String vibeMatchLine(int pct, String km) => '$pct% ගැළපීම · කි.මී. $km';
+  @override
+  String vibeTryWider(int km) => 'කි.මී. $km උත්සාහ කරන්න';
+  @override
+  String get vibeChangePlan => 'සැලැස්ම වෙනස් කරන්න';
+  @override
+  String get vibeBestDeal => 'හොඳම දීමනාව';
+  @override
+  String get vibeShowAll => 'සියලු ස්ථාන පෙන්වන්න';
+  @override
+  String get vibeOnlyMatches => 'ගැළපෙන ඒවා පමණි';
+  @override
+  String get vibeAroundMap => 'සිතියමේ මැද අවට';
+  @override
+  String get vibeTravelAlerts => 'ගමනේදී ගැළපෙන ස්ථාන අසල දැනුම් දෙන්න';
+  @override
+  String get planReminderTitle => 'අද රෑට සැලසුම් තියෙනවද?';
+  @override
+  String get planReminderBody => 'අපට කියන්න, ඔබ අසල ස්ථාන අපි සොයන්නෙමු.';
+  @override
+  String get planReminderSetting => 'සවස සැලසුම් සිහිකැඳවීම';
 }

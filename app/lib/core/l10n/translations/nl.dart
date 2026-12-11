@@ -384,4 +384,86 @@ class NlStrings implements AppStrings {
   String get payAtCheckoutTitle => 'Je betaalt bij het afrekenen';
   @override
   String get payAtCheckoutBody => 'Boek je iets betaalds, dan betaal je op de beveiligde pagina van de betaalprovider. $kBrandName bewaart geen kaarten.';
+
+  // ── Today's plan & vibe circle ─────────────────────────────────────────────
+  @override
+  String get planQuestionToday => 'Wat is het plan vandaag?';
+  @override
+  String get planQuestionTonight => 'Wat is het plan vanavond?';
+  @override
+  String get planQuestionHint => 'Kies er een en we tonen de plekken in de buurt die passen.';
+  @override
+  String get planSomethingElse => 'Iets anders';
+  @override
+  String get planSkipToday => 'Niet vandaag';
+  @override
+  String get planClear => 'Plan van vandaag wissen';
+  @override
+  String planChipToday(String plan) => 'Vandaag: $plan';
+  @override
+  String planChipTonight(String plan) => 'Vanavond: $plan';
+  @override
+  String get occDrinksFriends => 'Drankje met vrienden';
+  @override
+  String get occDinnerDate => 'Etentje met z\'n tweeën';
+  @override
+  String get occFamilyDinner => 'Etentje met familie';
+  @override
+  String get occCoffeeWork => 'Koffie & werken';
+  @override
+  String get occLiveMusic => 'Livemuziek & events';
+  @override
+  String get occExplore => 'Ontdekken & bezienswaardigheden';
+  @override
+  String get refineLiveMusic => 'Livemuziek';
+  @override
+  String get refineCocktails => 'Cocktails';
+  @override
+  String get refineDeals => 'Aanbiedingen';
+  @override
+  String get refineSeaView => 'Zeezicht';
+  @override
+  String get refineRomantic => 'Romantisch';
+  @override
+  String get refineKidFriendly => 'Kindvriendelijk';
+  @override
+  String get refineLocalFood => 'Lokaal eten';
+  @override
+  String get refineWorkFriendly => 'Werkvriendelijk';
+  @override
+  String get refineStrongWifi => 'Snelle wifi';
+  @override
+  String get refineOpenNow => 'Nu open';
+  @override
+  String get refineHiddenGems => 'Verborgen pareltjes';
+  @override
+  String vibeMatchCount(int n) => '$n plekken passen bij je vibe';
+  @override
+  String get vibeOneMatch => '1 plek past bij je vibe';
+  @override
+  String vibeNoMatches(int km) => 'Geen passende plekken binnen $km km';
+  @override
+  String vibeWithin(int km, String when) => 'Binnen $km km · $when';
+  @override
+  String vibeMatchLine(int pct, String km) => '$pct% vibe-match · $km km';
+  @override
+  String vibeTryWider(int km) => 'Probeer $km km';
+  @override
+  String get vibeChangePlan => 'Plan wijzigen';
+  @override
+  String get vibeBestDeal => 'Beste deal';
+  @override
+  String get vibeShowAll => 'Alle plekken tonen';
+  @override
+  String get vibeOnlyMatches => 'Alleen matches';
+  @override
+  String get vibeAroundMap => 'rond het midden van de kaart';
+  @override
+  String get vibeTravelAlerts => 'Waarschuw me bij passende plekken onderweg';
+  @override
+  String get planReminderTitle => 'Plannen voor vanavond?';
+  @override
+  String get planReminderBody => 'Vertel het ons en we zoeken plekken bij jou in de buurt.';
+  @override
+  String get planReminderSetting => 'Herinnering voor vanavond';
 }

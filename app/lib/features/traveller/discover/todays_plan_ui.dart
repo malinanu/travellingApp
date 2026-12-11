@@ -1,0 +1,504 @@
+// Today's plan on Discover: the once-a-day question sheet, the plan chip
+// with its refine chips, and the "N spots match your vibe" card.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/api/api_client.dart';
+import '../../../core/l10n/app_strings.dart';
+import '../../../core/l10n/l10n_provider.dart';
+import '../../../core/theme/palette.dart';
+import '../../../core/widgets/illustration.dart';
+import '../../../core/widgets/press_scale.dart';
+import '../../../core/widgets/progressive_image.dart';
+import '../../../core/widgets/sheet_scaffold.dart';
+import '../../../core_engine/moment_override.dart';
+import '../../../core_engine/todays_plan.dart';
+import '../../../data/models/models.dart';
+import '../../../data/repositories/nearby_alerts_repository.dart';
+import '../../../data/repositories/repositories.dart';
+
+String occasionLabel(AppStrings l, String id) => switch (id) {
+      'drinks_friends' => l.occDrinksFriends,
+      'dinner_date' => l.occDinnerDate,
+      'family_dinner' => l.occFamilyDinner,
+      'coffee_work' => l.occCoffeeWork,
+      'live_music' => l.occLiveMusic,
+      'explore' => l.occExplore,
+      _ => id,
+    };
+
+IconData occasionIcon(String id) => switch (id) {
+      'drinks_friends' => Icons.local_bar_outlined,
+      'dinner_date' => Icons.favorite_border_rounded,
+      'family_dinner' => Icons.family_restroom_rounded,
+      'coffee_work' => Icons.local_cafe_outlined,
+      'live_music' => Icons.music_note_outlined,
+      'explore' => Icons.explore_outlined,
+      _ => Icons.auto_awesome_outlined,
+    };
+
+String refineLabel(AppStrings l, String id) => switch (id) {
+      'live_music' => l.refineLiveMusic,
+      'cocktails' => l.refineCocktails,
+      'deals' => l.refineDeals,
+      'sea_view' => l.refineSeaView,
+      'romantic' => l.refineRomantic,
+      'kid_friendly' => l.refineKidFriendly,
+      'local_food' => l.refineLocalFood,
+      'work_friendly' => l.refineWorkFriendly,
+      'strong_wifi' => l.refineStrongWifi,
+      'open_now' => l.refineOpenNow,
+      'hidden_gems' => l.refineHiddenGems,
+      _ => id,
+    };
+
+/// The plan's name as the traveller sees it.
+String planLabel(AppStrings l, TodaysPlan plan) =>
+    plan.occasionId != null ? occasionLabel(l, plan.occasionId!) : (plan.customQuery ?? '');
+
+/// Whether it's evening enough to say "tonight".
+bool isEveningNow(DateTime now) => now.hour >= 16;
+
+/// Asks "What's the plan today?". Resolves once the traveller answers,
+/// skips or dismisses the sheet.
+Future<void> showTodaysPlanSheet(BuildContext context) => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const TodaysPlanSheet(),
+    );
+
+class TodaysPlanSheet extends ConsumerWidget {
+  const TodaysPlanSheet({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = ref.watch(l10nProvider);
+    final text = Theme.of(context).textTheme;
+    final now = ref.watch(planClockProvider)();
+    final plan = ref.watch(todaysPlanProvider);
+    final nearby = ref.watch(nearbyAlertsProvider);
+    final notifier = ref.read(todaysPlanProvider.notifier);
+
+    Future<void> somethingElse() async {
+      // This sheet closes first, so take what's needed from it beforehand.
+      final container = ProviderScope.containerOf(context);
+      final rootContext = Navigator.of(context, rootNavigator: true).context;
+      final time = ref.read(timeFilterProvider);
+      final current = ref.read(momentOverrideProvider);
+      Navigator.of(context).pop();
+      if (!rootContext.mounted) return;
+      final result = await showSomethingElseSheet(rootContext, currentOverride: current, timeSlot: time);
+      if (result == null || result.isCleared) return;
+      container.read(todaysPlanProvider.notifier).chooseCustom(result.query ?? result.moment?.title ?? '');
+    }
+
+    return SheetScaffold(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              isEveningNow(now) ? l.planQuestionTonight : l.planQuestionToday,
+              style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800, color: SpottoColors.ink),
+            ),
+            const SizedBox(height: 4),
+            Text(l.planQuestionHint, style: text.bodyMedium?.copyWith(color: SpottoColors.muted)),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final o in occasionsForDay(now))
+                  _OccasionChip(
+                    key: Key('plan_occasion_${o.id}'),
+                    icon: occasionIcon(o.id),
+                    label: occasionLabel(l, o.id),
+                    selected: plan?.occasionId == o.id,
+                    onTap: () {
+                      notifier.choose(o);
+                      Navigator.of(context).pop();
+                    },
+                  ),
+                _OccasionChip(
+                  key: const Key('plan_something_else'),
+                  icon: Icons.mic_none_rounded,
+                  label: l.planSomethingElse,
+                  selected: plan?.customQuery != null,
+                  onTap: somethingElse,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            // Its own Material: the sheet's coloured background would hide
+            // the tile's ink otherwise.
+            Material(
+              type: MaterialType.transparency,
+              child: SwitchListTile.adaptive(
+                key: const Key('plan_travel_alerts'),
+                contentPadding: EdgeInsets.zero,
+                value: nearby.enabled,
+                activeThumbColor: SpottoColors.accent,
+                title: Text(l.vibeTravelAlerts, style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                onChanged: (on) async {
+                  final alerts = ref.read(nearbyAlertsProvider.notifier);
+                  if (on) {
+                    await alerts.enable();
+                  } else {
+                    await alerts.disable();
+                  }
+                },
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                key: const Key('plan_skip'),
+                onPressed: () {
+                  notifier.skip();
+                  Navigator.of(context).pop();
+                },
+                child: Text(plan?.isActive == true ? l.planClear : l.planSkipToday),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OccasionChip extends StatelessWidget {
+  const _OccasionChip({super.key, required this.icon, required this.label, required this.selected, required this.onTap});
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return PressScale(
+      scale: 0.96,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(
+          color: selected ? SpottoColors.accent : Colors.white,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: selected ? SpottoColors.accent : SpottoColors.line),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 18, color: selected ? Colors.white : SpottoColors.accent),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: selected ? Colors.white : SpottoColors.ink,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Under the search pill: the active plan ("Tonight: Drinks with friends")
+/// and its refine chips; or, with no plan yet, a chip asking the question.
+class PlanChipsRow extends ConsumerWidget {
+  const PlanChipsRow({super.key, required this.onOpenSheet});
+  final VoidCallback onOpenSheet;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = ref.watch(l10nProvider);
+    final plan = ref.watch(todaysPlanProvider);
+    final now = ref.watch(planClockProvider)();
+    final active = plan != null && plan.isActive;
+    return SizedBox(
+      height: 38,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        clipBehavior: Clip.none,
+        children: [
+          _Pill(
+            key: const Key('plan_chip'),
+            selected: active,
+            onTap: onOpenSheet,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  active ? occasionIcon(plan.occasionId ?? '') : Icons.auto_awesome_outlined,
+                  size: 16,
+                  color: active ? Colors.white : SpottoColors.accent,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  !active
+                      ? (isEveningNow(now) ? l.planQuestionTonight : l.planQuestionToday)
+                      : (isEveningNow(now) ? l.planChipTonight(planLabel(l, plan)) : l.planChipToday(planLabel(l, plan))),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: active ? Colors.white : SpottoColors.ink,
+                  ),
+                ),
+                Icon(Icons.expand_more_rounded, size: 18, color: active ? Colors.white : SpottoColors.muted),
+              ],
+            ),
+          ),
+          if (active)
+            for (final chip in refineChipsFor(plan)) ...[
+              const SizedBox(width: 8),
+              _Pill(
+                key: Key('plan_refine_${chip.id}'),
+                selected: plan.refines.contains(chip.id),
+                onTap: () => ref.read(todaysPlanProvider.notifier).toggleRefine(chip.id),
+                child: Text(
+                  refineLabel(l, chip.id),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: plan.refines.contains(chip.id) ? Colors.white : SpottoColors.ink,
+                  ),
+                ),
+              ),
+            ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({super.key, required this.child, required this.onTap, this.selected = false});
+  final Widget child;
+  final VoidCallback onTap;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return PressScale(
+      scale: 0.96,
+      onTap: onTap,
+      child: Container(
+        height: 38,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? SpottoColors.accent : Colors.white,
+          borderRadius: BorderRadius.circular(999),
+          boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 10, offset: Offset(0, 3))],
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// "3 spots match your vibe · Within 5 km · this evening", the radius
+/// choice, and the ranked list. Shown above the time switch while a plan is
+/// active.
+class VibeMatchesCard extends ConsumerWidget {
+  const VibeMatchesCard({
+    super.key,
+    required this.timeLabel,
+    required this.onOpenPlace,
+    required this.onChangePlan,
+    required this.showAll,
+    required this.onToggleShowAll,
+  });
+
+  /// "this evening", for the subtitle.
+  final String timeLabel;
+  final void Function(Place) onOpenPlace;
+  final VoidCallback onChangePlan;
+  final bool showAll;
+  final VoidCallback onToggleShowAll;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = ref.watch(l10nProvider);
+    final text = Theme.of(context).textTheme;
+    final vibe = ref.watch(vibeMatchesProvider);
+    final km = vibe.radiusKm.round();
+    final matches = vibe.matches;
+    final where = vibe.centerIsDevice ? timeLabel : '$timeLabel · ${l.vibeAroundMap}';
+
+    return Container(
+      key: const Key('vibe_matches_card'),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 16, offset: Offset(0, 6))],
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      matches.isEmpty
+                          ? l.vibeNoMatches(km)
+                          : matches.length == 1
+                              ? l.vibeOneMatch
+                              : l.vibeMatchCount(matches.length),
+                      key: const Key('vibe_matches_title'),
+                      style: text.titleMedium?.copyWith(fontWeight: FontWeight.w800, color: SpottoColors.ink),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(l.vibeWithin(km, where), style: text.bodySmall?.copyWith(color: SpottoColors.muted)),
+                  ],
+                ),
+              ),
+              TextButton(
+                key: const Key('vibe_show_all'),
+                onPressed: onToggleShowAll,
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                child: Text(showAll ? l.vibeOnlyMatches : l.vibeShowAll),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (final r in kVibeRadiusOptions) ...[
+                ChoiceChip(
+                  key: Key('vibe_radius_${r.round()}'),
+                  label: Text('${r.round()} km'),
+                  selected: vibe.radiusKm == r,
+                  visualDensity: VisualDensity.compact,
+                  showCheckmark: false,
+                  selectedColor: SpottoColors.accentTint,
+                  onSelected: (_) => ref.read(vibeRadiusProvider.notifier).set(r),
+                ),
+                const SizedBox(width: 6),
+              ],
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (matches.isEmpty)
+            Wrap(
+              spacing: 8,
+              children: [
+                if (vibe.radiusKm < kVibeRadiusOptions.last)
+                  OutlinedButton(
+                    key: const Key('vibe_try_wider'),
+                    onPressed: () => ref.read(vibeRadiusProvider.notifier).set(kVibeRadiusOptions.last),
+                    child: Text(l.vibeTryWider(kVibeRadiusOptions.last.round())),
+                  ),
+                OutlinedButton(onPressed: onChangePlan, child: Text(l.vibeChangePlan)),
+              ],
+            )
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 196),
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                itemCount: matches.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (_, i) => _MatchRow(match: matches[i], onTap: () => onOpenPlace(matches[i].place)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MatchRow extends ConsumerWidget {
+  const _MatchRow({required this.match, required this.onTap});
+  final VibeMatch match;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = ref.watch(l10nProvider);
+    final p = match.place;
+    final best = match.isBestDeal;
+    return PressScale(
+      scale: 0.98,
+      onTap: onTap,
+      child: Container(
+        key: Key('vibe_match_${p.id}'),
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: best ? const Color(0xFFFFF8E5) : SpottoColors.sand,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: best ? SpottoColors.sun : Colors.transparent, width: 2),
+        ),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(
+                width: 52,
+                height: 52,
+                child: p.cover.isNotEmpty
+                    ? ProgressiveImage(
+                        url: resolveMediaUrl(p.coverThumb.isNotEmpty ? p.coverThumb : p.cover),
+                        microThumb: p.coverMicro,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_) => Illustration(kind: p.photo),
+                      )
+                    : Illustration(kind: p.photo),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    p.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: SpottoColors.ink),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    l.vibeMatchLine(match.percent, match.distanceKm.toStringAsFixed(1)),
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: SpottoColors.accent),
+                  ),
+                  if (p.deal.active && (p.deal.label?.isNotEmpty ?? false)) ...[
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: best ? SpottoColors.sun : SpottoColors.accentTint,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        p.deal.label!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: SpottoColors.ink),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

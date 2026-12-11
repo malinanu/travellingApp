@@ -200,4 +200,46 @@ abstract class AppStrings {
   String get experiencesEntrySubtitle;
   String get payAtCheckoutTitle;
   String get payAtCheckoutBody;
+
+  // ── Today's plan & vibe circle ─────────────────────────────────────────────
+  String get planQuestionToday;
+  String get planQuestionTonight;
+  String get planQuestionHint;
+  String get planSomethingElse;
+  String get planSkipToday;
+  String get planClear;
+  String planChipToday(String plan);
+  String planChipTonight(String plan);
+  String get occDrinksFriends;
+  String get occDinnerDate;
+  String get occFamilyDinner;
+  String get occCoffeeWork;
+  String get occLiveMusic;
+  String get occExplore;
+  String get refineLiveMusic;
+  String get refineCocktails;
+  String get refineDeals;
+  String get refineSeaView;
+  String get refineRomantic;
+  String get refineKidFriendly;
+  String get refineLocalFood;
+  String get refineWorkFriendly;
+  String get refineStrongWifi;
+  String get refineOpenNow;
+  String get refineHiddenGems;
+  String vibeMatchCount(int n);
+  String get vibeOneMatch;
+  String vibeNoMatches(int km);
+  String vibeWithin(int km, String when);
+  String vibeMatchLine(int pct, String km);
+  String vibeTryWider(int km);
+  String get vibeChangePlan;
+  String get vibeBestDeal;
+  String get vibeShowAll;
+  String get vibeOnlyMatches;
+  String get vibeAroundMap;
+  String get vibeTravelAlerts;
+  String get planReminderTitle;
+  String get planReminderBody;
+  String get planReminderSetting;
 }
