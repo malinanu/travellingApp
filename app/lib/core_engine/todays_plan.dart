@@ -420,3 +420,14 @@ final vibeMatchesProvider = Provider<VibeMatches>((ref) {
 /// The refine chips Discover offers for a plan (a typed plan gets the
 /// generic ones).
 List<RefineChip> refineChipsFor(TodaysPlan plan) => plan.occasion?.refines ?? const [_openNow, _deals];
+
+/// Asks Discover to put today's question now (the evening reminder was
+/// tapped). Discover listens and opens the sheet on each change.
+class PlanSheetRequestNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void request() => state++;
+}
+
+final planSheetRequestProvider = NotifierProvider<PlanSheetRequestNotifier, int>(PlanSheetRequestNotifier.new);

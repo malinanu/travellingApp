@@ -81,6 +81,10 @@ void main() {
     // Travel alerts can be switched on from here.
     await tester.tap(find.byKey(const Key('plan_travel_alerts')));
     await tester.pumpAndSettle();
+    // The same explained opt-in as saved-place alerts, then the switch.
+    expect(find.textContaining("today's plan"), findsOneWidget);
+    await tester.tap(find.text('Turn on'));
+    await tester.pumpAndSettle();
     expect(fake.enableCalled, isTrue);
 
     await tester.tap(find.byKey(const Key('plan_occasion_drinks_friends')));

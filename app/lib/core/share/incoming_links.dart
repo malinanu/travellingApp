@@ -15,6 +15,8 @@ import '../../data/models/models.dart' show Place;
 import '../../data/repositories/repositories.dart';
 import '../../features/traveller/place_detail/business_drawer.dart';
 import '../location/nearby_alerts.dart';
+import '../plan/plan_reminder.dart';
+import '../../core_engine/todays_plan.dart';
 
 class IncomingLinks {
   IncomingLinks._();
@@ -57,6 +59,14 @@ class IncomingLinks {
   /// places, otherwise the board's Saved tab.
   static void _openNearby(ProviderContainer container, String? payload) {
     final data = payload == null ? null : jsonDecode(payload);
+    // The evening "Plans tonight?" reminder: Discover, with the question.
+    if (data is Map && data['type'] == kPlanReminderPayload) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        container.read(routerProvider).go('/t');
+        container.read(planSheetRequestProvider.notifier).request();
+      });
+      return;
+    }
     final placeId = data is Map ? data['placeId'] as String? : null;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (placeId != null) {

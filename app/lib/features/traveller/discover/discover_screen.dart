@@ -721,6 +721,10 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     final plan = ref.watch(todaysPlanProvider);
     final planActive = plan != null && plan.isActive;
     final vibe = ref.watch(vibeMatchesProvider);
+    ref.listen<int>(planSheetRequestProvider, (_, _) {
+      _planAsked = true;
+      _openPlanSheet();
+    });
     ref.listen<VibeMatches>(vibeMatchesProvider, (_, next) {
       if (ref.read(todaysPlanProvider)?.isActive == true) _fitVibeCircle(next);
     });

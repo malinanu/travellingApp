@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
+import '../../../core/location/nearby_alerts.dart';
 import '../../../core/l10n/app_strings.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/theme/palette.dart';
@@ -17,6 +18,7 @@ import '../../../core_engine/todays_plan.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/nearby_alerts_repository.dart';
 import '../../../data/repositories/repositories.dart';
+import '../inspiration/nearby_alerts_ui.dart';
 
 String occasionLabel(AppStrings l, String id) => switch (id) {
       'drinks_friends' => l.occDrinksFriends,
@@ -122,6 +124,7 @@ class TodaysPlanSheet extends ConsumerWidget {
                     onTap: () {
                       notifier.choose(o);
                       Navigator.of(context).pop();
+                      _askNotificationsOnce(ref);
                     },
                   ),
                 _OccasionChip(
@@ -144,14 +147,9 @@ class TodaysPlanSheet extends ConsumerWidget {
                 value: nearby.enabled,
                 activeThumbColor: SpottoColors.accent,
                 title: Text(l.vibeTravelAlerts, style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-                onChanged: (on) async {
-                  final alerts = ref.read(nearbyAlertsProvider.notifier);
-                  if (on) {
-                    await alerts.enable();
-                  } else {
-                    await alerts.disable();
-                  }
-                },
+                onChanged: (on) => on
+                    ? enableNearbyAlertsFlow(context, ref)
+                    : ref.read(nearbyAlertsProvider.notifier).disable(),
               ),
             ),
             Align(
@@ -170,6 +168,17 @@ class TodaysPlanSheet extends ConsumerWidget {
       ),
     );
   }
+}
+
+const _kPlanNotifAskedKey = 'spotto_plan_notif_asked';
+
+/// The first time a plan is chosen, asks to show notifications, so the
+/// evening reminder (and travel alerts) can appear. Asked once only.
+void _askNotificationsOnce(WidgetRef ref) {
+  final store = ref.read(localStoreProvider);
+  if (store.getBool(_kPlanNotifAskedKey)) return;
+  store.setBool(_kPlanNotifAskedKey, true);
+  requestNearbyNotificationPermission().catchError((_) => false);
 }
 
 class _OccasionChip extends StatelessWidget {
