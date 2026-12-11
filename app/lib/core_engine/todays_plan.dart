@@ -431,3 +431,13 @@ class PlanSheetRequestNotifier extends Notifier<int> {
 }
 
 final planSheetRequestProvider = NotifierProvider<PlanSheetRequestNotifier, int>(PlanSheetRequestNotifier.new);
+
+/// While a plan is on, Discover shows only its matches unless this is set.
+class VibeShowAllNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void toggle() => state = !state;
+}
+
+final vibeShowAllProvider = NotifierProvider<VibeShowAllNotifier, bool>(VibeShowAllNotifier.new);

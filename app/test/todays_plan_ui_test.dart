@@ -145,8 +145,6 @@ void main() {
       c,
       VibeMatchesCard(
         timeLabel: 'evening',
-        showAll: false,
-        onToggleShowAll: () {},
         onChangePlan: () {},
         onOpenPlace: (p) => opened = p,
       ),
@@ -164,12 +162,46 @@ void main() {
     expect(c.read(vibeRadiusProvider), 10.0);
   });
 
+  testWidgets('the For you slide summarises the matches and opens the full list', (tester) async {
+    final vibe = VibeMatches(
+      center: (lat: 6.0, lng: 80.25),
+      centerIsDevice: true,
+      radiusKm: 5,
+      matches: [
+        VibeMatch(place: _place('garden', deal: true, dealLabel: 'Free croissant'), percent: 94, distanceKm: 0.6, isBestDeal: true),
+        VibeMatch(place: _place('harbour'), percent: 89, distanceKm: 1.2),
+      ],
+    );
+    final (c, _) = await container(vibe: vibe);
+    addTearDown(c.dispose);
+    await tester.pumpWidget(host(
+      c,
+      Builder(
+        builder: (context) => VibeSummarySlide(
+          timeLabel: 'evening',
+          onTap: () => showVibeMatchesSheet(context, timeLabel: 'evening', onChangePlan: () {}, onOpenPlace: (_) {}),
+        ),
+      ),
+    ));
+    expect(find.text('2 spots match your vibe'), findsOneWidget);
+    expect(find.textContaining('Best deal: Spot garden'), findsOneWidget);
+
+    await tester.tap(find.text('2 spots match your vibe'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('vibe_matches_card')), findsOneWidget);
+    // "Show all spots" is shared with the map.
+    expect(c.read(vibeShowAllProvider), isFalse);
+    await tester.tap(find.byKey(const Key('vibe_show_all')));
+    await tester.pump();
+    expect(c.read(vibeShowAllProvider), isTrue);
+  });
+
   testWidgets('with no matches the card offers a wider radius', (tester) async {
     final (c, _) = await container(vibe: const VibeMatches(center: (lat: 6.0, lng: 80.25), radiusKm: 5));
     addTearDown(c.dispose);
     await tester.pumpWidget(host(
       c,
-      VibeMatchesCard(timeLabel: 'evening', showAll: false, onToggleShowAll: () {}, onChangePlan: () {}, onOpenPlace: (_) {}),
+      VibeMatchesCard(timeLabel: 'evening', onChangePlan: () {}, onOpenPlace: (_) {}),
     ));
     expect(find.text('No spots match within 5 km'), findsOneWidget);
     await tester.tap(find.byKey(const Key('vibe_try_wider')));

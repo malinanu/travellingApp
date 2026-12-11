@@ -62,9 +62,10 @@ Future<void> main() async {
     },
   ));
   IncomingLinks.start(container);
-  unawaited(IncomingLinks.startNearbyAlerts(container));
+  // The evening "Plans tonight?" nudge starts once notifications (and their
+  // tap handling) are set up, so it never initialises the plugin first.
+  unawaited(IncomingLinks.startNearbyAlerts(container).then((_) => container.read(planReminderProvider)));
   container.read(nearbyAlertsProvider); // keeps watched regions in step with saved places
-  container.read(planReminderProvider); // the evening "Plans tonight?" nudge
 }
 
 class SpottoApp extends ConsumerWidget {

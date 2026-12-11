@@ -116,9 +116,8 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
   LatLngAt? _resolvedPosition;
   bool _centeredOnDevice = false;
 
-  // Today's plan: show every pin, not just the matches; the circle the
-  // camera last fitted; whether today's question was already put this time.
-  bool _vibeShowAll = false;
+  // Today's plan: the circle the camera last fitted, whether today's
+  // question was already put this time, and where the camera is looking.
   String? _fittedCircleKey;
   bool _planAsked = false;
   LatLng? _cameraTarget;
@@ -729,6 +728,8 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
       if (ref.read(todaysPlanProvider)?.isActive == true) _fitVibeCircle(next);
     });
     final l10n = ref.watch(l10nProvider);
+    final timeLabel =
+        data.timeSlots.firstWhere((t) => t.id == time, orElse: () => data.timeSlots.first).label.toLowerCase();
 
     final markers = _buildMapMarkers(
       places: places,
@@ -740,7 +741,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
       userInterests: userInterests,
       liveLocations: liveLocations,
       vibe: planActive ? {for (final m in vibe.matches) m.place.id: m} : const {},
-      vibeOnly: planActive && !_vibeShowAll,
+      vibeOnly: planActive && !ref.watch(vibeShowAllProvider),
       bestDealLabel: l10n.vibeBestDeal,
     );
     final vibeCenter = vibe.center;
@@ -1006,6 +1007,13 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
           ),
         ),
 
+        // Location / compass button
+        Positioned(
+          right: 16,
+          bottom: 172,
+          child: _LocationCompassButton(mode: _locationMode, onTap: _onLocationButtonTap),
+        ),
+
         // bottom: one swipeable "For you now" card and the time switch
         Positioned(
           left: 16,
@@ -1013,26 +1021,25 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
           bottom: 16,
           child: Column(
             children: [
-              // Location / compass button, kept just above the card below.
-              Align(
-                alignment: Alignment.centerRight,
-                child: _LocationCompassButton(mode: _locationMode, onTap: _onLocationButtonTap),
-              ),
-              const SizedBox(height: 12),
-              if (planActive)
-                VibeMatchesCard(
-                  timeLabel: data.timeSlots.firstWhere((t) => t.id == time, orElse: () => data.timeSlots.first).label.toLowerCase(),
-                  showAll: _vibeShowAll,
-                  onToggleShowAll: () => setState(() => _vibeShowAll = !_vibeShowAll),
-                  onChangePlan: _openPlanSheet,
-                  onOpenPlace: (p) {
-                    prefetchBusinessDrawer(ref, p.id);
-                    showBusinessDrawer(context, p);
-                  },
-                )
-              else
               ForYouCard(
                 slides: [
+                  // With today's plan on, its matches take the first slide;
+                  // the rest of the card (events, quests, ads...) stays.
+                  if (planActive)
+                    VibeSummarySlide(
+                      key: const Key('discover_vibe_slide'),
+                      timeLabel: timeLabel,
+                      onTap: () => showVibeMatchesSheet(
+                        context,
+                        timeLabel: timeLabel,
+                        onChangePlan: _openPlanSheet,
+                        onOpenPlace: (p) {
+                          prefetchBusinessDrawer(ref, p.id);
+                          showBusinessDrawer(context, p);
+                        },
+                      ),
+                    )
+                  else
                   Builder(
                     builder: (context) {
                       final predictedMoments = ref.watch(predictedMomentsProvider);

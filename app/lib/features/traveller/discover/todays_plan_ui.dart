@@ -19,6 +19,7 @@ import '../../../data/models/models.dart';
 import '../../../data/repositories/nearby_alerts_repository.dart';
 import '../../../data/repositories/repositories.dart';
 import '../inspiration/nearby_alerts_ui.dart';
+import 'for_you_card.dart';
 
 String occasionLabel(AppStrings l, String id) => switch (id) {
       'drinks_friends' => l.occDrinksFriends,
@@ -323,16 +324,14 @@ class VibeMatchesCard extends ConsumerWidget {
     required this.timeLabel,
     required this.onOpenPlace,
     required this.onChangePlan,
-    required this.showAll,
-    required this.onToggleShowAll,
+    this.listMaxHeight = 196,
   });
 
-  /// "this evening", for the subtitle.
+  /// "evening", for the subtitle.
   final String timeLabel;
   final void Function(Place) onOpenPlace;
   final VoidCallback onChangePlan;
-  final bool showAll;
-  final VoidCallback onToggleShowAll;
+  final double listMaxHeight;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -342,6 +341,7 @@ class VibeMatchesCard extends ConsumerWidget {
     final km = vibe.radiusKm.round();
     final matches = vibe.matches;
     final where = vibe.centerIsDevice ? timeLabel : '$timeLabel · ${l.vibeAroundMap}';
+    final showAll = ref.watch(vibeShowAllProvider);
 
     return Container(
       key: const Key('vibe_matches_card'),
@@ -378,7 +378,7 @@ class VibeMatchesCard extends ConsumerWidget {
               ),
               TextButton(
                 key: const Key('vibe_show_all'),
-                onPressed: onToggleShowAll,
+                onPressed: () => ref.read(vibeShowAllProvider.notifier).toggle(),
                 style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
                 child: Text(showAll ? l.vibeOnlyMatches : l.vibeShowAll),
               ),
@@ -417,7 +417,7 @@ class VibeMatchesCard extends ConsumerWidget {
             )
           else
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 196),
+              constraints: BoxConstraints(maxHeight: listMaxHeight),
               child: ListView.separated(
                 shrinkWrap: true,
                 padding: EdgeInsets.zero,
@@ -511,3 +511,60 @@ class _MatchRow extends ConsumerWidget {
     );
   }
 }
+
+/// The first "For you" slide while a plan is on: how many spots match,
+/// and the best deal. Tapping it opens the full list.
+class VibeSummarySlide extends ConsumerWidget {
+  const VibeSummarySlide({super.key, required this.timeLabel, required this.onTap});
+  final String timeLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = ref.watch(l10nProvider);
+    final vibe = ref.watch(vibeMatchesProvider);
+    final km = vibe.radiusKm.round();
+    final n = vibe.matches.length;
+    final best = vibe.bestDeal;
+    return ForYouSlide(
+      icon: Icons.radar_rounded,
+      title: n == 0 ? l.vibeNoMatches(km) : (n == 1 ? l.vibeOneMatch : l.vibeMatchCount(n)),
+      subtitle: [
+        l.vibeWithin(km, timeLabel),
+        if (best != null) '${l.vibeBestDeal}: ${best.place.name}',
+      ].join(' · '),
+      onTap: onTap,
+    );
+  }
+}
+
+/// The full list of today's matches, as a sheet over Discover.
+Future<void> showVibeMatchesSheet(
+  BuildContext context, {
+  required String timeLabel,
+  required VoidCallback onChangePlan,
+  required void Function(Place) onOpenPlace,
+}) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: VibeMatchesCard(
+            timeLabel: timeLabel,
+            listMaxHeight: MediaQuery.sizeOf(sheetContext).height * 0.5,
+            onChangePlan: () {
+              Navigator.of(sheetContext).pop();
+              onChangePlan();
+            },
+            onOpenPlace: (p) {
+              Navigator.of(sheetContext).pop();
+              onOpenPlace(p);
+            },
+          ),
+        ),
+      ),
+    );
