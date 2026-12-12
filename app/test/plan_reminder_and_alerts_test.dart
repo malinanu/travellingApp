@@ -86,5 +86,13 @@ void main() {
     expect(planSpots.first.id, 'plan_p0');
     expect(planSpots.first.placeId, 'p0');
     expect(planSpots.first.source, '95% match for Coffee & work');
+
+    // A typed plan is never put in the alert, which can show on a locked
+    // screen.
+    c.read(todaysPlanProvider.notifier).chooseCustom('dinner date with Anu');
+    final custom = c.read(nearbyAlertsProvider.notifier).currentSpots().where((s) => s.kind == 'plan').toList();
+    expect(custom, isNotEmpty);
+    expect(custom.every((s) => s.source.endsWith('match for your plan')), isTrue);
+    expect(custom.any((s) => s.source.contains('Anu')), isFalse);
   });
 }

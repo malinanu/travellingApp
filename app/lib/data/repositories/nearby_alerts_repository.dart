@@ -211,7 +211,9 @@ class NearbyAlertsNotifier extends Notifier<NearbyAlertsState> {
     // Today's plan: its top matches, as long as it's on.
     final plan = ref.read(todaysPlanProvider);
     if (plan != null && plan.isActive) {
-      final label = plan.occasion?.moment.title ?? plan.customQuery ?? '';
+      // The alert can show on a locked screen, so only a built-in plan is
+      // named; what the traveller typed or said stays private.
+      final label = plan.occasion?.moment.title ?? 'your plan';
       for (final m in ref.read(vibeMatchesProvider).matches.take(kPlanAlertSpots)) {
         spots.add(NearbySpot(
           id: 'plan_${m.place.id}',
