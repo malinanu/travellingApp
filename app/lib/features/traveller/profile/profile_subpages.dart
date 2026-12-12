@@ -13,6 +13,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/api/api_client.dart';
+import '../../../core/l10n/l10n_provider.dart';
+import '../../../core/plan/plan_reminder.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/utils/required_fields.dart';
 import '../../../data/repositories/ads_repository.dart';
@@ -779,6 +781,14 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
             onChanged: (on) => on
                 ? enableNearbyAlertsFlow(context, ref)
                 : ref.read(nearbyAlertsProvider.notifier).disable(),
+          ),
+          const Divider(height: 1),
+          toggleRow(
+            ref.watch(l10nProvider).planReminderSetting,
+            ref.watch(l10nProvider).planReminderBody,
+            Icons.wb_twilight_outlined,
+            value: ref.watch(planReminderProvider),
+            onChanged: (on) => ref.read(planReminderProvider.notifier).setEnabled(on),
           ),
           const Divider(height: 1),
           toggleRow(

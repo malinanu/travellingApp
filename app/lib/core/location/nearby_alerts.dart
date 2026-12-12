@@ -137,6 +137,9 @@ class NearbyAlertHistory {
 
 /// Notification title and text, phrased by what kind of place it is.
 (String, String) nearbyAlertText(NearbySpot s) {
+  // A spot that fits today's plan: its source says how well, e.g.
+  // "94% match for Coffee & work".
+  if (s.kind == 'plan') return ('✨ ${s.name} is close by', s.source);
   final saved = s.source.isNotEmpty ? 'You saved it from ${s.source}.' : 'It\'s on your saved list.';
   return switch (s.kind) {
     'eat' => ('🍜 You\'re near ${s.name}', '$saved A good stop to eat while you\'re here.'),

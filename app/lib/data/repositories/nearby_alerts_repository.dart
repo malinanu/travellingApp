@@ -17,6 +17,11 @@ import '../catalog/trip_catalog.dart';
 import '../models/inspiration.dart';
 import 'inspiration_repository.dart';
 import 'repositories.dart';
+import '../../core_engine/todays_plan.dart';
+
+/// At most this many of today's plan matches are watched while travelling,
+/// so with saved places the phone stays within iOS's 20 regions.
+const kPlanAlertSpots = 10;
 
 enum NearbyAlertsIssue {
   /// Location is only allowed while the app is open, so alerts can't fire
@@ -45,6 +50,10 @@ class NearbyAlertsNotifier extends Notifier<NearbyAlertsState> {
     final enabled = ref.read(localStoreProvider).getBool(kNearbyEnabledKey);
     ref.listen(savedPlacesProvider, (_, _) => _scheduleSync());
     ref.listen(tripProvider, (_, _) => _scheduleSync());
+    // Today's plan: watch its best matches too, and drop them when it ends.
+    ref.listen(vibeMatchesProvider, (prev, next) {
+      if (!_samePlanSpots(prev, next)) _scheduleSync();
+    });
     final lifecycle = AppLifecycleListener(onResume: _scheduleSync);
     ref.onDispose(() {
       _debounce?.cancel();
@@ -147,7 +156,14 @@ class NearbyAlertsNotifier extends Notifier<NearbyAlertsState> {
     _pluginReady = true;
   }
 
-  /// Saved places plus trip stops that have a real location.
+  static bool _samePlanSpots(VibeMatches? a, VibeMatches? b) {
+    final ai = [for (final m in a?.matches.take(kPlanAlertSpots) ?? const <VibeMatch>[]) m.place.id];
+    final bi = [for (final m in b?.matches.take(kPlanAlertSpots) ?? const <VibeMatch>[]) m.place.id];
+    return listEquals(ai, bi);
+  }
+
+  /// Saved places, trip stops that have a real location, and the best
+  /// matches for today's plan.
   List<NearbySpot> currentSpots() {
     final links = {for (final l in ref.read(boardLinksProvider)) l.id: l};
     final spots = <NearbySpot>[];
@@ -190,6 +206,24 @@ class NearbyAlertsNotifier extends Notifier<NearbyAlertsState> {
             source: 'your trip',
           ));
         }
+      }
+    }
+    // Today's plan: its top matches, as long as it's on.
+    final plan = ref.read(todaysPlanProvider);
+    if (plan != null && plan.isActive) {
+      // The alert can show on a locked screen, so only a built-in plan is
+      // named; what the traveller typed or said stays private.
+      final label = plan.occasion?.moment.title ?? 'your plan';
+      for (final m in ref.read(vibeMatchesProvider).matches.take(kPlanAlertSpots)) {
+        spots.add(NearbySpot(
+          id: 'plan_${m.place.id}',
+          name: m.place.name,
+          kind: 'plan',
+          lat: m.place.lat,
+          lng: m.place.lng,
+          placeId: m.place.id,
+          source: '${m.percent}% match for $label',
+        ));
       }
     }
     return spots;

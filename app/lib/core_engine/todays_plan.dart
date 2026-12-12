@@ -1,0 +1,443 @@
+// Today's plan: once a day the app asks "What's the plan today?" (drinks
+// with friends, a dinner date, a family dinner...). The answer drives the
+// Discover vibe circle (spots within a few km that fit the plan, each with
+// a match %), and the optional travel alerts for matching spots nearby.
+//
+// The answer is per day: a plan from an earlier day reads as unanswered, so
+// the question comes back the next morning.
+
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/storage/local_store.dart';
+import '../data/catalog/sri_lanka_areas.dart';
+import '../data/catalog/tag_taxonomy.dart';
+import '../data/models/core_engine_models.dart';
+import '../data/models/models.dart';
+import '../data/repositories/repositories.dart';
+import 'matching_engine.dart';
+import 'moment_override.dart';
+import 'moment_predictor.dart';
+
+/// A way to narrow today's matches ("Strong Wi-Fi", "Deals"...).
+enum RefineKind { tag, seaView, strongWifi, openNow, deals }
+
+class RefineChip {
+  final String id;
+  final RefineKind kind;
+
+  /// Canonical taxonomy tag, for [RefineKind.tag].
+  final String? tag;
+
+  const RefineChip(this.id, this.kind, [this.tag]);
+
+  bool test(Place p, Set<String> placeTags) => switch (kind) {
+        RefineKind.tag => tag != null && placeTags.contains(tag),
+        RefineKind.seaView => p.seaView,
+        RefineKind.strongWifi => p.wifi.score >= 4.0,
+        RefineKind.openNow => p.openNow,
+        RefineKind.deals => p.deal.active,
+      };
+}
+
+const _deals = RefineChip('deals', RefineKind.deals);
+const _openNow = RefineChip('open_now', RefineKind.openNow);
+
+/// One answer to "What's the plan today?".
+class Occasion {
+  final String id;
+
+  /// Feeds the matching engine and the Discover moment card.
+  final Moment moment;
+
+  /// Vendor categories that fit, whatever their tags (a bar for drinks).
+  final Set<String> categoryIds;
+
+  final List<RefineChip> refines;
+
+  const Occasion({required this.id, required this.moment, required this.categoryIds, required this.refines});
+}
+
+Moment _moment(String id, String title, String subtitle, List<String> tags, List<String> slots) => Moment(
+      id: 'occasion_$id',
+      title: title,
+      subtitle: subtitle,
+      areaId: 'island',
+      tags: tags,
+      bestTimeSlots: slots,
+      relevanceScore: 1.0,
+    );
+
+final List<Occasion> kOccasions = [
+  Occasion(
+    id: 'drinks_friends',
+    moment: _moment('drinks_friends', 'Drinks with friends', 'Bars, cocktails and live music',
+        ['craft-cocktails', 'nightlife', 'social'], [MomentTimeSlots.evening]),
+    categoryIds: {'bars', 'nightlife', 'live-music', 'bar-tours'},
+    refines: const [
+      RefineChip('live_music', RefineKind.tag, 'nightlife'),
+      RefineChip('cocktails', RefineKind.tag, 'craft-cocktails'),
+      _deals,
+    ],
+  ),
+  Occasion(
+    id: 'dinner_date',
+    moment: _moment('dinner_date', 'Dinner date', 'Romantic tables, sea views and sunsets',
+        ['romantic', 'fine-dining', 'sunset-spot', 'seafood'], [MomentTimeSlots.evening]),
+    categoryIds: {'restaurants'},
+    refines: const [
+      RefineChip('sea_view', RefineKind.seaView),
+      RefineChip('romantic', RefineKind.tag, 'romantic'),
+      _deals,
+    ],
+  ),
+  Occasion(
+    id: 'family_dinner',
+    moment: _moment('family_dinner', 'Family dinner', 'Relaxed places the whole family enjoys',
+        ['family-friendly', 'sri-lankan-local', 'rice-and-curry'], [MomentTimeSlots.evening, MomentTimeSlots.afternoon]),
+    categoryIds: {'restaurants'},
+    refines: const [
+      RefineChip('kid_friendly', RefineKind.tag, 'family-friendly'),
+      RefineChip('local_food', RefineKind.tag, 'sri-lankan-local'),
+      _deals,
+    ],
+  ),
+  Occasion(
+    id: 'coffee_work',
+    moment: _moment('coffee_work', 'Coffee & work', 'Quiet cafés with good Wi-Fi',
+        ['specialty-coffee', 'coworking', 'quiet'], [MomentTimeSlots.morning, MomentTimeSlots.afternoon]),
+    categoryIds: {'coffee'},
+    refines: const [
+      RefineChip('work_friendly', RefineKind.tag, 'coworking'),
+      RefineChip('strong_wifi', RefineKind.strongWifi),
+      _deals,
+    ],
+  ),
+  Occasion(
+    id: 'live_music',
+    moment: _moment('live_music', 'Live music & events', "What's on near you tonight",
+        ['nightlife', 'social'], [MomentTimeSlots.evening]),
+    categoryIds: {'live-music', 'events', 'nightlife'},
+    refines: const [_openNow, _deals],
+  ),
+  Occasion(
+    id: 'explore',
+    moment: _moment('explore', 'Explore & sights', 'Temples, viewpoints and hidden gems',
+        ['heritage-temple', 'hidden-gem', 'sunset-spot'], [MomentTimeSlots.morning, MomentTimeSlots.afternoon]),
+    categoryIds: {'attractions', 'museums', 'parks', 'city-tours'},
+    refines: const [
+      RefineChip('hidden_gems', RefineKind.tag, 'hidden-gem'),
+      _openNow,
+      _deals,
+    ],
+  ),
+];
+
+Occasion? occasionById(String? id) => kOccasions.where((o) => o.id == id).firstOrNull;
+
+/// The occasions in the order to offer them at [now]: drinks first on a
+/// Friday or Saturday evening, dinner first on other evenings, coffee and
+/// work first in the day.
+List<Occasion> occasionsForDay(DateTime now) {
+  final evening = now.hour >= 16;
+  final weekend = now.weekday == DateTime.friday || now.weekday == DateTime.saturday;
+  final List<String> first;
+  if (evening && weekend) {
+    first = ['drinks_friends', 'dinner_date', 'live_music'];
+  } else if (evening) {
+    first = ['dinner_date', 'family_dinner', 'drinks_friends'];
+  } else {
+    first = ['coffee_work', 'explore', 'family_dinner'];
+  }
+  return [
+    for (final id in first) occasionById(id)!,
+    for (final o in kOccasions)
+      if (!first.contains(o.id)) o,
+  ];
+}
+
+/// The local calendar day of [t], as "2026-12-11".
+String dayKey(DateTime t) =>
+    '${t.year.toString().padLeft(4, '0')}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+
+/// Today's answer.
+class TodaysPlan {
+  final String day;
+  final String? occasionId;
+
+  /// Typed or spoken ("Something else").
+  final String? customQuery;
+
+  final Set<String> refines;
+
+  /// "Skip today": no plan, and don't ask again until tomorrow.
+  final bool skipped;
+
+  const TodaysPlan({required this.day, this.occasionId, this.customQuery, this.refines = const {}, this.skipped = false});
+
+  bool get isActive => occasionId != null || (customQuery?.isNotEmpty ?? false);
+
+  Occasion? get occasion => occasionById(occasionId);
+
+  TodaysPlan withRefines(Set<String> r) =>
+      TodaysPlan(day: day, occasionId: occasionId, customQuery: customQuery, refines: r, skipped: skipped);
+
+  Map<String, dynamic> toJson() => {
+        'day': day,
+        'occasionId': ?occasionId,
+        'customQuery': ?customQuery,
+        'refines': refines.toList(),
+        'skipped': skipped,
+      };
+
+  factory TodaysPlan.fromJson(Map<String, dynamic> j) => TodaysPlan(
+        day: j['day'] is String ? j['day'] as String : '',
+        occasionId: j['occasionId'] is String ? j['occasionId'] as String : null,
+        customQuery: j['customQuery'] is String ? j['customQuery'] as String : null,
+        refines: {for (final r in (j['refines'] is List ? j['refines'] as List : const [])) if (r is String) r},
+        skipped: j['skipped'] == true,
+      );
+}
+
+const kTodaysPlanKey = 'spotto_todays_plan';
+const kVibeRadiusKey = 'spotto_vibe_radius_km';
+const kVibeRadiusOptions = [2.0, 5.0, 10.0];
+
+/// The clock, so tests can pin "today".
+final planClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
+/// Today's plan; null until the traveller answers or skips today.
+class TodaysPlanNotifier extends Notifier<TodaysPlan?> {
+  LocalStore get _store => ref.read(localStoreProvider);
+  String get _today => dayKey(ref.read(planClockProvider)());
+
+  @override
+  TodaysPlan? build() {
+    final saved = _store.getJson(kTodaysPlanKey);
+    if (saved == null) return null;
+    final plan = TodaysPlan.fromJson(saved);
+    if (plan.day != _today) return null;
+    // Bring the Discover moment card back in step after a restart.
+    if (plan.isActive) Future.microtask(() => _applyMoment(plan));
+    return plan;
+  }
+
+  /// Re-reads the plan, e.g. when the app comes back on a new day.
+  void refreshDay() {
+    if (state != null && state!.day != _today) state = null;
+  }
+
+  void choose(Occasion occasion) => _set(TodaysPlan(day: _today, occasionId: occasion.id));
+
+  void chooseCustom(String query) {
+    final q = query.trim();
+    if (q.isEmpty) return;
+    _set(TodaysPlan(day: _today, customQuery: q));
+  }
+
+  void skip() {
+    _set(TodaysPlan(day: _today, skipped: true));
+    ref.read(momentOverrideProvider.notifier).clear();
+  }
+
+  void toggleRefine(String id) {
+    final p = state;
+    if (p == null || !p.isActive) return;
+    final next = {...p.refines};
+    if (!next.remove(id)) next.add(id);
+    _save(p.withRefines(next));
+  }
+
+  void _set(TodaysPlan plan) {
+    _save(plan);
+    if (plan.isActive) _applyMoment(plan);
+  }
+
+  void _save(TodaysPlan plan) {
+    state = plan;
+    unawaited(_store.setJson(kTodaysPlanKey, plan.toJson()));
+  }
+
+  void _applyMoment(TodaysPlan plan) {
+    if (!ref.mounted) return;
+    final o = plan.occasion;
+    final overrides = ref.read(momentOverrideProvider.notifier);
+    if (o != null) {
+      overrides.applyPreset(o.moment);
+    } else if (plan.customQuery != null) {
+      overrides.applyCustomText(plan.customQuery!, timeSlot: ref.read(timeFilterProvider));
+    }
+  }
+}
+
+final todaysPlanProvider = NotifierProvider<TodaysPlanNotifier, TodaysPlan?>(TodaysPlanNotifier.new);
+
+/// The vibe circle's radius, km: 2, 5 (default) or 10, remembered per device.
+class VibeRadiusNotifier extends Notifier<double> {
+  @override
+  double build() {
+    final saved = double.tryParse(ref.read(localStoreProvider).getString(kVibeRadiusKey) ?? '');
+    return kVibeRadiusOptions.contains(saved) ? saved! : 5.0;
+  }
+
+  void set(double km) {
+    if (!kVibeRadiusOptions.contains(km)) return;
+    state = km;
+    unawaited(ref.read(localStoreProvider).setString(kVibeRadiusKey, km.toString()));
+  }
+}
+
+final vibeRadiusProvider = NotifierProvider<VibeRadiusNotifier, double>(VibeRadiusNotifier.new);
+
+/// Where Discover's map is looking: the circle's centre when the device's
+/// location isn't available.
+class MapCenterNotifier extends Notifier<LatLngAt?> {
+  @override
+  LatLngAt? build() => null;
+
+  void set(LatLngAt center) => state = center;
+}
+
+final mapCenterProvider = NotifierProvider<MapCenterNotifier, LatLngAt?>(MapCenterNotifier.new);
+
+/// A spot inside the circle that fits today's plan.
+class VibeMatch {
+  final Place place;
+  final int percent;
+  final double distanceKm;
+  final bool isBestDeal;
+  const VibeMatch({required this.place, required this.percent, required this.distanceKm, this.isBestDeal = false});
+}
+
+class VibeMatches {
+  /// Null when there's no plan or no centre yet.
+  final LatLngAt? center;
+
+  /// Whether [center] is the traveller's own position (else the map's).
+  final bool centerIsDevice;
+
+  final double radiusKm;
+  final List<VibeMatch> matches;
+
+  const VibeMatches({this.center, this.centerIsDevice = false, required this.radiusKm, this.matches = const []});
+
+  static const none = VibeMatches(radiusKm: 5);
+
+  VibeMatch? get bestDeal => matches.where((m) => m.isBestDeal).firstOrNull;
+}
+
+/// Matches below this are left off the map and list.
+const kVibeMinPercent = 40;
+
+/// At most this many spots in the circle.
+const kVibeMaxMatches = 30;
+
+/// The spots within [radiusKm] of [center] that fit [occasion] (or the
+/// [custom] moment), ranked by match %. A spot fits when its category is
+/// one of the occasion's, or it shares a tag with it; every refine chip in
+/// [refines] must also hold.
+List<VibeMatch> computeVibeMatches({
+  required Iterable<Place> places,
+  required LatLngAt center,
+  required double radiusKm,
+  Occasion? occasion,
+  Moment? custom,
+  Set<String> refines = const {},
+  String? timeSlot,
+  UserProfile? profile,
+  MatchingEngine engine = const MatchingEngine(),
+}) {
+  final moment = occasion?.moment ?? custom;
+  if (moment == null || !center.lat.isFinite || !center.lng.isFinite) return const [];
+  final momentTags = TagTaxonomyConfig.normalizeAll(moment.tags).toSet();
+  final chips = [
+    for (final c in occasion?.refines ?? const <RefineChip>[_openNow, _deals])
+      if (refines.contains(c.id)) c,
+  ];
+  final context = TravelContext(lat: center.lat, lng: center.lng, timeSlot: timeSlot, maxRadiusKm: radiusKm);
+
+  final out = <VibeMatch>[];
+  for (final p in places) {
+    if (!p.lat.isFinite || !p.lng.isFinite || (p.lat == 0 && p.lng == 0)) continue;
+    final km = SriLankaAreas.distanceKm(center.lat, center.lng, p.lat, p.lng);
+    if (km > radiusKm) continue;
+    final tags = engine.tagsOf(p);
+    final categoryHit = occasion != null &&
+        (occasion.categoryIds.contains(p.categoryId) || occasion.categoryIds.contains(p.type));
+    final tagHit = tags.any(momentTags.contains);
+    if (!categoryHit && !tagHit) continue;
+    if (!chips.every((c) => c.test(p, tags))) continue;
+    // Score from where the traveller is, not wherever the fetch was sorted
+    // from, so drop the place's own distance.
+    final scored = engine.scorePlace(p, profile: profile, context: context, moment: moment);
+    if (scored.filteredOut) continue;
+    // A bar is a fit for drinks even when nobody tagged it: give a category
+    // match the credit a tag match would have earned.
+    final percent = (scored.matchPercent + (categoryHit && !tagHit ? 10 : 0)).clamp(0, 99);
+    if (percent < kVibeMinPercent) continue;
+    out.add(VibeMatch(place: p, percent: percent, distanceKm: km));
+  }
+  out.sort((a, b) {
+    final byPct = b.percent.compareTo(a.percent);
+    return byPct != 0 ? byPct : a.distanceKm.compareTo(b.distanceKm);
+  });
+  final top = out.take(kVibeMaxMatches).toList();
+  final bestDealIdx = top.indexWhere((m) => m.place.deal.active);
+  if (bestDealIdx >= 0) {
+    final m = top[bestDealIdx];
+    top[bestDealIdx] = VibeMatch(place: m.place, percent: m.percent, distanceKm: m.distanceKm, isBestDeal: true);
+  }
+  return top;
+}
+
+/// Today's matches inside the circle, for Discover and the travel alerts.
+final vibeMatchesProvider = Provider<VibeMatches>((ref) {
+  final radiusKm = ref.watch(vibeRadiusProvider);
+  final plan = ref.watch(todaysPlanProvider);
+  if (plan == null || !plan.isActive) return VibeMatches(radiusKm: radiusKm);
+
+  final device = ref.watch(devicePositionProvider).value;
+  final deviceOk = device != null && device.$2 == DeviceLocationResult.granted;
+  final center = deviceOk ? device.$1 : ref.watch(mapCenterProvider);
+  if (center == null) return VibeMatches(radiusKm: radiusKm);
+
+  final timeSlot = ref.watch(timeFilterProvider);
+  final override = ref.watch(momentOverrideProvider);
+  final matches = computeVibeMatches(
+    places: ref.watch(placesProvider),
+    center: center,
+    radiusKm: radiusKm,
+    occasion: plan.occasion,
+    custom: plan.occasion == null ? override.activeMoment : null,
+    refines: plan.refines,
+    timeSlot: timeSlot,
+    profile: userProfileFromPrefs(ref.watch(prefsProvider), me: ref.watch(meProvider)),
+  );
+  return VibeMatches(center: center, centerIsDevice: deviceOk, radiusKm: radiusKm, matches: matches);
+});
+
+/// The refine chips Discover offers for a plan (a typed plan gets the
+/// generic ones).
+List<RefineChip> refineChipsFor(TodaysPlan plan) => plan.occasion?.refines ?? const [_openNow, _deals];
+
+/// Asks Discover to put today's question now (the evening reminder was
+/// tapped). Discover listens and opens the sheet on each change.
+class PlanSheetRequestNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void request() => state++;
+}
+
+final planSheetRequestProvider = NotifierProvider<PlanSheetRequestNotifier, int>(PlanSheetRequestNotifier.new);
+
+/// While a plan is on, Discover shows only its matches unless this is set.
+class VibeShowAllNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void toggle() => state = !state;
+}
+
+final vibeShowAllProvider = NotifierProvider<VibeShowAllNotifier, bool>(VibeShowAllNotifier.new);

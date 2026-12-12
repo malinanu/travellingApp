@@ -374,17 +374,33 @@ class MatchingEngine {
     return 'Low Match';
   }
 
+  /// The canonical taxonomy tags a place carries: its own tags and styles,
+  /// its category (with the hints below), strong Wi-Fi and a sea view.
+  Set<String> tagsOf(Place place) => _extractPlaceTags(place);
+
   Set<String> _extractPlaceTags(Place place) {
     final raw = <String>[
       ...place.tags,
       ...place.styles,
       if (place.categoryId.isNotEmpty) place.categoryId,
       if (place.type.isNotEmpty) place.type,
+      ...?_categoryTagHints[place.categoryId],
+      ...?_categoryTagHints[place.type],
       if (place.wifi.score >= 3.0) 'coworking',
       if (place.seaView) 'beach-lounging',
     ];
     return TagTaxonomyConfig.normalizeAll(raw).toSet();
   }
+
+  /// Vendor-category ids (plural, e.g. "bars") that the taxonomy's aliases
+  /// don't cover, mapped onto the tags they imply.
+  static const Map<String, List<String>> _categoryTagHints = {
+    'bars': ['craft-cocktails', 'nightlife'],
+    'bar-tours': ['craft-cocktails', 'nightlife', 'social'],
+    'museums': ['heritage-temple'],
+    'city-tours': ['heritage-temple'],
+    'parks': ['chill'],
+  };
 
   double? _resolveDistanceKm(Place place, TravelContext? context) {
     if (place.distanceKm != null) return place.distanceKm;

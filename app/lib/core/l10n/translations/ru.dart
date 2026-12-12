@@ -384,4 +384,86 @@ class RuStrings implements AppStrings {
   String get payAtCheckoutTitle => 'Оплата при бронировании';
   @override
   String get payAtCheckoutBody => 'Платные бронирования оплачиваются на защищённой странице платёжного сервиса. $kBrandName не хранит карты.';
+
+  // ── Today's plan & vibe circle ─────────────────────────────────────────────
+  @override
+  String get planQuestionToday => 'Какие планы на сегодня?';
+  @override
+  String get planQuestionTonight => 'Какие планы на вечер?';
+  @override
+  String get planQuestionHint => 'Выберите вариант, и мы покажем подходящие места рядом.';
+  @override
+  String get planSomethingElse => 'Что-то другое';
+  @override
+  String get planSkipToday => 'Не сегодня';
+  @override
+  String get planClear => 'Сбросить план на сегодня';
+  @override
+  String planChipToday(String plan) => 'Сегодня: $plan';
+  @override
+  String planChipTonight(String plan) => 'Вечером: $plan';
+  @override
+  String get occDrinksFriends => 'Выпить с друзьями';
+  @override
+  String get occDinnerDate => 'Ужин вдвоём';
+  @override
+  String get occFamilyDinner => 'Семейный ужин';
+  @override
+  String get occCoffeeWork => 'Кофе и работа';
+  @override
+  String get occLiveMusic => 'Живая музыка и события';
+  @override
+  String get occExplore => 'Прогулки и достопримечательности';
+  @override
+  String get refineLiveMusic => 'Живая музыка';
+  @override
+  String get refineCocktails => 'Коктейли';
+  @override
+  String get refineDeals => 'Скидки';
+  @override
+  String get refineSeaView => 'Вид на море';
+  @override
+  String get refineRomantic => 'Романтично';
+  @override
+  String get refineKidFriendly => 'Для детей';
+  @override
+  String get refineLocalFood => 'Местная кухня';
+  @override
+  String get refineWorkFriendly => 'Для работы';
+  @override
+  String get refineStrongWifi => 'Быстрый Wi-Fi';
+  @override
+  String get refineOpenNow => 'Открыто сейчас';
+  @override
+  String get refineHiddenGems => 'Скрытые жемчужины';
+  @override
+  String vibeMatchCount(int n) => 'Подходящих мест: $n';
+  @override
+  String get vibeOneMatch => 'Подходящих мест: 1';
+  @override
+  String vibeNoMatches(int km) => 'В радиусе $km км ничего не нашлось';
+  @override
+  String vibeWithin(int km, String when) => 'В радиусе $km км · $when';
+  @override
+  String vibeMatchLine(int pct, String km) => 'Совпадение $pct% · $km км';
+  @override
+  String vibeTryWider(int km) => 'Попробовать $km км';
+  @override
+  String get vibeChangePlan => 'Изменить план';
+  @override
+  String get vibeBestDeal => 'Лучшее предложение';
+  @override
+  String get vibeShowAll => 'Показать все места';
+  @override
+  String get vibeOnlyMatches => 'Только подходящие';
+  @override
+  String get vibeAroundMap => 'вокруг центра карты';
+  @override
+  String get vibeTravelAlerts => 'Сообщать о подходящих местах в пути';
+  @override
+  String get planReminderTitle => 'Планы на вечер?';
+  @override
+  String get planReminderBody => 'Расскажите, и мы найдём места рядом.';
+  @override
+  String get planReminderSetting => 'Вечернее напоминание';
 }

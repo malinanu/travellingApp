@@ -422,3 +422,57 @@ class GooglePlacePinMarker extends StatelessWidget {
     );
   }
 }
+
+/// A today's-plan match on the map: a pill with the match %, pointing down
+/// at the spot. The best deal is gold and says so ("94% · Best deal").
+class VibePinMarker extends StatelessWidget {
+  final int percent;
+  final bool bestDeal;
+
+  /// "Best deal", in the app's language.
+  final String bestDealLabel;
+
+  const VibePinMarker({super.key, required this.percent, this.bestDeal = false, this.bestDealLabel = 'Best deal'});
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = bestDeal ? SpottoColors.sun : Colors.white;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(999),
+            boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 6, offset: Offset(0, 2))],
+          ),
+          child: Text(
+            bestDeal ? '$percent% · $bestDealLabel' : '$percent%',
+            maxLines: 1,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: SpottoColors.ink),
+          ),
+        ),
+        CustomPaint(size: const Size(12, 7), painter: _PinTailPainter(bg)),
+      ],
+    );
+  }
+}
+
+class _PinTailPainter extends CustomPainter {
+  final Color color;
+  const _PinTailPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width / 2, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_PinTailPainter old) => old.color != color;
+}

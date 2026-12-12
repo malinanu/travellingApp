@@ -10,6 +10,7 @@ import 'core/audio/story_audio.dart';
 import 'core/share/incoming_links.dart';
 import 'core/storage/local_store.dart';
 import 'core/theme/theme.dart';
+import 'core/plan/plan_reminder.dart';
 import 'core/utils/analytics_service.dart';
 import 'data/repositories/inspiration_repository.dart';
 import 'data/repositories/nearby_alerts_repository.dart';
@@ -61,7 +62,9 @@ Future<void> main() async {
     },
   ));
   IncomingLinks.start(container);
-  unawaited(IncomingLinks.startNearbyAlerts(container));
+  // The evening "Plans tonight?" nudge starts once notifications (and their
+  // tap handling) are set up, so it never initialises the plugin first.
+  unawaited(IncomingLinks.startNearbyAlerts(container).then((_) => container.read(planReminderProvider)));
   container.read(nearbyAlertsProvider); // keeps watched regions in step with saved places
 }
 

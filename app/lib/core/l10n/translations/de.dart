@@ -384,4 +384,86 @@ class DeStrings implements AppStrings {
   String get payAtCheckoutTitle => 'Du zahlst beim Bezahlen';
   @override
   String get payAtCheckoutBody => 'Bei kostenpflichtigen Buchungen zahlst du auf der sicheren Seite des Zahlungsanbieters. $kBrandName speichert keine Karten.';
+
+  // ── Today's plan & vibe circle ─────────────────────────────────────────────
+  @override
+  String get planQuestionToday => 'Was ist heute der Plan?';
+  @override
+  String get planQuestionTonight => 'Was ist heute Abend der Plan?';
+  @override
+  String get planQuestionHint => 'Wähle etwas aus und wir zeigen passende Orte in deiner Nähe.';
+  @override
+  String get planSomethingElse => 'Etwas anderes';
+  @override
+  String get planSkipToday => 'Heute nicht';
+  @override
+  String get planClear => 'Heutigen Plan löschen';
+  @override
+  String planChipToday(String plan) => 'Heute: $plan';
+  @override
+  String planChipTonight(String plan) => 'Heute Abend: $plan';
+  @override
+  String get occDrinksFriends => 'Drinks mit Freunden';
+  @override
+  String get occDinnerDate => 'Dinner-Date';
+  @override
+  String get occFamilyDinner => 'Familienessen';
+  @override
+  String get occCoffeeWork => 'Kaffee & Arbeiten';
+  @override
+  String get occLiveMusic => 'Livemusik & Events';
+  @override
+  String get occExplore => 'Entdecken & Sehenswertes';
+  @override
+  String get refineLiveMusic => 'Livemusik';
+  @override
+  String get refineCocktails => 'Cocktails';
+  @override
+  String get refineDeals => 'Angebote';
+  @override
+  String get refineSeaView => 'Meerblick';
+  @override
+  String get refineRomantic => 'Romantisch';
+  @override
+  String get refineKidFriendly => 'Kinderfreundlich';
+  @override
+  String get refineLocalFood => 'Lokales Essen';
+  @override
+  String get refineWorkFriendly => 'Zum Arbeiten';
+  @override
+  String get refineStrongWifi => 'Schnelles WLAN';
+  @override
+  String get refineOpenNow => 'Jetzt geöffnet';
+  @override
+  String get refineHiddenGems => 'Geheimtipps';
+  @override
+  String vibeMatchCount(int n) => '$n Orte passen zu deinem Vibe';
+  @override
+  String get vibeOneMatch => '1 Ort passt zu deinem Vibe';
+  @override
+  String vibeNoMatches(int km) => 'Keine passenden Orte im Umkreis von $km km';
+  @override
+  String vibeWithin(int km, String when) => 'Im Umkreis von $km km · $when';
+  @override
+  String vibeMatchLine(int pct, String km) => '$pct % Vibe-Match · $km km';
+  @override
+  String vibeTryWider(int km) => '$km km versuchen';
+  @override
+  String get vibeChangePlan => 'Plan ändern';
+  @override
+  String get vibeBestDeal => 'Bestes Angebot';
+  @override
+  String get vibeShowAll => 'Alle Orte zeigen';
+  @override
+  String get vibeOnlyMatches => 'Nur passende';
+  @override
+  String get vibeAroundMap => 'um die Kartenmitte';
+  @override
+  String get vibeTravelAlerts => 'Benachrichtige mich unterwegs bei passenden Orten';
+  @override
+  String get planReminderTitle => 'Pläne für heute Abend?';
+  @override
+  String get planReminderBody => 'Sag es uns und wir finden Orte in deiner Nähe.';
+  @override
+  String get planReminderSetting => 'Erinnerung für den Abend';
 }

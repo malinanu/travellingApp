@@ -2,6 +2,7 @@
 // calendar prioritization, Google Places search, and auto-centering on launch.
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, SystemUiOverlayStyle, rootBundle;
@@ -13,6 +14,8 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../core/analytics/place_events.dart';
 import '../../../core_engine/core_engine.dart';
+import '../../../core_engine/todays_plan.dart';
+import 'todays_plan_ui.dart';
 import 'events_sheet.dart';
 import '../../../core/utils/required_fields.dart';
 import '../../../core/widgets/field_glow.dart';
@@ -113,6 +116,12 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
   LatLngAt? _resolvedPosition;
   bool _centeredOnDevice = false;
 
+  // Today's plan: the circle the camera last fitted, whether today's
+  // question was already put this time, and where the camera is looking.
+  String? _fittedCircleKey;
+  bool _planAsked = false;
+  LatLng? _cameraTarget;
+
   @override
   void initState() {
     super.initState();
@@ -122,13 +131,59 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     // Auto-center on user's current location on app launch as soon as GPS resolves
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _autoCenterOnUserLocation();
+      // Once a day, ask what the plan is (after the map has had a moment).
+      Future.delayed(const Duration(milliseconds: 1200), _maybeAskTodaysPlan);
     });
+  }
+
+  /// Puts today's question, unless it's answered or skipped already today,
+  /// or another screen or sheet is on top.
+  Future<void> _maybeAskTodaysPlan() async {
+    if (!mounted || _planAsked) return;
+    ref.read(todaysPlanProvider.notifier).refreshDay();
+    if (ref.read(todaysPlanProvider) != null) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    _planAsked = true;
+    await showTodaysPlanSheet(context);
+  }
+
+  Future<void> _openPlanSheet() => showTodaysPlanSheet(context);
+
+  /// Frames the vibe circle when the plan, radius or centre changes.
+  void _fitVibeCircle(VibeMatches vibe) {
+    final c = vibe.center;
+    if (c == null) return;
+    final key = '${ref.read(todaysPlanProvider)?.occasionId}|${ref.read(todaysPlanProvider)?.customQuery}|'
+        '${vibe.radiusKm}|${c.lat.toStringAsFixed(2)},${c.lng.toStringAsFixed(2)}';
+    if (key == _fittedCircleKey || _mapController == null) return;
+    _fittedCircleKey = key;
+    // ~111 km per degree of latitude; longitude degrees shrink with latitude.
+    final dLat = vibe.radiusKm / 111.0;
+    final dLng = vibe.radiusKm / (111.0 * math.cos(c.lat * math.pi / 180).abs().clamp(0.2, 1.0));
+    if (_locationMode != _LocationMode.idle) {
+      _positionSub?.cancel();
+      _positionSub = null;
+      _locationMode = _LocationMode.idle;
+    }
+    _animateCamera(CameraUpdate.newLatLngBounds(
+      LatLngBounds(southwest: LatLng(c.lat - dLat, c.lng - dLng), northeast: LatLng(c.lat + dLat, c.lng + dLng)),
+      24,
+    ));
   }
 
   Future<void> _autoCenterOnUserLocation() async {
     final (pos, _) = await bestEffortPosition();
     if (!mounted || pos == null) return;
     final userPos = LatLng(pos.latitude, pos.longitude);
+    if (ref.read(todaysPlanProvider)?.isActive == true) {
+      // The plan's circle frames the map; following would zoom past it.
+      setState(() {
+        _lastKnownLatLng = userPos;
+        _centeredOnDevice = true;
+      });
+      _fitVibeCircle(ref.read(vibeMatchesProvider));
+      return;
+    }
     setState(() {
       _lastKnownLatLng = userPos;
       _centeredOnDevice = true;
@@ -412,6 +467,9 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     required Set<String> tripCalendarPlaceNames,
     required List<String> userInterests,
     required Map<String, LatLng> liveLocations,
+    Map<String, VibeMatch> vibe = const {},
+    bool vibeOnly = false,
+    String bestDealLabel = 'Best deal',
   }) {
     final markers = <Marker>{};
 
@@ -422,6 +480,30 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     var hasSpotlight = false;
     for (final p in filteredPlaces) {
       if (!p.lat.isFinite || !p.lng.isFinite || (p.lat == 0 && p.lng == 0)) continue;
+      // Today's plan: only the spots in the circle that fit, as % pills.
+      final match = vibe[p.id];
+      if (vibeOnly && match == null && _selectedPlaceId != p.id) continue;
+      if (match != null) {
+        _drawnPins[p.id] = LatLng(p.lat, p.lng);
+        final key = 'vibe|${match.percent}|${match.isBestDeal}|$bestDealLabel';
+        markers.add(Marker(
+          markerId: MarkerId('place_${p.id}'),
+          position: LatLng(p.lat, p.lng),
+          icon: _resolveBitmap(
+            key: key,
+            slotSize: match.isBestDeal ? const Size(190, 46) : const Size(76, 46),
+            placeholderHue: match.isBestDeal ? BitmapDescriptor.hueYellow : BitmapDescriptor.hueAzure,
+            build: () => VibePinMarker(percent: match.percent, bestDeal: match.isBestDeal, bestDealLabel: bestDealLabel),
+          ),
+          anchor: const Offset(0.5, 1.0),
+          zIndexInt: match.isBestDeal ? 120 : 60 + match.percent ~/ 10,
+          onTap: () {
+            prefetchBusinessDrawer(ref, p.id);
+            showBusinessDrawer(context, p);
+          },
+        ));
+        continue;
+      }
       // Morning / Afternoon / Evening: only places open in that slot.
       if (_selectedPlaceId != p.id && !placeShownAt(p, time)) continue;
       _drawnPins[p.id] = LatLng(p.lat, p.lng);
@@ -635,6 +717,20 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
       }
     });
 
+    final plan = ref.watch(todaysPlanProvider);
+    final planActive = plan != null && plan.isActive;
+    final vibe = ref.watch(vibeMatchesProvider);
+    ref.listen<int>(planSheetRequestProvider, (_, _) {
+      _planAsked = true;
+      _openPlanSheet();
+    });
+    ref.listen<VibeMatches>(vibeMatchesProvider, (_, next) {
+      if (ref.read(todaysPlanProvider)?.isActive == true) _fitVibeCircle(next);
+    });
+    final l10n = ref.watch(l10nProvider);
+    final timeLabel =
+        data.timeSlots.firstWhere((t) => t.id == time, orElse: () => data.timeSlots.first).label.toLowerCase();
+
     final markers = _buildMapMarkers(
       places: places,
       time: time,
@@ -644,7 +740,22 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
       tripCalendarPlaceNames: tripCalendarPlaceNames,
       userInterests: userInterests,
       liveLocations: liveLocations,
+      vibe: planActive ? {for (final m in vibe.matches) m.place.id: m} : const {},
+      vibeOnly: planActive && !ref.watch(vibeShowAllProvider),
+      bestDealLabel: l10n.vibeBestDeal,
     );
+    final vibeCenter = vibe.center;
+    final circles = <Circle>{
+      if (planActive && vibeCenter != null)
+        Circle(
+          circleId: const CircleId('vibe_radius'),
+          center: LatLng(vibeCenter.lat, vibeCenter.lng),
+          radius: vibe.radiusKm * 1000,
+          strokeWidth: 2,
+          strokeColor: SpottoColors.accent.withValues(alpha: 0.7),
+          fillColor: SpottoColors.accent.withValues(alpha: 0.06),
+        ),
+    };
 
 
     final resignedBundleId = ref.watch(resignedBundleIdProvider).value;
@@ -674,6 +785,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
           minMaxZoomPreference: const MinMaxZoomPreference(3, 19),
           style: _mapStyle,
           markers: markers,
+          circles: circles,
           myLocationEnabled: false,
           myLocationButtonEnabled: false,
           zoomControlsEnabled: false,
@@ -685,6 +797,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
             _onCameraMoveStarted();
           },
           onCameraMove: (position) {
+            _cameraTarget = position.target;
             if ((position.zoom - _currentZoom).abs() > 0.3) {
               setState(() => _currentZoom = position.zoom);
             }
@@ -692,6 +805,10 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
           onCameraIdle: () {
             _isProgrammaticCamera = false;
             _logVisiblePins();
+            // Without the device's location, the plan's circle sits where
+            // the map is looking.
+            final t = _cameraTarget;
+            if (t != null) ref.read(mapCenterProvider.notifier).set((lat: t.latitude, lng: t.longitude));
           },
           onLongPress: isDemoEligible ? (latLng) => _openLocationPickerSheet(latLng) : null,
         ),
@@ -866,6 +983,8 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                     ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                PlanChipsRow(onOpenSheet: _openPlanSheet),
                 if (isDemoEligible) ...[
                   const SizedBox(height: 8),
                   _DeveloperLocationBanner(
@@ -904,6 +1023,23 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
             children: [
               ForYouCard(
                 slides: [
+                  // With today's plan on, its matches take the first slide;
+                  // the rest of the card (events, quests, ads...) stays.
+                  if (planActive)
+                    VibeSummarySlide(
+                      key: const Key('discover_vibe_slide'),
+                      timeLabel: timeLabel,
+                      onTap: () => showVibeMatchesSheet(
+                        context,
+                        timeLabel: timeLabel,
+                        onChangePlan: _openPlanSheet,
+                        onOpenPlace: (p) {
+                          prefetchBusinessDrawer(ref, p.id);
+                          showBusinessDrawer(context, p);
+                        },
+                      ),
+                    )
+                  else
                   Builder(
                     builder: (context) {
                       final predictedMoments = ref.watch(predictedMomentsProvider);

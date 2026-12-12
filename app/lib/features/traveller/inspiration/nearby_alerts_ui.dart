@@ -16,7 +16,8 @@ Future<void> enableNearbyAlertsFlow(BuildContext context, WidgetRef ref) async {
     builder: (ctx) => AlertDialog(
       title: const Text('Heads-up near saved places', style: TextStyle(fontWeight: FontWeight.w800)),
       content: const Text(
-        "We'll let you know when you're close to a place you saved, even when $kBrandName is closed.\n\n"
+        "We'll let you know when you're close to a place you saved, or a spot that fits today's plan, "
+        'even when $kBrandName is closed.\n\n'
         'To do that, your phone needs location set to "Allow all the time". Your phone does the '
         'checking on its own: your location isn\'t sent to $kBrandName. At most 3 alerts a day, and '
         'never twice in a day for the same place.',
