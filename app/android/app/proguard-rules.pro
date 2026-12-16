@@ -25,3 +25,16 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 -dontwarn okhttp3.internal.platform.**
+
+# shared_preferences_android 2.5.x calls Kotlin suspend functions through JNI
+# (package:jni), looking up these Kotlin classes by name. Without these rules
+# R8 renames them in release builds (kotlin.coroutines.Continuation became
+# "zd.c"), the JNI method lookups fail and the app crashes on launch.
+# shared_preferences_android 2.5.2+ and jni 1.1.1+ ship the same rules as
+# consumer rules; keep these until both are upgraded.
+-keep class kotlin.Unit { *; }
+-keep class kotlin.Result { *; }
+-keep class kotlin.Result$Failure { *; }
+-keep class kotlin.coroutines.Continuation { *; }
+-keep class kotlin.coroutines.intrinsics.CoroutineSingletons { *; }
+-keep class kotlin.coroutines.intrinsics.IntrinsicsKt { *; }
