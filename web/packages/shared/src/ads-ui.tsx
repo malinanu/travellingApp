@@ -4,7 +4,7 @@
 // the Command Center (admin-created campaigns and review). Styled with the
 // theme tokens both apps define, like ui.tsx.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { Api } from './api';
 import {
@@ -13,7 +13,7 @@ import {
   type AdStatus, type AdVenueCandidate, type Offer,
 } from './types';
 import { safeMediaSrc } from './api';
-import { uploadMedia, validateFile, shrinkImage } from './upload';
+import { uploadMedia, validateFile, shrinkImage, localObjectUrl } from './upload';
 import { formatMinor } from './ui';
 
 const PLACEMENTS: AdPlacement[] = ['spots_feed', 'search', 'discover'];
@@ -313,8 +313,18 @@ export function AdCreativeUploader({ api, base, campaign, onAdded }: {
   const [cta, setCta] = useState<AdCTA>('View');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const previewUrl = useMemo(() => (file ? URL.createObjectURL(file) : ''), [file]);
-  useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
+  const [previewUrl, setPreviewUrl] = useState('');
+  useEffect(() => {
+    setPreviewUrl('');
+    if (!file) return;
+    let url = '';
+    let cancelled = false;
+    localObjectUrl(file).then((u) => {
+      if (cancelled) URL.revokeObjectURL(u);
+      else { url = u; setPreviewUrl(u); }
+    }).catch(() => setError("Couldn't read that file."));
+    return () => { cancelled = true; if (url) URL.revokeObjectURL(url); };
+  }, [file]);
   const isVideo = !!file?.type.startsWith('video/');
 
   async function add() {
@@ -378,8 +388,7 @@ export function AdCreativeUploader({ api, base, campaign, onAdded }: {
 
 /** Loads a video file and grabs a frame (about 1 s in) as a JPEG cover. */
 function grabVideoFrame(file: File): Promise<{ poster: File; duration: number }> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
+  return localObjectUrl(file).then((url) => new Promise<{ poster: File; duration: number }>((resolve, reject) => {
     const v = document.createElement('video');
     v.muted = true;
     v.preload = 'auto';
@@ -397,7 +406,7 @@ function grabVideoFrame(file: File): Promise<{ poster: File; duration: number }>
       }, 'image/jpeg', 0.85);
     };
     v.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Couldn't read the video.")); };
-  });
+  }));
 }
 
 /** Brand campaigns: pick the venues that carry the brand. */

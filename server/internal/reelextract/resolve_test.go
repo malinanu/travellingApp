@@ -69,3 +69,26 @@ func TestIsShortLink(t *testing.T) {
 		}
 	}
 }
+
+func TestShortLinkTarget(t *testing.T) {
+	cases := map[string]string{
+		"https://vm.tiktok.com/ZMabc123/":             "https://vm.tiktok.com/ZMabc123/",
+		"http://VT.tiktok.com/ZSx9/?lang=en":          "https://vt.tiktok.com/ZSx9/?lang=en",
+		"https://fb.watch/qWeRtY12/":                  "https://fb.watch/qWeRtY12/",
+		"https://m.facebook.com/share/v/1AbCdEfGh":    "https://www.facebook.com/share/v/1AbCdEfGh",
+		"https://web.facebook.com/share/r/1AbCdEfGh/": "https://www.facebook.com/share/r/1AbCdEfGh/",
+		"https://www.tiktok.com/@a/video/1":           "",
+		"https://evil.example/share/r/1AbCdEfGh/":     "",
+		"https://user:pw@vm.tiktok.com:8443/ZMabc/":   "https://vm.tiktok.com/ZMabc/",
+	}
+	for link, want := range cases {
+		u, err := url.Parse(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := shortLinkTarget(u)
+		if ok != (want != "") || got != want {
+			t.Errorf("shortLinkTarget(%q) = %q, %v; want %q", link, got, ok, want)
+		}
+	}
+}

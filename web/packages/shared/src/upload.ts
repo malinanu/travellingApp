@@ -133,3 +133,11 @@ export function validateFile(file: File, kind: keyof typeof MEDIA_LIMITS): strin
   }
   return null;
 }
+
+/** A `blob:` URL for previewing a file the user picked, made from a copy
+ * of its bytes. The browser mints the URL, so it can only ever point at
+ * that data; the caller revokes it with URL.revokeObjectURL when done. */
+export async function localObjectUrl(file: File): Promise<string> {
+  const copy = new Blob([await file.arrayBuffer()], { type: file.type });
+  return URL.createObjectURL(copy);
+}

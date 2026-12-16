@@ -46,14 +46,45 @@ var errHostNotAllowed = errors.New("redirect to a host that isn't a supported vi
 // unchanged: the caller canonicalises it either way.
 func ResolveShortLink(ctx context.Context, raw string) string {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || !isShortLink(u) {
+	if err != nil {
+		return raw
+	}
+	target, ok := shortLinkTarget(u)
+	if !ok {
 		return raw
 	}
 	client := &http.Client{Timeout: 5 * time.Second}
-	if resolved, err := followRedirects(ctx, client, u.String(), func(h string) bool { return resolveHosts[h] }); err == nil {
+	if resolved, err := followRedirects(ctx, client, target, func(h string) bool { return resolveHosts[h] }); err == nil {
 		return resolved
 	}
 	return raw
+}
+
+// shortLinkTarget rebuilds a short link as the URL we actually request.
+// The scheme and host come from a fixed string per supported site, never
+// from the link itself, so only the path and query are the user's. Links
+// that aren't short links come back with ok=false.
+func shortLinkTarget(u *url.URL) (target string, ok bool) {
+	if !isShortLink(u) {
+		return "", false
+	}
+	rest := strings.TrimPrefix(u.EscapedPath(), "/")
+	if u.RawQuery != "" {
+		rest += "?" + u.RawQuery
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "vm.tiktok.com":
+		return "https://vm.tiktok.com/" + rest, true
+	case "vt.tiktok.com":
+		return "https://vt.tiktok.com/" + rest, true
+	case "fb.watch":
+		return "https://fb.watch/" + rest, true
+	case "facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com":
+		// Share links (facebook.com/share/r/…) behave the same on every
+		// Facebook host.
+		return "https://www.facebook.com/" + rest, true
+	}
+	return "", false
 }
 
 // followRedirects returns where link ends up, following at most
