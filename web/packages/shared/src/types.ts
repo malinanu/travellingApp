@@ -674,9 +674,48 @@ export interface FxRate {
   setBy: string;
   setAt: string;
   stale: boolean;
+  /** Checkouts in this currency stop within 48 hours (or already have). */
+  staleSoon: boolean;
+  staleAt: string;
+  /** The worker refreshed it from the public source. */
+  autoSet: boolean;
+}
+
+/** The latest rate the worker fetched from a public source. */
+export interface FxSuggestion {
+  currency: string;
+  lkrPerUnitMicros: number;
+  source: string;
+  fetchedAt: string;
 }
 
 /** A gateway notification that needs a person (chargeback, mismatch...). */
+// A payment gateway notification the API refused (bad signature, unknown
+// order, amount mismatch...). Kept 90 days.
+export interface WebhookRejection {
+  id: number;
+  endpoint: 'bookings' | 'billing' | 'purchases' | string;
+  gateway: string;
+  reason: string;
+  detail: string;
+  orderRef: string;
+  remoteIp: string;
+  receivedAt: string;
+}
+
+export interface WebhookRejectionCount {
+  endpoint: string;
+  gateway: string;
+  reason: string;
+  count: number;
+}
+
+export interface WebhookRejectionsResponse {
+  days: number;
+  rejections: WebhookRejection[];
+  counts: WebhookRejectionCount[];
+}
+
 export interface PaymentIssue {
   eventId: string;
   gateway: string;
@@ -693,6 +732,10 @@ export interface PaymentIssue {
 
 export interface FxRatesResponse {
   rates: FxRate[];
+  suggestions: FxSuggestion[];
+  /** Whether the worker may refresh a rate that's about to go stale. */
+  autoApply: boolean;
+  autoApplyMaxDriftBps: number;
   gateways: { name: string; displayName: string; chargeCurrency: string }[];
   marginBps: number;
   maxAgeHours: number;
@@ -952,6 +995,10 @@ export interface GrowthBlob {
     discountPct?: number;
     /** True when the business has no map pin, so reach can't be measured. */
     locationMissing?: boolean;
+    /** Flash sales the plan allows each month: 0 = none, -1 = unlimited. */
+    monthlyLimit?: number;
+    /** Flash sales sent since the 1st (Colombo time). */
+    sentThisMonth?: number;
   };
   /** Null until loyalty stamp cards have a real data model. */
   stampCard?: null | {

@@ -44,6 +44,9 @@ type Server struct {
 	TOTPKey []byte // AES-256 key for encrypting TOTP secrets at rest
 	IsProduction bool
 	DefaultLocationMirissa bool
+	// OutboxRelay is true when KAFKA_BROKERS is set, so the worker publishes
+	// outbox events. Without it, pending events are pruned (outbox.go).
+	OutboxRelay bool
 
 	Mail Mailer
 	// River queues background jobs (emails, pushes, gateway calls) in
@@ -57,6 +60,14 @@ type Server struct {
 	// config.Config.SuperAdminEmails for O(1) membership checks â€” see
 	// isSuperAdmin in superadmin.go.
 	SuperAdminEmails map[string]bool
+	// OpsInbox (EMAIL_OPS_INBOX) gets new support tickets too.
+	OpsInbox string
+	// ResendWebhookSecret verifies POST /webhooks/resend; empty turns the
+	// endpoint off.
+	ResendWebhookSecret string
+	// AdminRequire2FA: admins without TOTP get 403 admin_2fa_required on
+	// every /admin route (see admin_security.go).
+	AdminRequire2FA bool
 	// GoogleCalendarAPIKey enables live public-holiday lookups (see
 	// internal/holidays and holiday_scheduler.go) â€” empty means the
 	// scheduler falls back to a bundled static list instead.
@@ -125,6 +136,8 @@ type Server struct {
 	// FirebaseApp is used to dispatch push notifications to Flutter clients.
 	// Nil if FIREBASE_SERVICE_ACCOUNT_JSON is not configured.
 	FirebaseApp *firebase.App
+	// pushSenderOverride replaces the FCM client in tests.
+	pushSenderOverride pushSender
 
 	loginLimit    *loginLimiter // guards /auth/login (key: ip+email)
 	totpLimit     *loginLimiter // guards /auth/2fa/login-verify (key: ip+userID)
@@ -154,6 +167,9 @@ type Server struct {
 	// FxMarginBps is added on top of the exchange rate when a gateway
 	// charges another currency than the booking's.
 	FxMarginBps int
+	// FxSourceURL and FxAutoApply drive the worker's fx_refresh task.
+	FxSourceURL string
+	FxAutoApply bool
 	// PayoutKey encrypts vendors' bank account numbers (nil: payout
 	// accounts can't be saved).
 	PayoutKey []byte
@@ -163,7 +179,9 @@ type Server struct {
 // recorder to check what would have been sent.
 type Mailer interface {
 	Send(to, subject, bodyHTML string) error
+	SendMessage(ctx context.Context, m mail.Message) (providerID string, err error)
 	Enabled() bool
+	Provider() string
 }
 
 func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server {
@@ -198,17 +216,24 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		TOTPKey:              cfg.TOTPEncryptionKey,
 		Payments:             buildGateways(cfg),
 		FxMarginBps:          cfg.PayPalFxMarginBps,
+		FxSourceURL:          cfg.FxSourceURL,
+		FxAutoApply:          cfg.FxAutoApply,
 		PayoutKey:            cfg.PayoutEncryptionKey,
 		IsProduction:         cfg.IsProduction(),
+		OutboxRelay:          len(cfg.KafkaBrokers) > 0,
 		Mail: mail.New(mail.Config{
 			Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Pass: cfg.SMTPPass, From: cfg.EmailFrom,
+			ReplyTo: cfg.EmailReplyTo, Provider: cfg.EmailProvider, ResendAPIKey: cfg.ResendAPIKey,
 		}),
+		OpsInbox:             cfg.EmailOpsInbox,
+		ResendWebhookSecret:  cfg.ResendWebhookSecret,
 		River:                newInsertOnlyClient(store),
 		VendorAppURL:         cfg.VendorAppURL,
 		AdminAppURL:          cfg.AdminAppURL,
 		PublicAPIURL:         cfg.PublicAPIURL,
 		DefaultLocationMirissa: cfg.DefaultLocationMirissa,
 		SuperAdminEmails:     superAdminSet(cfg.SuperAdminEmails),
+		AdminRequire2FA:      cfg.AdminRequire2FA,
 		GoogleCalendarAPIKey: cfg.GoogleCalendarAPIKey,
 		TomorrowIOAPIKey:     cfg.TomorrowIOAPIKey,
 		GeminiAPIKey:         cfg.GeminiAPIKey,
@@ -409,6 +434,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// session: POSTs are authenticated by their X-Hub-Signature-256.
 	r.Get("/webhooks/whatsapp", s.handleWhatsAppWebhookVerify)
 	r.Post("/webhooks/whatsapp", s.handleWhatsAppWebhook)
+	// Resend delivery events (signed); 404 until RESEND_WEBHOOK_SECRET is set.
+	r.Post("/webhooks/resend", s.handleResendWebhook)
 	// Public for the same reason: place photos load through plain image
 	// widgets. Ids are random and responses are cached (inspirations.go).
 	r.Get("/geo-places/{id}/photo", s.handleGeoPlacePhoto)
@@ -711,13 +738,15 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// rest (dashboard, search, notifications, category list) are open to any
 	// admin. TestAdminRoutesNamePermissions keeps new routes from slipping by.
 	r.Group(func(r chi.Router) {
-		r.Use(s.Authenticated, auth.RequireRole(domain.RoleAdmin))
+		r.Use(s.Authenticated, auth.RequireRole(domain.RoleAdmin), s.RequireAdminTwoFactor, s.auditAdminWrites)
 		r.Get("/admin/kpis", s.handleAdminKPIs)
 		r.Get("/admin/analytics", s.handleAdminAnalytics)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings", s.handleAdminGetSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/phone-codes", s.handleAdminPhoneCodeSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/messaging", s.handleAdminMessagingSettings)
 		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings", s.handleAdminPutSettings)
+		r.With(s.RequireAdminPermission(PermJobsView)).Get("/admin/system/outbox", s.handleAdminOutbox)
+		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/outbox/requeue", s.handleAdminOutboxRequeue)
 		r.Get("/admin/search", s.handleAdminSearch)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors", s.handleAdminVendors)
 		r.With(s.RequireAdminPermission("queue.approve")).Post("/admin/vendors/{id}/approve", s.vendorStatusHandler(domain.VendorApproved, "vendor.approve"))
@@ -741,6 +770,13 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/media", s.handleVendorMedia)
 		r.With(s.RequireAdminPermission("vendors.edit")).Patch("/admin/vendors/{id}", s.handleAdminVendorEdit)
 		r.With(s.RequireAdminPermission("vendors.takedown")).Post("/admin/vendors/{id}/takedown", s.handleAdminVendorTakedown)
+		r.With(s.RequireAdminPermission("spots.view")).Get("/admin/places", s.handleAdminPlaces)
+		r.With(s.RequireAdminPermission("spots.view")).Get("/admin/places/{id}", s.handleAdminPlace)
+		r.With(s.RequireAdminPermission("spots.edit")).Post("/admin/places", s.handleAdminCreatePlace)
+		r.With(s.RequireAdminPermission("spots.edit")).Patch("/admin/places/{id}", s.handleAdminEditPlace)
+		r.With(s.RequireAdminPermission("spots.hide")).Post("/admin/places/{id}/hide", s.handleAdminSetPlaceHidden(true))
+		r.With(s.RequireAdminPermission("spots.hide")).Post("/admin/places/{id}/show", s.handleAdminSetPlaceHidden(false))
+		r.With(s.RequireAdminPermission("spots.merge")).Post("/admin/places/{id}/merge", s.handleAdminMergePlace)
 		r.With(s.RequireAdminPermission("geo.view_heat", "geo.filter")).Get("/admin/regions", s.handleAdminRegions)
 		r.With(s.RequireAdminPermission("geo.view_heat")).Get("/admin/geo/heat", s.handleAdminGeoHeat)
 		r.With(s.RequireAdminPermission("geo.view_heat", "geo.filter")).Get("/admin/geo/filters", s.handleAdminGeoFilters)
@@ -810,6 +846,10 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("users.view")).Get("/admin/users", s.handleAdminUsers)
 		r.With(s.RequireAdminPermission("users.view")).Get("/admin/users/{id}", s.handleAdminUserDetail)
 		r.With(s.RequireAdminPermission("users.revoke_sessions")).Post("/admin/users/{id}/revoke-sessions", s.handleAdminRevokeUserSessions)
+		r.With(s.RequireAdminPermission("users.suspend")).Post("/admin/users/{id}/suspend", s.handleAdminSuspendUser)
+		r.With(s.RequireAdminPermission("users.suspend")).Post("/admin/users/{id}/ban", s.handleAdminBanUser)
+		r.With(s.RequireAdminPermission("users.suspend")).Post("/admin/users/{id}/reinstate", s.handleAdminReinstateUser)
+		r.With(s.RequireAdminPermission("users.suspend")).Post("/admin/users/{id}/content-visibility", s.handleAdminSetUserContentHidden)
 		r.With(s.RequireAdminPermission("users.manage_publisher")).Put("/admin/users/{id}/publisher", s.handleAdminSetUserPublisher)
 		r.With(s.RequireAdminPermission("users.demo_privilege")).Put("/admin/users/{id}/demo-privilege", s.handleAdminSetUserDemoPrivilege)
 
@@ -835,6 +875,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Post("/admin/access-control/users", s.handleAdminAccessControlAddUser)
 			r.Put("/admin/access-control/users/{id}/group", s.handleAdminAccessControlSetUserGroup)
 			r.Put("/admin/access-control/users/{id}", s.handleAdminAccessControlUpdate)
+			r.Post("/admin/access-control/users/{id}/reset-2fa", s.handleAdminResetTwoFactor)
 			// Account surgery: change traveller <-> vendor, or delete a user or
 			// a business outright (see admin_superadmin.go).
 			r.Post("/admin/users/{id}/role", s.handleAdminChangeUserRole)
@@ -868,6 +909,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Get("/admin/commission-rules", s.handleAdminCommissionRules)
 			r.Get("/admin/finance/fx-rates", s.handleAdminFxRates)
 			r.Get("/admin/finance/payment-issues", s.handleAdminPaymentIssues)
+			r.Get("/admin/finance/webhook-rejections", s.handleAdminWebhookRejections)
 		})
 		r.Group(func(r chi.Router) {
 			r.Use(s.RequireAdminPermission(PermFinancePayouts))

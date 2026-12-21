@@ -169,7 +169,8 @@ func (s *Server) handleAdminVendorMemberLogin(w http.ResponseWriter, r *http.Req
 			// No SMTP: hand the link to the admin to pass on instead of
 			// pretending it was emailed.
 			resp["setupLink"] = link
-		} else if err := s.Mail.Send(newEmail, "Set up your "+v.Name+" account on "+brand.Name, accountSetupEmailHTML(v.Name, link)); err != nil {
+		} else if err := s.sendEmailNow(ctx, outEmail{Key: emailVendorAccountSetup, To: newEmail, ToUserID: userID,
+			Subject: "Set up your " + v.Name + " account on " + brand.Name, HTML: accountSetupEmailHTML(v.Name, link)}); err != nil {
 			log.Printf("vendor login handover setup email user=%s: %v", userID, err)
 			resp["setupLink"] = link
 			resp["emailError"] = "The set-password email couldn't be sent. Give the owner this link instead (valid for 24 hours)."
@@ -180,7 +181,7 @@ func (s *Server) handleAdminVendorMemberLogin(w http.ResponseWriter, r *http.Req
 	// Tell the old address, unless it was a placeholder nobody reads.
 	if emailChanged && !strings.HasSuffix(oldEmail, "@spotto.dev") {
 		to, body := oldEmail, loginEmailChangedEmailHTML(v.Name)
-		s.sendEmail(ctx, to, "Your "+brand.Name+" login was changed", body)
+		_ = s.queueEmail(ctx, outEmail{Key: emailVendorLoginChanged, To: to, Subject: "Your " + brand.Name + " login was changed", HTML: body})
 	}
 
 	// Never the password itself.

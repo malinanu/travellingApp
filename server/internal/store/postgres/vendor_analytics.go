@@ -333,21 +333,58 @@ func (s *Store) LastFlashSale(ctx context.Context, vendorID string) (time.Time, 
 	return at, pct, err
 }
 
-// RecordFlashSaleIfAllowed inserts a send unless one exists within cooldown,
-// atomically, so two quick clicks can't both get through. Returns false when
-// the cooldown blocked it.
-func (s *Store) RecordFlashSaleIfAllowed(ctx context.Context, vendorID string, discountPct int, cooldown time.Duration) (bool, error) {
-	tag, err := s.Pool.Exec(ctx, `
-		INSERT INTO vendor_flash_sales (vendor_id, discount_pct)
-		SELECT $1, $2
-		WHERE NOT EXISTS (
-			SELECT 1 FROM vendor_flash_sales
-			WHERE vendor_id = $1 AND sent_at > now() - make_interval(secs => $3)
-		)`, vendorID, discountPct, cooldown.Seconds())
+// FlashSaleResult says whether RecordFlashSaleIfAllowed recorded a send.
+type FlashSaleResult int
+
+const (
+	FlashSaleRecorded FlashSaleResult = iota
+	// FlashSaleCoolingDown: one was sent within the cooldown.
+	FlashSaleCoolingDown
+	// FlashSaleMonthlyLimit: the plan's sends for this month are used up.
+	FlashSaleMonthlyLimit
+)
+
+// RecordFlashSaleIfAllowed inserts a send unless one exists within cooldown
+// or the vendor already sent monthlyLimit since monthStart (a negative
+// limit means unlimited). A per-vendor advisory lock makes the checks and
+// the insert one step, so two quick taps can't both get through.
+func (s *Store) RecordFlashSaleIfAllowed(ctx context.Context, vendorID string, discountPct int, cooldown time.Duration, monthlyLimit int, monthStart time.Time) (FlashSaleResult, error) {
+	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
-	return tag.RowsAffected() == 1, nil
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('flash_sale:' || $1))`, vendorID); err != nil {
+		return 0, err
+	}
+	var recent bool
+	var thisMonth int
+	if err := tx.QueryRow(ctx, `
+		SELECT coalesce(bool_or(sent_at > now() - make_interval(secs => $2)), false),
+		       count(*) FILTER (WHERE sent_at >= $3)
+		FROM vendor_flash_sales WHERE vendor_id = $1`,
+		vendorID, cooldown.Seconds(), monthStart).Scan(&recent, &thisMonth); err != nil {
+		return 0, err
+	}
+	if recent {
+		return FlashSaleCoolingDown, nil
+	}
+	if monthlyLimit >= 0 && thisMonth >= monthlyLimit {
+		return FlashSaleMonthlyLimit, nil
+	}
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO vendor_flash_sales (vendor_id, discount_pct) VALUES ($1, $2)`, vendorID, discountPct); err != nil {
+		return 0, err
+	}
+	return FlashSaleRecorded, tx.Commit(ctx)
+}
+
+// FlashSalesSince counts the vendor's flash sale sends since since.
+func (s *Store) FlashSalesSince(ctx context.Context, vendorID string, since time.Time) (int, error) {
+	var n int
+	err := s.Pool.QueryRow(ctx,
+		`SELECT count(*) FROM vendor_flash_sales WHERE vendor_id = $1 AND sent_at >= $2`, vendorID, since).Scan(&n)
+	return n, err
 }
 
 // nearbyTravellersCTE selects distinct users whose presence cell (degrees x
