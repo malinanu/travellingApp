@@ -825,6 +825,7 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 		Status:      domain.ClaimClaimed,
 		ClaimedAt:   time.Now(),
 	}
+	offerLimit := 0
 	// Resolve offerId defensively â€” never fail the claim over a bad/stale
 	// id; offerLabel/offerValue keep working exactly as before this field
 	// existed either way.
@@ -852,17 +853,33 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			claim.OfferID = &o.ID
+			offerLimit = o.Limit
 		}
 	}
-	// Retry on the rare code collision (unique index on code).
+	// The checks above are a fast path. ClaimOnce repeats them under a lock
+	// so parallel taps get one code and the offer's limit holds. Retry only
+	// on the rare code collision (unique index on code).
 	for range 5 {
 		claim.Code = newClaimCode()
-		err = s.Store.CreateClaim(r.Context(), claim)
-		if err == nil {
+		got, created, err := s.Store.ClaimOnce(r.Context(), claim, offerLimit)
+		switch {
+		case err == nil && created:
 			if place.VendorID != nil {
 				go s.TriggerClaimNotification(context.Background(), *place.VendorID, "Traveller", req.OfferLabel)
 			}
-			writeJSON(w, http.StatusCreated, claim)
+			writeJSON(w, http.StatusCreated, got)
+			return
+		case err == nil:
+			writeJSON(w, http.StatusOK, got)
+			return
+		case errors.Is(err, postgres.ErrClaimRedeemed):
+			writeErr(w, http.StatusBadRequest, "you have already redeemed an offer at this spot")
+			return
+		case errors.Is(err, postgres.ErrOfferLimitReached):
+			writeErr(w, http.StatusBadRequest, "this offer has reached its claim limit")
+			return
+		case !postgres.IsUniqueViolation(err):
+			storeErr(w, err)
 			return
 		}
 	}
