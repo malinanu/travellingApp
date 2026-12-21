@@ -52,21 +52,6 @@ const thumbnailBatchSize = 20
 // against pegging this container's CPU with one tight back-to-back burst.
 const thumbnailCallSpacing = 150 * time.Millisecond
 
-// StartThumbnailWorker blocks until ctx is cancelled; call with `go`.
-func (s *Server) StartThumbnailWorker(ctx context.Context) {
-	s.runThumbnailSweep(ctx)
-	ticker := time.NewTicker(thumbnailWorkerInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.runThumbnailSweep(ctx)
-		}
-	}
-}
-
 func (s *Server) runThumbnailSweep(ctx context.Context) {
 	if s.Media == nil {
 		return // uploads unconfigured
