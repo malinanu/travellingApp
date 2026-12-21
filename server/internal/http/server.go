@@ -54,6 +54,9 @@ type Server struct {
 	// config.Config.SuperAdminEmails for O(1) membership checks â€” see
 	// isSuperAdmin in superadmin.go.
 	SuperAdminEmails map[string]bool
+	// AdminRequire2FA: admins without TOTP get 403 admin_2fa_required on
+	// every /admin route (see admin_security.go).
+	AdminRequire2FA bool
 	// GoogleCalendarAPIKey enables live public-holiday lookups (see
 	// internal/holidays and holiday_scheduler.go) â€” empty means the
 	// scheduler falls back to a bundled static list instead.
@@ -191,6 +194,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		PublicAPIURL:         cfg.PublicAPIURL,
 		DefaultLocationMirissa: cfg.DefaultLocationMirissa,
 		SuperAdminEmails:     superAdminSet(cfg.SuperAdminEmails),
+		AdminRequire2FA:      cfg.AdminRequire2FA,
 		GoogleCalendarAPIKey: cfg.GoogleCalendarAPIKey,
 		TomorrowIOAPIKey:     cfg.TomorrowIOAPIKey,
 		GeminiAPIKey:         cfg.GeminiAPIKey,
@@ -686,7 +690,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// rest (dashboard, search, notifications, category list) are open to any
 	// admin. TestAdminRoutesNamePermissions keeps new routes from slipping by.
 	r.Group(func(r chi.Router) {
-		r.Use(s.Authenticated, auth.RequireRole(domain.RoleAdmin))
+		r.Use(s.Authenticated, auth.RequireRole(domain.RoleAdmin), s.RequireAdminTwoFactor, s.auditAdminWrites)
 		r.Get("/admin/kpis", s.handleAdminKPIs)
 		r.Get("/admin/analytics", s.handleAdminAnalytics)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings", s.handleAdminGetSettings)
@@ -809,6 +813,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Post("/admin/access-control/users", s.handleAdminAccessControlAddUser)
 			r.Put("/admin/access-control/users/{id}/group", s.handleAdminAccessControlSetUserGroup)
 			r.Put("/admin/access-control/users/{id}", s.handleAdminAccessControlUpdate)
+			r.Post("/admin/access-control/users/{id}/reset-2fa", s.handleAdminResetTwoFactor)
 			// Account surgery: change traveller <-> vendor, or delete a user or
 			// a business outright (see admin_superadmin.go).
 			r.Post("/admin/users/{id}/role", s.handleAdminChangeUserRole)

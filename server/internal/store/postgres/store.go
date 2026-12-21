@@ -408,7 +408,8 @@ func (s *Store) ListAdminUsers(ctx context.Context) ([]domain.AdminAccessUser, e
 		       (SELECT MAX(us.last_used_at) FROM user_sessions us WHERE us.user_id = u.id),
 		       u.created_at,
 		       u.admin_group_id,
-		       COALESCE(g.name, '')
+		       COALESCE(g.name, ''),
+		       u.totp_enabled
 		FROM users u
 		LEFT JOIN admin_groups g ON g.id = u.admin_group_id
 		WHERE u.role = 'admin'
@@ -421,7 +422,7 @@ func (s *Store) ListAdminUsers(ctx context.Context) ([]domain.AdminAccessUser, e
 	for rows.Next() {
 		var u domain.AdminAccessUser
 		var perms []string
-		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &perms, &u.ActiveSessions, &u.LastActiveAt, &u.CreatedAt, &u.AdminGroupID, &u.AdminGroupName); err != nil {
+		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &perms, &u.ActiveSessions, &u.LastActiveAt, &u.CreatedAt, &u.AdminGroupID, &u.AdminGroupName, &u.TOTPEnabled); err != nil {
 			return nil, err
 		}
 		if perms == nil {

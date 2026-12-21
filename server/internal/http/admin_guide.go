@@ -137,11 +137,14 @@ func (s *Server) handleAdminPutGuideRateLimit(w http.ResponseWriter, r *http.Req
 		writeErr(w, http.StatusBadRequest, "rate limit must be >= 1")
 		return
 	}
+	before, _ := s.Store.GetGuideRateLimitRPM(r.Context())
 	if err := s.Store.SetGuideRateLimitRPM(r.Context(), body.RateLimitRPM); err != nil {
 		storeErr(w, err)
 		return
 	}
 	s.guideLimit.setMax(body.RateLimitRPM)
+	s.logAdminAction(r.Context(), "local_guide.rate_limit", "settings", "guide_rate_limit_rpm",
+		map[string]int{"from": before, "to": body.RateLimitRPM})
 	writeJSON(w, http.StatusOK, map[string]int{"rateLimitRPM": body.RateLimitRPM})
 }
 
@@ -154,10 +157,13 @@ func (s *Server) handleAdminPutAIQuota(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "every quota limit must be at least 1")
 		return
 	}
+	before, _ := s.Store.GetAIQuota(r.Context())
 	if err := s.Store.SetAIQuota(r.Context(), body); err != nil {
 		storeErr(w, err)
 		return
 	}
+	s.logAdminAction(r.Context(), "local_guide.quota", "settings", "ai_quota",
+		map[string]any{"from": before, "to": body})
 	writeJSON(w, http.StatusOK, body)
 }
 

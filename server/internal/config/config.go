@@ -131,6 +131,10 @@ type Config struct {
 	// log. Deliberately env-var-driven rather than a DB role/invite system:
 	// there's no need yet for admin accounts to be self-service provisioned.
 	SuperAdminEmails []string
+	// AdminRequire2FA makes every admin account turn on two-step sign-in
+	// (TOTP) before it can use any /admin route. On unless
+	// ADMIN_REQUIRE_2FA=false.
+	AdminRequire2FA bool
 
 	// PayHereAppMerchantSecret: the separate secret PayHere issues for the
 	// mobile app's package name (used to verify saved-card callbacks).
@@ -306,6 +310,7 @@ func Load() Config {
 		PayHereAppID:             strings.TrimSpace(getenv("PAYHERE_APP_ID", "")),
 		PayHereAppSecret:         strings.TrimSpace(getenv("PAYHERE_APP_SECRET", "")),
 		SuperAdminEmails:     superAdmins,
+		AdminRequire2FA:      getenvBool("ADMIN_REQUIRE_2FA", true),
 		AppEnv:               getenv("APP_ENV", "development"),
 		AdminEmail:           adminEmail,
 		AdminPassword:        adminPassword,

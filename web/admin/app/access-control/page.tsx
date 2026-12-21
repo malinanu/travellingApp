@@ -288,6 +288,20 @@ function AccessControlManager() {
     },
   });
 
+  const reset2faMutation = useMutation({
+    mutationFn: ({ adminId, reason }: { adminId: string; reason: string }) =>
+      api.post(`/admin/access-control/users/${encodeURIComponent(adminId)}/reset-2fa`, { reason }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-access-control-admins'] });
+      setToastMessage({ text: 'Two-step sign-in reset. They set it up again when they next sign in.', type: 'success' });
+      setTimeout(() => setToastMessage(null), 4000);
+    },
+    onError: (err: any) => {
+      setToastMessage({ text: err?.message || 'Could not reset two-step sign-in.', type: 'error' });
+      setTimeout(() => setToastMessage(null), 5000);
+    },
+  });
+
   const createGroupMutation = useMutation({
     mutationFn: (vars: { name: string; description: string; icon: string; permissions: string[]; reason: string }) =>
       api.post('/admin/access-control/groups', vars),
@@ -765,6 +779,26 @@ function AccessControlManager() {
                 <span className="text-[11.5px] text-muted font-medium">
                   Active permissions: <strong className="text-[var(--ink)]">{draftPermissions.length}</strong> ·{' '}
                   {selectedAdmin.activeSessions} device session{selectedAdmin.activeSessions === 1 ? '' : 's'} ·{' '}
+                  2FA {(selectedAdmin as { totpEnabled?: boolean }).totpEnabled ? 'on' : 'off'}
+                  {isSuperAdmin && (selectedAdmin as { totpEnabled?: boolean }).totpEnabled && selectedAdmin.id !== me?.id && (
+                    <>
+                      {' '}
+                      <button
+                        type="button"
+                        disabled={reset2faMutation.isPending}
+                        className="font-semibold underline hover:text-[var(--accent)]"
+                        onClick={() => {
+                          const reason = prompt(
+                            `Reset two-step sign-in for ${selectedAdmin.email}? They are signed out everywhere and must set it up again. Reason:`,
+                            'Lost phone'
+                          );
+                          if (reason && reason.trim()) reset2faMutation.mutate({ adminId: selectedAdmin.id, reason: reason.trim() });
+                        }}
+                      >
+                        Reset 2FA
+                      </button>
+                    </>
+                  )}{' '}·{' '}
                   <Link
                     href={`/users?user=${encodeURIComponent(selectedAdmin.id)}`}
                     className="font-semibold underline hover:text-[var(--accent)]"
