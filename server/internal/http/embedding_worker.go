@@ -38,21 +38,6 @@ func embeddingQueryReserve(perDay int) int {
 	return max(50, perDay/5)
 }
 
-// StartEmbeddingWorker blocks until ctx is cancelled; call with `go`.
-func (s *Server) StartEmbeddingWorker(ctx context.Context) {
-	s.runEmbeddingSweep(ctx)
-	ticker := time.NewTicker(embeddingWorkerInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.runEmbeddingSweep(ctx)
-		}
-	}
-}
-
 func (s *Server) runEmbeddingSweep(ctx context.Context) {
 	if s.GeminiAPIKey == "" {
 		return // local guide unconfigured

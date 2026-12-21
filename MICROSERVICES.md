@@ -26,7 +26,7 @@ is a real project.
 
 | Tier | What | Cost/risk | Do it when |
 |---|---|---|---|
-| 0 | Split background schedulers into a second container (same DB, no new API) | Near zero | Thumbnail/CPU work visibly contends with API latency, or you want independent worker redeploys |
+| 0 | Split background schedulers into a second container (same DB, no new API) | Done | Shipped: `cmd/worker` on River |
 | 1a | Local Guide / AI chat service | Low | You want independent scaling/deploy for the chat feature specifically |
 | 1b | External enrichment service (weather/holidays/place-details) | Low | Rarely urgent — already well-cached; do alongside 1a if ever |
 | 1c | Media/thumbnail service (full version) | Medium | Only if Tier 0 alone isn't enough |
@@ -35,36 +35,25 @@ is a real project.
 
 ---
 
-## Tier 0 — process split, not a real microservice yet
+## Tier 0 — process split (done)
 
-**This isn't a network-boundary microservice at all**, and that's the point — it's the cheapest
-possible move and the right first step if you ever feel pain here.
+Every background job now runs in `cmd/worker`, a second container from the same image, on
+[River](https://riverqueue.com), a job queue that lives in the same Postgres. The API only
+queues jobs (`internal/http/river_jobs.go`); it never runs them.
 
-`cmd/api/main.go:30-33` starts four background schedulers as goroutines inside the API process:
+- **Scheduled tasks** (holidays, weather, BR-cert checks, thumbnails, embeddings, reel
+  extraction, billing expiry, payouts, reminders, housekeeping and the rest) are River periodic
+  jobs of one kind, `scheduled`, keyed by task name. River elects one worker to schedule them and
+  a unique key keeps one pass of each task waiting or running at a time, so any number of worker
+  replicas is safe. `JOB_INTERVAL_<TASK>` (a Go duration, or `off`) changes an interval without a
+  code change.
+- **Event jobs** (emails, pushes, the PayHere cancel on a plan switch) are queued where the event
+  happens. The PayHere cancel is queued inside the payment's own transaction, so it exists
+  exactly when the payment commits.
+- Retries, per-job timeouts and panic recovery come from River. River's tables are migrated with
+  the app's, under one Postgres advisory lock, by whichever process starts first.
 
-```go
-go srv.StartHolidayScheduler(ctx)   // internal/http/holiday_scheduler.go, every 12h
-go srv.StartWeatherScheduler(ctx)   // internal/http/weather_scheduler.go, every 45m
-go srv.StartBRCertScheduler(ctx)    // internal/http/br_cert_scheduler.go, every 2m
-go srv.StartThumbnailWorker(ctx)    // internal/http/thumbnail_worker.go, every 10s
-```
-
-Every one of these already coordinates purely through Postgres columns (`thumb_status`,
-`br_cert_ocr_status`, etc.) — not shared memory, not the in-process `internal/jobs` queue. That
-means splitting them into a second binary costs **nothing in redesign**: add a `cmd/worker/main.go`
-that starts these four goroutines instead of `cmd/api` doing it, point it at the same
-`DATABASE_URL`, and run it as a second container from the same image (the Dockerfile already
-builds 4 binaries from one module — `api`, `seed`, `gendata`, `importsrilanka` — a `worker` binary
-is the same pattern).
-
-- **What it buys you**: the CPU-bound thumbnail work (`internal/media`'s decode/resize) and
-  request-serving stop contending for the same container's CPU; either can restart/redeploy
-  independently of the other.
-- **What it doesn't require**: no new API, no data-ownership change, no distributed transaction, no
-  new credential.
-- **Do it when**: you *observe* (not predict) request latency degrading during a thumbnail burst,
-  or want to ship worker-only code changes without restarting the request path. Not urgent today —
-  the sweep is already capped at 20 images/10s.
+---
 
 ---
 
