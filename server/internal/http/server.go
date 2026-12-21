@@ -422,6 +422,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 
 	r.Get("/healthz", s.handleHealthz)
 	r.Get("/categories", s.handleAdminCategories)
+	// Onboarding travel styles and interests (see signup_options.go).
+	r.With(publicCORS).Get("/signup-options", s.handleSignupOptions)
 	r.Get("/readyz", s.handleReadyz)
 	r.Get("/claims/{code}/status", s.handleClaimStatus)
 
@@ -792,6 +794,14 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("categories.manage")).Post("/admin/categories", s.handleAdminCreateCategory)
 		r.With(s.RequireAdminPermission("categories.manage")).Put("/admin/categories/{id}", s.handleAdminUpdateCategory)
 		r.With(s.RequireAdminPermission("categories.manage")).Delete("/admin/categories/{id}", s.handleAdminDeleteCategory)
+
+		// Sign-up options: onboarding travel styles and interests.
+		r.With(s.RequireAdminPermission(PermSignupOptionsView, PermSignupOptionsManage)).Get("/admin/signup-options", s.handleAdminSignupOptions)
+		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options", s.handleAdminCreateSignupOption)
+		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Put("/admin/signup-options/{kind}/order", s.handleAdminReorderSignupOptions)
+		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Put("/admin/signup-options/{kind}/{slug}", s.handleAdminUpdateSignupOption)
+		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/archive", s.handleAdminArchiveSignupOption)
+		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/restore", s.handleAdminRestoreSignupOption)
 
 		// Command Center User Access Controls
 		r.Get("/admin/access-control/catalog", s.handleAdminAccessControlCatalog)

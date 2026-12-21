@@ -9,6 +9,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, Banknote, Bell, CalendarCheck, CreditCard, Flag, History, KeyRound, Landmark, LayoutDashboard, Layers, Map, MapPin, Megaphone, MessageSquare, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, Tag, UserCheck, Users, LucideIcon,
+  ListChecks,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -47,6 +48,7 @@ const NAV: NavItem[] = [
   { group: 'People & access', href: '/access-grants', label: 'Vendor PIN grants', icon: KeyRound },
   { group: 'People & access', href: '/audit-log', label: 'Audit log', icon: History, superAdminOnly: true },
   { group: 'Settings', href: '/categories', label: 'Categories', icon: Shapes },
+  { group: 'Settings', href: '/signup-options', label: 'Sign-up options', icon: ListChecks, perm: 'signup_options.view' },
   { group: 'Settings', href: '/packages', label: 'Vendor packages', icon: Layers },
   { group: 'Settings', href: '/subscriptions', label: 'Subscriptions (legacy)', icon: CreditCard },
 ];
