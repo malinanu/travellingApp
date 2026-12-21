@@ -595,7 +595,8 @@ func (s *Server) sendOperatorSetupLink(ctx context.Context, userID, email string
 	if !s.Mail.Enabled() {
 		return link, false
 	}
-	if err := s.Mail.Send(email, "Set up your " +brand.Name+" Command Center access", operatorSetupEmailHTML(link)); err != nil {
+	if err := s.sendEmailNow(ctx, outEmail{Key: emailOperatorSetup, To: email, ToUserID: userID,
+		Subject: "Set up your " + brand.Name + " Command Center access", HTML: operatorSetupEmailHTML(link)}); err != nil {
 		log.Printf("operator setup email user=%s: %v", userID, err)
 		return link, false
 	}

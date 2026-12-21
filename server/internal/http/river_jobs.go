@@ -75,56 +75,7 @@ func (s *Server) enqueueMany(ctx context.Context, params []river.InsertManyParam
 	}
 }
 
-// sendEmail queues a transactional email.
-func (s *Server) sendEmail(ctx context.Context, to, subject, html string) {
-	s.enqueue(ctx, bgjobs.Email{To: to, Subject: subject, HTML: html}, nil)
-}
-
 // ---- workers for request-triggered jobs ----
-
-type emailWorker struct {
-	river.WorkerDefaults[bgjobs.Email]
-	s *Server
-}
-
-func (w *emailWorker) Timeout(*river.Job[bgjobs.Email]) time.Duration { return bgjobs.DefaultTimeout }
-
-func (w *emailWorker) Work(ctx context.Context, job *river.Job[bgjobs.Email]) error {
-	if err := w.s.Mail.Send(job.Args.To, job.Args.Subject, job.Args.HTML); err != nil {
-		if strings.HasPrefix(err.Error(), "mail: invalid") {
-			// A malformed address won't get better with retries.
-			return river.JobCancel(err)
-		}
-		return err
-	}
-	return nil
-}
-
-type vendorOwnerEmailWorker struct {
-	river.WorkerDefaults[bgjobs.VendorOwnerEmail]
-	s *Server
-}
-
-func (w *vendorOwnerEmailWorker) Timeout(*river.Job[bgjobs.VendorOwnerEmail]) time.Duration {
-	return bgjobs.DefaultTimeout
-}
-
-func (w *vendorOwnerEmailWorker) Work(ctx context.Context, job *river.Job[bgjobs.VendorOwnerEmail]) error {
-	owner, err := w.s.Store.VendorOwner(ctx, job.Args.VendorID)
-	if errors.Is(err, postgres.ErrNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if owner.Email == "" {
-		return nil
-	}
-	if job.Args.Pref == "payouts" && !owner.NotifyPayouts {
-		return nil
-	}
-	return w.s.Mail.Send(owner.Email, job.Args.Subject, job.Args.HTML)
-}
 
 type userPushWorker struct {
 	river.WorkerDefaults[bgjobs.UserPush]
@@ -216,6 +167,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runBookingReminderCheck},
 		{name: "booking_holds", every: bookingHoldSchedulerInterval, timeout: 5 * time.Minute,
 			run: s.runBookingHolds},
+		{name: "email_retention", every: 24 * time.Hour, timeout: 10 * time.Minute,
+			run: s.runEmailRetention},
 		{name: "offer_schedules", every: offerSchedulerInterval, timeout: 5 * time.Minute,
 			run: s.runOfferAndAdSchedules},
 		{name: "place_hours", every: placeHoursInterval, runOnStart: true, timeout: 5 * time.Minute,
@@ -371,8 +324,7 @@ func WorkerQueues() map[string]river.QueueConfig {
 // that queue other jobs (a sweep sending email) use it.
 func (s *Server) NewWorkerClient() (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
-	river.AddWorker(workers, &emailWorker{s: s})
-	river.AddWorker(workers, &vendorOwnerEmailWorker{s: s})
+	river.AddWorker(workers, &emailMessageWorker{s: s})
 	river.AddWorker(workers, &userPushWorker{s: s})
 	river.AddWorker(workers, &vendorTeamPushWorker{s: s})
 	river.AddWorker(workers, &payHereCancelWorker{s: s})

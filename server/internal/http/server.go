@@ -56,6 +56,11 @@ type Server struct {
 	// config.Config.SuperAdminEmails for O(1) membership checks â€” see
 	// isSuperAdmin in superadmin.go.
 	SuperAdminEmails map[string]bool
+	// OpsInbox (EMAIL_OPS_INBOX) gets new support tickets too.
+	OpsInbox string
+	// ResendWebhookSecret verifies POST /webhooks/resend; empty turns the
+	// endpoint off.
+	ResendWebhookSecret string
 	// GoogleCalendarAPIKey enables live public-holiday lookups (see
 	// internal/holidays and holiday_scheduler.go) â€” empty means the
 	// scheduler falls back to a bundled static list instead.
@@ -154,7 +159,9 @@ type Server struct {
 // recorder to check what would have been sent.
 type Mailer interface {
 	Send(to, subject, bodyHTML string) error
+	SendMessage(ctx context.Context, m mail.Message) (providerID string, err error)
 	Enabled() bool
+	Provider() string
 }
 
 func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server {
@@ -186,7 +193,10 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		IsProduction:         cfg.IsProduction(),
 		Mail: mail.New(mail.Config{
 			Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Pass: cfg.SMTPPass, From: cfg.EmailFrom,
+			ReplyTo: cfg.EmailReplyTo, Provider: cfg.EmailProvider, ResendAPIKey: cfg.ResendAPIKey,
 		}),
+		OpsInbox:             cfg.EmailOpsInbox,
+		ResendWebhookSecret:  cfg.ResendWebhookSecret,
 		River:                newInsertOnlyClient(store),
 		VendorAppURL:         cfg.VendorAppURL,
 		AdminAppURL:          cfg.AdminAppURL,
@@ -390,6 +400,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// it's authenticated by the md5sig signed with our merchant secret.
 	// Kept separate from /payments/{gateway}/notify (used by booking payments).
 	r.Post("/billing/payhere/notify", s.handlePayHereNotify)
+	// Resend delivery events (signed); 404 until RESEND_WEBHOOK_SECRET is set.
+	r.Post("/webhooks/resend", s.handleResendWebhook)
 	// Public for the same reason: place photos load through plain image
 	// widgets. Ids are random and responses are cached (inspirations.go).
 	r.Get("/geo-places/{id}/photo", s.handleGeoPlacePhoto)

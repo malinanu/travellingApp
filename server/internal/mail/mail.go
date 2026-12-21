@@ -1,15 +1,15 @@
-// Package mail sends transactional email over plain SMTP — no proprietary
-// provider SDK, so it works against Gmail app-password SMTP, SES SMTP,
-// Mailgun SMTP, Mailtrap (for local dev), or any other SMTP-compatible
-// relay by just pointing the env vars at it.
+// Package mail sends transactional email through Resend's HTTP API or any
+// SMTP relay (SES SMTP, Mailgun, Mailtrap for local dev), with no provider
+// SDK. It also verifies Resend's signed delivery webhooks.
 package mail
 
 import (
-	"fmt"
+	"context"
+	"errors"
 	"log"
 	netmail "net/mail"
-	"net/smtp"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -18,27 +18,68 @@ type Config struct {
 	User string
 	Pass string
 	From string
+	// ReplyTo is the default Reply-To (EMAIL_REPLY_TO), so replies to a
+	// no-reply sender reach a person.
+	ReplyTo string
+	// Provider is "resend", "smtp" or "log". Empty picks resend when an
+	// API key is set, else smtp when SMTP is configured, else log.
+	Provider      string
+	ResendAPIKey  string
+	ResendBaseURL string // tests only
 }
 
-// Mailer sends HTML email. If Host/Port/From aren't configured, it logs
-// what it would have sent instead of failing — so local dev without real
-// SMTP credentials still works, just without actual delivery.
+// Mailer sends email through the configured provider. With no provider
+// configured it logs what it would have sent instead of failing, so local
+// dev without credentials still works, just without delivery.
 type Mailer struct {
-	cfg     Config
-	enabled bool
+	cfg    Config
+	sender Sender
 }
 
 func New(cfg Config) *Mailer {
-	enabled := cfg.Host != "" && cfg.Port != "" && cfg.From != ""
-	if !enabled {
-		log.Println("mail: SMTP not configured (SMTP_HOST/SMTP_PORT/EMAIL_FROM) — outgoing email will be logged, not sent")
+	m := &Mailer{cfg: cfg}
+	provider := strings.ToLower(strings.TrimSpace(cfg.Provider))
+	smtpReady := cfg.Host != "" && cfg.Port != ""
+	if provider == "" {
+		switch {
+		case cfg.ResendAPIKey != "":
+			provider = "resend"
+		case smtpReady:
+			provider = "smtp"
+		default:
+			provider = "log"
+		}
 	}
-	return &Mailer{cfg: cfg, enabled: enabled}
+	switch {
+	case cfg.From == "":
+		log.Println("mail: EMAIL_FROM not set; outgoing email will be logged, not sent")
+		m.sender = logSender{}
+	case provider == "resend" && cfg.ResendAPIKey != "":
+		m.sender = newResendSender(cfg.ResendAPIKey, cfg.ResendBaseURL)
+	case provider == "smtp" && smtpReady:
+		m.sender = &smtpSender{host: cfg.Host, port: cfg.Port, user: cfg.User, pass: cfg.Pass}
+	default:
+		if provider != "log" {
+			log.Printf("mail: EMAIL_PROVIDER=%s is missing its settings; outgoing email will be logged, not sent", provider)
+		} else {
+			log.Println("mail: no email provider configured (RESEND_API_KEY or SMTP_HOST/SMTP_PORT); outgoing email will be logged, not sent")
+		}
+		m.sender = logSender{}
+	}
+	return m
 }
 
-// Enabled reports whether SMTP is configured, i.e. whether Send really
-// delivers mail instead of only logging it.
-func (m *Mailer) Enabled() bool { return m.enabled }
+// NewWithSender builds a Mailer around a custom Sender (tests).
+func NewWithSender(cfg Config, s Sender) *Mailer {
+	return &Mailer{cfg: cfg, sender: s}
+}
+
+// Enabled reports whether a provider is configured, i.e. whether email
+// really goes out instead of only being logged.
+func (m *Mailer) Enabled() bool { return m.sender.Name() != "log" }
+
+// Provider names the provider in use: "resend", "smtp" or "log".
+func (m *Mailer) Provider() string { return m.sender.Name() }
 
 func sanitizeHeader(v string) string {
 	v = strings.ReplaceAll(v, "\r", "")
@@ -46,42 +87,43 @@ func sanitizeHeader(v string) string {
 	return strings.TrimSpace(v)
 }
 
-// Send delivers an HTML email. When the mailer is disabled (no SMTP
-// configured), it logs the send and returns nil rather than erroring —
-// callers that email as a side effect of another action (e.g. a team
-// invite that's still usable via its copy-link) shouldn't fail the whole
-// request just because email isn't set up yet.
+// Prepare fills in defaults (From, Reply-To, text part, Message-ID) and
+// validates the message without sending it.
+func (m *Mailer) Prepare(msg Message) (Message, error) {
+	return prepare(msg, m.cfg.From, m.cfg.ReplyTo)
+}
+
+// SendMessage delivers one message and returns the provider's id for it.
+// With no provider configured it returns ErrNotConfigured. Failures that
+// retrying won't fix are wrapped as PermanentError.
+func (m *Mailer) SendMessage(ctx context.Context, msg Message) (string, error) {
+	if _, ok := m.sender.(logSender); ok {
+		log.Printf("mail: (no provider) would send to=%q subject=%q", sanitizeHeader(msg.To), sanitizeHeader(msg.Subject))
+		return "", ErrNotConfigured
+	}
+	msg, err := m.Prepare(msg)
+	if err != nil {
+		return "", err
+	}
+	id, err := m.sender.Send(ctx, msg)
+	if err != nil {
+		log.Printf("mail: %s send to=%q failed: %v", m.sender.Name(), msg.To, err)
+	}
+	return id, err
+}
+
+// Send delivers an HTML email right away. When no provider is configured,
+// it logs the send and returns nil rather than erroring: callers that
+// email as a side effect of another action shouldn't fail the request
+// just because email isn't set up yet.
 func (m *Mailer) Send(to, subject, bodyHTML string) error {
-	if !m.enabled {
-		log.Printf("mail: (SMTP disabled) would send to=%q subject=%q", to, subject)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, err := m.SendMessage(ctx, Message{To: to, Subject: subject, HTML: bodyHTML})
+	if errors.Is(err, ErrNotConfigured) {
 		return nil
 	}
-
-	cleanTo, err := netmail.ParseAddress(strings.TrimSpace(to))
-	if err != nil {
-		return fmt.Errorf("mail: invalid to address: %w", err)
-	}
-
-	fromAddr := envelopeAddress(m.cfg.From)
-	cleanFrom, err := netmail.ParseAddress(fromAddr)
-	if err != nil {
-		return fmt.Errorf("mail: invalid from address: %w", err)
-	}
-
-	cleanSubject := sanitizeHeader(subject)
-
-	addr := m.cfg.Host + ":" + m.cfg.Port
-	var a smtp.Auth
-	if m.cfg.User != "" {
-		a = smtp.PlainAuth("", m.cfg.User, m.cfg.Pass, m.cfg.Host)
-	}
-
-	msg := buildMessage(m.cfg.From, cleanTo.String(), cleanSubject, bodyHTML)
-	if err := smtp.SendMail(addr, a, cleanFrom.Address, []string{cleanTo.Address}, msg); err != nil {
-		log.Printf("mail: send to=%q failed: %v", cleanTo.Address, err)
-		return err
-	}
-	return nil
+	return err
 }
 
 // envelopeAddress returns the bare address for SMTP's MAIL FROM. EMAIL_FROM
@@ -93,10 +135,4 @@ func envelopeAddress(from string) string {
 		return a.Address
 	}
 	return sanitizeHeader(from)
-}
-
-func buildMessage(from, to, subject, bodyHTML string) []byte {
-	return []byte(fmt.Sprintf(
-		"From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=\"UTF-8\"\r\n\r\n%s\r\n",
-		sanitizeHeader(from), sanitizeHeader(to), sanitizeHeader(subject), bodyHTML))
 }

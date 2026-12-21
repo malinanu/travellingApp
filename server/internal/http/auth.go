@@ -766,7 +766,8 @@ func (s *Server) handleChangeMyEmail(w http.ResponseWriter, r *http.Request) {
 	}
 	if old := u.Email; !strings.HasSuffix(old, "@spotto.dev") {
 		body := ownEmailChangedEmailHTML(email)
-		s.sendEmail(r.Context(), old, "Your "+brand.Name+" login email was changed", body)
+		_ = s.queueEmail(r.Context(), outEmail{Key: emailLoginEmailChanged, To: old, ToUserID: u.ID,
+			Subject: "Your " + brand.Name + " login email was changed", HTML: body})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"email": email, "token": token})
 }
@@ -844,7 +845,8 @@ func (s *Server) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 				log.Printf("forgot password: PUBLIC_API_URL unset, sending traveller %s the vendor-app reset link", u.ID)
 			}
 			to, body := u.Email, resetEmailHTML(link)
-			s.sendEmail(r.Context(), to, "Reset your "+brand.Name+" password", body)
+			_ = s.queueEmail(r.Context(), outEmail{Key: emailPasswordReset, To: to, ToUserID: u.ID,
+				Subject: "Reset your " + brand.Name + " password", HTML: body})
 			log.Printf("forgot password mail queued user=%s", u.ID)
 		}
 	}
