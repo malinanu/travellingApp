@@ -13,22 +13,6 @@ import (
 // keep yesterday's hours until the vendor next saved something.
 const placeHoursInterval = 5 * time.Minute
 
-// StartPlaceHoursScheduler keeps vendor places' today-hours and open-now
-// flag current. Blocks until ctx is cancelled; call with `go`.
-func (s *Server) StartPlaceHoursScheduler(ctx context.Context) {
-	s.RefreshPlaceHours(ctx, time.Now())
-	ticker := time.NewTicker(placeHoursInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.RefreshPlaceHours(ctx, time.Now())
-		}
-	}
-}
-
 // RefreshPlaceHours recomputes hours/openNow for every vendor place at `now`
 // and writes the ones that changed. It returns how many were updated.
 // Exported for tests.

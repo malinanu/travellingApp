@@ -414,9 +414,7 @@ func (s *Server) notifyBookingConfirmed(ctx context.Context, b domain.Booking) {
 	}
 	if me, err := s.Store.UserByID(ctx, b.TravellerID); err == nil && me.Email != "" {
 		paid := s.paidLabel(ctx, b)
-		s.Jobs.Enqueue(func() {
-			s.Mail.Send(me.Email, "Your "+brand.Name+" booking is confirmed", bookingConfirmedEmailHTML(b, serviceName, paid))
-		})
+		s.sendEmail(ctx, me.Email, "Your "+brand.Name+" booking is confirmed", bookingConfirmedEmailHTML(b, serviceName, paid))
 	}
 	sub := fmt.Sprintf("%s, party of %d", inSriLanka(b.StartAt).Format("Jan 2, 3:04 PM"), b.PartySize)
 	if b.AmountMinor > 0 {
@@ -426,9 +424,7 @@ func (s *Server) notifyBookingConfirmed(ctx context.Context, b domain.Booking) {
 		ID: "notif_booking_" + b.ID, Icon: "Calendar", Tone: "teal",
 		Title: "New booking: " + serviceName, Sub: sub, Time: "just now", Unread: true,
 	})
-	s.Jobs.Enqueue(func() {
-		s.dispatchVendorPush(b.VendorID, "New booking: "+serviceName, sub, map[string]string{"type": "booking", "bookingId": b.ID})
-	})
+	s.queueVendorPush(ctx, b.VendorID, "New booking: "+serviceName, sub, map[string]string{"type": "booking", "bookingId": b.ID})
 }
 
 // formatLKR renders minor units as "LKR 4,500" (or "LKR 4,500.50").

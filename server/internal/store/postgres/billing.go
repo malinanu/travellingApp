@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/spotto/server/internal/bgjobs"
 	"github.com/spotto/server/internal/domain"
 )
 
@@ -84,7 +86,11 @@ type BillingPaymentOutcome struct {
 	// CancelSubscriptionID is a PayHere subscription that should be cancelled
 	// now (the plan it paid for was replaced), or "".
 	CancelSubscriptionID string
-	Status               string // the vendor's plan status after the event
+	// CancelQueued is true when the cancel of CancelSubscriptionID was
+	// queued as a background job in the same transaction (Store.Jobs set),
+	// so the caller has nothing left to do for it.
+	CancelQueued bool
+	Status       string // the vendor's plan status after the event
 }
 
 var txStatusByCode = map[int]string{2: "succeeded", 0: "pending", -1: "cancelled", -2: "failed", -3: "chargedback"}
@@ -161,7 +167,7 @@ func (s *Store) ApplySubscriptionPayment(ctx context.Context, ev BillingPaymentE
 		out.Stale = true
 		out.CancelSubscriptionID = ev.SubscriptionID
 		out.Status = cur.Status
-		return out, tx.Commit(ctx)
+		return out, s.commitWithCancel(ctx, tx, vendorID, &out)
 	}
 
 	switch ev.StatusCode {
@@ -269,7 +275,23 @@ func (s *Store) ApplySubscriptionPayment(ctx context.Context, ev BillingPaymentE
 			return out, err
 		}
 	}
-	return out, tx.Commit(ctx)
+	return out, s.commitWithCancel(ctx, tx, vendorID, &out)
+}
+
+// commitWithCancel queues the PayHere cancel of a replaced plan (if any) in
+// tx and commits: the new plan and the job to stop the old one's charges
+// are written together or not at all. Without a job inserter (tests, CLI
+// tools) the caller is left to cancel it, as CancelQueued stays false.
+func (s *Store) commitWithCancel(ctx context.Context, tx pgx.Tx, vendorID string, out *BillingPaymentOutcome) error {
+	if out.CancelSubscriptionID != "" && s.Jobs != nil {
+		if _, err := s.Jobs.InsertTx(ctx, tx, bgjobs.PayHereCancelSubscription{
+			SubscriptionID: out.CancelSubscriptionID, VendorID: vendorID,
+		}, nil); err != nil {
+			return fmt.Errorf("queue payhere cancel: %w", err)
+		}
+		out.CancelQueued = true
+	}
+	return tx.Commit(ctx)
 }
 
 func expireInTx(ctx context.Context, tx pgx.Tx, vendorID string) error {
