@@ -91,6 +91,13 @@ func TestVendorRegistration(t *testing.T) {
 		if v.Status != domain.VendorPending || v.Lat != 5.97 || v.Lng != 80.43 {
 			t.Fatalf("vendor = status %s at %v,%v; want pending at 5.97,80.43", v.Status, v.Lat, v.Lng)
 		}
+		// The owner hears that the application is in.
+		var n int
+		if err := store.Pool.QueryRow(ctx, `SELECT count(*) FROM email_messages WHERE to_address = $1 AND email_key = 'vendor.application_received'`, email).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("application-received emails = %d (%v), want 1", n, err)
+		}
+		store.Pool.Exec(ctx, `DELETE FROM river_job WHERE kind = 'email.message' AND args->>'message_id' IN (SELECT id FROM email_messages WHERE to_address = $1)`, email)
+		store.Pool.Exec(ctx, `DELETE FROM email_messages WHERE to_address = $1`, email)
 	})
 
 	t.Run("an already-listed Google place still registers, flagged", func(t *testing.T) {

@@ -49,6 +49,24 @@ Security emails (reset and setup links, PINs) are listed but never shown
 or resent, and their bodies are dropped from the log as soon as the send
 finishes, so nobody can read a live link back out of the database.
 
+## Vendor and ops emails
+
+`internal/http/email_vendor_ops.go` holds the vendor lifecycle emails and
+the ops alerts:
+
+- Sign-up: the owner gets "application received", the ops inbox gets the
+  new application.
+- Approve, request changes, decline, suspend, reinstate and the emergency
+  takedown each email the owner. The admin's note (`{"reason": ...}` on
+  the status endpoints, up to 500 characters) goes in the email and the
+  audit log. An email goes only when the status actually changed, so a
+  double click sends one.
+- A confirmed booking and a traveller's cancellation email the owner.
+- An offer takedown emails the owner with the reason.
+- A payout marked paid emails the owner, unless they turned payout
+  notifications off. The remittance PDF comes later.
+- A website contact message goes to the ops inbox.
+
 ## Settings
 
 | Env var                 | What it does |
@@ -59,7 +77,7 @@ finishes, so nobody can read a live link back out of the database.
 | `SMTP_HOST` … `SMTP_PASS` | Any SMTP relay. Port 465 uses implicit TLS, others STARTTLS. |
 | `EMAIL_FROM`            | `Spotto <no-reply@mail.spotto.app>` once the sending domain is verified. |
 | `EMAIL_REPLY_TO`        | Where replies go, e.g. `support@spotto.app`. |
-| `EMAIL_OPS_INBOX`       | Gets new vendor support tickets, as well as every super-admin. |
+| `EMAIL_OPS_INBOX`       | Gets new vendor support tickets (as well as every super-admin), new vendor applications and website contact messages (only the inbox; every super-admin when it isn't set). |
 
 With no provider, emails are logged and their rows marked `skipped`.
 

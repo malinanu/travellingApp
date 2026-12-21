@@ -504,6 +504,9 @@ func (s *Server) handleAdminPayoutAction(w http.ResponseWriter, r *http.Request)
 	}
 	s.logAdminAction(r.Context(), "payout."+action, "payout", id, map[string]any{"bankReference": req.BankReference, "note": req.Note})
 	p, _ := s.Store.PayoutByID(r.Context(), id)
+	if action == "mark-paid" && p.ID != "" {
+		s.emailPayoutPaid(r.Context(), p)
+	}
 	writeJSON(w, http.StatusOK, p)
 }
 

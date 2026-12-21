@@ -411,12 +411,15 @@ func (s *Server) notifyBookingConfirmed(ctx context.Context, b domain.Booking) {
 			serviceName = svc.Name
 		}
 	}
+	paid := s.paidLabel(ctx, b)
 	if me, err := s.Store.UserByID(ctx, b.TravellerID); err == nil && me.Email != "" {
-		paid := s.paidLabel(ctx, b)
 		_ = s.queueEmail(ctx, outEmail{Key: emailBookingConfirmed, To: me.Email, ToUserID: me.ID,
 			Subject: "Your " + brand.Name + " booking is confirmed", HTML: bookingConfirmedEmailHTML(b, serviceName, paid),
 			IdempotencyKey: emailBookingConfirmed + ":" + b.ID})
 	}
+	s.emailVendorOwner(ctx, b.VendorID, outEmail{Key: emailVendorNewBooking,
+		Subject: "New booking: " + serviceName, HTML: vendorNewBookingEmailHTML(b, serviceName, paid, s.VendorAppURL+"/bookings"),
+		IdempotencyKey: emailVendorNewBooking + ":" + b.ID})
 	sub := fmt.Sprintf("%s, party of %d", inSriLanka(b.StartAt).Format("Jan 2, 3:04 PM"), b.PartySize)
 	if b.AmountMinor > 0 {
 		sub += ", paid " + formatLKR(b.AmountMinor)

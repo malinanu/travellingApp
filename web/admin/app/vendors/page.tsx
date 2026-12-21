@@ -21,7 +21,7 @@ import {
   FieldError, emailRule, fieldErrorId, minLengthRule, requiredRule, useRequiredFields, type AdminVendorProfileGrant,
   type AdminVendorStats, type AdminVendorSummary, type AdminVendorTeam, type Claim, type Media,
   type MediaRole, type Offer, type Review, type User, type Vendor, type VendorLoginHandoverResult, type VendorProfile,
-  type VendorStatus, type VibeAggregate,
+  type VendorStatus, type VibeAggregate, useConfirm,
 } from '@spotto/shared';
 import { BookingsTable } from '../../components/bookings-table';
 import Shell, { useMe } from '../../components/shell';
@@ -98,9 +98,10 @@ export default function VendorsPage() {
 
   const selected = visible.find((v) => v.id === selectedId) ?? null;
 
+  const [confirm, dialog] = useConfirm();
   const act = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: string }) =>
-      api.post(`/admin/vendors/${id}/${action}`),
+    mutationFn: ({ id, action, reason }: { id: string; action: string; reason?: string }) =>
+      api.post(`/admin/vendors/${id}/${action}`, reason ? { reason } : undefined),
     // Refreshes this list, the approval queue, and the KPI strip's pending count.
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin-vendors'] });
@@ -219,7 +220,20 @@ export default function VendorsPage() {
           <VendorMonitor
             vendor={selected}
             busy={act.isPending}
-            onAct={(action) => act.mutate({ id: selected.id, action })}
+            onAct={async (action) => {
+              // These send the business an email; the note goes in it.
+              const prompt = VENDOR_ACTION_PROMPT[action];
+              let reason: string | undefined;
+              if (prompt) {
+                const answer = await confirm({
+                  title: prompt.title, reasonLabel: prompt.label, confirmLabel: prompt.confirm,
+                  tone: action === 'request-edits' ? 'default' : 'danger',
+                });
+                if (typeof answer !== 'string') return;
+                reason = answer;
+              }
+              act.mutate({ id: selected.id, action, reason });
+            }}
           />
         ) : (
           <div className="panel p-10 text-center text-muted font-semibold">
@@ -227,9 +241,16 @@ export default function VendorsPage() {
           </div>
         )}
       </div>
+      {dialog}
     </Shell>
   );
 }
+
+const VENDOR_ACTION_PROMPT: Record<string, { title: string; label: string; confirm: string }> = {
+  reject: { title: 'Decline this application?', label: 'Why? This note is emailed to the business.', confirm: 'Decline' },
+  'request-edits': { title: 'Ask for changes?', label: 'What should they change? This note is emailed to the business.', confirm: 'Ask for changes' },
+  suspend: { title: 'Suspend this business?', label: 'Why? This note is emailed to the business.', confirm: 'Suspend' },
+};
 
 type DetailTab = 'overview' | 'bookings' | 'reviews' | 'offers' | 'activity' | 'team' | 'history';
 const DETAIL_TABS: { id: DetailTab; label: string }[] = [
@@ -1063,7 +1084,7 @@ function TakedownModal({
           <Power size={18} /> Take vendor offline
         </p>
         <p className="text-[13px] text-muted font-medium mt-1">
-          This suspends the vendor and immediately removes their listing from the traveller app. A reason is required and recorded in the audit log.
+          This suspends the vendor and immediately removes their listing from the traveller app. A reason is required: it is recorded in the audit log and emailed to the business.
         </p>
         <textarea
           autoFocus rows={3}

@@ -9,7 +9,7 @@ import { Camera, CheckCircle2, Edit3, FileText, Flag, MapPin, Undo2, Wifi, XCirc
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 
-import type { Vendor } from '@spotto/shared';
+import { useConfirm, type Vendor } from '@spotto/shared';
 import Shell from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
@@ -26,9 +26,17 @@ const ACTION_LABEL: Record<Action, string> = {
   edits: 'Edits requested',
 };
 
+// Reject and request-edits ask for a note, which goes to the business in
+// the status email.
+const ACTION_PROMPT: Partial<Record<Action, { title: string; label: string; confirm: string }>> = {
+  reject: { title: 'Decline this application?', label: 'Why? This note is emailed to the business.', confirm: 'Decline' },
+  edits: { title: 'Ask for changes?', label: 'What should they change? This note is emailed to the business.', confirm: 'Ask for changes' },
+};
+
 interface PendingUndo {
   id: string;
   action: Action;
+  reason?: string;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -46,6 +54,8 @@ export default function QueuePage() {
   const [selectedId, setSelectedId] = useState<string | null>(queryId);
   const [toast, setToast] = useState<PendingUndo | null>(null);
   const pendingRef = useRef<PendingUndo | null>(null);
+  const askingRef = useRef(false);
+  const [confirm, dialog] = useConfirm();
 
   useEffect(() => {
     if (queryId) setSelectedId(queryId);
@@ -58,13 +68,26 @@ export default function QueuePage() {
   const selected = visible.find((v) => v.id === selectedId) ?? null;
 
   const runAction = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: Action }) =>
-      api.post(`/admin/vendors/${id}/${ACTION_ENDPOINT[action]}`),
+    mutationFn: ({ id, action, reason }: { id: string; action: Action; reason?: string }) =>
+      api.post(`/admin/vendors/${id}/${ACTION_ENDPOINT[action]}`, reason ? { reason } : undefined),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-vendors'] }),
   });
 
   const act = useCallback(
-    (id: string, action: Action) => {
+    async (id: string, action: Action) => {
+      let reason: string | undefined;
+      const prompt = ACTION_PROMPT[action];
+      if (prompt) {
+        if (askingRef.current) return;
+        askingRef.current = true;
+        const answer = await confirm({
+          title: prompt.title, reasonLabel: prompt.label, confirmLabel: prompt.confirm,
+          tone: action === 'reject' ? 'danger' : undefined,
+        });
+        askingRef.current = false;
+        if (typeof answer !== 'string') return;
+        reason = answer;
+      }
       // Optimistically hide the row; auto-advance selection.
       setRemovedIds((prev) => new Set(prev).add(id));
       const idx = visible.findIndex((v) => v.id === id);
@@ -73,14 +96,14 @@ export default function QueuePage() {
 
       if (pendingRef.current) clearTimeout(pendingRef.current.timer);
       const timer = setTimeout(() => {
-        runAction.mutate({ id, action });
+        runAction.mutate({ id, action, reason });
         pendingRef.current = null;
         setToast(null);
       }, 6000);
-      pendingRef.current = { id, action, timer };
-      setToast({ id, action, timer });
+      pendingRef.current = { id, action, reason, timer };
+      setToast({ id, action, reason, timer });
     },
-    [visible, runAction],
+    [visible, runAction, confirm],
   );
 
   const undo = () => {
@@ -98,7 +121,7 @@ export default function QueuePage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!selected) return;
+      if (!selected || askingRef.current) return;
       if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
       if (e.key === 'a') act(selected.id, 'approve');
       if (e.key === 'r') act(selected.id, 'reject');
@@ -208,6 +231,7 @@ export default function QueuePage() {
           </button>
         </div>
       )}
+      {dialog}
     </Shell>
   );
 }

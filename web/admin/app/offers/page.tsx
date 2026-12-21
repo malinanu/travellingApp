@@ -226,7 +226,7 @@ function OffersMonitor() {
               </p>
             </div>
             <div>
-              <label className="block text-[11.5px] font-bold text-muted mb-1">Reason (recorded in audit log)</label>
+              <label className="block text-[11.5px] font-bold text-muted mb-1">Reason (recorded in the audit log and emailed to the business)</label>
               <textarea
                 className="input w-full min-h-[80px]"
                 placeholder="e.g. Misleading discount terms, expired inventory…"

@@ -39,7 +39,13 @@ func (s *Server) cancelBooking(ctx context.Context, b domain.Booking, by, actor 
 		s.processRefund(ctx, *refund)
 		refunded = *refund
 	}
-	if by != cancelByTraveller {
+	if by == cancelByTraveller {
+		// The vendor is holding a place for them: tell the owner.
+		name := cancelled.ServiceName
+		s.emailVendorOwner(ctx, cancelled.VendorID, outEmail{Key: emailVendorBookingCancelled,
+			Subject: "Booking cancelled: " + name, HTML: vendorBookingCancelledEmailHTML(cancelled, name, s.VendorAppURL+"/bookings"),
+			IdempotencyKey: emailVendorBookingCancelled + ":" + cancelled.ID})
+	} else {
 		// The traveller didn't do this themselves: tell them.
 		if me, err := s.Store.UserByID(ctx, cancelled.TravellerID); err == nil && me.Email != "" {
 			name := cancelled.ServiceName
