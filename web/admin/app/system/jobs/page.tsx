@@ -7,9 +7,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, Play, RotateCcw } from 'lucide-react';
 
-import Shell, { hasAdminPerm, useMe } from '../../components/shell';
-import { InlineErrorBanner } from '../../components/route-status';
-import { api } from '../../lib/api';
+import Shell, { hasAdminPerm, useMe } from '../../../components/shell';
+import { InlineErrorBanner } from '../../../components/route-status';
+import { api } from '../../../lib/api';
 
 type Problem = { code: string; detail: string };
 type JobProblem = {
