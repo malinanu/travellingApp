@@ -1,0 +1,30 @@
+# Spotto Postgres backups: its own Portainer stack, like redis-central.
+# Fill in the variables in Portainer's environment editor (see README.md).
+services:
+  pg-backup:
+    image: ghcr.io/malinanu/travellingapp-pg-backup:${SPOTTO_IMAGE_TAG:-latest}
+    container_name: spotto-pg-backup
+    restart: unless-stopped
+    environment:
+      # A read-only role is enough (GRANT pg_read_all_data).
+      DATABASE_URL: ${BACKUP_DATABASE_URL}
+      BACKUP_R2_ACCOUNT_ID: ${BACKUP_R2_ACCOUNT_ID}
+      BACKUP_R2_ACCESS_KEY_ID: ${BACKUP_R2_ACCESS_KEY_ID}
+      BACKUP_R2_SECRET_ACCESS_KEY: ${BACKUP_R2_SECRET_ACCESS_KEY}
+      BACKUP_R2_BUCKET: ${BACKUP_R2_BUCKET:-spotto-db-backups}
+      BACKUP_AGE_RECIPIENTS: ${BACKUP_AGE_RECIPIENTS}
+      BACKUP_AGE_IDENTITY: ${BACKUP_AGE_IDENTITY}
+      BACKUP_TIME: ${BACKUP_TIME:-20:30}
+      RESTORE_TEST_TIME: ${RESTORE_TEST_TIME:-22:00}
+      RESTORE_TEST_WEEKDAY: ${RESTORE_TEST_WEEKDAY:-6}
+      BACKUP_KEEP_DAILY_DAYS: ${BACKUP_KEEP_DAILY_DAYS:-30}
+      BACKUP_KEEP_WEEKLY_DAYS: ${BACKUP_KEEP_WEEKLY_DAYS:-84}
+      BACKUP_KEEP_MONTHLY_DAYS: ${BACKUP_KEEP_MONTHLY_DAYS:-365}
+      BACKUP_PING_URL: ${BACKUP_PING_URL:-}
+      RESTORE_TEST_PING_URL: ${RESTORE_TEST_PING_URL:-}
+    volumes:
+      - pg-backup-work:/var/lib/pg-backup
+    mem_limit: 1g
+
+volumes:
+  pg-backup-work:

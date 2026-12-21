@@ -4,50 +4,40 @@ This document outlines the backup strategy, disaster recovery procedures, and ze
 
 ---
 
-## 1. Backup Strategy & Cadence
+## 1. Backups
 
-### Automated Daily Snapshot (WAL-G / pg_dump)
-- **Schedule**: Daily at 02:00 UTC (low-traffic window for Sri Lanka timezone UTC+5:30).
-- **Retention Policy**:
-  - Daily backups: Retained for **30 days**.
-  - Weekly snapshots: Retained for **12 weeks**.
-  - Monthly snapshots: Retained for **1 year**.
+Backups run in the `pg-backup` container (`infra/pg-backup/`), deployed as its
+own Portainer stack. Setup steps, env vars and the disaster-recovery runbook
+are in [`infra/pg-backup/README.md`](../infra/pg-backup/README.md).
 
-### Continuous Point-In-Time Recovery (PITR)
-- **WAL Archiving**: PostgreSQL Write-Ahead Logs (`WAL`) are streamed to S3 / Cloudflare R2 object storage every 5 minutes.
-- **RPO (Recovery Point Objective)**: Max 5 minutes data loss.
-- **RTO (Recovery Time Objective)**: < 30 minutes for full DB restore.
+- **Nightly** `pg_dump` at 02:00 Sri Lanka time (20:30 UTC), age-encrypted,
+  uploaded to a private Cloudflare R2 bucket with a manifest of row counts.
+- **Retention**: 30 daily, 12 weekly (Sunday), 12 monthly (1st) copies.
+- **Weekly restore test**: the newest backup is restored into a throwaway
+  Postgres inside the container and every table's row count is compared with
+  the manifest. A failure, or a missed run, alerts through the monitor.
+- **RPO** about 24 hours (nightly dumps; there is no WAL archiving yet).
+  **RTO** is the restore time of one dump plus repointing `DATABASE_URL`;
+  the weekly restore test logs the restore time.
 
----
-
-## 2. Automated Backup Execution Commands
-
-### Manual Backup (pg_dump)
-To perform an immediate compressed snapshot of the production database:
+Take a backup by hand before any risky change:
 
 ```bash
-docker exec -t spotto_postgres pg_dump \
-  -U spotto \
-  -d spotto \
-  -F c \
-  -b \
-  -v \
-  -f /backups/spotto_prod_$(date +%Y%m%d_%H%M%S).dump
+docker exec spotto-pg-backup pg-backup backup
 ```
 
-### Restore Procedure
-To restore a backup into a new or recovered PostgreSQL instance:
+## 2. Restore
+
+Restore only into a new, empty database, then repoint the API:
 
 ```bash
-# 1. Create target database
-docker exec -i spotto_postgres createdb -U spotto spotto_recovery
-
-# 2. Restore schema and data
-docker exec -i spotto_postgres pg_restore \
-  -U spotto \
-  -d spotto_recovery \
-  -v /backups/spotto_prod_20260804_020000.dump
+docker exec spotto-pg-backup pg-backup list
+docker exec spotto-pg-backup pg-backup restore latest \
+  --target 'postgres://postgres:<pw>@<host>:5432/spotto_restored' --yes
 ```
+
+The command refuses the live `DATABASE_URL` and any database that already has
+tables, checks the backup's sha256 first, and compares row counts after.
 
 ---
 
