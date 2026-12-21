@@ -10,6 +10,12 @@ on:
 permissions:
   contents: write
 
+# A new push to a PR cancels that PR's older run. macOS minutes are billed at
+# 10x Linux, so this matters most here. Runs on main are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Asks Google why (or whether) it rejects the Maps key for each bundle ID the
   # app runs under. A sideloaded install is re-signed with a different bundle
@@ -55,6 +61,7 @@ jobs:
 
   build-ios:
     runs-on: macos-latest
+    timeout-minutes: 60
     environment: IOS_MAPS_API_KEY
     defaults:
       run:
@@ -254,12 +261,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          gh release delete ios-testing --yes --cleanup-tag || true
-          gh release create ios-testing \
-            build/ios/iphoneos/app-release.ipa \
-            build/ios/iphonesimulator/app-simulator.zip \
-            --prerelease \
-            --target "$GITHUB_SHA" \
-            --title "iOS testing build" \
-            --notes "Unsigned build of ${GITHUB_SHA::7}, built $(date -u '+%Y-%m-%d %H:%M UTC'). Includes app-release.ipa (sideload) and app-simulator.zip (upload to Appetize.io to run in browser on Windows)."
+          set -uo pipefail
+          # GitHub's release API sometimes returns HTTP 500 on delete (main
+          # run 49807655257, Dec 16); the create then failed with "a release
+          # with the same tag name already exists". Retry the pair.
+          for attempt in 1 2 3; do
+            gh release delete ios-testing --yes --cleanup-tag || true
+            if gh release create ios-testing \
+              build/ios/iphoneos/app-release.ipa \
+              build/ios/iphonesimulator/app-simulator.zip \
+              --prerelease \
+              --target "$GITHUB_SHA" \
+              --title "iOS testing build" \
+              --notes "Unsigned build of ${GITHUB_SHA::7}, built $(date -u '+%Y-%m-%d %H:%M UTC'). Includes app-release.ipa (sideload) and app-simulator.zip (upload to Appetize.io to run in browser on Windows)."; then
+              exit 0
+            fi
+            echo "Publishing failed (attempt $attempt); retrying in $((attempt * 15))s..."
+            sleep $((attempt * 15))
+          done
+          exit 1
