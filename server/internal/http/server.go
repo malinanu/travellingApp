@@ -124,6 +124,8 @@ type Server struct {
 	// FirebaseApp is used to dispatch push notifications to Flutter clients.
 	// Nil if FIREBASE_SERVICE_ACCOUNT_JSON is not configured.
 	FirebaseApp *firebase.App
+	// pushSenderOverride replaces the FCM client in tests.
+	pushSenderOverride pushSender
 
 	loginLimit    *loginLimiter // guards /auth/login (key: ip+email)
 	totpLimit     *loginLimiter // guards /auth/2fa/login-verify (key: ip+userID)

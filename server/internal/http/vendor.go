@@ -1152,6 +1152,11 @@ func (s *Server) handleVendorNotifications(w http.ResponseWriter, r *http.Reques
 	if notifs == nil {
 		notifs = []domain.VendorNotification{}
 	}
+	for i := range notifs {
+		if notifs[i].CreatedAt != nil {
+			notifs[i].Time = vendorNotificationTime(*notifs[i].CreatedAt)
+		}
+	}
 	writeJSON(w, http.StatusOK, notifs)
 }
 

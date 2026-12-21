@@ -3757,20 +3757,33 @@ func (s *Store) QuestCompletionsCount(ctx context.Context, vendorID, date string
 
 // ---- vendor notifications ----
 
+// UpsertVendorNotification stores n. CreatedAt is when it happened (now if
+// zero); the display time is worked out from it when the list is read.
 func (s *Store) UpsertVendorNotification(ctx context.Context, vendorID string, n domain.VendorNotification) error {
+	createdAt := time.Now()
+	if n.CreatedAt != nil {
+		createdAt = *n.CreatedAt
+	}
 	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO vendor_notifications (id, vendor_id, icon, tone, title, sub, t, unread)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+		INSERT INTO vendor_notifications (id, vendor_id, icon, tone, title, sub, t, unread, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
 		ON CONFLICT (id) DO UPDATE SET icon=EXCLUDED.icon, tone=EXCLUDED.tone,
 			title=EXCLUDED.title, sub=EXCLUDED.sub, t=EXCLUDED.t, unread=EXCLUDED.unread`,
-		n.ID, vendorID, n.Icon, n.Tone, n.Title, n.Sub, n.Time, n.Unread)
+		n.ID, vendorID, n.Icon, n.Tone, n.Title, n.Sub, n.Time, n.Unread, createdAt)
 	return err
 }
 
+// vendorNotificationLimit caps the vendor's notification list.
+const vendorNotificationLimit = 100
+
+// VendorNotifications returns the vendor's newest notifications first.
+// Rows from before created_at existed keep their stored display text and
+// sort after the rest.
 func (s *Store) VendorNotifications(ctx context.Context, vendorID string) ([]domain.VendorNotification, error) {
 	rows, err := s.Pool.Query(ctx,
-		`SELECT id, icon, tone, title, sub, t, unread FROM vendor_notifications WHERE vendor_id=$1 ORDER BY id`,
-		vendorID)
+		`SELECT id, icon, tone, title, sub, t, unread, created_at FROM vendor_notifications WHERE vendor_id=$1
+		 ORDER BY created_at DESC NULLS LAST, id LIMIT $2`,
+		vendorID, vendorNotificationLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -3778,7 +3791,7 @@ func (s *Store) VendorNotifications(ctx context.Context, vendorID string) ([]dom
 	var out []domain.VendorNotification
 	for rows.Next() {
 		var n domain.VendorNotification
-		if err := rows.Scan(&n.ID, &n.Icon, &n.Tone, &n.Title, &n.Sub, &n.Time, &n.Unread); err != nil {
+		if err := rows.Scan(&n.ID, &n.Icon, &n.Tone, &n.Title, &n.Sub, &n.Time, &n.Unread, &n.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, n)
@@ -4042,15 +4055,55 @@ func (s *Store) CountPendingVendors(ctx context.Context) (int, error) {
 
 // ---- push notification tokens ----
 
+// UpsertUserPushToken registers a device for a user. A device token belongs
+// to one install, so it is first removed from any other account: otherwise
+// a phone that switched accounts without signing out would keep getting the
+// previous account's notifications.
 func (s *Store) UpsertUserPushToken(ctx context.Context, token domain.UserPushToken) error {
-	_, err := s.Pool.Exec(ctx, `
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx,
+		`DELETE FROM user_push_tokens WHERE device_token = $1 AND user_id <> $2`,
+		token.DeviceToken, token.UserID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
 		INSERT INTO user_push_tokens (id, user_id, device_token, platform, updated_at)
 		VALUES ($1, $2, $3, $4, now())
 		ON CONFLICT (user_id, device_token) DO UPDATE SET
 			platform = EXCLUDED.platform, updated_at = now()`,
 		token.ID, token.UserID, token.DeviceToken, token.Platform,
-	)
-	return err
+	); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// DeleteDeadPushTokens removes device tokens FCM reported as no longer
+// valid, for whichever account holds them.
+func (s *Store) DeleteDeadPushTokens(ctx context.Context, deviceTokens []string) (int64, error) {
+	if len(deviceTokens) == 0 {
+		return 0, nil
+	}
+	tag, err := s.Pool.Exec(ctx, `DELETE FROM user_push_tokens WHERE device_token = ANY($1)`, deviceTokens)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+// PruneStalePushTokens deletes tokens the app hasn't re-registered since
+// before cutoff. The app registers on every launch, and FCM treats tokens
+// idle for 270 days as expired.
+func (s *Store) PruneStalePushTokens(ctx context.Context, cutoff time.Time) (int64, error) {
+	tag, err := s.Pool.Exec(ctx, `DELETE FROM user_push_tokens WHERE updated_at < $1`, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }
 
 func (s *Store) DeleteUserPushToken(ctx context.Context, userID, deviceToken string) error {
@@ -4068,11 +4121,12 @@ func (s *Store) UserPushTokens(ctx context.Context, userID string) ([]string, er
 	var tokens []string
 	for rows.Next() {
 		var tok string
-		if err := rows.Scan(&tok); err == nil {
-			tokens = append(tokens, tok)
+		if err := rows.Scan(&tok); err != nil {
+			return nil, err
 		}
+		tokens = append(tokens, tok)
 	}
-	return tokens, nil
+	return tokens, rows.Err()
 }
 
 func (s *Store) GetVendorSponsorship(ctx context.Context, idOrVendorID string) (domain.VendorSponsorship, error) {

@@ -423,7 +423,7 @@ func (s *Server) notifyBookingConfirmed(ctx context.Context, b domain.Booking) {
 		ID: "notif_booking_" + b.ID, Icon: "Calendar", Tone: "teal",
 		Title: "New booking: " + serviceName, Sub: sub, Time: "just now", Unread: true,
 	})
-	s.queueVendorPush(ctx, b.VendorID, "New booking: "+serviceName, sub, map[string]string{"type": "booking", "bookingId": b.ID})
+	s.dispatchVendorPush(ctx, b.VendorID, "", "New booking: "+serviceName, sub, map[string]string{"type": "booking", "bookingId": b.ID})
 }
 
 // formatLKR renders minor units as "LKR 4,500" (or "LKR 4,500.50").
