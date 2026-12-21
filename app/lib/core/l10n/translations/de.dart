@@ -301,6 +301,20 @@ class DeStrings implements AppStrings {
   @override
   String get bookedShowAtCheckIn => 'Gebucht: beim Check-in vorzeigen';
   @override
+  String get reserveToUnlock => 'Reservieren zum Freischalten';
+  @override
+  String dealStartsAt(String when) => 'Ab $when';
+  @override
+  String get dealReserveHint => 'Buche unten, um dieses Angebot freizuschalten. Den Code bekommst du mit deiner Buchung.';
+  @override
+  String get bookingDealCode => 'Angebotscode: zum Einlösen vorzeigen';
+  @override
+  String get bookingDealPending => 'Dein Angebotscode kommt, sobald die Buchung bestätigt ist.';
+  @override
+  String get bookingDealUsed => 'Angebot eingelöst';
+  @override
+  String get dealReserveUnavailable => 'Die Buchung für dieses Angebot ist gerade nicht möglich. Schau bald wieder vorbei.';
+  @override
   String partyOf(int n) => '$n Personen';
   @override
   String get payTitle => 'Zahlung abschließen';

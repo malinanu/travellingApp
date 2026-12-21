@@ -301,6 +301,20 @@ class SiStrings implements AppStrings {
   @override
   String get bookedShowAtCheckIn => 'වෙන්කළා: පැමිණි විට මෙය පෙන්වන්න';
   @override
+  String get reserveToUnlock => 'අගුළු හැරීමට වෙන්කරන්න';
+  @override
+  String dealStartsAt(String when) => '$when සිට';
+  @override
+  String get dealReserveHint => 'මෙම දීමනාව ලබා ගැනීමට පහතින් වෙන්කරන්න. කේතය ඔබේ වෙන්කිරීම සමඟ ලැබේ.';
+  @override
+  String get bookingDealCode => 'දීමනා කේතය: දීමනාව ලබා ගැනීමට මෙය පෙන්වන්න';
+  @override
+  String get bookingDealPending => 'මෙම වෙන්කිරීම තහවුරු වූ පසු ඔබේ දීමනා කේතය ලැබේ.';
+  @override
+  String get bookingDealUsed => 'දීමනාව භාවිත කළා';
+  @override
+  String get dealReserveUnavailable => 'මෙම දීමනාව සඳහා වෙන්කිරීම දැනට විවෘත නැත. ඉක්මනින් නැවත බලන්න.';
+  @override
   String partyOf(int n) => 'පුද්ගලයින් $n';
   @override
   String get payTitle => 'ඔබේ ගෙවීම සම්පූර්ණ කරන්න';
