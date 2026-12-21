@@ -677,6 +677,32 @@ export interface FxRate {
 }
 
 /** A gateway notification that needs a person (chargeback, mismatch...). */
+// A payment gateway notification the API refused (bad signature, unknown
+// order, amount mismatch...). Kept 90 days.
+export interface WebhookRejection {
+  id: number;
+  endpoint: 'bookings' | 'billing' | 'purchases' | string;
+  gateway: string;
+  reason: string;
+  detail: string;
+  orderRef: string;
+  remoteIp: string;
+  receivedAt: string;
+}
+
+export interface WebhookRejectionCount {
+  endpoint: string;
+  gateway: string;
+  reason: string;
+  count: number;
+}
+
+export interface WebhookRejectionsResponse {
+  days: number;
+  rejections: WebhookRejection[];
+  counts: WebhookRejectionCount[];
+}
+
 export interface PaymentIssue {
   eventId: string;
   gateway: string;
