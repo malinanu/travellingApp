@@ -3,6 +3,102 @@
 # server never builds them itself. SPOTTO_IMAGE_TAG pins a version (e.g.
 # sha-1a2b3c4) for a rollback; it defaults to latest. To build locally
 # instead, add docker-compose.build.yml (see the top of that file).
+# Settings shared by the API and the worker (same image, same config).
+x-spotto-env: &spotto-env
+  DATABASE_URL: ${DATABASE_URL}
+  REDIS_HOST: ${REDIS_HOST:-}
+  REDIS_PORT: ${REDIS_PORT:-6379}
+  REDIS_USERNAME: ${REDIS_USERNAME:-spotto}
+  REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+  REDIS_DB: ${REDIS_DB:-1}
+  REDIS_URL: ${REDIS_URL:-}
+  JWT_SECRET: ${JWT_SECRET}
+  TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY}
+  CORS_ORIGINS: ${CORS_ORIGINS}
+  # Everything below is optional — internal/config/config.go treats an
+  # empty value as "feature not configured," never a startup failure.
+  # These were already documented in .env.example but never actually
+  # forwarded here, so Google sign-in/transactional email/live holiday
+  # lookups have silently no-op'd on this deployment until now.
+  VENDOR_APP_URL: ${NEXT_PUBLIC_VENDOR_URL:-${VENDOR_APP_URL}}
+  NEXT_PUBLIC_VENDOR_URL: ${NEXT_PUBLIC_VENDOR_URL:-${VENDOR_APP_URL}}
+  PUBLIC_API_URL: ${PUBLIC_API_URL}
+  SMTP_HOST: ${SMTP_HOST}
+  SMTP_PORT: ${SMTP_PORT}
+  SMTP_USER: ${SMTP_USER}
+  SMTP_PASS: ${SMTP_PASS}
+  EMAIL_FROM: ${EMAIL_FROM}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+  GOOGLE_REDIRECT_URL: ${GOOGLE_REDIRECT_URL}
+  GOOGLE_CALENDAR_API_KEY: ${GOOGLE_CALENDAR_API_KEY}
+  # Also documented in .env.example but never forwarded here until now —
+  # same silent-no-op story as the block above: super-admin access,
+  # admin-app password-reset links, live weather, and every R2 media
+  # upload (vendor photos, avatars, review photos) have had no way to
+  # actually receive their config on this deployment, regardless of
+  # what's set in Portainer's stack environment editor, since Compose
+  # only injects a var into the container if it's listed here.
+  ADMIN_APP_URL: ${ADMIN_APP_URL}
+  SUPER_ADMIN_EMAILS: ${SUPER_ADMIN_EMAILS}
+  # production (default) or development. Production locks the public
+  # demo logins at boot and makes the seed/gendata commands refuse to run.
+  APP_ENV: ${APP_ENV:-production}
+  # The admin account, created or updated at every boot (min 12 chars).
+  ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+  TOMORROW_IO_API_KEY: ${TOMORROW_IO_API_KEY}
+  GEMINI_API_KEY: ${GEMINI_API_KEY}
+  GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-}
+  GEMINI_EMBED_MODEL: ${GEMINI_EMBED_MODEL:-}
+  GEMINI_VIDEO_MODEL: ${GEMINI_VIDEO_MODEL:-}
+  GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY:-}
+  YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+  YTDLP_COOKIES_FILE: ${YTDLP_COOKIES_FILE:-}
+  INSPIRATION_DAILY_LIMIT: ${INSPIRATION_DAILY_LIMIT:-}
+  DB_MAX_CONNS: ${DB_MAX_CONNS:-}
+  PLACES_CACHE_SECONDS: ${PLACES_CACHE_SECONDS:-}
+  R2_ACCOUNT_ID: ${R2_ACCOUNT_ID}
+  R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID}
+  R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY}
+  R2_BUCKET: ${R2_BUCKET}
+  # Phone verification (see server/.env.example) — each channel optional.
+  TEXTLK_API_TOKEN: ${TEXTLK_API_TOKEN:-}
+  TEXTLK_SENDER_ID: ${TEXTLK_SENDER_ID:-}
+  # Paid bookings: PayHere and/or PayPal (need PUBLIC_API_URL) and the key
+  # that encrypts vendors' bank account numbers for payouts.
+  PAYHERE_MERCHANT_ID: ${PAYHERE_MERCHANT_ID:-}
+  PAYHERE_MERCHANT_SECRET: ${PAYHERE_MERCHANT_SECRET:-}
+  PAYHERE_SANDBOX: ${PAYHERE_SANDBOX:-true}
+  PAYPAL_CLIENT_ID: ${PAYPAL_CLIENT_ID:-}
+  PAYPAL_CLIENT_SECRET: ${PAYPAL_CLIENT_SECRET:-}
+  PAYPAL_WEBHOOK_ID: ${PAYPAL_WEBHOOK_ID:-}
+  PAYPAL_SANDBOX: ${PAYPAL_SANDBOX:-true}
+  PAYPAL_CURRENCY: ${PAYPAL_CURRENCY:-USD}
+  PAYPAL_FX_MARGIN_BPS: ${PAYPAL_FX_MARGIN_BPS:-300}
+  PAYOUT_ENCRYPTION_KEY: ${PAYOUT_ENCRYPTION_KEY:-}
+  TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+  TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+  TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
+  WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+  WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+  WHATSAPP_OTP_TEMPLATE: ${WHATSAPP_OTP_TEMPLATE:-}
+  WHATSAPP_OTP_TEMPLATE_LANG: ${WHATSAPP_OTP_TEMPLATE_LANG:-}
+  WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-}
+  # Audio guide transcripts: shared with the transcriber service below.
+  # Unset, the API queues no transcripts.
+  TRANSCRIBER_TOKEN: ${TRANSCRIBER_TOKEN:-}
+  PAYHERE_APP_MERCHANT_SECRET: ${PAYHERE_APP_MERCHANT_SECRET:-}
+  PAYHERE_APP_ID: ${PAYHERE_APP_ID:-}
+  PAYHERE_APP_SECRET: ${PAYHERE_APP_SECRET:-}
+  PAYHERE_CHARGING_ENABLED: ${PAYHERE_CHARGING_ENABLED:-false}
+  # Event streaming (Kafka / Redpanda). Unset = outbox relay disabled.
+  KAFKA_BROKERS: ${KAFKA_BROKERS:-}
+  KAFKA_CLIENT_ID: ${KAFKA_CLIENT_ID:-spotto-api}
+  # FCM push notifications and Sign in with Apple token checks.
+  FIREBASE_SERVICE_ACCOUNT_JSON: ${FIREBASE_SERVICE_ACCOUNT_JSON:-}
+  APPLE_BUNDLE_ID: ${APPLE_BUNDLE_ID:-}
+
 services:
   api:
     image: ghcr.io/malinanu/travellingapp-api:${SPOTTO_IMAGE_TAG:-latest}
@@ -11,100 +107,8 @@ services:
     ports:
       - "${BIND_ADDR:-127.0.0.1}:8881:8881"
     environment:
+      <<: *spotto-env
       PORT: 8881
-      DATABASE_URL: ${DATABASE_URL}
-      REDIS_HOST: ${REDIS_HOST:-}
-      REDIS_PORT: ${REDIS_PORT:-6379}
-      REDIS_USERNAME: ${REDIS_USERNAME:-spotto}
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_DB: ${REDIS_DB:-1}
-      REDIS_URL: ${REDIS_URL:-}
-      JWT_SECRET: ${JWT_SECRET}
-      TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY}
-      CORS_ORIGINS: ${CORS_ORIGINS}
-      # Everything below is optional — internal/config/config.go treats an
-      # empty value as "feature not configured," never a startup failure.
-      # These were already documented in .env.example but never actually
-      # forwarded here, so Google sign-in/transactional email/live holiday
-      # lookups have silently no-op'd on this deployment until now.
-      VENDOR_APP_URL: ${NEXT_PUBLIC_VENDOR_URL:-${VENDOR_APP_URL}}
-      NEXT_PUBLIC_VENDOR_URL: ${NEXT_PUBLIC_VENDOR_URL:-${VENDOR_APP_URL}}
-      PUBLIC_API_URL: ${PUBLIC_API_URL}
-      SMTP_HOST: ${SMTP_HOST}
-      SMTP_PORT: ${SMTP_PORT}
-      SMTP_USER: ${SMTP_USER}
-      SMTP_PASS: ${SMTP_PASS}
-      EMAIL_FROM: ${EMAIL_FROM}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
-      GOOGLE_REDIRECT_URL: ${GOOGLE_REDIRECT_URL}
-      GOOGLE_CALENDAR_API_KEY: ${GOOGLE_CALENDAR_API_KEY}
-      # Also documented in .env.example but never forwarded here until now —
-      # same silent-no-op story as the block above: super-admin access,
-      # admin-app password-reset links, live weather, and every R2 media
-      # upload (vendor photos, avatars, review photos) have had no way to
-      # actually receive their config on this deployment, regardless of
-      # what's set in Portainer's stack environment editor, since Compose
-      # only injects a var into the container if it's listed here.
-      ADMIN_APP_URL: ${ADMIN_APP_URL}
-      SUPER_ADMIN_EMAILS: ${SUPER_ADMIN_EMAILS}
-      # production (default) or development. Production locks the public
-      # demo logins at boot and makes the seed/gendata commands refuse to run.
-      APP_ENV: ${APP_ENV:-production}
-      # The admin account, created or updated at every boot (min 12 chars).
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
-      TOMORROW_IO_API_KEY: ${TOMORROW_IO_API_KEY}
-      GEMINI_API_KEY: ${GEMINI_API_KEY}
-      GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-}
-      GEMINI_EMBED_MODEL: ${GEMINI_EMBED_MODEL:-}
-      GEMINI_VIDEO_MODEL: ${GEMINI_VIDEO_MODEL:-}
-      GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY:-}
-      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
-      YTDLP_COOKIES_FILE: ${YTDLP_COOKIES_FILE:-}
-      INSPIRATION_DAILY_LIMIT: ${INSPIRATION_DAILY_LIMIT:-}
-      DB_MAX_CONNS: ${DB_MAX_CONNS:-}
-      PLACES_CACHE_SECONDS: ${PLACES_CACHE_SECONDS:-}
-      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID}
-      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID}
-      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY}
-      R2_BUCKET: ${R2_BUCKET}
-      # Phone verification (see server/.env.example) — each channel optional.
-      TEXTLK_API_TOKEN: ${TEXTLK_API_TOKEN:-}
-      TEXTLK_SENDER_ID: ${TEXTLK_SENDER_ID:-}
-      # Paid bookings: PayHere and/or PayPal (need PUBLIC_API_URL) and the key
-      # that encrypts vendors' bank account numbers for payouts.
-      PAYHERE_MERCHANT_ID: ${PAYHERE_MERCHANT_ID:-}
-      PAYHERE_MERCHANT_SECRET: ${PAYHERE_MERCHANT_SECRET:-}
-      PAYHERE_SANDBOX: ${PAYHERE_SANDBOX:-true}
-      PAYPAL_CLIENT_ID: ${PAYPAL_CLIENT_ID:-}
-      PAYPAL_CLIENT_SECRET: ${PAYPAL_CLIENT_SECRET:-}
-      PAYPAL_WEBHOOK_ID: ${PAYPAL_WEBHOOK_ID:-}
-      PAYPAL_SANDBOX: ${PAYPAL_SANDBOX:-true}
-      PAYPAL_CURRENCY: ${PAYPAL_CURRENCY:-USD}
-      PAYPAL_FX_MARGIN_BPS: ${PAYPAL_FX_MARGIN_BPS:-300}
-      PAYOUT_ENCRYPTION_KEY: ${PAYOUT_ENCRYPTION_KEY:-}
-      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
-      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
-      TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
-      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
-      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
-      WHATSAPP_OTP_TEMPLATE: ${WHATSAPP_OTP_TEMPLATE:-}
-      WHATSAPP_OTP_TEMPLATE_LANG: ${WHATSAPP_OTP_TEMPLATE_LANG:-}
-      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-}
-      # Audio guide transcripts: shared with the transcriber service below.
-      # Unset, the API queues no transcripts.
-      TRANSCRIBER_TOKEN: ${TRANSCRIBER_TOKEN:-}
-      PAYHERE_APP_MERCHANT_SECRET: ${PAYHERE_APP_MERCHANT_SECRET:-}
-      PAYHERE_APP_ID: ${PAYHERE_APP_ID:-}
-      PAYHERE_APP_SECRET: ${PAYHERE_APP_SECRET:-}
-      PAYHERE_CHARGING_ENABLED: ${PAYHERE_CHARGING_ENABLED:-false}
-      # Event streaming (Kafka / Redpanda). Unset = outbox relay disabled.
-      KAFKA_BROKERS: ${KAFKA_BROKERS:-}
-      KAFKA_CLIENT_ID: ${KAFKA_CLIENT_ID:-spotto-api}
-      # FCM push notifications and Sign in with Apple token checks.
-      FIREBASE_SERVICE_ACCOUNT_JSON: ${FIREBASE_SERVICE_ACCOUNT_JSON:-}
-      APPLE_BUNDLE_ID: ${APPLE_BUNDLE_ID:-}
     # Instagram rate-limits anonymous yt-dlp requests from server IPs almost
     # immediately, so reel extraction needs a logged-in session. Drop a
     # Netscape cookies.txt (from a throwaway Instagram account) into
@@ -113,6 +117,24 @@ services:
     # yt-dlp saves refreshed cookies back into the file.
     volumes:
       - /opt/spotto/ytdlp:/app/ytdlp
+    networks: [ spotto ]
+
+  # Runs every background job (schedulers, emails, pushes, PayHere cancels)
+  # and the Kafka outbox relay; the API only queues jobs. Same image as the
+  # API. Safe at any replica count: River schedules each periodic task once
+  # and locks every job to one worker.
+  worker:
+    image: ghcr.io/malinanu/travellingapp-api:${SPOTTO_IMAGE_TAG:-latest}
+    pull_policy: always
+    restart: unless-stopped
+    entrypoint: ["/app/worker"]
+    environment:
+      <<: *spotto-env
+      KAFKA_CLIENT_ID: ${KAFKA_CLIENT_ID:-spotto-worker}
+    # Reel extraction (yt-dlp) runs here now, so it needs the cookies too.
+    volumes:
+      - /opt/spotto/ytdlp:/app/ytdlp
+    depends_on: [ api ]
     networks: [ spotto ]
 
   vendor:

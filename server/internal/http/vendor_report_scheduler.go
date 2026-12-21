@@ -20,22 +20,6 @@ const (
 	vendorReportSendHour          = 8
 )
 
-// StartVendorReportScheduler emails weekly performance reports to approved
-// vendors' owners. Blocks until ctx is cancelled; call with `go`.
-func (s *Server) StartVendorReportScheduler(ctx context.Context) {
-	s.RunVendorReports(ctx, time.Now())
-	ticker := time.NewTicker(vendorReportSchedulerInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.RunVendorReports(ctx, time.Now())
-		}
-	}
-}
-
 // reportWeekStart returns the Monday (Colombo) of the most recent complete
 // week, and whether it's late enough (Monday 08:00 or after) to send it.
 func reportWeekStart(now time.Time) (time.Time, bool) {
