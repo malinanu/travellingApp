@@ -132,7 +132,7 @@ function GrowthChartsSection() {
 }
 
 /** Warns when a gateway that charges another currency has no usable rate
- *  (it then stops taking payments) or its rate expires within a day. */
+ *  (it then stops taking payments) or its rate expires within 2 days. */
 function FxRateWarning() {
   const { data } = useQuery<FxRatesResponse>({
     queryKey: ['fx-rates'],
@@ -148,8 +148,8 @@ function FxRateWarning() {
     const rate = data.rates.find((r) => r.currency === g.chargeCurrency);
     if (!rate) problems.push(`${g.displayName} has no ${g.chargeCurrency} rate, so it isn't taking payments.`);
     else if (rate.stale) problems.push(`${g.displayName}'s ${g.chargeCurrency} rate is too old, so it isn't taking payments.`);
-    else if (now - new Date(rate.setAt).getTime() > maxAgeMs - 24 * 3600_000) {
-      problems.push(`${g.displayName}'s ${g.chargeCurrency} rate expires within a day.`);
+    else if (rate.staleSoon ?? now - new Date(rate.setAt).getTime() > maxAgeMs - 48 * 3600_000) {
+      problems.push(`${g.displayName}'s ${g.chargeCurrency} rate expires within 2 days.`);
     }
   }
   if (problems.length === 0) return null;

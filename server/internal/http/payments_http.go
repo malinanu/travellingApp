@@ -307,6 +307,7 @@ func (s *Server) handlePaymentReturn(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handlePaymentNotify(w http.ResponseWriter, r *http.Request) {
 	gw, ok := s.Payments.Get(chi.URLParam(r, "gateway"))
 	if !ok {
+		s.recordWebhookRejection(r, webhookBookings, chi.URLParam(r, "gateway"), rejectUnknownGateway, "", nil)
 		writeErr(w, http.StatusNotFound, "unknown gateway")
 		return
 	}
@@ -316,13 +317,13 @@ func (s *Server) handlePaymentNotify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
 		return
 	case errors.Is(err, payments.ErrBadSignature):
-		log.Printf("payments: rejected %s notification: %v", gw.Name(), err)
+		s.recordWebhookRejection(r, webhookBookings, gw.Name(), rejectBadSignature, notifyOrderRef(r), err)
 		writeErr(w, http.StatusBadRequest, "invalid notification")
 		return
 	case err != nil:
 		// Couldn't check it right now (the gateway's API is down): let
 		// the gateway retry later.
-		log.Printf("payments: couldn't verify %s notification: %v", gw.Name(), err)
+		s.recordWebhookRejection(r, webhookBookings, gw.Name(), rejectUnverified, notifyOrderRef(r), err)
 		writeErr(w, http.StatusServiceUnavailable, "try again later")
 		return
 	}
@@ -413,7 +414,9 @@ func (s *Server) notifyBookingConfirmed(ctx context.Context, b domain.Booking) {
 	}
 	if me, err := s.Store.UserByID(ctx, b.TravellerID); err == nil && me.Email != "" {
 		paid := s.paidLabel(ctx, b)
-		s.sendEmail(ctx, me.Email, "Your "+brand.Name+" booking is confirmed", bookingConfirmedEmailHTML(b, serviceName, paid))
+		_ = s.queueEmail(ctx, outEmail{Key: emailBookingConfirmed, To: me.Email, ToUserID: me.ID,
+			Subject: "Your " + brand.Name + " booking is confirmed", HTML: bookingConfirmedEmailHTML(b, serviceName, paid),
+			IdempotencyKey: emailBookingConfirmed + ":" + b.ID})
 	}
 	sub := fmt.Sprintf("%s, party of %d", inSriLanka(b.StartAt).Format("Jan 2, 3:04 PM"), b.PartySize)
 	if b.AmountMinor > 0 {
@@ -423,7 +426,7 @@ func (s *Server) notifyBookingConfirmed(ctx context.Context, b domain.Booking) {
 		ID: "notif_booking_" + b.ID, Icon: "Calendar", Tone: "teal",
 		Title: "New booking: " + serviceName, Sub: sub, Time: "just now", Unread: true,
 	})
-	s.queueVendorPush(ctx, b.VendorID, "New booking: "+serviceName, sub, map[string]string{"type": "booking", "bookingId": b.ID})
+	s.dispatchVendorPush(ctx, b.VendorID, "", "New booking: "+serviceName, sub, map[string]string{"type": "booking", "bookingId": b.ID})
 }
 
 // formatLKR renders minor units as "LKR 4,500" (or "LKR 4,500.50").

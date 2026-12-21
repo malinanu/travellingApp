@@ -84,7 +84,7 @@ func (s *Server) handleCreateVendorProfileGrant(w http.ResponseWriter, r *http.R
 	}
 	if req.Deliver == "email" && grantee.Email != "" {
 		email, subject, body := grantee.Email, "Your temporary Business Profile access PIN", profileGrantEmailHTML(v.Name, pin, req.DurationMins)
-		s.sendEmail(r.Context(), email, subject, body)
+		_ = s.queueEmail(r.Context(), outEmail{Key: emailProfilePin, To: email, ToUserID: grantee.ID, Subject: subject, HTML: body})
 	}
 	// The raw PIN is returned once here regardless of delivery method (same
 	// copy-fallback precedent as vendor invites) â€” it is never persisted.

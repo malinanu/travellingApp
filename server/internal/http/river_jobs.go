@@ -24,6 +24,7 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
 	"github.com/spotto/server/internal/bgjobs"
+	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/store/postgres"
 )
 
@@ -75,56 +76,7 @@ func (s *Server) enqueueMany(ctx context.Context, params []river.InsertManyParam
 	}
 }
 
-// sendEmail queues a transactional email.
-func (s *Server) sendEmail(ctx context.Context, to, subject, html string) {
-	s.enqueue(ctx, bgjobs.Email{To: to, Subject: subject, HTML: html}, nil)
-}
-
 // ---- workers for request-triggered jobs ----
-
-type emailWorker struct {
-	river.WorkerDefaults[bgjobs.Email]
-	s *Server
-}
-
-func (w *emailWorker) Timeout(*river.Job[bgjobs.Email]) time.Duration { return bgjobs.DefaultTimeout }
-
-func (w *emailWorker) Work(ctx context.Context, job *river.Job[bgjobs.Email]) error {
-	if err := w.s.Mail.Send(job.Args.To, job.Args.Subject, job.Args.HTML); err != nil {
-		if strings.HasPrefix(err.Error(), "mail: invalid") {
-			// A malformed address won't get better with retries.
-			return river.JobCancel(err)
-		}
-		return err
-	}
-	return nil
-}
-
-type vendorOwnerEmailWorker struct {
-	river.WorkerDefaults[bgjobs.VendorOwnerEmail]
-	s *Server
-}
-
-func (w *vendorOwnerEmailWorker) Timeout(*river.Job[bgjobs.VendorOwnerEmail]) time.Duration {
-	return bgjobs.DefaultTimeout
-}
-
-func (w *vendorOwnerEmailWorker) Work(ctx context.Context, job *river.Job[bgjobs.VendorOwnerEmail]) error {
-	owner, err := w.s.Store.VendorOwner(ctx, job.Args.VendorID)
-	if errors.Is(err, postgres.ErrNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if owner.Email == "" {
-		return nil
-	}
-	if job.Args.Pref == "payouts" && !owner.NotifyPayouts {
-		return nil
-	}
-	return w.s.Mail.Send(owner.Email, job.Args.Subject, job.Args.HTML)
-}
 
 type userPushWorker struct {
 	river.WorkerDefaults[bgjobs.UserPush]
@@ -134,8 +86,7 @@ type userPushWorker struct {
 func (w *userPushWorker) Timeout(*river.Job[bgjobs.UserPush]) time.Duration { return 30 * time.Second }
 
 func (w *userPushWorker) Work(ctx context.Context, job *river.Job[bgjobs.UserPush]) error {
-	w.s.SendUserPushNotification(ctx, job.Args.UserID, job.Args.Title, job.Args.Body, job.Args.Data)
-	return nil
+	return w.s.SendUserPushNotification(ctx, job.Args.UserID, job.Args.Title, job.Args.Body, job.Args.Data)
 }
 
 type vendorTeamPushWorker struct {
@@ -152,10 +103,30 @@ func (w *vendorTeamPushWorker) Work(ctx context.Context, job *river.Job[bgjobs.V
 	if err != nil {
 		return err
 	}
+	// A retry would re-send to members already reached, so a failure for
+	// one member is logged rather than failing the job.
 	for _, member := range team {
-		w.s.SendUserPushNotification(ctx, member.ID, job.Args.Title, job.Args.Body, job.Args.Data)
+		if !vendorPushWanted(member, job.Args.Pref) {
+			continue
+		}
+		if err := w.s.SendUserPushNotification(ctx, member.ID, job.Args.Title, job.Args.Body, job.Args.Data); err != nil {
+			log.Printf("vendor push vendor=%s: %v", job.Args.VendorID, err)
+		}
 	}
 	return nil
+}
+
+// vendorPushWanted reports whether a team member's settings allow a push
+// of the given preference kind.
+func vendorPushWanted(u domain.User, pref string) bool {
+	switch pref {
+	case bgjobs.PushPrefRedemptions:
+		return u.NotifyRedemptions
+	case bgjobs.PushPrefReviews:
+		return u.NotifyReviews
+	default:
+		return true
+	}
 }
 
 type payHereCancelWorker struct {
@@ -216,6 +187,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runBookingReminderCheck},
 		{name: "booking_holds", every: bookingHoldSchedulerInterval, timeout: 5 * time.Minute,
 			run: s.runBookingHolds},
+		{name: "email_retention", every: 24 * time.Hour, timeout: 10 * time.Minute,
+			run: s.runEmailRetention},
 		{name: "offer_schedules", every: offerSchedulerInterval, timeout: 5 * time.Minute,
 			run: s.runOfferAndAdSchedules},
 		{name: "place_hours", every: placeHoursInterval, runOnStart: true, timeout: 5 * time.Minute,
@@ -228,6 +201,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: func(ctx context.Context) error { s.RunBillingExpiry(ctx, time.Now()); return nil }},
 		{name: "housekeeping", every: housekeepingInterval, runOnStart: true, timeout: 15 * time.Minute,
 			run: func(ctx context.Context) error { s.RunHousekeeping(ctx, time.Now()); return nil }},
+		{name: "outbox_retention", every: outboxRetentionInterval, runOnStart: true, timeout: 15 * time.Minute,
+			run: func(ctx context.Context) error { return s.RunOutboxRetention(ctx, time.Now()) }},
 		{name: "presence_prune", every: 24 * time.Hour, runOnStart: true, timeout: 15 * time.Minute,
 			run: s.runPresencePrune},
 		{name: "thumbnails", every: thumbnailWorkerInterval, runOnStart: true, timeout: 5 * time.Minute,
@@ -238,6 +213,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			timeout: 3*inspirationJobTimeout + time.Minute, run: noErr(s.runInspirationSweep)},
 		{name: "inspiration_requeue_stuck", every: 5 * time.Minute, runOnStart: true, timeout: time.Minute,
 			run: s.requeueStuckExtractions},
+		{name: "fx_refresh", every: fxRefreshInterval, runOnStart: true, timeout: 2 * time.Minute,
+			run: s.runFxRefresh},
 		{name: "analytics_mv", every: 5 * time.Minute, timeout: 10 * time.Minute,
 			run: s.Store.RefreshVendorDailyStatsMV},
 	}
@@ -328,6 +305,8 @@ func taskInterval(name string, def time.Duration) (every time.Duration, ok bool)
 type scheduledWorker struct {
 	river.WorkerDefaults[bgjobs.Scheduled]
 	tasks map[string]scheduledTask
+	// record stores how each pass ended, for the job-health view.
+	record func(ctx context.Context, task string, started time.Time, err error)
 }
 
 func (w *scheduledWorker) Timeout(job *river.Job[bgjobs.Scheduled]) time.Duration {
@@ -343,7 +322,12 @@ func (w *scheduledWorker) Work(ctx context.Context, job *river.Job[bgjobs.Schedu
 		// A task removed in a newer release, left in the table by an older one.
 		return river.JobCancel(fmt.Errorf("unknown scheduled task %q", job.Args.Task))
 	}
-	if err := t.run(ctx); err != nil {
+	started := time.Now()
+	err := t.run(ctx)
+	if w.record != nil {
+		w.record(ctx, t.name, started, err)
+	}
+	if err != nil {
 		log.Printf("scheduled %s: attempt %d/%d failed: %v", t.name, job.Attempt, job.MaxAttempts, err)
 		return err
 	}
@@ -371,8 +355,7 @@ func WorkerQueues() map[string]river.QueueConfig {
 // that queue other jobs (a sweep sending email) use it.
 func (s *Server) NewWorkerClient() (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
-	river.AddWorker(workers, &emailWorker{s: s})
-	river.AddWorker(workers, &vendorOwnerEmailWorker{s: s})
+	river.AddWorker(workers, &emailMessageWorker{s: s})
 	river.AddWorker(workers, &userPushWorker{s: s})
 	river.AddWorker(workers, &vendorTeamPushWorker{s: s})
 	river.AddWorker(workers, &payHereCancelWorker{s: s})
@@ -396,7 +379,7 @@ func (s *Server) NewWorkerClient() (*river.Client[pgx.Tx], error) {
 			func() (river.JobArgs, *river.InsertOpts) { return bgjobs.Scheduled{Task: name}, nil },
 			&river.PeriodicJobOpts{ID: name, RunOnStart: t.runOnStart}))
 	}
-	river.AddWorker(workers, &scheduledWorker{tasks: byName})
+	river.AddWorker(workers, &scheduledWorker{tasks: byName, record: s.recordScheduledRun})
 
 	client, err := river.NewClient(riverpgxv5.New(s.Store.Pool), &river.Config{
 		Queues:       WorkerQueues(),

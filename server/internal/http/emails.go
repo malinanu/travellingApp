@@ -229,3 +229,27 @@ func vendorReportEmailHTML(v domain.Vendor, r weeklyReport, reportsURL string) s
 		Footer:    "You're receiving this weekly report as the owner of a " + brand.Name + " business. Turn it off under Account > Notifications > Growth tips.",
 	})
 }
+
+// supportTicketEmailHTML tells the ops team about a new vendor question.
+func supportTicketEmailHTML(vendorName, subject, message, inboxURL string) string {
+	return renderEmail(mail.Email{
+		Preheader: vendorName + ": " + subject,
+		Title:     "New question from " + vendorName,
+		Intro:     []string{message},
+		Details:   []mail.Detail{{Label: "Business", Value: vendorName}, {Label: "Subject", Value: subject}},
+		Button:    mail.Button{Label: "Open the support inbox", URL: inboxURL},
+		Footer:    "You're receiving this because you look after " + brand.Name + " support.",
+	})
+}
+
+// supportReplyEmailHTML sends a support reply to the vendor who asked.
+func supportReplyEmailHTML(subject, reply, supportURL string) string {
+	return renderEmail(mail.Email{
+		Preheader: "We've replied to your question: " + subject,
+		Title:     brand.Name + " Support replied",
+		Intro:     []string{reply},
+		Details:   []mail.Detail{{Label: "Your question", Value: subject}},
+		Button:    mail.Button{Label: "View the conversation", URL: supportURL},
+		Footer:    "You're receiving this because you asked " + brand.Name + " support a question.",
+	})
+}
