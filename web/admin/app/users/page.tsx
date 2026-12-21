@@ -10,6 +10,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRightLeft,
+  Ban,
   Check,
   CheckCircle2,
   Compass,
@@ -43,7 +44,7 @@ import {
   type VendorCategory,
   type VendorRole,
   FieldError, fieldErrorId, requiredRule, useRequiredFields, type FieldProps, BRAND_NAME } from '@spotto/shared';
-import Shell, { useMe } from '../../components/shell';
+import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 
@@ -69,14 +70,15 @@ export default function UsersPage() {
 function Users() {
   const [input, setInput] = useState('');
   const [q, setQ] = useState('');
+  const [status, setStatus] = useState<'' | AccountStatus>('');
   useEffect(() => {
     const t = setTimeout(() => setQ(input.trim()), 300);
     return () => clearTimeout(t);
   }, [input]);
 
   const { data: users = [], isLoading, isError } = useQuery<AdminUserSummary[]>({
-    queryKey: ['admin-users', q],
-    queryFn: () => api.get<AdminUserSummary[]>(`/admin/users?q=${encodeURIComponent(q)}`),
+    queryKey: ['admin-users', q, status],
+    queryFn: () => api.get<AdminUserSummary[]>(`/admin/users?q=${encodeURIComponent(q)}${status ? `&status=${status}` : ''}`),
   });
 
   const router = useRouter();
@@ -95,6 +97,16 @@ function Users() {
               <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Name, email or user id"
                 className="bg-transparent outline-none w-full text-[13px]" />
             </label>
+            <div className="flex gap-1.5 mt-2" role="group" aria-label="Filter by account status">
+              {STATUS_FILTERS.map((f) => (
+                <button key={f.value || 'all'} type="button" onClick={() => setStatus(f.value)}
+                  aria-pressed={status === f.value}
+                  className="btn py-1 px-2.5 text-[11.5px]"
+                  style={status === f.value ? { background: 'color-mix(in srgb, var(--accent) 14%, transparent)', borderColor: 'var(--accent)' } : undefined}>
+                  {f.label}
+                </button>
+              ))}
+            </div>
           </div>
           {isError && <div className="p-3"><InlineErrorBanner message="Couldn't search users — try again." /></div>}
           <div className="max-h-[calc(100vh-260px)] overflow-y-auto">
@@ -105,6 +117,7 @@ function Users() {
                 <div className="flex items-center justify-between gap-2">
                   <p className="font-bold text-[13.5px] truncate">{u.name || u.email}</p>
                   <span className="flex items-center gap-1 shrink-0">
+                    <StatusPill status={(u as UserWithStatus).accountStatus} />
                     {u.demoPrivilege && <DemoPill />}
                     {u.publisher && <PublisherPill />}
                     <RolePill role={u.role} />
@@ -119,7 +132,7 @@ function Users() {
             ))}
             {isLoading && <p className="px-4 py-8 text-center text-muted font-semibold text-[13px]">Loading…</p>}
             {!isLoading && users.length === 0 && (
-              <p className="px-4 py-8 text-center text-muted font-semibold text-[13px]">{q ? 'No users match.' : 'No users yet.'}</p>
+              <p className="px-4 py-8 text-center text-muted font-semibold text-[13px]">{q || status ? 'No users match.' : 'No users yet.'}</p>
             )}
           </div>
         </div>
@@ -136,9 +149,9 @@ function Users() {
 
 function UserDetail({ id }: { id: string }) {
   const { data: me } = useMe();
-  const { data, isLoading, isError } = useQuery<AdminUserDetail>({
+  const { data, isLoading, isError } = useQuery<AdminUserDetailWithStanding>({
     queryKey: ['admin-user', id],
-    queryFn: () => api.get<AdminUserDetail>(`/admin/users/${encodeURIComponent(id)}`),
+    queryFn: () => api.get<AdminUserDetailWithStanding>(`/admin/users/${encodeURIComponent(id)}`),
   });
 
   if (isError) return <div className="panel p-6"><InlineErrorBanner message="Couldn't load this user." /></div>;
@@ -153,12 +166,19 @@ function UserDetail({ id }: { id: string }) {
             <h2 className="text-xl font-bold truncate">{user.name || user.email}</h2>
             <p className="text-[13px] text-muted font-semibold truncate">{user.email}</p>
           </div>
-          <RolePill role={user.role} />
+          <span className="flex items-center gap-1 shrink-0">
+            <StatusPill status={data.standing?.status} />
+            <RolePill role={user.role} />
+          </span>
         </div>
         <p className="text-[12px] text-muted font-semibold mt-2">
           Joined {new Date(user.createdAt).toLocaleDateString()} · <span className="font-mono">{user.id}</span>
         </p>
       </div>
+
+      {user.role !== 'admin' && user.id !== me?.id && (
+        <AccountStandingPanel userId={user.id} standing={data.standing} canModerate={hasAdminPerm(me, 'users.suspend')} />
+      )}
 
       <UserAccessControlPanel
         user={user}
@@ -252,6 +272,11 @@ const USER_ACTION_LABEL: Record<string, string> = {
   'user.role_change': 'Account type changed',
   'user.publisher': 'Publisher access changed',
   'user.demo_privilege': 'Developer demo privilege changed',
+  'user.suspend': 'Suspended',
+  'user.ban': 'Banned',
+  'user.reinstate': 'Reinstated',
+  'user.hide_content': 'Reviews and photos hidden',
+  'user.show_content': 'Reviews and photos shown again',
 };
 
 function DemoPill() {
@@ -808,6 +833,173 @@ function SignOutEverywhere({ userId }: { userId: string }) {
         </div>
       )}
       {revoke.isError && <p className="text-[11.5px] font-semibold mt-2" style={{ color: RED }}>{(revoke.error as Error).message}</p>}
+    </div>
+  );
+}
+
+type AccountStatus = 'active' | 'suspended' | 'banned';
+
+interface AccountStanding {
+  status: AccountStatus;
+  suspendedUntil?: string;
+  reason?: string;
+  changedAt?: string;
+}
+
+type UserWithStatus = AdminUserSummary & { accountStatus?: AccountStatus; suspendedUntil?: string };
+type AdminUserDetailWithStanding = AdminUserDetail & { standing?: AccountStanding };
+
+const STATUS_FILTERS: { value: '' | AccountStatus; label: string }[] = [
+  { value: '', label: 'All' },
+  { value: 'active', label: 'Active' },
+  { value: 'suspended', label: 'Suspended' },
+  { value: 'banned', label: 'Banned' },
+];
+
+const AMBER = '#d97706';
+
+function StatusPill({ status }: { status?: AccountStatus }) {
+  if (!status || status === 'active') return null;
+  const color = status === 'banned' ? RED : AMBER;
+  return (
+    <span className="text-[10.5px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded"
+      style={{ color, background: `color-mix(in srgb, ${color} 12%, transparent)` }}>
+      {status === 'banned' ? 'Banned' : 'Suspended'}
+    </span>
+  );
+}
+
+type ModerationAction = 'suspend' | 'ban' | 'reinstate' | 'hide' | 'show';
+
+const SUSPEND_DAYS = [1, 3, 7, 14, 30, 90];
+
+// Suspend for a set number of days, ban for good, or reinstate a traveller
+// or vendor-staff account. Suspending or banning ends every session and
+// blocks sign-in; the person gets an email saying so (the reason typed
+// here stays in the audit log and is not sent). Banning can also hide
+// their reviews and photos from the app.
+function AccountStandingPanel({ userId, standing, canModerate }: { userId: string; standing?: AccountStanding; canModerate: boolean }) {
+  const qc = useQueryClient();
+  const [action, setAction] = useState<ModerationAction | null>(null);
+  const [reason, setReason] = useState('');
+  const [days, setDays] = useState(7);
+  const [contentToo, setContentToo] = useState(true);
+  const [done, setDone] = useState('');
+  const { errors, check, clear, fieldProps } = useRequiredFields();
+  const status = standing?.status ?? 'active';
+  const base = `/admin/users/${encodeURIComponent(userId)}`;
+
+  const run = useMutation({
+    mutationFn: async (a: ModerationAction) => {
+      const r = reason.trim();
+      switch (a) {
+        case 'suspend': await api.post(`${base}/suspend`, { days, reason: r }); return `Suspended for ${days} ${days === 1 ? 'day' : 'days'}.`;
+        case 'ban': await api.post(`${base}/ban`, { reason: r, hideContent: contentToo }); return contentToo ? 'Banned, and their reviews and photos are hidden.' : 'Banned.';
+        case 'reinstate': await api.post(`${base}/reinstate`, { reason: r, showContent: contentToo }); return 'Reinstated. They can sign in again.';
+        case 'hide': {
+          const res = await api.post<{ reviews: number; photos: number }>(`${base}/content-visibility`, { hidden: true, reason: r });
+          return `Hid ${res.reviews} ${res.reviews === 1 ? 'review' : 'reviews'} and ${res.photos} ${res.photos === 1 ? 'photo' : 'photos'}.`;
+        }
+        case 'show': {
+          const res = await api.post<{ reviews: number; photos: number }>(`${base}/content-visibility`, { hidden: false, reason: r });
+          return `Showing ${res.reviews} ${res.reviews === 1 ? 'review' : 'reviews'} and ${res.photos} ${res.photos === 1 ? 'photo' : 'photos'} again.`;
+        }
+      }
+    },
+    onSuccess: (msg) => {
+      setDone(msg);
+      setAction(null);
+      setReason('');
+      qc.invalidateQueries({ queryKey: ['admin-user', userId] });
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+    },
+  });
+
+  const open = (a: ModerationAction) => {
+    run.reset();
+    setDone('');
+    setReason('');
+    setContentToo(a === 'ban' || a === 'reinstate');
+    setAction(a);
+  };
+
+  const CONFIRM: Record<ModerationAction, { label: string; danger: boolean; hint: string }> = {
+    suspend: { label: `Suspend ${days} ${days === 1 ? 'day' : 'days'}`, danger: true, hint: 'Signs them out everywhere and blocks sign-in until the date passes.' },
+    ban: { label: 'Ban account', danger: true, hint: 'Signs them out everywhere and blocks sign-in until an admin reinstates them.' },
+    reinstate: { label: 'Reinstate', danger: false, hint: 'They can sign in again straight away.' },
+    hide: { label: 'Hide reviews and photos', danger: true, hint: 'Their reviews and photos disappear from the app. Nothing is deleted.' },
+    show: { label: 'Show reviews and photos', danger: false, hint: 'Their hidden reviews and photos show in the app again.' },
+  };
+
+  return (
+    <div className="panel p-5">
+      <CardTitle icon={Ban}>Account standing</CardTitle>
+      <p className="text-[12.5px] font-semibold">
+        {status === 'active' && 'Active. They can sign in and post.'}
+        {status === 'suspended' && <>Suspended{standing?.suspendedUntil && <> until {new Date(standing.suspendedUntil).toLocaleString()}</>}.</>}
+        {status === 'banned' && 'Banned. They cannot sign in.'}
+      </p>
+      {status !== 'active' && standing?.reason && <p className="text-[12px] text-muted mt-1">&ldquo;{standing.reason}&rdquo;</p>}
+
+      {!canModerate ? (
+        <p className="text-[11.5px] text-muted font-semibold mt-3">You need the &ldquo;Suspend, ban and reinstate accounts&rdquo; permission to change this.</p>
+      ) : action ? (
+        <form noValidate className="space-y-2 mt-3 pt-3 border-t border-line" onSubmit={(e) => {
+          e.preventDefault();
+          if (!run.isPending && check({ moderationReason: requiredRule(reason, REASON_MISSING) })) run.mutate(action);
+        }}>
+          {action === 'suspend' && (
+            <label className="block">
+              <span className="text-[12px] font-bold block mb-1">How long</span>
+              <select value={days} onChange={(e) => setDays(Number(e.target.value))} className="input py-1.5">
+                {SUSPEND_DAYS.map((d) => <option key={d} value={d}>{d} {d === 1 ? 'day' : 'days'}</option>)}
+              </select>
+            </label>
+          )}
+          <label className="block">
+            <span className="text-[12px] font-bold block mb-1">Reason (saved in the audit log, not sent to them)</span>
+            <input autoFocus value={reason} {...fieldProps('moderationReason')}
+              onChange={(e) => { setReason(e.target.value); if (e.target.value.trim()) clear('moderationReason'); }}
+              placeholder="e.g. Spam reviews reported three times" className="input w-full py-1.5" />
+            <FieldError id={fieldErrorId('moderationReason')} message={errors.moderationReason} />
+          </label>
+          {(action === 'ban' || action === 'reinstate') && (
+            <label className="flex items-center gap-2 text-[12px] font-semibold">
+              <input type="checkbox" checked={contentToo} onChange={(e) => setContentToo(e.target.checked)} />
+              {action === 'ban' ? 'Also hide their reviews and photos' : 'Also show their hidden reviews and photos'}
+            </label>
+          )}
+          <div className="flex items-center gap-2">
+            <span className="text-[11.5px] font-semibold text-muted mr-auto">{CONFIRM[action].hint}</span>
+            <button type="button" className="btn py-1 px-3 text-[12px]" onClick={() => setAction(null)}>Cancel</button>
+            <button type="submit" className={`btn ${CONFIRM[action].danger ? 'btn-danger' : 'btn-primary'} py-1 px-3 text-[12px]`} disabled={run.isPending}>
+              {run.isPending ? 'Saving…' : CONFIRM[action].label}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-line">
+          {status === 'active' ? (
+            <>
+              <button className="btn py-1.5 px-3 text-[12px]" onClick={() => open('suspend')}>Suspend</button>
+              <button className="btn btn-danger py-1.5 px-3 text-[12px]" onClick={() => open('ban')}>Ban</button>
+            </>
+          ) : (
+            <>
+              <button className="btn btn-primary py-1.5 px-3 text-[12px]" onClick={() => open('reinstate')}>Reinstate</button>
+              {status === 'suspended' && <button className="btn btn-danger py-1.5 px-3 text-[12px]" onClick={() => open('ban')}>Ban</button>}
+            </>
+          )}
+          <button className="btn py-1.5 px-3 text-[12px]" onClick={() => open('hide')}>Hide reviews and photos</button>
+          <button className="btn py-1.5 px-3 text-[12px]" onClick={() => open('show')}>Show them again</button>
+          {done && (
+            <span className="text-[11.5px] font-semibold flex items-center gap-1" style={{ color: GREEN }}>
+              <CheckCircle2 size={12} /> {done}
+            </span>
+          )}
+        </div>
+      )}
+      {run.isError && <p className="text-[11.5px] font-semibold mt-2" style={{ color: RED }}>{(run.error as Error).message}</p>}
     </div>
   );
 }

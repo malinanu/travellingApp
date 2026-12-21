@@ -48,3 +48,30 @@ func (s *Store) SetFxRate(ctx context.Context, currency string, lkrPerUnitMicros
 		Scan(&r.Currency, &r.LKRPerUnitMicros, &r.SetBy, &r.SetAt)
 	return r, err
 }
+
+// SetFxSuggestion stores the latest rate fetched from a public source.
+func (s *Store) SetFxSuggestion(ctx context.Context, currency string, lkrPerUnitMicros int64, source string) error {
+	_, err := s.Pool.Exec(ctx, `
+		INSERT INTO fx_rate_suggestions (currency, lkr_per_unit_micros, source, fetched_at) VALUES ($1,$2,$3,now())
+		ON CONFLICT (currency) DO UPDATE SET lkr_per_unit_micros=EXCLUDED.lkr_per_unit_micros, source=EXCLUDED.source, fetched_at=now()`,
+		currency, lkrPerUnitMicros, source)
+	return err
+}
+
+// FxSuggestions lists the latest fetched rate per currency.
+func (s *Store) FxSuggestions(ctx context.Context) ([]domain.FxSuggestion, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT currency, lkr_per_unit_micros, source, fetched_at FROM fx_rate_suggestions ORDER BY currency`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.FxSuggestion{}
+	for rows.Next() {
+		var r domain.FxSuggestion
+		if err := rows.Scan(&r.Currency, &r.LKRPerUnitMicros, &r.Source, &r.FetchedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

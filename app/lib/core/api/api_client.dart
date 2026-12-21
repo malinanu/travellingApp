@@ -159,7 +159,8 @@ class ApiClient {
       return _Refresh.refreshed;
     } on DioException catch (e) {
       final status = e.response?.statusCode;
-      if (status == 401 || status == 400) return _Refresh.rejected;
+      // 403: the account was suspended or banned; sign out like a dead token.
+      if (status == 401 || status == 400 || status == 403) return _Refresh.rejected;
       debugPrint('ApiClient: session refresh failed (${status ?? e.type}): ${e.message}');
       return _Refresh.failed;
     } catch (e) {

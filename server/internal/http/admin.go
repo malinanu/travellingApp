@@ -66,11 +66,14 @@ func (s *Server) handleAdminPutSettings(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, "rate limit must be >= 1")
 		return
 	}
+	before, _ := s.Store.GetRateLimitRPM(r.Context())
 	if err := s.Store.SetRateLimitRPM(r.Context(), body.RateLimitRPM); err != nil {
 		storeErr(w, err)
 		return
 	}
 	s.globalLimit.setMax(body.RateLimitRPM)
+	s.logAdminAction(r.Context(), "settings.rate_limit", "settings", "rate_limit_rpm",
+		map[string]int{"from": before, "to": body.RateLimitRPM})
 	writeJSON(w, http.StatusOK, map[string]int{"rateLimitRPM": body.RateLimitRPM})
 }
 
