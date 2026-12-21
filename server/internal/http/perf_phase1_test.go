@@ -203,6 +203,7 @@ func TestHousekeepingPrunesOldRows(t *testing.T) {
 	must(t, store.InsertPendingUpload(ctx, postgres.PendingUpload{ObjectKey: "hk/live-" + suffix, UploadedBy: uid, OwnerType: "user", OwnerID: uid, Role: "avatar", ExpiresAt: time.Now().Add(time.Hour)}))
 
 	srv.RunHousekeeping(ctx, time.Now())
+	must(t, srv.RunOutboxRetention(ctx, time.Now()))
 
 	count := func(q string, args ...any) int {
 		var n int

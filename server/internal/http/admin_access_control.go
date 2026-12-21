@@ -239,6 +239,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "jobs",
+		Name:        "Background Jobs & Event Outbox",
+		Description: "Health of the background worker's queues and scheduled tasks, and the event outbox it relays.",
+		Category:    "operations",
+		Icon:        "Activity",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermJobsView, FeatureID: "jobs", Name: "View job health", Description: "See queue backlogs, failed jobs, scheduled task runs and outbox counts", Risk: "low"},
+			{ID: PermJobsManage, FeatureID: "jobs", Name: "Retry failed jobs", Description: "Requeue failed jobs and outbox events", Risk: "medium"},
+		},
+	},
+	{
 		ID:          "access_control",
 		Name:        "Command Center User Access Control",
 		Description: "Operator permission management, feature breaking tool, and granular To-Do access allocations.",
