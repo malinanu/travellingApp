@@ -43,6 +43,11 @@ func deviceLabel(r *http.Request) string {
 // returns a short-lived access token plus the refresh token that keeps the
 // device signed in.
 func (s *Server) startSession(r *http.Request, u domain.User) (access, refresh string, err error) {
+	// A suspended or banned account gets no session, whichever way it signs
+	// in (password, 2FA, Google, Apple, code exchange, upgrade).
+	if err := s.ensureAccountActive(r.Context(), u.ID); err != nil {
+		return "", "", err
+	}
 	refresh, hash, err := auth.NewRefreshToken()
 	if err != nil {
 		return "", "", err
@@ -107,6 +112,12 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 	u, err := s.Store.UserByID(ctx, sess.UserID)
 	if err != nil {
 		writeErr(w, http.StatusUnauthorized, "session ended, please sign in again")
+		return
+	}
+	// Suspending revokes sessions already, so this only catches a session
+	// that slipped through (e.g. created in the same instant).
+	if err := s.ensureAccountActive(ctx, u.ID); err != nil {
+		s.writeSessionStartErr(w, err, "Couldn't refresh your session. Please try again.")
 		return
 	}
 	newRefresh, newHash, err := auth.NewRefreshToken()
@@ -184,7 +195,7 @@ func (s *Server) handleSessionUpgrade(w http.ResponseWriter, r *http.Request) {
 	access, refresh, err := s.startSession(r, u)
 	if err != nil {
 		log.Printf("session upgrade user=%s: %v", u.ID, err)
-		writeErr(w, http.StatusInternalServerError, "Couldn't start a session. Please try again.")
+		s.writeSessionStartErr(w, err, "Couldn't start a session. Please try again.")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"token": access, "refreshToken": refresh})
