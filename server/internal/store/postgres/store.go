@@ -101,12 +101,20 @@ func PoolConfig(url string, maxConns int32) (*pgxpool.Config, error) {
 
 // Connect opens the pool sized by DB_MAX_CONNS (see PoolConfig).
 func Connect(ctx context.Context, url string) (*Store, error) {
-	// bitSize 32: an out-of-range value fails to parse and falls back to the default.
-	maxConns, _ := strconv.ParseInt(strings.TrimSpace(os.Getenv("DB_MAX_CONNS")), 10, 32)
-	cfg, err := PoolConfig(url, int32(maxConns))
+	cfg, err := poolConfigFromEnv(url)
 	if err != nil {
 		return nil, err
 	}
+	return connectPool(ctx, cfg)
+}
+
+func poolConfigFromEnv(url string) (*pgxpool.Config, error) {
+	// bitSize 32: an out-of-range value fails to parse and falls back to the default.
+	maxConns, _ := strconv.ParseInt(strings.TrimSpace(os.Getenv("DB_MAX_CONNS")), 10, 32)
+	return PoolConfig(url, int32(maxConns))
+}
+
+func connectPool(ctx context.Context, cfg *pgxpool.Config) (*Store, error) {
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -129,6 +137,19 @@ const migrateLockKey int64 = 0x53504f54544f // "SPOTTO"
 // keeps its own river_migration table, so upgrading River later only needs
 // a new library version). One process migrates at a time.
 func (s *Store) Migrate(ctx context.Context) error {
+	// Migrating runs on its own small pool without the API's session
+	// limits: waiting for another process's migration, or building an index
+	// on a big table, can take longer than statement_timeout.
+	mp, err := migrationPool(ctx, s.Pool)
+	if err != nil {
+		return err
+	}
+	defer mp.Close()
+	m := &Store{Pool: mp}
+	return m.migrate(ctx)
+}
+
+func (s *Store) migrate(ctx context.Context) error {
 	conn, err := s.Pool.Acquire(ctx)
 	if err != nil {
 		return err
