@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"context"
 	"log"
 	"net/http"
 	"time"
@@ -26,28 +25,5 @@ func (s *Server) recordPresence(r *http.Request, lat, lng float64) {
 	}
 	if err := s.Store.RecordTravellerPresence(r.Context(), userID, lat, lng); err != nil {
 		log.Printf("record traveller presence: %v", err)
-	}
-}
-
-// StartPresencePruner deletes rough traveller areas older than
-// presenceRetention, now and then once a day.
-func (s *Server) StartPresencePruner(ctx context.Context) {
-	prune := func() {
-		if n, err := s.Store.PruneTravellerPresence(ctx, time.Now().Add(-presenceRetention)); err != nil {
-			log.Printf("prune traveller presence: %v", err)
-		} else if n > 0 {
-			log.Printf("pruned %d old traveller presence rows", n)
-		}
-	}
-	prune()
-	t := time.NewTicker(24 * time.Hour)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			prune()
-		}
 	}
 }

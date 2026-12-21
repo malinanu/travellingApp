@@ -39,21 +39,6 @@ const weatherSchedulerInterval = 45 * time.Minute
 // footprint could never burst past the free tier's 3 req/sec cap.
 const weatherCallSpacing = 500 * time.Millisecond
 
-// StartWeatherScheduler blocks until ctx is cancelled; call with `go`.
-func (s *Server) StartWeatherScheduler(ctx context.Context) {
-	s.runWeatherWarm(ctx)
-	ticker := time.NewTicker(weatherSchedulerInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.runWeatherWarm(ctx)
-		}
-	}
-}
-
 func (s *Server) runWeatherWarm(ctx context.Context) {
 	cells, err := s.Store.DistinctVendorCells(ctx)
 	if err != nil {
