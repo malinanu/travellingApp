@@ -46,6 +46,8 @@ type Server struct {
 	// OutboxRelay is true when KAFKA_BROKERS is set, so the worker publishes
 	// outbox events. Without it, pending events are pruned (outbox.go).
 	OutboxRelay bool
+	// jobsReady caches GET /readyz/jobs (job_health.go).
+	jobsReady jobsReadyCache
 
 	Mail Mailer
 	// River queues background jobs (emails, pushes, gateway calls) in
@@ -429,6 +431,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Get("/healthz", s.handleHealthz)
 	r.Get("/categories", s.handleAdminCategories)
 	r.Get("/readyz", s.handleReadyz)
+	r.Get("/readyz/jobs", s.handleJobsReady)
 	r.Get("/claims/{code}/status", s.handleClaimStatus)
 
 	r.Post("/auth/register", s.handleRegister)
@@ -700,6 +703,9 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings", s.handleAdminPutSettings)
 		r.With(s.RequireAdminPermission(PermJobsView)).Get("/admin/system/outbox", s.handleAdminOutbox)
 		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/outbox/requeue", s.handleAdminOutboxRequeue)
+		r.With(s.RequireAdminPermission(PermJobsView)).Get("/admin/system/jobs", s.handleAdminJobs)
+		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/jobs/{id}/retry", s.handleAdminRetryJob)
+		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/scheduled/{task}/run", s.handleAdminRunTask)
 		r.Get("/admin/search", s.handleAdminSearch)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors", s.handleAdminVendors)
 		r.With(s.RequireAdminPermission("queue.approve")).Post("/admin/vendors/{id}/approve", s.vendorStatusHandler(domain.VendorApproved, "vendor.approve"))
