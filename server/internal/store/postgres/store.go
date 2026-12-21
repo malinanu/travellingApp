@@ -816,6 +816,54 @@ func (s *Store) RemoveVendorTeamMember(ctx context.Context, vendorID, userID str
 	return tx.Commit(ctx)
 }
 
+// ErrSeatLimit is returned when a vendor's plan has no free team seat.
+var ErrSeatLimit = errors.New("no free team seats on this plan")
+
+// seatsInUseSQL counts a vendor's team seats: members other than the
+// owner, plus invites still waiting to be accepted (not revoked, not
+// expired), since each of those will take a seat when accepted.
+const seatsInUseSQL = `
+	SELECT (SELECT count(*) FROM users WHERE vendor_id = $1 AND vendor_role IN ('manager', 'staff'))
+	     + (SELECT count(*) FROM vendor_invites
+	        WHERE vendor_id = $1 AND accepted_at IS NULL AND revoked = false AND expires_at > now())`
+
+// VendorSeatsInUse counts the team seats a vendor is using.
+func (s *Store) VendorSeatsInUse(ctx context.Context, vendorID string) (int, error) {
+	var n int
+	err := s.Pool.QueryRow(ctx, seatsInUseSQL, vendorID).Scan(&n)
+	return n, err
+}
+
+// CreateVendorInviteWithinSeats stores an invite if the vendor has a free
+// team seat (seats < 0 means unlimited), else returns ErrSeatLimit. A
+// per-vendor advisory lock keeps two invites from taking the last seat.
+func (s *Store) CreateVendorInviteWithinSeats(ctx context.Context, inv domain.VendorInvite, seats int) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('team_seats:' || $1))`, inv.VendorID); err != nil {
+		return err
+	}
+	if seats >= 0 {
+		var used int
+		if err := tx.QueryRow(ctx, seatsInUseSQL, inv.VendorID).Scan(&used); err != nil {
+			return err
+		}
+		if used >= seats {
+			return ErrSeatLimit
+		}
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO vendor_invites (id, vendor_id, code, email, role, created_by, created_at, expires_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		inv.ID, inv.VendorID, inv.Code, inv.Email, inv.Role, inv.CreatedBy, inv.CreatedAt, inv.ExpiresAt); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 // CreateVendorInvite stores a freshly generated invite code.
 func (s *Store) CreateVendorInvite(ctx context.Context, inv domain.VendorInvite) error {
 	_, err := s.Pool.Exec(ctx, `

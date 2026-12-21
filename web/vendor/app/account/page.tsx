@@ -925,6 +925,11 @@ function TeamSection({ isOwner }: { isOwner: boolean }) {
                   <Send size={15} /> {createInvite.isPending ? 'Sending…' : 'Send invite'}
                 </button>
               )}
+              {createInvite.isError && !newInviteLink ? (
+                <p role="alert" className="text-[12px] font-bold text-coral mt-2">
+                  {createInvite.error instanceof Error ? createInvite.error.message : 'Could not create the invite. Please try again.'}
+                </p>
+              ) : null}
               <p className="text-[11px] text-muted font-semibold mt-2">
                 {inviteEmail.trim() ? "We'll email the invite — the link above still works if it bounces." : "Leave email blank to just generate a copy-link."}
               </p>
