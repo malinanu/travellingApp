@@ -4,10 +4,9 @@
 
 import 'dart:developer' as developer;
 import 'package:flutter/foundation.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
-import '../../firebase_options.dart';
+import '../utils/crash_reporting.dart';
 import 'api_client.dart';
 import 'package:spotto/core/brand.g.dart';
 
@@ -38,9 +37,8 @@ class PushNotificationService {
     _initialized = true;
 
     try {
-      await Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
-      );
+      // Shared with crash reporting, which may have started Firebase first.
+      await ensureFirebase();
 
       final messaging = FirebaseMessaging.instance;
       await messaging.requestPermission().timeout(_stepTimeout);

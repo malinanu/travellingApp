@@ -49,6 +49,7 @@ const NAV: NavItem[] = [
   { group: 'Settings', href: '/categories', label: 'Categories', icon: Shapes },
   { group: 'Settings', href: '/packages', label: 'Vendor packages', icon: Layers },
   { group: 'Settings', href: '/subscriptions', label: 'Subscriptions (legacy)', icon: CreditCard },
+  { group: 'Settings', href: '/system', label: 'System health', icon: Activity, perm: 'system.health' },
 ];
 
 /** Whether this admin holds perm: super-admins hold everything; a parent

@@ -214,6 +214,16 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "system",
+		Name:        "System Health",
+		Description: "API, database and cache status, error rate and latency, recent failed requests, and which outside services are configured.",
+		Category:    "operations",
+		Icon:        "Activity",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: "system.health", FeatureID: "system", Name: "View system health", Description: "See service status, error rates, recent failures and integration setup (no secrets are shown)", Risk: "low"},
+		},
+	},
+	{
 		ID:          "settings",
 		Name:        "Platform Settings & Phone Limits",
 		Description: "Global system thresholds, daily OTP SMS/WhatsApp verification limits, and anti-abuse safeguards.",
