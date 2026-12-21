@@ -41,4 +41,7 @@ func (s *Server) RunHousekeeping(ctx context.Context, now time.Time) {
 	} else if n > 0 {
 		log.Printf("housekeeping: pruned %d expired pending uploads", n)
 	}
+	if _, err := s.Store.PruneAuthState(ctx, now); err != nil {
+		log.Printf("housekeeping: prune auth state: %v", err)
+	}
 }
