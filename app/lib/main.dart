@@ -11,6 +11,7 @@ import 'core/share/incoming_links.dart';
 import 'core/storage/local_store.dart';
 import 'core/theme/theme.dart';
 import 'core/plan/plan_reminder.dart';
+import 'core/remote_config/app_gate.dart';
 import 'core/utils/analytics_service.dart';
 import 'data/repositories/inspiration_repository.dart';
 import 'data/repositories/nearby_alerts_repository.dart';
@@ -78,6 +79,8 @@ class SpottoApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       theme: spottoTheme(),
       routerConfig: ref.watch(routerProvider),
+      // Maintenance and force-update screens sit above every route.
+      builder: (context, child) => AppGate(child: child ?? const SizedBox.shrink()),
     );
   }
 }
