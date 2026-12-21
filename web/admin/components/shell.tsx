@@ -29,7 +29,7 @@ const NAV: NavItem[] = [
   { group: 'Vendors & hosts', href: '/queue', label: 'Approval queue', icon: UserCheck },
   { group: 'Vendors & hosts', href: '/vendors', label: 'Vendors & hosts', icon: Store },
   { group: 'Vendors & hosts', href: '/offers', label: 'Live offers', icon: Tag },
-  { group: 'Vendors & hosts', href: '/spots', label: 'Spots', icon: MapPin },
+  { group: 'Vendors & hosts', href: '/spots', label: 'Spots', icon: MapPin, perm: 'spots.view' },
   { group: 'Vendors & hosts', href: '/reports', label: 'User reports', icon: Flag },
   { group: 'Vendors & hosts', href: '/support', label: 'Support inbox', icon: MessageSquare },
   { group: 'Bookings & money', href: '/bookings', label: 'Bookings', icon: CalendarCheck, perm: 'bookings.view' },

@@ -359,12 +359,25 @@ func (s *Server) handleSearchPlaces(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
-	p, err := s.Store.PlaceByID(r.Context(), chi.URLParam(r, "id"))
+	id := chi.URLParam(r, "id")
+	p, err := s.Store.PlaceByID(r.Context(), id)
+	mergedFrom := ""
+	if errors.Is(err, postgres.ErrNotFound) {
+		// An admin merged this duplicate into another spot: old links,
+		// saved trips and shares open the spot that stayed.
+		if target, terr := s.Store.MergedPlaceTarget(r.Context(), id); terr == nil {
+			p, err = s.Store.PlaceByID(r.Context(), target)
+			mergedFrom = id
+		}
+	}
 	if err != nil {
 		storeErr(w, err)
 		return
 	}
 	m := s.placeJSON(r.Context(), p)
+	if mergedFrom != "" {
+		m["mergedFrom"] = mergedFrom
+	}
 	// Only the single-place fetch looks up the caller's own latest vibe
 	// check-in, not the bulk handlePlaces list above â€” same "don't N+1 the
 	// list" reasoning as enrichWithPlaceDetails below.
