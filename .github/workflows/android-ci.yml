@@ -10,9 +10,17 @@ on:
 permissions:
   contents: write
 
+# A new push to a PR cancels that PR's older run, so superseded builds stop
+# using Actions minutes. Runs on main are never cancelled, so each push still
+# publishes its APK in order.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build-android:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: app
@@ -37,6 +45,23 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      # app/android/gradle.properties asks for an 8 GB Gradle heap plus 4 GB
+      # of metaspace, which is right for a dev machine but more than the whole
+      # 8 GB private-repo runner. During assembleRelease (R8 + Kotlin) the
+      # runner ran out of memory and GitHub reported "The runner has received
+      # a shutdown signal". ~/.gradle/gradle.properties wins over the
+      # project's file, so this caps memory for CI only.
+      - name: Fit Gradle memory to the runner
+        run: |
+          mkdir -p ~/.gradle
+          {
+            echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:ReservedCodeCacheSize=256m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8"
+            echo "kotlin.daemon.jvmargs=-Xmx1536m"
+            echo "org.gradle.workers.max=2"
+          } >> ~/.gradle/gradle.properties
+          free -h
+          df -h / | tail -1
 
       - name: Run Flutter analyzer & tests
         run: |
@@ -87,10 +112,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          gh release delete android-testing --yes --cleanup-tag || true
-          gh release create android-testing build/app/outputs/flutter-apk/app-release.apk \
-            --prerelease \
-            --target "$GITHUB_SHA" \
-            --title "Android testing build" \
-            --notes "Release APK of ${GITHUB_SHA::7}, built $(date -u '+%Y-%m-%d %H:%M UTC')."
+          set -uo pipefail
+          # GitHub's release API sometimes returns HTTP 500 on delete; the
+          # create then fails with "tag already exists". Retry the pair.
+          for attempt in 1 2 3; do
+            gh release delete android-testing --yes --cleanup-tag || true
+            if gh release create android-testing build/app/outputs/flutter-apk/app-release.apk \
+              --prerelease \
+              --target "$GITHUB_SHA" \
+              --title "Android testing build" \
+              --notes "Release APK of ${GITHUB_SHA::7}, built $(date -u '+%Y-%m-%d %H:%M UTC')."; then
+              exit 0
+            fi
+            echo "Publishing failed (attempt $attempt); retrying in $((attempt * 15))s..."
+            sleep $((attempt * 15))
+          done
+          exit 1

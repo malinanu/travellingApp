@@ -26,6 +26,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/spotto/server/internal/bgjobs"
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/mail"
 	"github.com/spotto/server/internal/store/postgres"
 )
@@ -67,7 +68,7 @@ var emailCatalog = []emailKind{
 	{emailProfilePin, postgres.EmailSecurity, "vendor", "Temporary Business Profile access PIN"},
 	{emailTeamInvite, postgres.EmailTransactional, "vendor", "Invite to join a vendor team"},
 	{emailBookingConfirmed, postgres.EmailTransactional, "traveller", "Booking confirmed"},
-	{emailBookingCancelled, postgres.EmailTransactional, "traveller", "Booking cancelled by the vendor or Spotto"},
+	{emailBookingCancelled, postgres.EmailTransactional, "traveller", "Booking cancelled by the vendor or " + brand.Name},
 	{emailBookingReminder, postgres.EmailTransactional, "traveller", "Upcoming booking reminder"},
 	{emailBillingPlanActive, postgres.EmailTransactional, "vendor", "Paid plan is active"},
 	{emailBillingFailed, postgres.EmailTransactional, "vendor", "Plan payment failed"},
