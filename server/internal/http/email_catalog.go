@@ -51,6 +51,7 @@ const (
 	emailBookingConfirmed   = "booking.confirmed"
 	emailBookingCancelled   = "booking.cancelled"
 	emailBookingReminder    = "booking.reminder"
+	emailAccountStatus      = "account.status_changed"
 	emailBillingPlanActive  = "billing.plan_active"
 	emailBillingFailed      = "billing.payment_failed"
 	emailBillingPlanEnded   = "billing.plan_ended"
@@ -83,6 +84,7 @@ var emailCatalog = []emailKind{
 	{emailBookingConfirmed, postgres.EmailTransactional, "traveller", "Booking confirmed"},
 	{emailBookingCancelled, postgres.EmailTransactional, "traveller", "Booking cancelled by the vendor or " + brand.Name},
 	{emailBookingReminder, postgres.EmailTransactional, "traveller", "Upcoming booking reminder"},
+	{emailAccountStatus, postgres.EmailTransactional, "traveller", "Account suspended, closed or active again"},
 	{emailBillingPlanActive, postgres.EmailTransactional, "vendor", "Paid plan is active"},
 	{emailBillingFailed, postgres.EmailTransactional, "vendor", "Plan payment failed"},
 	{emailBillingPlanEnded, postgres.EmailTransactional, "vendor", "Paid plan ended, back on Free"},

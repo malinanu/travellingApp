@@ -78,6 +78,7 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   // exchange rates
   rate_ok: { label: 'In use', tone: 'green' },
   rate_stale: { label: 'Too old', tone: 'red' },
+  rate_stale_soon: { label: 'Expires soon', tone: 'amber' },
   rate_missing: { label: 'Not set', tone: 'amber' },
   // emails
   queued: { label: 'Queued', tone: 'amber' },

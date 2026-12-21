@@ -20,6 +20,7 @@ func (s *Server) logAdminAction(ctx context.Context, action, targetType, targetI
 	if c == nil {
 		return
 	}
+	markAudited(ctx)
 	// A zero-value User (email/name blank) on lookup failure still leaves a
 	// usable entry â€” actorID alone is enough to trace the action.
 	actor, _ := s.Store.UserByID(ctx, c.Subject)

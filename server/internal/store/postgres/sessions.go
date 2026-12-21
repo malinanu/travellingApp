@@ -158,6 +158,12 @@ func (s *Store) AllUserSessions(ctx context.Context, userID string) ([]domain.Se
 // SearchUsers finds users by name, email or exact id (newest first; all
 // users when q is empty), with their live session count and last activity.
 func (s *Store) SearchUsers(ctx context.Context, q string, limit int) ([]domain.AdminUserSummary, error) {
+	return s.SearchUsersByStatus(ctx, q, "", limit)
+}
+
+// SearchUsersByStatus is SearchUsers narrowed to one account status
+// (active, suspended or banned); an empty status matches every account.
+func (s *Store) SearchUsersByStatus(ctx context.Context, q, status string, limit int) ([]domain.AdminUserSummary, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
@@ -167,13 +173,15 @@ func (s *Store) SearchUsers(ctx context.Context, q string, limit int) ([]domain.
 		        WHERE us.user_id = u.id AND us.revoked_at IS NULL AND us.expires_at > now()),
 		       (SELECT MAX(us.last_used_at) FROM user_sessions us WHERE us.user_id = u.id),
 		       COALESCE(u.demo_privilege, false), COALESCE(u.demo_location, ''),
-		       u.demo_lat, u.demo_lng, u.admin_group_id, COALESCE(g.name, '')
+		       u.demo_lat, u.demo_lng, u.admin_group_id, COALESCE(g.name, ''),
+		       u.account_status, u.suspended_until, u.status_reason
 		FROM users u
 		LEFT JOIN vendors v ON v.id = u.vendor_id
 		LEFT JOIN admin_groups g ON g.id = u.admin_group_id
-		WHERE $1 = '' OR u.id = $1 OR u.email ILIKE '%' || $1 || '%' OR u.name ILIKE '%' || $1 || '%'
+		WHERE ($1 = '' OR u.id = $1 OR u.email ILIKE '%' || $1 || '%' OR u.name ILIKE '%' || $1 || '%')
+		  AND ($3 = '' OR u.account_status = $3)
 		ORDER BY u.created_at DESC
-		LIMIT $2`, q, limit)
+		LIMIT $2`, q, limit, status)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +189,7 @@ func (s *Store) SearchUsers(ctx context.Context, q string, limit int) ([]domain.
 	out := []domain.AdminUserSummary{}
 	for rows.Next() {
 		var u domain.AdminUserSummary
-		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.VendorName, &u.Publisher, &u.CreatedAt, &u.ActiveSessions, &u.LastActiveAt, &u.DemoPrivilege, &u.DemoLocation, &u.DemoLat, &u.DemoLng, &u.AdminGroupID, &u.AdminGroupName); err != nil {
+		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.VendorName, &u.Publisher, &u.CreatedAt, &u.ActiveSessions, &u.LastActiveAt, &u.DemoPrivilege, &u.DemoLocation, &u.DemoLat, &u.DemoLng, &u.AdminGroupID, &u.AdminGroupName, &u.AccountStatus, &u.SuspendedUntil, &u.StatusReason); err != nil {
 			return nil, err
 		}
 		out = append(out, u)

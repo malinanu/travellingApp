@@ -61,3 +61,18 @@ func TestFxRateStale(t *testing.T) {
 		t.Error("an 8-day-old rate should be stale")
 	}
 }
+
+func TestFxRateStaleSoon(t *testing.T) {
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	r := FxRate{SetAt: now.Add(-4 * 24 * time.Hour)}
+	if r.StaleSoon(now) {
+		t.Error("a 4-day-old rate has 3 days left and isn't stale soon")
+	}
+	r.SetAt = now.Add(-5*24*time.Hour - time.Minute)
+	if !r.StaleSoon(now) || r.Stale(now) {
+		t.Error("a rate just over 5 days old should be stale soon but still usable")
+	}
+	if got := r.StaleAt(); !got.Equal(r.SetAt.Add(FxRateMaxAge)) {
+		t.Errorf("StaleAt = %v", got)
+	}
+}

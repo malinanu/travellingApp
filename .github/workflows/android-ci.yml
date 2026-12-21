@@ -90,9 +90,23 @@ jobs:
             echo "ANDROID_KEYSTORE_BASE64 not set; signing with the debug key."
           fi
 
+      # local.properties is gitignored, so the CI build reads the Maps key
+      # from the environment (build.gradle.kts). Without it the app builds
+      # but every map shows no tiles.
+      - name: Check Maps API key
+        env:
+          MAPS_API_KEY: ${{ secrets.ANDROID_MAPS_API_KEY }}
+        run: |
+          if [ -z "$MAPS_API_KEY" ]; then
+            echo "::warning::ANDROID_MAPS_API_KEY secret is not set, so this APK's maps will show no tiles."
+          else
+            echo "Maps API key present (length ${#MAPS_API_KEY})."
+          fi
+
       - name: Build APK (Release)
         env:
           GOOGLE_SERVER_CLIENT_ID: ${{ secrets.GOOGLE_SERVER_CLIENT_ID }}
+          MAPS_API_KEY: ${{ secrets.ANDROID_MAPS_API_KEY }}
         run: |
           for attempt in 1 2; do
             flutter build apk --release \

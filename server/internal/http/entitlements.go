@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/spotto/server/internal/domain"
 )
@@ -81,13 +82,49 @@ func (s *Server) handleVendorEntitlements(w http.ResponseWriter, r *http.Request
 		return
 	}
 	ent := s.resolveVendorEntitlements(r.Context(), v)
-	activeOffers, _ := s.Store.ActiveOfferCount(r.Context(), v.ID)
+	ctx := r.Context()
+	activeOffers, _ := s.Store.ActiveOfferCount(ctx, v.ID)
+	flashSales, _ := s.Store.FlashSalesSince(ctx, v.ID, colomboMonthStart(time.Now()))
+	seats, _ := s.Store.VendorSeatsInUse(ctx, v.ID)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"entitlements": ent,
 		"usage": map[string]any{
-			"activeOffers": activeOffers,
+			"activeOffers":        activeOffers,
+			"flashSalesThisMonth": flashSales,
+			"teamSeats":           seats,
 		},
 	})
+}
+
+// Feature IDs from the package catalogue that unlock a capability. An
+// admin who edits a package's features in the catalogue changes these.
+const featReservations = "feat_reservations"
+
+// Has reports whether the vendor's plan includes the catalogue feature id.
+func (e VendorEntitlements) Has(featureID string) bool {
+	for _, f := range e.FeatureIDs {
+		if strings.EqualFold(f, featureID) {
+			return true
+		}
+	}
+	return false
+}
+
+// colomboMonthStart is midnight on the 1st of now's month in Sri Lanka,
+// when monthly plan allowances (flash sales) reset.
+func colomboMonthStart(now time.Time) time.Time {
+	t := now.In(domain.ColomboTZ)
+	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, domain.ColomboTZ)
+}
+
+// requireFeature writes a 402 with msg and returns false when the vendor's
+// plan doesn't include featureID.
+func (s *Server) requireFeature(w http.ResponseWriter, r *http.Request, v domain.Vendor, featureID, msg string) bool {
+	if s.resolveVendorEntitlements(r.Context(), v).Has(featureID) {
+		return true
+	}
+	writeErr(w, http.StatusPaymentRequired, msg)
+	return false
 }
 
 // sponsoredFeature reports whether a package feature grants a sponsored

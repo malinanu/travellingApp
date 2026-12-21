@@ -278,7 +278,7 @@ func TestAuditBatch2(t *testing.T) {
 
 	pw, _ := auth.HashPassword("testpass123")
 	venID := fmt.Sprintf("ven_b2_%d", run)
-	must(t, store.UpsertVendor(ctx, domain.Vendor{ID: venID, Name: "B2", Category: "coffee", Town: "Ella", Status: domain.VendorApproved, Tier: "Free", Flags: []string{}, SubmittedAt: time.Now()}))
+	must(t, store.UpsertVendor(ctx, domain.Vendor{ID: venID, Name: "B2", Category: "coffee", Town: "Ella", Status: domain.VendorApproved, Tier: "growth", Flags: []string{}, SubmittedAt: time.Now()}))
 	mk := func(tag string, role domain.Role, vrole string) domain.User {
 		u := domain.User{ID: fmt.Sprintf("usr_b2_%s_%d", tag, run), Email: fmt.Sprintf("b2%s%d@edgecase.test", tag, run), PasswordHash: pw, Role: role, VendorRole: vrole, CreatedAt: time.Now()}
 		if role == domain.RoleVendor {
