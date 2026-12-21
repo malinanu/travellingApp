@@ -55,13 +55,12 @@ type Outcome struct {
 	FellBack bool
 }
 
-// Enqueuer runs a send later, off the request path. Today the server's
-// in-process jobs pool satisfies it (jobs.Pool.Enqueue). Once background
-// work moves to the River worker, wrap a River insert in this interface:
-// the worker then calls Notifier.Send with the same Message, so nothing
-// else in this package changes.
+// Enqueuer queues a send for later, off the request path. The server
+// implements it with a River job (bgjobs.Message) that the worker binary
+// runs by calling Notifier.Send with the same Message, so a queued message
+// survives a restart and is retried when the provider fails.
 type Enqueuer interface {
-	Enqueue(fn func())
+	EnqueueMessage(ctx context.Context, m Message)
 }
 
 // Notifier sends business-initiated messages by WhatsApp or SMS according
@@ -127,13 +126,13 @@ func (n *Notifier) Send(ctx context.Context, m Message) (Outcome, error) {
 	return Outcome{Channel: ChannelSMS, FellBack: triedWhatsApp || settings.WantsWhatsApp(m.Kind)}, nil
 }
 
-// SendAsync queues m on the Enqueuer; failures are logged.
-func (n *Notifier) SendAsync(m Message) {
-	n.Queue.Enqueue(func() {
-		if _, err := n.Send(context.Background(), m); err != nil {
-			log.Printf("messaging: %s to %s: %v", m.Kind, phone.Masked(m.Phone), err)
-		}
-	})
+// SendAsync queues m on the Enqueuer; queueing failures are logged by it.
+func (n *Notifier) SendAsync(ctx context.Context, m Message) {
+	if n.Queue == nil {
+		log.Printf("messaging: no queue configured, dropping %s to %s", m.Kind, phone.Masked(m.Phone))
+		return
+	}
+	n.Queue.EnqueueMessage(ctx, m)
 }
 
 // optedIn applies Meta's opt-in rule: business-initiated messages need

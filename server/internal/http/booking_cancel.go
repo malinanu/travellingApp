@@ -43,9 +43,7 @@ func (s *Server) cancelBooking(ctx context.Context, b domain.Booking, by, actor 
 		// The traveller didn't do this themselves: tell them.
 		if me, err := s.Store.UserByID(ctx, cancelled.TravellerID); err == nil && me.Email != "" {
 			name := cancelled.ServiceName
-			s.Jobs.Enqueue(func() {
-				s.Mail.Send(me.Email, "Your "+brand.Name+" booking was cancelled", bookingCancelledEmailHTML(cancelled, name, refunded))
-			})
+			s.sendEmail(ctx, me.Email, "Your "+brand.Name+" booking was cancelled", bookingCancelledEmailHTML(cancelled, name, refunded))
 		}
 	}
 	return refunded, nil
