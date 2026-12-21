@@ -114,10 +114,18 @@ func (UserPush) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{Queue: QueueDefault, MaxAttempts: 2}
 }
 
+// Vendor team members' push preferences (users.notify_*). A VendorTeamPush
+// only reaches members with its Pref switched on.
+const (
+	PushPrefRedemptions = "redemptions"
+	PushPrefReviews     = "reviews"
+)
+
 // VendorTeamPush sends a push notification to every member of a vendor's
-// team.
+// team who has Pref switched on. An empty Pref reaches everyone.
 type VendorTeamPush struct {
 	VendorID string            `json:"vendor_id"`
+	Pref     string            `json:"pref,omitempty"`
 	Title    string            `json:"title"`
 	Body     string            `json:"body"`
 	Data     map[string]string `json:"data,omitempty"`

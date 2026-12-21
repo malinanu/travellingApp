@@ -543,14 +543,16 @@ func genVendorActivity(ctx context.Context, store *postgres.Store, vendors []dom
 
 		for i := 0; i < gofakeit.Number(1, 3); i++ {
 			ni := gofakeit.Number(0, len(notificationTitles)-1)
+			at := now.Add(-time.Duration(gofakeit.Number(1, 72)) * time.Hour)
 			n := domain.VendorNotification{
-				ID:     newID("ntf"),
-				Icon:   gofakeit.RandomString([]string{"Bell", "Tag", "Star"}),
-				Tone:   gofakeit.RandomString([]string{"info", "success", "warning"}),
-				Title:  notificationTitles[ni],
-				Sub:    notificationSubs[ni],
-				Time:   now.Add(-time.Duration(gofakeit.Number(1, 72)) * time.Hour).Format("2006-01-02 15:04"),
-				Unread: gofakeit.Bool(),
+				ID:        newID("ntf"),
+				Icon:      gofakeit.RandomString([]string{"Bell", "Tag", "Star"}),
+				Tone:      gofakeit.RandomString([]string{"info", "success", "warning"}),
+				Title:     notificationTitles[ni],
+				Sub:       notificationSubs[ni],
+				Time:      at.Format("2006-01-02 15:04"),
+				Unread:    gofakeit.Bool(),
+				CreatedAt: &at,
 			}
 			if err := store.UpsertVendorNotification(ctx, v.ID, n); err != nil {
 				return fmt.Errorf("notification %s: %w", v.ID, err)
