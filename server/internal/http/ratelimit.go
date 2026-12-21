@@ -2,27 +2,46 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"log"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/spotto/server/internal/cache"
 	"github.com/spotto/server/internal/rkeys"
+	"github.com/spotto/server/internal/store/postgres"
 )
 
-// loginLimiter is a simple per-key sliding-window attempt counter — enough
-// to blunt brute-force/credential-stuffing against a single-instance
-// deployment without pulling in an external dependency (Redis etc.). Keys
-// are typically "clientIP:identity" so one attacker can't lock out
-// unrelated users, but also can't hammer one account from a single source
-// indefinitely.
+// loginLimiter is a per-key fixed-window failure counter that blunts
+// brute-force and credential stuffing. Keys are typically "clientIP:identity"
+// so one attacker can't lock out unrelated users, but also can't hammer one
+// account from a single source indefinitely.
+//
+// Counters are shared by every API instance: in Redis when it is configured,
+// otherwise in Postgres (auth_attempts). Keys are hashed before they leave
+// the process. If the shared backend errors, the limiter falls back to this
+// instance's memory, so an outage never turns into an open door or a 500.
 type loginLimiter struct {
+	name   string
+	max    int
+	window time.Duration
+	cache  cache.Store
+	db     attemptDB
+
 	mu       sync.Mutex
 	attempts map[string]*attemptWindow
-	max      int
-	window   time.Duration
+}
+
+// attemptDB is the Postgres backend for login limiters (*postgres.Store).
+type attemptDB interface {
+	AuthAttemptCount(ctx context.Context, keyHash string) (int, error)
+	AuthAttemptRecord(ctx context.Context, keyHash string, window time.Duration) (int, error)
+	AuthAttemptReset(ctx context.Context, keyHash string) error
 }
 
 type attemptWindow struct {
@@ -30,14 +49,100 @@ type attemptWindow struct {
 	resetAt time.Time
 }
 
+// sharedStoreTimeout bounds every limiter call to Redis or Postgres so a
+// slow backend can't stall sign-in.
+const sharedStoreTimeout = 2 * time.Second
+
 func newLoginLimiter(max int, window time.Duration) *loginLimiter {
 	l := &loginLimiter{attempts: make(map[string]*attemptWindow), max: max, window: window}
 	go l.cleanupLoop()
 	return l
 }
 
+// shared makes the limiter count in Redis (when c is Redis) or Postgres
+// (when db is set) under name. Each limiter needs its own name.
+func (l *loginLimiter) shared(name string, c cache.Store, db attemptDB) *loginLimiter {
+	l.name = name
+	if c != nil && c.IsRedis() {
+		l.cache = c
+	}
+	l.db = db
+	return l
+}
+
+func (l *loginLimiter) hashKey(key string) string {
+	h := sha256.Sum256([]byte(l.name + "\x00" + key))
+	return hex.EncodeToString(h[:16])
+}
+
+func (l *loginLimiter) redisKey(key string) string {
+	return rkeys.K("la", l.name, l.hashKey(key))
+}
+
 // allow reports whether key is still under the attempt limit.
 func (l *loginLimiter) allow(key string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), sharedStoreTimeout)
+	defer cancel()
+	if l.cache != nil {
+		b, ok, err := l.cache.Get(ctx, l.redisKey(key))
+		if err == nil {
+			if !ok {
+				return true
+			}
+			n, perr := strconv.Atoi(strings.TrimSpace(string(b)))
+			return perr != nil || n < l.max
+		}
+		log.Printf("ratelimit %s: redis read: %v", l.name, err)
+	} else if l.db != nil {
+		n, err := l.db.AuthAttemptCount(ctx, l.hashKey(key))
+		if err == nil {
+			return n < l.max
+		}
+		log.Printf("ratelimit %s: postgres read: %v", l.name, err)
+	}
+	return l.memAllow(key)
+}
+
+// recordFailure counts one more failed attempt against key, starting a
+// fresh window if the previous one expired.
+func (l *loginLimiter) recordFailure(key string) {
+	ctx, cancel := context.WithTimeout(context.Background(), sharedStoreTimeout)
+	defer cancel()
+	if l.cache != nil {
+		_, err := l.cache.IncrWithWindow(ctx, l.redisKey(key), l.window)
+		if err == nil {
+			return
+		}
+		log.Printf("ratelimit %s: redis incr: %v", l.name, err)
+	} else if l.db != nil {
+		_, err := l.db.AuthAttemptRecord(ctx, l.hashKey(key), l.window)
+		if err == nil {
+			return
+		}
+		log.Printf("ratelimit %s: postgres record: %v", l.name, err)
+	}
+	l.memRecord(key)
+}
+
+// reset clears key's counter: call on a successful attempt.
+func (l *loginLimiter) reset(key string) {
+	ctx, cancel := context.WithTimeout(context.Background(), sharedStoreTimeout)
+	defer cancel()
+	if l.cache != nil {
+		if err := l.cache.Del(ctx, l.redisKey(key)); err != nil {
+			log.Printf("ratelimit %s: redis del: %v", l.name, err)
+		}
+	} else if l.db != nil {
+		if err := l.db.AuthAttemptReset(ctx, l.hashKey(key)); err != nil {
+			log.Printf("ratelimit %s: postgres reset: %v", l.name, err)
+		}
+	}
+	l.mu.Lock()
+	delete(l.attempts, key)
+	l.mu.Unlock()
+}
+
+func (l *loginLimiter) memAllow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	w, ok := l.attempts[key]
@@ -47,9 +152,7 @@ func (l *loginLimiter) allow(key string) bool {
 	return w.count < l.max
 }
 
-// recordFailure counts one more failed attempt against key, starting a
-// fresh window if the previous one expired.
-func (l *loginLimiter) recordFailure(key string) {
+func (l *loginLimiter) memRecord(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	w, ok := l.attempts[key]
@@ -58,13 +161,6 @@ func (l *loginLimiter) recordFailure(key string) {
 		l.attempts[key] = w
 	}
 	w.count++
-}
-
-// reset clears key's counter — call on a successful attempt.
-func (l *loginLimiter) reset(key string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	delete(l.attempts, key)
 }
 
 func (l *loginLimiter) cleanupLoop() {
@@ -233,11 +329,17 @@ func (l *rateLimiter) cleanupLoop() {
 	}
 }
 
+// dynamicRateLimiter is a per-key request limiter whose limit admins can
+// change at runtime. With Redis configured the window is shared by every API
+// instance; otherwise (or if Redis errors) each instance counts on its own,
+// so the effective limit is the setting times the number of instances.
 type dynamicRateLimiter struct {
 	mu       sync.Mutex
 	requests map[string]*requestWindow
 	maxLimit int
 	window   time.Duration
+	bucket   string
+	store    cache.Store
 }
 
 func newDynamicRateLimiter(initialMax int, window time.Duration) *dynamicRateLimiter {
@@ -250,6 +352,15 @@ func newDynamicRateLimiter(initialMax int, window time.Duration) *dynamicRateLim
 	return l
 }
 
+// shared makes the limiter count in Redis under bucket when c is Redis.
+func (l *dynamicRateLimiter) shared(bucket string, c cache.Store) *dynamicRateLimiter {
+	if c != nil && c.IsRedis() {
+		l.bucket = bucket
+		l.store = c
+	}
+	return l
+}
+
 func (l *dynamicRateLimiter) setMax(max int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -257,6 +368,17 @@ func (l *dynamicRateLimiter) setMax(max int) {
 }
 
 func (l *dynamicRateLimiter) allowInc(key string) bool {
+	l.mu.Lock()
+	max := l.maxLimit
+	l.mu.Unlock()
+	if l.store != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), sharedStoreTimeout)
+		count, err := l.store.IncrWithWindow(ctx, rkeys.K("rl", l.bucket, key), l.window)
+		cancel()
+		if err == nil {
+			return count <= int64(max)
+		}
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
@@ -303,4 +425,13 @@ func (s *Server) GlobalRateLimitMiddleware(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// limiterDB returns store as the Postgres backend for login limiters, or nil
+// (in-memory) when there is no database connection, as in unit tests.
+func limiterDB(store *postgres.Store) attemptDB {
+	if store == nil || store.Pool == nil {
+		return nil
+	}
+	return store
 }

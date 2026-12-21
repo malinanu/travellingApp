@@ -25,6 +25,9 @@ func (s *Server) RunHousekeeping(ctx context.Context, now time.Time) {
 	} else if n > 0 {
 		log.Printf("housekeeping: pruned %d stale push tokens", n)
 	}
+	if _, err := s.Store.PruneAuthState(ctx, now); err != nil {
+		log.Printf("housekeeping: prune auth state: %v", err)
+	}
 }
 
 // pushTokenStaleAfter matches FCM's own expiry of tokens from devices that
