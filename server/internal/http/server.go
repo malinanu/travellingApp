@@ -2,6 +2,8 @@
 package httpapi
 
 import (
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
 	"context"
 	"log"
 	"net/http"
@@ -23,7 +25,6 @@ import (
 	"github.com/spotto/server/internal/config"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/gemini"
-	"github.com/spotto/server/internal/jobs"
 	"github.com/spotto/server/internal/mail"
 	"github.com/spotto/server/internal/payments"
 	"github.com/spotto/server/internal/payhere"
@@ -45,9 +46,10 @@ type Server struct {
 	DefaultLocationMirissa bool
 
 	Mail Mailer
-	// Jobs runs slow side effects (email sends) off the request goroutine â€”
-	// see internal/jobs for why this is best-effort, not durable.
-	Jobs         *jobs.Queue
+	// River queues background jobs (emails, pushes, gateway calls) in
+	// Postgres. In the API it's insert-only; cmd/worker works the jobs.
+	// Nil without a database (unit tests). See river_jobs.go.
+	River        *river.Client[pgx.Tx]
 	VendorAppURL string
 	AdminAppURL  string
 	PublicAPIURL string
@@ -192,7 +194,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		Mail: mail.New(mail.Config{
 			Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Pass: cfg.SMTPPass, From: cfg.EmailFrom,
 		}),
-		Jobs:                 jobs.NewQueue(4, 256),
+		River:                newInsertOnlyClient(store),
 		VendorAppURL:         cfg.VendorAppURL,
 		AdminAppURL:          cfg.AdminAppURL,
 		PublicAPIURL:         cfg.PublicAPIURL,

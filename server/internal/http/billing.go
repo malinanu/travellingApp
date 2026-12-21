@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/spotto/server/internal/bgjobs"
 	"log"
 	"net/http"
 	"strconv"
@@ -309,16 +310,10 @@ func (s *Server) applyVendorPayment(ctx context.Context, w http.ResponseWriter, 
 		return
 	}
 	vendorID := *ev.Order.VendorID
-	if out.CancelSubscriptionID != "" {
-		subID := out.CancelSubscriptionID
-		s.Jobs.Enqueue(func() {
-			cctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			if err := s.PayHere.CancelSubscription(cctx, subID); err != nil {
-				log.Printf("billing: vendor=%s replaced plan still recurring at PayHere (subscription %s), cancel it in the PayHere dashboard: %v",
-					vendorID, subID, err)
-			}
-		})
+	// Normally the cancel was queued in the same transaction as the new
+	// plan (Store.Jobs); this only covers a store without a job inserter.
+	if out.CancelSubscriptionID != "" && !out.CancelQueued {
+		s.enqueue(ctx, bgjobs.PayHereCancelSubscription{SubscriptionID: out.CancelSubscriptionID, VendorID: vendorID}, nil)
 	}
 	if !out.Duplicate && !out.Stale && (out.Activated || out.Status == domain.SubExpired) {
 		// The vendor's tier changed, and with it their sponsored placement.
@@ -327,9 +322,9 @@ func (s *Server) applyVendorPayment(ctx context.Context, w http.ResponseWriter, 
 	if !out.Duplicate && !out.Stale {
 		switch {
 		case out.Activated:
-			s.emailVendorOwner(vendorID, "Your "+brand.Name+" plan is active", billingActiveEmail(ev))
+			s.emailVendorOwner(ctx, vendorID, "Your "+brand.Name+" plan is active", billingActiveEmail(ev))
 		case ev.StatusCode == payhere.StatusFailed && out.Status == domain.SubPastDue:
-			s.emailVendorOwner(vendorID, "Your "+brand.Name+" payment didn't go through", billingFailedEmail(s.VendorAppURL+"/subscription"))
+			s.emailVendorOwner(ctx, vendorID, "Your "+brand.Name+" payment didn't go through", billingFailedEmail(s.VendorAppURL+"/subscription"))
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "duplicate": out.Duplicate})
@@ -408,18 +403,10 @@ func parseCardExpiry(s string) (int, int) {
 	return month, year
 }
 
-func (s *Server) emailVendorOwner(vendorID, subject, body string) {
-	s.Jobs.Enqueue(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		owner, err := s.Store.VendorOwner(ctx, vendorID)
-		if err != nil || owner.Email == "" || !owner.NotifyPayouts {
-			return
-		}
-		if err := s.Mail.Send(owner.Email, subject, body); err != nil {
-			log.Printf("billing: email vendor=%s: %v", vendorID, err)
-		}
-	})
+// emailVendorOwner queues an email to the vendor's owner. The owner and
+// their payouts setting are looked up when the job runs.
+func (s *Server) emailVendorOwner(ctx context.Context, vendorID, subject, body string) {
+	s.enqueue(ctx, bgjobs.VendorOwnerEmail{VendorID: vendorID, Subject: subject, HTML: body, Pref: "payouts"}, nil)
 }
 
 // ---- saved cards (travellers) ----
