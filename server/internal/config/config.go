@@ -32,6 +32,15 @@ type Config struct {
 	SMTPUser           string
 	SMTPPass           string
 	EmailFrom          string
+	// EmailProvider picks resend, smtp or log; empty chooses resend when
+	// RESEND_API_KEY is set, else smtp when SMTP is set, else log.
+	EmailProvider       string
+	EmailReplyTo        string
+	ResendAPIKey        string
+	ResendWebhookSecret string
+	// EmailOpsInbox gets new vendor support tickets, beside every
+	// super-admin.
+	EmailOpsInbox      string
 	GoogleClientID     string
 	GoogleClientSecret string
 	GoogleRedirectURL  string
@@ -281,6 +290,11 @@ func Load() Config {
 		SMTPUser:             getenv("SMTP_USER", ""),
 		SMTPPass:             getenv("SMTP_PASS", ""),
 		EmailFrom:            getenv("EMAIL_FROM", ""),
+		EmailProvider:        getenv("EMAIL_PROVIDER", ""),
+		EmailReplyTo:         getenv("EMAIL_REPLY_TO", ""),
+		ResendAPIKey:         getenv("RESEND_API_KEY", ""),
+		ResendWebhookSecret:  getenv("RESEND_WEBHOOK_SECRET", ""),
+		EmailOpsInbox:        getenv("EMAIL_OPS_INBOX", ""),
 		GoogleClientID:       getenv("GOOGLE_CLIENT_ID", ""),
 		GoogleClientSecret:   getenv("GOOGLE_CLIENT_SECRET", ""),
 		GoogleRedirectURL:    getenv("GOOGLE_REDIRECT_URL", ""),

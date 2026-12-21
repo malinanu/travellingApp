@@ -19,6 +19,7 @@ import (
 	"github.com/spotto/server/internal/config"
 	"github.com/spotto/server/internal/domain"
 	httpapi "github.com/spotto/server/internal/http"
+	"github.com/spotto/server/internal/mail"
 	"github.com/spotto/server/internal/store/postgres"
 )
 
@@ -36,7 +37,11 @@ func (m *recordingMailer) Send(to, subject, body string) error {
 	m.sent = append(m.sent, sentMail{to, subject, body})
 	return nil
 }
-func (m *recordingMailer) Enabled() bool { return true }
+func (m *recordingMailer) SendMessage(_ context.Context, msg mail.Message) (string, error) {
+	return "rec", m.Send(msg.To, msg.Subject, msg.HTML)
+}
+func (m *recordingMailer) Enabled() bool    { return true }
+func (m *recordingMailer) Provider() string { return "recording" }
 func (m *recordingMailer) count() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -88,6 +93,8 @@ func cleanupAnalytics(t *testing.T, store *postgres.Store) {
 		`DELETE FROM places WHERE id LIKE 'ana_test_%'`,
 		`DELETE FROM users WHERE id LIKE 'ana_test_%'`,
 		`DELETE FROM vendors WHERE id LIKE 'ana_test_%'`,
+		`DELETE FROM river_job WHERE kind = 'email.message' AND args->>'message_id' IN (SELECT id FROM email_messages WHERE to_address LIKE '%@ana_test_%')`,
+		`DELETE FROM email_messages WHERE to_address LIKE '%@ana_test_%'`,
 	} {
 		if _, err := store.Pool.Exec(ctx, q); err != nil {
 			t.Fatalf("cleanup %q: %v", q, err)
@@ -375,27 +382,23 @@ func TestWeeklyVendorReportEmail(t *testing.T) {
 	}
 }
 
+// mailsTo counts weekly reports queued for the owner (the email log; the
+// worker that sends them isn't running in this test).
 func (f *analyticsFixture) mailsTo() int {
-	f.mailer.mu.Lock()
-	defer f.mailer.mu.Unlock()
-	n := 0
-	for _, m := range f.mailer.sent {
-		if m.To == "owner@"+anaPrefix+"dev" {
-			n++
-		}
+	var n int
+	if err := f.store.Pool.QueryRow(context.Background(), `SELECT count(*) FROM email_messages
+		WHERE to_address = $1 AND email_key = 'vendor.weekly_report'`, "owner@"+anaPrefix+"dev").Scan(&n); err != nil {
+		panic(err)
 	}
 	return n
 }
 
 func (f *analyticsFixture) lastBody() string {
-	f.mailer.mu.Lock()
-	defer f.mailer.mu.Unlock()
-	for i := len(f.mailer.sent) - 1; i >= 0; i-- {
-		if f.mailer.sent[i].To == "owner@"+anaPrefix+"dev" {
-			return f.mailer.sent[i].Body
-		}
-	}
-	return ""
+	var body string
+	_ = f.store.Pool.QueryRow(context.Background(), `SELECT html FROM email_messages
+		WHERE to_address = $1 AND email_key = 'vendor.weekly_report' ORDER BY created_at DESC LIMIT 1`,
+		"owner@"+anaPrefix+"dev").Scan(&body)
+	return body
 }
 
 func TestCategoryBenchmarkNeedsFiveVendors(t *testing.T) {
