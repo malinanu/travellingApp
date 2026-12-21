@@ -84,7 +84,7 @@ func (s *Server) handleAdminSuspendUser(w http.ResponseWriter, r *http.Request) 
 	s.logAdminAction(r.Context(), "user.suspend", "user", u.ID, map[string]any{
 		"email": u.Email, "days": req.Days, "until": until, "reason": reason,
 	})
-	s.sendAccountStatusEmail(u, domain.AccountSuspended, &until)
+	s.sendAccountStatusEmail(r.Context(), u, domain.AccountSuspended, &until)
 	writeJSON(w, http.StatusOK, domain.AccountStanding{Status: domain.AccountSuspended, SuspendedUntil: &until, Reason: reason})
 }
 
@@ -126,7 +126,7 @@ func (s *Server) handleAdminBanUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.logAdminAction(r.Context(), "user.ban", "user", u.ID, meta)
-	s.sendAccountStatusEmail(u, domain.AccountBanned, nil)
+	s.sendAccountStatusEmail(r.Context(), u, domain.AccountBanned, nil)
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -173,7 +173,7 @@ func (s *Server) handleAdminReinstateUser(w http.ResponseWriter, r *http.Request
 	}
 	s.logAdminAction(r.Context(), "user.reinstate", "user", u.ID, meta)
 	if before.Status != domain.AccountActive {
-		s.sendAccountStatusEmail(u, domain.AccountActive, nil)
+		s.sendAccountStatusEmail(r.Context(), u, domain.AccountActive, nil)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -215,7 +215,7 @@ func (s *Server) handleAdminSetUserContentHidden(w http.ResponseWriter, r *http.
 
 // sendAccountStatusEmail tells the account holder what changed. Best effort,
 // in the background; the reason an admin typed is internal and not sent.
-func (s *Server) sendAccountStatusEmail(u domain.User, status domain.AccountStatus, until *time.Time) {
+func (s *Server) sendAccountStatusEmail(ctx context.Context, u domain.User, status domain.AccountStatus, until *time.Time) {
 	if s.Mail == nil || !s.Mail.Enabled() || u.Email == "" {
 		return
 	}
@@ -256,10 +256,5 @@ func (s *Server) sendAccountStatusEmail(u domain.User, status domain.AccountStat
 	}
 	e.Footer = "You're receiving this because it's about your " + brand.Name + " account."
 	body := renderEmail(e)
-	to := u.Email
-	s.Jobs.Enqueue(func() {
-		if err := s.Mail.Send(to, subject, body); err != nil {
-			log.Printf("account status email user=%s status=%s: %v", u.ID, status, err)
-		}
-	})
+	s.sendEmail(ctx, u.Email, subject, body)
 }
