@@ -238,11 +238,11 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 			AppMerchantSecret: cfg.PayHereAppMerchantSecret, Sandbox: cfg.PayHereSandbox,
 			AppID: cfg.PayHereAppID, AppSecret: cfg.PayHereAppSecret,
 		}),
-		loginLimit:         newLoginLimiter(5, 15*time.Minute),
-		totpLimit:          newLoginLimiter(5, 15*time.Minute),
-		resetLimit:         newLoginLimiter(5, 15*time.Minute),
-		grantPinLimit:      newLoginLimiter(5, 15*time.Minute),
-		phoneCheckLimit:    newLoginLimiter(30, time.Hour),
+		loginLimit:         newLoginLimiter(5, 15*time.Minute).shared("login", sharedCache, limiterDB(store)),
+		totpLimit:          newLoginLimiter(5, 15*time.Minute).shared("totp", sharedCache, limiterDB(store)),
+		resetLimit:         newLoginLimiter(5, 15*time.Minute).shared("reset", sharedCache, limiterDB(store)),
+		grantPinLimit:      newLoginLimiter(5, 15*time.Minute).shared("grantpin", sharedCache, limiterDB(store)),
+		phoneCheckLimit:    newLoginLimiter(30, time.Hour).shared("phonecheck", sharedCache, limiterDB(store)),
 		// The app flushes about every 30s; 20/min allows bursts on resume.
 		analyticsLimit:     newRateLimiterWithCache(20, time.Minute, "analytics", sharedCache),
 		Verify: verifymsg.New(verifymsg.Config{
@@ -252,9 +252,9 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 			WhatsAppPhoneNumberID: cfg.WhatsAppPhoneNumberID, WhatsAppAccessToken: cfg.WhatsAppAccessToken,
 			WhatsAppTemplate: cfg.WhatsAppOTPTemplate, WhatsAppTemplateLang: cfg.WhatsAppTemplateLang, WhatsAppAPIVersion: cfg.WhatsAppAPIVersion,
 		}),
-		guideLimit:         newDynamicRateLimiter(initialGuideLimit, 1*time.Minute),
-		globalLimit:        newDynamicRateLimiter(initialLimit, 1*time.Minute),
-		oauthCodes:         newAuthCodeStore(),
+		guideLimit:         newDynamicRateLimiter(initialGuideLimit, 1*time.Minute).shared("guide", sharedCache),
+		globalLimit:        newDynamicRateLimiter(initialLimit, 1*time.Minute).shared("global", sharedCache),
+		oauthCodes:         newAuthCodeStore(authCodeBackend(store)),
 		GroupHub:           NewGroupHub(),
 	}
 	appleAudience := cfg.AppleBundleID
