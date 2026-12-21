@@ -69,10 +69,24 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: "users.view", FeatureID: "users", Name: "View accounts & devices", Description: "Search users and inspect signed-in devices and quest history", Risk: "low"},
 			{ID: "users.revoke_sessions", FeatureID: "users", Name: "Revoke active sessions", Description: "Sign user out of all devices and terminate session tokens", Risk: "high"},
+			{ID: "users.suspend", FeatureID: "users", Name: "Suspend, ban and reinstate accounts", Description: "Block a traveller from signing in and posting, for a set time or for good, and hide what they posted", Risk: "high"},
 			{ID: "users.manage_publisher", FeatureID: "users", Name: "Manage publisher access", Description: "Grant or revoke travel story and guide writing permissions", Risk: "medium"},
 			{ID: "users.demo_privilege", FeatureID: "users", Name: "Set developer demo privilege", Description: "Enable location simulation override for investor presentations", Risk: "low"},
 			{ID: "users.change_role", FeatureID: "users", Name: "Convert account role", Description: "Change account between traveller and vendor types", Risk: "critical"},
 			{ID: "users.delete", FeatureID: "users", Name: "Delete user account", Description: "Permanently delete user profile and associated data", Risk: "critical"},
+		},
+	},
+	{
+		ID:          "spots",
+		Name:        "Spots (places on the map)",
+		Description: "Find any place, add curated spots, fix names, categories and locations, hide spots from travellers, and merge duplicates.",
+		Category:    "operations",
+		Icon:        "MapPin",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: "spots.view", FeatureID: "spots", Name: "View spots", Description: "Search every place, including hidden and merged ones", Risk: "low"},
+			{ID: "spots.edit", FeatureID: "spots", Name: "Add & edit spots", Description: "Create curated places and edit name, category, location, description and contact details", Risk: "medium"},
+			{ID: "spots.hide", FeatureID: "spots", Name: "Hide / show spots", Description: "Remove a place from the app without deleting it, or bring it back", Risk: "high"},
+			{ID: "spots.merge", FeatureID: "spots", Name: "Merge duplicate spots", Description: "Move a duplicate's reviews, photos, check-ins and saves onto the place that stays", Risk: "high"},
 		},
 	},
 	{
@@ -222,6 +236,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: "settings.view", FeatureID: "settings", Name: "View system settings", Description: "Inspect platform configurations and phone-code thresholds", Risk: "low"},
 			{ID: "settings.manage_limits", FeatureID: "settings", Name: "Update verification limits", Description: "Adjust daily SMS/WhatsApp OTP verification budgets", Risk: "high"},
+		},
+	},
+	{
+		ID:          "jobs",
+		Name:        "Background Jobs & Event Outbox",
+		Description: "Health of the background worker's queues and scheduled tasks, and the event outbox it relays.",
+		Category:    "operations",
+		Icon:        "Activity",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermJobsView, FeatureID: "jobs", Name: "View job health", Description: "See queue backlogs, failed jobs, scheduled task runs and outbox counts", Risk: "low"},
+			{ID: PermJobsManage, FeatureID: "jobs", Name: "Retry failed jobs", Description: "Requeue failed jobs and outbox events", Risk: "medium"},
 		},
 	},
 	{
