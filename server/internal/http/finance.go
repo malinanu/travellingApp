@@ -1,11 +1,9 @@
 package httpapi
 
 import (
-	"context"
 	"encoding/csv"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -61,26 +59,6 @@ func nextPayoutRun(now time.Time) time.Time {
 		next = next.AddDate(0, 0, 7)
 	}
 	return next
-}
-
-// StartPayoutScheduler drafts payouts every Monday at 03:00 Sri Lankan
-// time. Drafts still need a finance admin to approve and mark them paid.
-func (s *Server) StartPayoutScheduler(ctx context.Context) {
-	for {
-		wait := time.Until(nextPayoutRun(time.Now()))
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(wait):
-			res, err := s.Store.RunPayouts(ctx, time.Now(), minPayoutMinor)
-			if err != nil {
-				log.Printf("payouts: run failed: %v", err)
-				continue
-			}
-			log.Printf("payouts: %d drafted, %d waiting on bank details, %d below the minimum",
-				len(res.Created), len(res.NoAccount), len(res.BelowMinimum))
-		}
-	}
 }
 
 // ---- vendor ----

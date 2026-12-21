@@ -12,23 +12,6 @@ const (
 	outboxRetention = 7 * 24 * time.Hour
 )
 
-// StartHousekeepingScheduler prunes rows that only grow: published outbox
-// events and expired pending uploads. Blocks until ctx is cancelled; call
-// with `go`.
-func (s *Server) StartHousekeepingScheduler(ctx context.Context) {
-	s.RunHousekeeping(ctx, time.Now())
-	ticker := time.NewTicker(housekeepingInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.RunHousekeeping(ctx, time.Now())
-		}
-	}
-}
-
 // RunHousekeeping runs one pruning pass at now. Exported for tests.
 func (s *Server) RunHousekeeping(ctx context.Context, now time.Time) {
 	if n, err := s.Store.PruneOutboxPublished(ctx, now.Add(-outboxRetention)); err != nil {
