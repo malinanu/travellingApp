@@ -35,7 +35,7 @@ import {
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 
-import type { GrowthBlob, Offer, OfferStatus } from '@spotto/shared';
+import type { BookableService, GrowthBlob, Offer, OfferStatus } from '@spotto/shared';
 import { FieldError, fieldErrorId, requiredRule, useAutoSave, useRequiredFields, type FieldRules, BRAND_NAME } from '@spotto/shared';
 import Shell, { useBusiness, useMe } from '../../components/shell';
 import OfferDetailDrawer from '../../components/offer-detail-drawer';
@@ -135,6 +135,15 @@ function OffersPageInner() {
     enabled: !isStaff,
   });
 
+  // Bookable services, for linking a reserve-to-unlock deal to the
+  // reservation that unlocks it.
+  const { data: services = [] } = useQuery<BookableService[]>({
+    queryKey: ['services'],
+    queryFn: () => api.get<BookableService[]>('/vendor/services'),
+    enabled: !isStaff,
+  });
+  const activeServices = services.filter((s) => s.active !== false);
+
   const [detailOfferId, setDetailOfferId] = useState<string | null>(null);
   const detailOffer = offers.find((o) => o.id === detailOfferId) ?? null;
 
@@ -159,6 +168,7 @@ function OffersPageInner() {
   const [offerCategory, setOfferCategory] = useState('general');
   const [terms, setTerms] = useState('');
   const [reservationRequired, setReservationRequired] = useState(false);
+  const [serviceId, setServiceId] = useState('');
   const [limit, setLimit] = useState(50);
   const [unlimited, setUnlimited] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -222,6 +232,7 @@ function OffersPageInner() {
     setOfferCategory('general');
     setTerms('');
     setReservationRequired(false);
+    setServiceId('');
     setLimit(50);
     setUnlimited(false);
     setError(null);
@@ -260,6 +271,7 @@ function OffersPageInner() {
     setOfferCategory(o.category || 'general');
     setTerms(o.terms || '');
     setReservationRequired(!!o.reservationRequired);
+    setServiceId(o.serviceId || '');
     setLimit(o.limit || 50);
     setUnlimited(o.limit === 0);
     setError(null);
@@ -286,6 +298,7 @@ function OffersPageInner() {
         ...(terms.trim() ? { terms: terms.trim() } : {}),
         category: offerCategory,
         reservationRequired,
+        ...(reservationRequired && serviceId ? { serviceId } : {}),
         limit: computedLimit,
       };
       return editingId ? api.put(`/vendor/offers/${editingId}`, body) : api.post('/vendor/offers', body);
@@ -704,6 +717,34 @@ function OffersPageInner() {
                     </label>
                   </div>
                 </div>
+
+                {reservationRequired && (
+                  <div className="mb-5">
+                    <label htmlFor="offer-service" className="block text-[13px] font-extrabold mb-1.5">
+                      Unlocked by booking{' '}
+                      <span className="text-[11px] font-semibold text-muted">(travellers get the code when this booking is confirmed)</span>
+                    </label>
+                    {activeServices.length > 0 ? (
+                      <select
+                        id="offer-service"
+                        className="input"
+                        value={serviceId}
+                        onChange={(e) => setServiceId(e.target.value)}
+                      >
+                        <option value="">No online booking (check reservations in person)</option>
+                        {activeServices.map((svc) => (
+                          <option key={svc.id} value={svc.id}>
+                            {svc.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <p className="text-[12.5px] text-muted font-semibold">
+                        Add a bookable service on the Services page to let travellers reserve and unlock this deal in the app.
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <div className="mb-5">
                   <label className="block text-[13px] font-extrabold mb-1.5">Terms &amp; conditions</label>

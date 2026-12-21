@@ -301,6 +301,20 @@ class RuStrings implements AppStrings {
   @override
   String get bookedShowAtCheckIn => 'Забронировано: покажите при входе';
   @override
+  String get reserveToUnlock => 'Забронируйте, чтобы открыть';
+  @override
+  String dealStartsAt(String when) => 'С $when';
+  @override
+  String get dealReserveHint => 'Забронируйте ниже, чтобы открыть это предложение. Код придёт вместе с бронью.';
+  @override
+  String get bookingDealCode => 'Код предложения: покажите, чтобы воспользоваться';
+  @override
+  String get bookingDealPending => 'Код предложения появится после подтверждения брони.';
+  @override
+  String get bookingDealUsed => 'Предложение использовано';
+  @override
+  String get dealReserveUnavailable => 'Бронирование для этого предложения сейчас закрыто. Загляните позже.';
+  @override
   String partyOf(int n) => 'Гостей: $n';
   @override
   String get payTitle => 'Завершите оплату';
