@@ -88,6 +88,14 @@ class IncomingLinks {
 
   /// Opens the screen a push notification points at.
   static void openNotification(ProviderContainer container, Map<String, dynamic> data) {
+    // Admin campaigns (the push composer) carry an in-app screen to open.
+    // Go there rather than stacking it, since it is often a tab like /t.
+    if (data['type'] == 'campaign') {
+      final target = campaignRoute(data);
+      if (target == null) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) => container.read(routerProvider).go(target));
+      return;
+    }
     final route = switch (data['type']) {
       'inspiration_ready' when data['linkId'] is String => '/t/inspiration/${data['linkId']}',
       _ => null,
@@ -95,4 +103,15 @@ class IncomingLinks {
     if (route == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => container.read(routerProvider).push(route));
   }
+
+  /// The screen a campaign push opens, or null to just open the app. Only
+  /// in-app paths under /t or /v pass; the server checks the same pattern.
+  static String? campaignRoute(Map<String, dynamic> data) {
+    final route = data['route'];
+    if (route is! String || route.length > 200 || !_campaignRoutePattern.hasMatch(route)) return null;
+    if (route.contains('..')) return null;
+    return route;
+  }
+
+  static final _campaignRoutePattern = RegExp(r'^/(t|v)(/[A-Za-z0-9_\-./]*)?(\?[A-Za-z0-9_\-=&.%]*)?$');
 }

@@ -33,6 +33,7 @@ func (s *Server) StartWorkers(ctx context.Context) {
 	start(s.StartEmbeddingWorker)
 	start(s.StartInspirationWorker)
 	start(s.StartAnalyticsMVRefresher)
+	start(s.StartPushCampaignScheduler)
 
 	wg.Wait()
 }

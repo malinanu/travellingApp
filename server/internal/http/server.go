@@ -122,6 +122,9 @@ type Server struct {
 	// FirebaseApp is used to dispatch push notifications to Flutter clients.
 	// Nil if FIREBASE_SERVICE_ACCOUNT_JSON is not configured.
 	FirebaseApp *firebase.App
+	// PushSender overrides how push campaigns reach FCM (tests set a fake);
+	// nil uses FirebaseApp. See push_campaigns.go.
+	PushSender PushSender
 
 	loginLimit    *loginLimiter // guards /auth/login (key: ip+email)
 	totpLimit     *loginLimiter // guards /auth/2fa/login-verify (key: ip+userID)
@@ -742,6 +745,15 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/admin/growth", s.handleAdminGrowth)
 		r.Get("/admin/notifications", s.handleAdminNotifications)
 		r.Post("/admin/notifications/read", s.handleAdminNotificationsRead)
+		// Push composer: write, test, send now or schedule (push_campaigns.go).
+		r.With(s.RequireAdminPermission("push.view")).Get("/admin/push/campaigns", s.handleAdminPushCampaigns)
+		r.With(s.RequireAdminPermission("push.view")).Post("/admin/push/audience", s.handleAdminPushAudience)
+		r.With(s.RequireAdminPermission("push.send")).Post("/admin/push/campaigns", s.handleAdminCreatePushCampaign)
+		r.With(s.RequireAdminPermission("push.send")).Put("/admin/push/campaigns/{id}", s.handleAdminUpdatePushCampaign)
+		r.With(s.RequireAdminPermission("push.send")).Post("/admin/push/campaigns/{id}/test", s.handleAdminTestPushCampaign)
+		r.With(s.RequireAdminPermission("push.send")).Post("/admin/push/campaigns/{id}/send", s.handleAdminSendPushCampaign)
+		r.With(s.RequireAdminPermission("push.send")).Post("/admin/push/campaigns/{id}/schedule", s.handleAdminSchedulePushCampaign)
+		r.With(s.RequireAdminPermission("push.send")).Post("/admin/push/campaigns/{id}/cancel", s.handleAdminCancelPushCampaign)
 		r.With(s.RequireAdminPermission("access_grants.view")).Get("/admin/vendor-grants", s.handleAdminVendorGrants)
 		r.With(s.RequireAdminPermission("access_grants.manage")).Post("/admin/vendor-grants/{id}/extend", s.handleExtendVendorGrant)
 		r.With(s.RequireAdminPermission("access_grants.manage")).Post("/admin/vendor-grants/{id}/revoke", s.handleRevokeVendorGrantAdmin)
