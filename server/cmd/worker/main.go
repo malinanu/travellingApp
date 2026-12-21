@@ -72,7 +72,7 @@ func main() {
 		}()
 		log.Printf("worker: outbox relay enabled (brokers=%v)", cfg.KafkaBrokers)
 	} else {
-		log.Printf("worker: outbox relay disabled (KAFKA_BROKERS unset)")
+		log.Printf("worker: outbox relay disabled (KAFKA_BROKERS unset); pending outbox events older than a week are pruned")
 	}
 
 	log.Printf("spotto worker running")

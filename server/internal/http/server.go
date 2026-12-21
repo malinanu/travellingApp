@@ -43,6 +43,9 @@ type Server struct {
 	TOTPKey []byte // AES-256 key for encrypting TOTP secrets at rest
 	IsProduction bool
 	DefaultLocationMirissa bool
+	// OutboxRelay is true when KAFKA_BROKERS is set, so the worker publishes
+	// outbox events. Without it, pending events are pruned (outbox.go).
+	OutboxRelay bool
 
 	Mail Mailer
 	// River queues background jobs (emails, pushes, gateway calls) in
@@ -184,6 +187,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		FxMarginBps:          cfg.PayPalFxMarginBps,
 		PayoutKey:            cfg.PayoutEncryptionKey,
 		IsProduction:         cfg.IsProduction(),
+		OutboxRelay:          len(cfg.KafkaBrokers) > 0,
 		Mail: mail.New(mail.Config{
 			Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Pass: cfg.SMTPPass, From: cfg.EmailFrom,
 		}),
@@ -694,6 +698,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings", s.handleAdminGetSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/phone-codes", s.handleAdminPhoneCodeSettings)
 		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings", s.handleAdminPutSettings)
+		r.With(s.RequireAdminPermission(PermJobsView)).Get("/admin/system/outbox", s.handleAdminOutbox)
+		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/outbox/requeue", s.handleAdminOutboxRequeue)
 		r.Get("/admin/search", s.handleAdminSearch)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors", s.handleAdminVendors)
 		r.With(s.RequireAdminPermission("queue.approve")).Post("/admin/vendors/{id}/approve", s.vendorStatusHandler(domain.VendorApproved, "vendor.approve"))

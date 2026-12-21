@@ -228,6 +228,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: func(ctx context.Context) error { s.RunBillingExpiry(ctx, time.Now()); return nil }},
 		{name: "housekeeping", every: housekeepingInterval, runOnStart: true, timeout: 15 * time.Minute,
 			run: func(ctx context.Context) error { s.RunHousekeeping(ctx, time.Now()); return nil }},
+		{name: "outbox_retention", every: outboxRetentionInterval, runOnStart: true, timeout: 15 * time.Minute,
+			run: func(ctx context.Context) error { return s.RunOutboxRetention(ctx, time.Now()) }},
 		{name: "presence_prune", every: 24 * time.Hour, runOnStart: true, timeout: 15 * time.Minute,
 			run: s.runPresencePrune},
 		{name: "thumbnails", every: thumbnailWorkerInterval, runOnStart: true, timeout: 5 * time.Minute,
