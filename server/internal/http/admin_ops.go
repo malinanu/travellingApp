@@ -179,9 +179,7 @@ func (s *Server) handleVendorSupportCreate(w http.ResponseWriter, r *http.Reques
 			"<p>" + html.EscapeString(message) + "</p>"
 		for to := range s.SuperAdminEmails {
 			addr := to
-			s.Jobs.Enqueue(func() {
-				_ = s.Mail.Send(addr, "["+brand.Name+" Support] "+subject, body)
-			})
+			s.sendEmail(r.Context(), addr, "["+brand.Name+" Support] "+subject, body)
 			break
 		}
 	}
@@ -231,9 +229,7 @@ func (s *Server) handleAdminSupportReply(w http.ResponseWriter, r *http.Request)
 	if s.Mail != nil && tkt.UserEmail != "" {
 		body := "<p>" + brand.Name + " Support replied to your ticket <strong>" + html.EscapeString(tkt.Subject) + "</strong>:</p>" +
 			"<p>" + html.EscapeString(reply) + "</p>"
-		s.Jobs.Enqueue(func() {
-			_ = s.Mail.Send(tkt.UserEmail, "Re: "+tkt.Subject, body)
-		})
+		s.sendEmail(r.Context(), tkt.UserEmail, "Re: "+tkt.Subject, body)
 	}
 	writeJSON(w, http.StatusOK, tkt)
 }

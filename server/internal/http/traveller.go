@@ -663,7 +663,9 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if place.VendorID != nil {
-		go s.TriggerReviewNotification(context.Background(), *place.VendorID, "Traveller", req.Rating)
+		if err := s.TriggerReviewNotification(context.WithoutCancel(r.Context()), *place.VendorID, "Traveller", req.Rating); err != nil {
+			log.Printf("review notification vendor=%s: %v", *place.VendorID, err)
+		}
 	}
 	// On edit, ON CONFLICT kept the original row's id â€” return the real
 	// stored id so the client attaches photos to the right review.
@@ -865,7 +867,9 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case err == nil && created:
 			if place.VendorID != nil {
-				go s.TriggerClaimNotification(context.Background(), *place.VendorID, "Traveller", req.OfferLabel)
+				if err := s.TriggerClaimNotification(context.WithoutCancel(r.Context()), *place.VendorID, "Traveller", req.OfferLabel); err != nil {
+					log.Printf("claim notification vendor=%s: %v", *place.VendorID, err)
+				}
 			}
 			writeJSON(w, http.StatusCreated, got)
 			return
