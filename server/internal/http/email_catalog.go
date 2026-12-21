@@ -26,6 +26,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/spotto/server/internal/bgjobs"
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/mail"
 	"github.com/spotto/server/internal/store/postgres"
 )
@@ -85,7 +86,7 @@ var emailCatalog = []emailKind{
 	{emailProfilePin, postgres.EmailSecurity, "vendor", "Temporary Business Profile access PIN"},
 	{emailTeamInvite, postgres.EmailTransactional, "vendor", "Invite to join a vendor team"},
 	{emailBookingConfirmed, postgres.EmailTransactional, "traveller", "Booking confirmed"},
-	{emailBookingCancelled, postgres.EmailTransactional, "traveller", "Booking cancelled, by the traveller, the vendor or Spotto, with what happens to the money"},
+	{emailBookingCancelled, postgres.EmailTransactional, "traveller", "Booking cancelled, by the traveller, the vendor or " + brand.Name + ", with what happens to the money"},
 	{emailBookingReminder, postgres.EmailTransactional, "traveller", "Upcoming booking reminder"},
 	{emailBillingPlanActive, postgres.EmailTransactional, "vendor", "Paid plan is active"},
 	{emailBillingFailed, postgres.EmailTransactional, "vendor", "Plan payment failed"},
@@ -101,7 +102,7 @@ var emailCatalog = []emailKind{
 	{emailVendorReinstated, postgres.EmailTransactional, "vendor", "Business reinstated"},
 	{emailVendorNewBooking, postgres.EmailNotification, "vendor", "New booking"},
 	{emailVendorBookingCancelled, postgres.EmailNotification, "vendor", "Traveller cancelled a booking"},
-	{emailVendorOfferTakenDown, postgres.EmailTransactional, "vendor", "Offer taken down by Spotto, with the admin's note"},
+	{emailVendorOfferTakenDown, postgres.EmailTransactional, "vendor", "Offer taken down by " + brand.Name + ", with the admin's note"},
 	{emailVendorPayoutPaid, postgres.EmailNotification, "vendor", "Payout sent to the bank"},
 	{emailOpsVendorApplication, postgres.EmailTransactional, "admin", "New vendor application waiting for review"},
 	{emailOpsContactMessage, postgres.EmailTransactional, "admin", "New message from the website contact form"},
