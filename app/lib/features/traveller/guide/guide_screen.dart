@@ -18,7 +18,7 @@ import '../../../core/api/api_client.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/widgets/press_scale.dart';
-import '../../../data/catalog/app_options.dart' as data;
+import '../../../data/repositories/signup_options_repository.dart';
 import '../../../data/repositories/repositories.dart';
 import 'guide_cards.dart';
 import 'guide_payload.dart';
@@ -91,7 +91,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
 
   String get _styleLabel {
     final style = ref.read(prefsProvider)?.styles.firstOrNull;
-    return data.travelStyles.where((s) => s.id == style).firstOrNull?.label ?? 'Traveler';
+    return ref.read(signupOptionsProvider).travelStyle(style)?.labelFor(ref.read(appLanguageProvider).code) ?? 'Traveler';
   }
 
   @override

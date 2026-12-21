@@ -325,9 +325,13 @@ func (s *Server) applyVendorPayment(ctx context.Context, w http.ResponseWriter, 
 	if !out.Duplicate && !out.Stale {
 		switch {
 		case out.Activated:
-			s.emailVendorOwner(ctx, vendorID, "Your "+brand.Name+" plan is active", billingActiveEmail(ev))
+			s.emailVendorOwner(ctx, vendorID, outEmail{Key: emailBillingPlanActive,
+				Subject: "Your " + brand.Name + " plan is active", HTML: billingActiveEmail(ev),
+				IdempotencyKey: billingEmailKey(emailBillingPlanActive, ev)})
 		case ev.StatusCode == payhere.StatusFailed && out.Status == domain.SubPastDue:
-			s.emailVendorOwner(ctx, vendorID, "Your "+brand.Name+" payment didn't go through", billingFailedEmail(s.VendorAppURL+"/subscription"))
+			s.emailVendorOwner(ctx, vendorID, outEmail{Key: emailBillingFailed,
+				Subject: "Your " + brand.Name + " payment didn't go through", HTML: billingFailedEmail(s.VendorAppURL + "/subscription"),
+				IdempotencyKey: billingEmailKey(emailBillingFailed, ev)})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "duplicate": out.Duplicate})
@@ -406,10 +410,15 @@ func parseCardExpiry(s string) (int, int) {
 	return month, year
 }
 
-// emailVendorOwner queues an email to the vendor's owner. The owner and
-// their payouts setting are looked up when the job runs.
-func (s *Server) emailVendorOwner(ctx context.Context, vendorID, subject, body string) {
-	s.enqueue(ctx, bgjobs.VendorOwnerEmail{VendorID: vendorID, Subject: subject, HTML: body, Pref: "payouts"}, nil)
+// billingEmailKey makes a repeated gateway notification for the same
+// payment queue its email once. Billing email isn't gated by the owner's
+// payout notification setting: it's about their plan, not their payouts.
+func billingEmailKey(key string, ev postgres.BillingPaymentEvent) string {
+	ref := ev.ProviderPaymentID
+	if ref == "" {
+		ref = ev.Order.OrderID
+	}
+	return key + ":" + ref
 }
 
 // ---- saved cards (travellers) ----
