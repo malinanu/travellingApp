@@ -256,5 +256,5 @@ func (s *Server) sendAccountStatusEmail(ctx context.Context, u domain.User, stat
 	}
 	e.Footer = "You're receiving this because it's about your " + brand.Name + " account."
 	body := renderEmail(e)
-	s.sendEmail(ctx, u.Email, subject, body)
+	_ = s.queueEmail(ctx, outEmail{Key: emailAccountStatus, To: u.Email, ToUserID: u.ID, Subject: subject, HTML: body})
 }
