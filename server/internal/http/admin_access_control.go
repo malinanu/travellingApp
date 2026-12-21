@@ -206,6 +206,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "signup_options",
+		Name:        "Sign-up Options",
+		Description: "Travel styles and interests travellers pick during sign-up and on their profile.",
+		Category:    "operations",
+		Icon:        "ListChecks",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermSignupOptionsView, FeatureID: "signup_options", Name: "View sign-up options", Description: "See the travel styles and interests offered at sign-up, archived ones included", Risk: "low"},
+			{ID: PermSignupOptionsManage, FeatureID: "signup_options", Name: "Manage sign-up options", Description: "Create, edit, reorder, archive and restore sign-up travel styles and interests", Risk: "medium"},
+		},
+	},
+	{
 		ID:          "access_grants",
 		Name:        "Access Grants PIN Manager",
 		Description: "Audit temporary manager PIN delegations across vendors, extend durations, or revoke immediately.",
