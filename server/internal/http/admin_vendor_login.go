@@ -180,7 +180,7 @@ func (s *Server) handleAdminVendorMemberLogin(w http.ResponseWriter, r *http.Req
 	// Tell the old address, unless it was a placeholder nobody reads.
 	if emailChanged && !strings.HasSuffix(oldEmail, "@spotto.dev") {
 		to, body := oldEmail, loginEmailChangedEmailHTML(v.Name)
-		s.Jobs.Enqueue(func() { s.Mail.Send(to, "Your "+brand.Name+" login was changed", body) })
+		s.sendEmail(ctx, to, "Your "+brand.Name+" login was changed", body)
 	}
 
 	// Never the password itself.

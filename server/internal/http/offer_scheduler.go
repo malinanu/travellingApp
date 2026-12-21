@@ -10,28 +10,6 @@ import (
 
 const offerSchedulerInterval = time.Minute
 
-// StartOfferScheduler periodically activates scheduled offers whose starts_at
-// has arrived and expires live/ending offers whose ends_at has passed, then
-// resyncs each affected vendor's traveller-facing Place deal. Blocks until ctx
-// is cancelled; call with `go`.
-func (s *Server) StartOfferScheduler(ctx context.Context) {
-	ticker := time.NewTicker(offerSchedulerInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if _, err := s.RunOfferSchedules(ctx, time.Now()); err != nil {
-				log.Printf("offer scheduler: %v", err)
-			}
-			if _, err := s.RunAdSchedules(ctx, time.Now()); err != nil {
-				log.Printf("ad scheduler: %v", err)
-			}
-		}
-	}
-}
-
 // RunOfferSchedules runs one scheduler pass at now: expire overdue offers,
 // activate due scheduled offers within each vendor's plan limit, then resync
 // the affected vendors' Place deals. Exported for tests.

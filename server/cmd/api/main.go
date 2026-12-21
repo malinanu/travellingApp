@@ -8,14 +8,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"sync"
 	"syscall"
 	"time"
 
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/config"
 	"github.com/spotto/server/internal/domain"
-	"github.com/spotto/server/internal/events"
 	httpapi "github.com/spotto/server/internal/http"
 	"github.com/spotto/server/internal/seed"
 	"github.com/spotto/server/internal/store/postgres"
@@ -84,32 +82,11 @@ func main() {
 
 	srv := httpapi.New(store, auth.NewTokens(cfg.JWTSecret), cfg)
 
-	var wg sync.WaitGroup
-	if os.Getenv("DISABLE_WORKERS") != "true" {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			srv.StartWorkers(ctx)
-		}()
-	} else {
-		log.Printf("background workers disabled (DISABLE_WORKERS=true)")
-	}
-
-	pub := events.NewPublisher(events.Config{
-		Brokers:  cfg.KafkaBrokers,
-		ClientID: cfg.KafkaClientID,
-	})
-	defer pub.Close()
-	if os.Getenv("DISABLE_WORKERS") != "true" && len(cfg.KafkaBrokers) > 0 {
-		relay := events.NewRelay(store, pub)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			relay.Start(ctx)
-		}()
-		log.Printf("outbox relay enabled (brokers=%v)", cfg.KafkaBrokers)
-	} else if len(cfg.KafkaBrokers) == 0 {
-		log.Printf("outbox relay disabled (KAFKA_BROKERS unset)")
+	// The API runs no background jobs: it only queues them (srv.River is an
+	// insert-only client), and cmd/worker works them. The Kafka outbox relay
+	// runs in the worker too.
+	if os.Getenv("DISABLE_WORKERS") != "" {
+		log.Printf("DISABLE_WORKERS is no longer used: the API never runs background jobs, run cmd/worker")
 	}
 
 	// Explicit timeouts rather than the zero-value (unbounded) defaults —
@@ -140,7 +117,7 @@ func main() {
 			log.Fatalf("http server: %v", err)
 		}
 	case <-ctx.Done():
-		log.Printf("shutdown signal received, draining HTTP server and background workers...")
+		log.Printf("shutdown signal received, draining HTTP server...")
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -149,19 +126,5 @@ func main() {
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
 		log.Printf("http server shutdown: %v", err)
 	}
-	if err := srv.Jobs.Shutdown(shutdownCtx); err != nil {
-		log.Printf("jobs queue shutdown: %v", err)
-	}
-
-	workersDone := make(chan struct{})
-	go func() {
-		wg.Wait()
-		close(workersDone)
-	}()
-	select {
-	case <-workersDone:
-		log.Printf("graceful shutdown complete")
-	case <-shutdownCtx.Done():
-		log.Printf("graceful shutdown timed out waiting for background workers")
-	}
+	log.Printf("graceful shutdown complete")
 }
