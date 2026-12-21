@@ -9,13 +9,13 @@ import { useEffect, useState } from 'react';
 
 import {
   DataTable, Drawer, EmptyState, Money, StatusPill, downloadAuthed, formatLocalDateTime, formatMinor, parseMajorToMinor, useConfirm,
-  formatFxRate, type FinanceSummary, type FxRatesResponse, type LedgerEntry, type PaymentIssue, type Refund, BRAND_NAME } from '@spotto/shared';
+  formatFxRate, type FinanceSummary, type FxRatesResponse, type LedgerEntry, type PaymentIssue, type Refund, type WebhookRejectionsResponse, BRAND_NAME } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { KpiTile, PageHeader, RefundAmount, Tabs, colomboDay } from '../../lib/money-ui';
 
-type Tab = 'summary' | 'refunds' | 'ledger' | 'issues' | 'fx';
-const TABS: Tab[] = ['summary', 'refunds', 'ledger', 'issues', 'fx'];
+type Tab = 'summary' | 'refunds' | 'ledger' | 'issues' | 'rejected' | 'fx';
+const TABS: Tab[] = ['summary', 'refunds', 'ledger', 'issues', 'rejected', 'fx'];
 
 export default function FinancePage() {
   const { data: me } = useMe();
@@ -44,12 +44,13 @@ export default function FinancePage() {
         )}
       />
       <div className="mb-4">
-        <Tabs value={tab} onChange={setTab} options={[{ id: 'summary', label: 'Summary' }, { id: 'refunds', label: 'Refunds' }, { id: 'ledger', label: 'Ledger' }, { id: 'issues', label: 'Payment issues' }, { id: 'fx', label: 'Exchange rates' }]} />
+        <Tabs value={tab} onChange={setTab} options={[{ id: 'summary', label: 'Summary' }, { id: 'refunds', label: 'Refunds' }, { id: 'ledger', label: 'Ledger' }, { id: 'issues', label: 'Payment issues' }, { id: 'rejected', label: 'Rejected webhooks' }, { id: 'fx', label: 'Exchange rates' }]} />
       </div>
       {tab === 'summary' && <Summary from={from} to={to} />}
       {tab === 'refunds' && <Refunds canAct={canPay} />}
       {tab === 'ledger' && <Ledger from={from} to={to} canAdjust={canPay} />}
       {tab === 'issues' && <PaymentIssues />}
+      {tab === 'rejected' && <WebhookRejections />}
       {tab === 'fx' && <ExchangeRates canEdit={canSetRates} />}
     </Shell>
   );
@@ -347,6 +348,68 @@ function PaymentIssues() {
                 </span>
               ),
             },
+          ]}
+        />
+      )}
+    </div>
+  );
+}
+
+const REJECTION_REASONS: Record<string, string> = {
+  bad_signature: 'Signature did not match',
+  bad_request: 'Malformed request',
+  unknown_gateway: 'Unknown gateway',
+  verify_failed: 'Gateway check failed',
+  unknown_order: 'Unknown order',
+  amount_mismatch: 'Amount did not match',
+};
+
+function WebhookRejections() {
+  const [days, setDays] = useState(7);
+  const { data, isLoading } = useQuery<WebhookRejectionsResponse>({
+    queryKey: ['webhook-rejections', days],
+    queryFn: () => api.get<WebhookRejectionsResponse>(`/admin/finance/webhook-rejections?days=${days}`),
+  });
+  const counts = data?.counts ?? [];
+  return (
+    <div className="card p-4">
+      <p className="text-[13px] text-muted mb-3">
+        Payment notifications the API refused. A few bad signatures are usually scanners. A run of them from one gateway,
+        or any unknown order or amount mismatch, can mean a misconfigured secret or a payment that was never applied.
+      </p>
+      <div className="flex items-center gap-2 mb-3 text-[13px]">
+        <label htmlFor="rej-days">Show the last</label>
+        <select id="rej-days" className="input w-auto" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          <option value={1}>1 day</option>
+          <option value={7}>7 days</option>
+          <option value={30}>30 days</option>
+          <option value={90}>90 days</option>
+        </select>
+      </div>
+      {counts.length > 0 && (
+        <ul className="text-[13px] mb-3 space-y-1">
+          {counts.map((c) => (
+            <li key={`${c.endpoint}-${c.gateway}-${c.reason}`}>
+              <span className="font-medium">{c.count}</span> · {c.gateway || '—'} · {c.endpoint} · {REJECTION_REASONS[c.reason] ?? c.reason}
+            </li>
+          ))}
+        </ul>
+      )}
+      {isLoading ? (
+        <p className="text-[13px] text-muted">Loading…</p>
+      ) : (
+        <DataTable
+          rows={data?.rejections ?? []}
+          rowKey={(r) => String(r.id)}
+          empty={<EmptyState title="No rejected webhooks" body="Every payment notification in this period passed its checks." />}
+          columns={[
+            { key: 'when', header: 'Received', sortValue: (r) => r.receivedAt, render: (r) => formatLocalDateTime(r.receivedAt) },
+            { key: 'gw', header: 'Gateway', render: (r) => r.gateway || '—' },
+            { key: 'endpoint', header: 'Endpoint', render: (r) => r.endpoint },
+            { key: 'reason', header: 'Reason', render: (r) => REJECTION_REASONS[r.reason] ?? r.reason },
+            { key: 'order', header: 'Order', render: (r) => (r.orderRef ? <span className="font-mono text-[12px]">{r.orderRef}</span> : '—') },
+            { key: 'ip', header: 'From', render: (r) => <span className="font-mono text-[12px]">{r.remoteIp || '—'}</span> },
+            { key: 'detail', header: 'Detail', render: (r) => <span className="text-[12px] text-muted">{r.detail || '—'}</span> },
           ]}
         />
       )}

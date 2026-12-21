@@ -251,16 +251,18 @@ func (s *Server) handlePayHereNotify(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxNotifyBody)
 	if err := r.ParseForm(); err != nil {
+		s.recordWebhookRejection(r, webhookBilling, "payhere", rejectBadRequest, "", err)
 		writeErr(w, http.StatusBadRequest, "bad form")
 		return
 	}
 	n, err := payhere.ParseNotification(r.PostForm)
 	if err != nil {
+		s.recordWebhookRejection(r, webhookBilling, "payhere", rejectBadRequest, notifyOrderRef(r), err)
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := s.PayHere.VerifyNotify(n); err != nil {
-		log.Printf("billing: rejected PayHere notify order=%q from %s: %v", n.OrderID, clientIP(r), err)
+		s.recordWebhookRejection(r, webhookBilling, "payhere", rejectBadSignature, n.OrderID, err)
 		writeErr(w, http.StatusForbidden, "invalid signature")
 		return
 	}
@@ -269,7 +271,8 @@ func (s *Server) handlePayHereNotify(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, postgres.ErrNotFound) {
 		// Signed by PayHere but not an order we made: nothing to apply, and
 		// a retry won't change that, so acknowledge it.
-		log.Printf("billing: PayHere notify for unknown order %q (payment %s)", n.OrderID, n.PaymentID)
+		s.recordWebhookRejection(r, webhookBilling, "payhere", rejectUnknownOrder, n.OrderID,
+			fmt.Errorf("signed notification for unknown order (payment %s)", n.PaymentID))
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
 		return
 	}
@@ -280,8 +283,8 @@ func (s *Server) handlePayHereNotify(w http.ResponseWriter, r *http.Request) {
 	amount, amountErr := payhere.ParseAmount(n.Amount)
 	if n.Currency != order.Currency ||
 		(order.Kind == domain.OrderVendorSubscription && (amountErr != nil || amount != order.AmountCents)) {
-		log.Printf("billing: PayHere notify order=%s amount %s %s doesn't match order %d %s; not applied",
-			order.OrderID, n.Amount, n.Currency, order.AmountCents, order.Currency)
+		s.recordWebhookRejection(r, webhookBilling, "payhere", rejectAmountMismatch, order.OrderID,
+			fmt.Errorf("notified %s %s, order is %d %s", n.Amount, n.Currency, order.AmountCents, order.Currency))
 		writeJSON(w, http.StatusOK, map[string]string{"status": "mismatch"})
 		return
 	}

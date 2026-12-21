@@ -307,6 +307,7 @@ func (s *Server) handlePaymentReturn(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handlePaymentNotify(w http.ResponseWriter, r *http.Request) {
 	gw, ok := s.Payments.Get(chi.URLParam(r, "gateway"))
 	if !ok {
+		s.recordWebhookRejection(r, webhookBookings, chi.URLParam(r, "gateway"), rejectUnknownGateway, "", nil)
 		writeErr(w, http.StatusNotFound, "unknown gateway")
 		return
 	}
@@ -316,13 +317,13 @@ func (s *Server) handlePaymentNotify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
 		return
 	case errors.Is(err, payments.ErrBadSignature):
-		log.Printf("payments: rejected %s notification: %v", gw.Name(), err)
+		s.recordWebhookRejection(r, webhookBookings, gw.Name(), rejectBadSignature, notifyOrderRef(r), err)
 		writeErr(w, http.StatusBadRequest, "invalid notification")
 		return
 	case err != nil:
 		// Couldn't check it right now (the gateway's API is down): let
 		// the gateway retry later.
-		log.Printf("payments: couldn't verify %s notification: %v", gw.Name(), err)
+		s.recordWebhookRejection(r, webhookBookings, gw.Name(), rejectUnverified, notifyOrderRef(r), err)
 		writeErr(w, http.StatusServiceUnavailable, "try again later")
 		return
 	}
