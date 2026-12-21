@@ -10,7 +10,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { useState } from 'react';
 
 import type { TwoFactorSetupResponse } from '@spotto/shared';
-import Shell, { useMe } from '../../components/shell';
+import Shell, { useMe, type AdminTwoFactorState } from '../../components/shell';
 import { api } from '../../lib/api';
 import { FieldError, codeRule, fieldErrorId, minLengthRule, requiredRule, useRequiredFields } from '@spotto/shared';
 
@@ -33,7 +33,10 @@ export default function AdminProfilePage() {
           </div>
         </div>
 
-        <TwoFactorSection enabled={me?.totpEnabled ?? false} />
+        <TwoFactorSection
+          enabled={me?.totpEnabled ?? false}
+          enforced={!!(me as AdminTwoFactorState | undefined)?.adminTwoFactorEnforced}
+        />
 
         <div className="panel p-6">
           <h3 className="font-bold text-[15px] mb-3 flex items-center gap-2"><Shield size={16} /> Security</h3>
@@ -114,7 +117,7 @@ function ChangePasswordSection() {
   );
 }
 
-function TwoFactorSection({ enabled }: { enabled: boolean }) {
+function TwoFactorSection({ enabled, enforced }: { enabled: boolean; enforced: boolean }) {
   const qc = useQueryClient();
   const [setup, setSetup] = useState<TwoFactorSetupResponse | null>(null);
   const [code, setCode] = useState('');
@@ -156,7 +159,11 @@ function TwoFactorSection({ enabled }: { enabled: boolean }) {
           : 'Add an authenticator app (Google Authenticator, Authy, 1Password) for a second sign-in step.'}
       </p>
 
-      {enabled ? (
+      {enabled && enforced ? (
+        <p className="text-[13px] text-muted font-medium">
+          Two-step sign-in is required for admin accounts, so it can&apos;t be turned off here. If you lose your phone, ask a super-admin to reset it from Access control.
+        </p>
+      ) : enabled ? (
         <>
           <input className="input" placeholder="Current 6-digit code to disable" value={disableCode} {...codes.fieldProps('disableCode')}
             onChange={(e) => { setDisableCode(e.target.value); setError(null); if (codeRule(e.target.value) === null) codes.clear('disableCode'); }}

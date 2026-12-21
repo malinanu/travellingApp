@@ -76,6 +76,19 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "spots",
+		Name:        "Spots (places on the map)",
+		Description: "Find any place, add curated spots, fix names, categories and locations, hide spots from travellers, and merge duplicates.",
+		Category:    "operations",
+		Icon:        "MapPin",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: "spots.view", FeatureID: "spots", Name: "View spots", Description: "Search every place, including hidden and merged ones", Risk: "low"},
+			{ID: "spots.edit", FeatureID: "spots", Name: "Add & edit spots", Description: "Create curated places and edit name, category, location, description and contact details", Risk: "medium"},
+			{ID: "spots.hide", FeatureID: "spots", Name: "Hide / show spots", Description: "Remove a place from the app without deleting it, or bring it back", Risk: "high"},
+			{ID: "spots.merge", FeatureID: "spots", Name: "Merge duplicate spots", Description: "Move a duplicate's reviews, photos, check-ins and saves onto the place that stays", Risk: "high"},
+		},
+	},
+	{
 		ID:          "quests",
 		Name:        "Daily Quests & Sponsorships",
 		Description: "Review vendor sponsored rewards, allocate daily quest calendar schedules, and track quest completions.",

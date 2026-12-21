@@ -101,12 +101,20 @@ func PoolConfig(url string, maxConns int32) (*pgxpool.Config, error) {
 
 // Connect opens the pool sized by DB_MAX_CONNS (see PoolConfig).
 func Connect(ctx context.Context, url string) (*Store, error) {
-	// bitSize 32: an out-of-range value fails to parse and falls back to the default.
-	maxConns, _ := strconv.ParseInt(strings.TrimSpace(os.Getenv("DB_MAX_CONNS")), 10, 32)
-	cfg, err := PoolConfig(url, int32(maxConns))
+	cfg, err := poolConfigFromEnv(url)
 	if err != nil {
 		return nil, err
 	}
+	return connectPool(ctx, cfg)
+}
+
+func poolConfigFromEnv(url string) (*pgxpool.Config, error) {
+	// bitSize 32: an out-of-range value fails to parse and falls back to the default.
+	maxConns, _ := strconv.ParseInt(strings.TrimSpace(os.Getenv("DB_MAX_CONNS")), 10, 32)
+	return PoolConfig(url, int32(maxConns))
+}
+
+func connectPool(ctx context.Context, cfg *pgxpool.Config) (*Store, error) {
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -129,6 +137,19 @@ const migrateLockKey int64 = 0x53504f54544f // "SPOTTO"
 // keeps its own river_migration table, so upgrading River later only needs
 // a new library version). One process migrates at a time.
 func (s *Store) Migrate(ctx context.Context) error {
+	// Migrating runs on its own small pool without the API's session
+	// limits: waiting for another process's migration, or building an index
+	// on a big table, can take longer than statement_timeout.
+	mp, err := migrationPool(ctx, s.Pool)
+	if err != nil {
+		return err
+	}
+	defer mp.Close()
+	m := &Store{Pool: mp}
+	return m.migrate(ctx)
+}
+
+func (s *Store) migrate(ctx context.Context) error {
 	conn, err := s.Pool.Acquire(ctx)
 	if err != nil {
 		return err
@@ -448,7 +469,8 @@ func (s *Store) ListAdminUsers(ctx context.Context) ([]domain.AdminAccessUser, e
 		       (SELECT MAX(us.last_used_at) FROM user_sessions us WHERE us.user_id = u.id),
 		       u.created_at,
 		       u.admin_group_id,
-		       COALESCE(g.name, '')
+		       COALESCE(g.name, ''),
+		       u.totp_enabled
 		FROM users u
 		LEFT JOIN admin_groups g ON g.id = u.admin_group_id
 		WHERE u.role = 'admin'
@@ -461,7 +483,7 @@ func (s *Store) ListAdminUsers(ctx context.Context) ([]domain.AdminAccessUser, e
 	for rows.Next() {
 		var u domain.AdminAccessUser
 		var perms []string
-		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &perms, &u.ActiveSessions, &u.LastActiveAt, &u.CreatedAt, &u.AdminGroupID, &u.AdminGroupName); err != nil {
+		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &perms, &u.ActiveSessions, &u.LastActiveAt, &u.CreatedAt, &u.AdminGroupID, &u.AdminGroupName, &u.TOTPEnabled); err != nil {
 			return nil, err
 		}
 		if perms == nil {
@@ -810,6 +832,54 @@ func (s *Store) RemoveVendorTeamMember(ctx context.Context, vendorID, userID str
 	}
 	if _, err := tx.Exec(ctx,
 		`UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL`, userID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// ErrSeatLimit is returned when a vendor's plan has no free team seat.
+var ErrSeatLimit = errors.New("no free team seats on this plan")
+
+// seatsInUseSQL counts a vendor's team seats: members other than the
+// owner, plus invites still waiting to be accepted (not revoked, not
+// expired), since each of those will take a seat when accepted.
+const seatsInUseSQL = `
+	SELECT (SELECT count(*) FROM users WHERE vendor_id = $1 AND vendor_role IN ('manager', 'staff'))
+	     + (SELECT count(*) FROM vendor_invites
+	        WHERE vendor_id = $1 AND accepted_at IS NULL AND revoked = false AND expires_at > now())`
+
+// VendorSeatsInUse counts the team seats a vendor is using.
+func (s *Store) VendorSeatsInUse(ctx context.Context, vendorID string) (int, error) {
+	var n int
+	err := s.Pool.QueryRow(ctx, seatsInUseSQL, vendorID).Scan(&n)
+	return n, err
+}
+
+// CreateVendorInviteWithinSeats stores an invite if the vendor has a free
+// team seat (seats < 0 means unlimited), else returns ErrSeatLimit. A
+// per-vendor advisory lock keeps two invites from taking the last seat.
+func (s *Store) CreateVendorInviteWithinSeats(ctx context.Context, inv domain.VendorInvite, seats int) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('team_seats:' || $1))`, inv.VendorID); err != nil {
+		return err
+	}
+	if seats >= 0 {
+		var used int
+		if err := tx.QueryRow(ctx, seatsInUseSQL, inv.VendorID).Scan(&used); err != nil {
+			return err
+		}
+		if used >= seats {
+			return ErrSeatLimit
+		}
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO vendor_invites (id, vendor_id, code, email, role, created_by, created_at, expires_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		inv.ID, inv.VendorID, inv.Code, inv.Email, inv.Role, inv.CreatedBy, inv.CreatedAt, inv.ExpiresAt); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -1963,9 +2033,10 @@ func (s *Store) UpsertPlace(ctx context.Context, p domain.Place) error {
 // placeVisibleWhere hides a vendor's traveller-facing place while that vendor
 // is not approved (suspended/rejected/pending/edits) — this is what an
 // admin emergency takedown, and an ordinary suspend, rely on to pull a
-// listing from the feed. Curated places (no vendor_id) always show.
-const placeVisibleWhere = `(p.vendor_id IS NULL OR EXISTS (
-	SELECT 1 FROM vendors v WHERE v.id = p.vendor_id AND v.status = 'approved'))`
+// listing from the feed. Curated places (no vendor_id) show unless an admin
+// hid them or merged them into another place (admin_places.go).
+const placeVisibleWhere = `(p.hidden_at IS NULL AND p.merged_into IS NULL AND (p.vendor_id IS NULL OR EXISTS (
+	SELECT 1 FROM vendors v WHERE v.id = p.vendor_id AND v.status = 'approved')))`
 
 func (s *Store) Places(ctx context.Context) ([]domain.Place, error) {
 	rows, err := s.Pool.Query(ctx,
@@ -3757,20 +3828,33 @@ func (s *Store) QuestCompletionsCount(ctx context.Context, vendorID, date string
 
 // ---- vendor notifications ----
 
+// UpsertVendorNotification stores n. CreatedAt is when it happened (now if
+// zero); the display time is worked out from it when the list is read.
 func (s *Store) UpsertVendorNotification(ctx context.Context, vendorID string, n domain.VendorNotification) error {
+	createdAt := time.Now()
+	if n.CreatedAt != nil {
+		createdAt = *n.CreatedAt
+	}
 	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO vendor_notifications (id, vendor_id, icon, tone, title, sub, t, unread)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+		INSERT INTO vendor_notifications (id, vendor_id, icon, tone, title, sub, t, unread, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
 		ON CONFLICT (id) DO UPDATE SET icon=EXCLUDED.icon, tone=EXCLUDED.tone,
 			title=EXCLUDED.title, sub=EXCLUDED.sub, t=EXCLUDED.t, unread=EXCLUDED.unread`,
-		n.ID, vendorID, n.Icon, n.Tone, n.Title, n.Sub, n.Time, n.Unread)
+		n.ID, vendorID, n.Icon, n.Tone, n.Title, n.Sub, n.Time, n.Unread, createdAt)
 	return err
 }
 
+// vendorNotificationLimit caps the vendor's notification list.
+const vendorNotificationLimit = 100
+
+// VendorNotifications returns the vendor's newest notifications first.
+// Rows from before created_at existed keep their stored display text and
+// sort after the rest.
 func (s *Store) VendorNotifications(ctx context.Context, vendorID string) ([]domain.VendorNotification, error) {
 	rows, err := s.Pool.Query(ctx,
-		`SELECT id, icon, tone, title, sub, t, unread FROM vendor_notifications WHERE vendor_id=$1 ORDER BY id`,
-		vendorID)
+		`SELECT id, icon, tone, title, sub, t, unread, created_at FROM vendor_notifications WHERE vendor_id=$1
+		 ORDER BY created_at DESC NULLS LAST, id LIMIT $2`,
+		vendorID, vendorNotificationLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -3778,7 +3862,7 @@ func (s *Store) VendorNotifications(ctx context.Context, vendorID string) ([]dom
 	var out []domain.VendorNotification
 	for rows.Next() {
 		var n domain.VendorNotification
-		if err := rows.Scan(&n.ID, &n.Icon, &n.Tone, &n.Title, &n.Sub, &n.Time, &n.Unread); err != nil {
+		if err := rows.Scan(&n.ID, &n.Icon, &n.Tone, &n.Title, &n.Sub, &n.Time, &n.Unread, &n.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, n)
@@ -4042,15 +4126,55 @@ func (s *Store) CountPendingVendors(ctx context.Context) (int, error) {
 
 // ---- push notification tokens ----
 
+// UpsertUserPushToken registers a device for a user. A device token belongs
+// to one install, so it is first removed from any other account: otherwise
+// a phone that switched accounts without signing out would keep getting the
+// previous account's notifications.
 func (s *Store) UpsertUserPushToken(ctx context.Context, token domain.UserPushToken) error {
-	_, err := s.Pool.Exec(ctx, `
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx,
+		`DELETE FROM user_push_tokens WHERE device_token = $1 AND user_id <> $2`,
+		token.DeviceToken, token.UserID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
 		INSERT INTO user_push_tokens (id, user_id, device_token, platform, updated_at)
 		VALUES ($1, $2, $3, $4, now())
 		ON CONFLICT (user_id, device_token) DO UPDATE SET
 			platform = EXCLUDED.platform, updated_at = now()`,
 		token.ID, token.UserID, token.DeviceToken, token.Platform,
-	)
-	return err
+	); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// DeleteDeadPushTokens removes device tokens FCM reported as no longer
+// valid, for whichever account holds them.
+func (s *Store) DeleteDeadPushTokens(ctx context.Context, deviceTokens []string) (int64, error) {
+	if len(deviceTokens) == 0 {
+		return 0, nil
+	}
+	tag, err := s.Pool.Exec(ctx, `DELETE FROM user_push_tokens WHERE device_token = ANY($1)`, deviceTokens)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+// PruneStalePushTokens deletes tokens the app hasn't re-registered since
+// before cutoff. The app registers on every launch, and FCM treats tokens
+// idle for 270 days as expired.
+func (s *Store) PruneStalePushTokens(ctx context.Context, cutoff time.Time) (int64, error) {
+	tag, err := s.Pool.Exec(ctx, `DELETE FROM user_push_tokens WHERE updated_at < $1`, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }
 
 func (s *Store) DeleteUserPushToken(ctx context.Context, userID, deviceToken string) error {
@@ -4068,11 +4192,12 @@ func (s *Store) UserPushTokens(ctx context.Context, userID string) ([]string, er
 	var tokens []string
 	for rows.Next() {
 		var tok string
-		if err := rows.Scan(&tok); err == nil {
-			tokens = append(tokens, tok)
+		if err := rows.Scan(&tok); err != nil {
+			return nil, err
 		}
+		tokens = append(tokens, tok)
 	}
-	return tokens, nil
+	return tokens, rows.Err()
 }
 
 func (s *Store) GetVendorSponsorship(ctx context.Context, idOrVendorID string) (domain.VendorSponsorship, error) {
