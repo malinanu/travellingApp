@@ -8,6 +8,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, LifeBuoy, Power, Smartphone, ToggleLeft } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
+import { BRAND_NAME } from '@spotto/shared';
 
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
@@ -146,7 +147,7 @@ function AppConfigEditor() {
         ))}
         <Field label="Update message (optional)">
           <input className="input w-full py-1.5" value={draft.updateMessage} maxLength={300} disabled={!canManage}
-            placeholder="A new version of Spotto is ready, with faster maps."
+            placeholder={`A new version of ${BRAND_NAME} is ready, with faster maps.`}
             onChange={(e) => set((c) => { c.updateMessage = e.target.value; })} />
         </Field>
       </Section>
@@ -157,7 +158,7 @@ function AppConfigEditor() {
         <div className="grid grid-cols-1 sm:grid-cols-[2fr_1fr] gap-2 mt-3">
           <Field label="Message travellers see">
             <input className="input w-full py-1.5" value={draft.maintenance.message} maxLength={300} disabled={!canManage}
-              placeholder="We're upgrading Spotto and will be back by 3 PM."
+              placeholder={`We're upgrading ${BRAND_NAME} and will be back by 3 PM.`}
               onChange={(e) => set((c) => { c.maintenance.message = e.target.value; })} />
           </Field>
           <Field label="Expected back (optional)">
