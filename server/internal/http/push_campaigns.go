@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/bgjobs"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/store/postgres"
 )
@@ -24,16 +25,15 @@ import (
 // or at a set time.
 //
 // Scheduling: push_campaigns is its own queue. RunDuePushCampaigns claims
-// due rows with SKIP LOCKED and sends them; StartPushCampaignScheduler just
-// calls it every minute. When the River worker lands, register a periodic
-// River job that calls RunDuePushCampaigns and drop the ticker from
-// StartWorkers; nothing else changes.
+// due rows with SKIP LOCKED and sends them; the worker runs it every minute
+// as the push_campaigns scheduled task (river_jobs.go). "Send now" queues a
+// push.campaign River job, so the send runs in the worker, not the API.
 
 const (
 	pushTitleMax      = 65
 	pushBodyMax       = 240
-	pushBatchSize     = 500 // FCM's limit per multicast call
-	pushSchedulerTick = time.Minute
+	pushBatchSize     = 500         // FCM's limit per multicast call
+	pushSchedulerTick = time.Minute // JOB_INTERVAL_PUSH_CAMPAIGNS overrides
 	pushStaleAfter    = 30 * time.Minute
 	pushMaxScheduleIn = 60 * 24 * time.Hour
 )
@@ -327,8 +327,10 @@ func (s *Server) handleAdminSendPushCampaign(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	s.logAdminAction(r.Context(), "push.send", "push_campaign", c.ID, map[string]any{"title": c.Title, "audience": c.Audience})
-	// Sending can take a while for a big list; the page polls the status.
-	go s.deliverPushCampaign(context.WithoutCancel(r.Context()), c)
+	// Sending can take a while for a big list, so the worker does it; the
+	// page polls the status. If the queue insert fails the campaign stays
+	// in "sending" and the stale sweep marks it failed.
+	s.enqueue(r.Context(), bgjobs.PushCampaign{CampaignID: c.ID}, nil)
 	writeJSON(w, http.StatusAccepted, c)
 }
 
@@ -468,21 +470,25 @@ func (s *Server) RunDuePushCampaigns(ctx context.Context) (int, error) {
 	return len(ids), nil
 }
 
-// StartPushCampaignScheduler runs RunDuePushCampaigns every minute. Blocks
-// until ctx is cancelled; call with `go`.
-func (s *Server) StartPushCampaignScheduler(ctx context.Context) {
-	ticker := time.NewTicker(pushSchedulerTick)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if n, err := s.RunDuePushCampaigns(ctx); err != nil {
-				log.Printf("push scheduler: %v", err)
-			} else if n > 0 {
-				log.Printf("push scheduler: sent %d scheduled campaign(s)", n)
-			}
-		}
+// DeliverPushCampaign sends a campaign that "send now" claimed. The
+// worker's push.campaign job calls it; tests call it in place of the worker.
+func (s *Server) DeliverPushCampaign(ctx context.Context, id string) error {
+	c, err := s.Store.PushCampaign(ctx, id)
+	if err != nil {
+		return fmt.Errorf("push campaign %s: %w", id, err)
 	}
+	s.deliverPushCampaign(ctx, c)
+	return nil
+}
+
+// runPushCampaigns is the push_campaigns scheduled task.
+func (s *Server) runPushCampaigns(ctx context.Context) error {
+	n, err := s.RunDuePushCampaigns(ctx)
+	if err != nil {
+		return fmt.Errorf("push scheduler: %w", err)
+	}
+	if n > 0 {
+		log.Printf("push scheduler: sent %d scheduled campaign(s)", n)
+	}
+	return nil
 }

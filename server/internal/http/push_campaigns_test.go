@@ -167,6 +167,8 @@ func TestAdminPushComposer(t *testing.T) {
 	if c := doReqJSON(t, srv, http.MethodPost, "/admin/push/campaigns/"+c1.ID+"/send", tok, map[string]bool{"confirm": true}, nil); c != http.StatusConflict {
 		t.Errorf("second send: %d, want 409", c)
 	}
+	// The send itself runs in the worker (push.campaign job); do its part.
+	must(t, s.DeliverPushCampaign(ctx, c1.ID))
 	if c := doReqJSON(t, srv, http.MethodPut, "/admin/push/campaigns/"+c1.ID, tok, map[string]any{
 		"title": "x", "body": "y", "audience": map[string]any{"roles": []string{"vendor"}},
 	}, nil); c != http.StatusConflict {
