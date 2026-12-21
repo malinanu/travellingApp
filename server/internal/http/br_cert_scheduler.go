@@ -38,21 +38,6 @@ const brCertVerifyCallSpacing = 1 * time.Second
 // forever.
 const brCertMaxVerifyAttempts = 5
 
-// StartBRCertScheduler blocks until ctx is cancelled; call with `go`.
-func (s *Server) StartBRCertScheduler(ctx context.Context) {
-	s.runBRCertSweep(ctx)
-	ticker := time.NewTicker(brCertSchedulerInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.runBRCertSweep(ctx)
-		}
-	}
-}
-
 func (s *Server) runBRCertSweep(ctx context.Context) {
 	s.runBRCertOCRSweep(ctx)
 	s.runBRCertVerifySweep(ctx)
