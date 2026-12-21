@@ -10,14 +10,17 @@ plugins {
 }
 
 // MAPS_API_KEY lives in local.properties (gitignored) so the real key is
-// never committed. Falls back to an empty string if absent — the map just
-// won't load tiles until you add it.
+// never committed. CI passes it as the MAPS_API_KEY environment variable
+// instead (from the ANDROID_MAPS_API_KEY secret). Falls back to an empty
+// string if neither is set — the map just won't load tiles until you add it.
 val localProperties = Properties()
 val localPropertiesFile = rootProject.file("local.properties")
 if (localPropertiesFile.exists()) {
     localPropertiesFile.inputStream().use { localProperties.load(it) }
 }
-val mapsApiKey: String = localProperties.getProperty("MAPS_API_KEY", "")
+val mapsApiKey: String = localProperties.getProperty("MAPS_API_KEY")
+    ?: System.getenv("MAPS_API_KEY")?.trim()
+    ?: ""
 
 // Release signing comes from android/key.properties (gitignored; CI writes it
 // from secrets). A stable key matters: Google Sign-In matches the app by
