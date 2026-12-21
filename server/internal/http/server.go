@@ -873,6 +873,22 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Put("/admin/finance/fx-rates", s.handleAdminSetFxRate)
 		})
 
+		// Email log and suppression list (admin_email.go).
+		r.Group(func(r chi.Router) {
+			r.Use(s.RequireAdminPermission(PermEmailView, PermEmailManage))
+			r.Get("/admin/emails", s.handleAdminEmails)
+			r.Get("/admin/emails/catalog", s.handleAdminEmailCatalog)
+			r.Get("/admin/emails/export.csv", s.handleAdminEmailExport)
+			r.Get("/admin/emails/{id}", s.handleAdminEmail)
+			r.Get("/admin/email-suppressions", s.handleAdminEmailSuppressions)
+		})
+		r.Group(func(r chi.Router) {
+			r.Use(s.RequireAdminPermission(PermEmailManage))
+			r.Post("/admin/emails/{id}/resend", s.handleAdminEmailResend)
+			r.Post("/admin/email-suppressions", s.handleAdminAddEmailSuppression)
+			r.Post("/admin/email-suppressions/remove", s.handleAdminRemoveEmailSuppression)
+		})
+
 		// Handing a business account over to its real owner. Super-admins
 		// can always; other admins only once a super-admin grants it.
 		r.Group(func(r chi.Router) {
