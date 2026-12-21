@@ -5,6 +5,7 @@ import { Users, Store, Ticket, Star, Loader2, ArrowRight, AlertTriangle } from '
 import { useEffect, useState } from 'react';
 import { Money, type AdminGrowthPoint, type AdminPhoneCodeSettings, type FinanceSummary, type FxRatesResponse, BRAND_NAME } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../components/shell';
+import MessagingChannelsPanel from '../components/messaging-panel';
 import { api } from '../lib/api';
 import Link from 'next/link';
 import { FieldError, fieldErrorId, useRequiredFields } from '@spotto/shared';
@@ -255,6 +256,8 @@ export default function DashboardPage() {
             <SecuritySettingsPanel />
 
             <PhoneCodeLimitsPanel />
+
+            <MessagingChannelsPanel />
         </div>
 
       </div>

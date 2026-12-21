@@ -21,26 +21,32 @@ import (
 	"github.com/spotto/server/internal/config"
 	"github.com/spotto/server/internal/domain"
 	httpapi "github.com/spotto/server/internal/http"
+	"github.com/spotto/server/internal/messaging"
 	"github.com/spotto/server/internal/phone"
 	"github.com/spotto/server/internal/store/postgres"
+	"github.com/spotto/server/internal/verifymsg"
 )
 
 // fakeSender records codes instead of sending them, or fails when told to.
 type fakeSender struct {
-	mu   sync.Mutex
-	last struct{ channel, phone, code string }
-	fail bool
+	mu       sync.Mutex
+	last     struct{ channel, phone, code string }
+	lastOpts verifymsg.Options
+	fail     bool
 }
 
-func (f *fakeSender) Send(_ context.Context, channel, rawPhone, code string) error {
+func (f *fakeSender) Send(_ context.Context, channel, rawPhone, code string, opts verifymsg.Options) (verifymsg.Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.fail {
-		return fmt.Errorf("provider down")
+		return verifymsg.Result{}, fmt.Errorf("provider down")
 	}
 	f.last.channel, f.last.phone, f.last.code = channel, rawPhone, code
-	return nil
+	f.lastOpts = opts
+	return verifymsg.Result{Provider: verifymsg.ProviderLog}, nil
 }
+
+func (f *fakeSender) Available(string, string, verifymsg.Options) bool { return true }
 
 func (f *fakeSender) code() string { return f.sent().code }
 
@@ -95,6 +101,24 @@ func newPhoneTestEnv(t *testing.T) phoneTestEnv {
 	srv := httptest.NewServer(api.Router(cfg))
 	t.Cleanup(srv.Close)
 	return phoneTestEnv{srv: srv, sender: sender, store: store}
+}
+
+// enableWhatsAppCodes switches WhatsApp on for phone codes in the shared
+// test database, and back to what it was when the test ends.
+func (e phoneTestEnv) enableWhatsAppCodes(t *testing.T, template string) {
+	t.Helper()
+	ctx := context.Background()
+	before, err := e.store.MessagingSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	on := messaging.DefaultSettings()
+	on.WhatsAppEnabled = true
+	on.Kinds[messaging.KindPhoneVerification] = messaging.KindSetting{Route: messaging.RouteWhatsApp, Template: template}
+	if err := e.store.SetMessagingSettings(ctx, on); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { e.store.SetMessagingSettings(context.Background(), before) })
 }
 
 // registerVendor signs up a business owner and returns their token. The
@@ -167,9 +191,23 @@ func TestPhoneVerification(t *testing.T) {
 	if status, _ := call(t, e.srv, http.MethodPost, "/me/phone/verify", token, map[string]string{"channel": "fax"}); status != http.StatusBadRequest {
 		t.Fatalf("unknown channel: %d, want 400", status)
 	}
+	// WhatsApp is off until a super-admin switches it on for codes.
+	if _, ch := call(t, e.srv, http.MethodGet, "/me/phone/verify/channels", token, nil); ch["whatsapp"] != false || ch["sms"] != true {
+		t.Fatalf("channels with WhatsApp off: %v", ch)
+	}
+	if status, _ := call(t, e.srv, http.MethodPost, "/me/phone/verify", token, map[string]string{"channel": "whatsapp"}); status != http.StatusServiceUnavailable {
+		t.Fatalf("WhatsApp while off: %d, want 503", status)
+	}
+	e.enableWhatsAppCodes(t, "spotto_code")
+	if _, ch := call(t, e.srv, http.MethodGet, "/me/phone/verify/channels", token, nil); ch["whatsapp"] != true {
+		t.Fatalf("channels with WhatsApp on: %v", ch)
+	}
 	status, body := call(t, e.srv, http.MethodPost, "/me/phone/verify", token, map[string]string{"channel": "whatsapp"})
 	if sent := e.sender.sent(); status != http.StatusOK || sent.channel != "whatsapp" || sent.phone != "+94 "+mobile {
 		t.Fatalf("send: %d %v (sent %+v)", status, body, sent)
+	}
+	if e.sender.lastOpts.WhatsAppTemplate != "spotto_code" {
+		t.Fatalf("admin template not passed: %+v", e.sender.lastOpts)
 	}
 	if status, _ := call(t, e.srv, http.MethodPost, "/me/phone/verify", token, map[string]string{"channel": "sms"}); status != http.StatusTooManyRequests {
 		t.Fatalf("resend within a minute: %d, want 429", status)

@@ -1303,6 +1303,34 @@ export interface AdminPhoneCodeSettings {
   sentOther: number;
 }
 
+/** WhatsApp/SMS routing on the admin dashboard (GET /admin/settings/messaging). */
+export type MessagingRoute = 'sms' | 'whatsapp';
+
+export interface AdminMessagingKind {
+  id: string;
+  label: string;
+  description: string;
+  userRequested: boolean;
+  templateCategory: 'AUTHENTICATION' | 'UTILITY' | 'MARKETING';
+  route: MessagingRoute;
+  template: string;
+  templateLang: string;
+}
+
+export interface AdminMessagingSettings {
+  whatsappEnabled: boolean;
+  kinds: AdminMessagingKind[];
+  providers: {
+    whatsapp: boolean;
+    whatsappDefaultTemplate: boolean;
+    whatsappWebhook: boolean;
+    textlk: boolean;
+    twilio: boolean;
+  };
+  /** Sends in the last 24 hours: channel -> status -> count. */
+  last24h: Record<string, Record<string, number>>;
+}
+
 export interface AdminKPIs {
   pendingVendors: number;
   /** LKR per month from paying PayHere plans (comps excluded). */
