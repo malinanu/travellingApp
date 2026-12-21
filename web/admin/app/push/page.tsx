@@ -7,6 +7,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, CalendarClock, Send, Smartphone, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { BRAND_NAME } from '@spotto/shared';
 
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
@@ -313,7 +314,7 @@ function PushComposer() {
             <p className="text-[12.5px] font-semibold text-muted mb-2">Preview</p>
             <div className="rounded-2xl p-3 border" style={{ borderColor: 'var(--line)', background: 'var(--bg)' }}>
               <div className="flex items-center gap-1.5 text-[11px] text-muted font-semibold mb-1">
-                <Bell size={11} /> Spotto · now
+                <Bell size={11} /> {BRAND_NAME} · now
               </div>
               <p className="font-bold text-[13.5px] break-words">{draft.title || 'Title'}</p>
               <p className="text-[13px] break-words">{draft.body || 'Your message shows here.'}</p>
