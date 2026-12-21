@@ -309,6 +309,10 @@ class DeStrings implements AppStrings {
   @override
   String get paySecurely => 'Sicher bezahlen';
   @override
+  String payWithSavedCard(String card) => 'Mit $card bezahlen';
+  @override
+  String get payAnotherWay => 'Anders bezahlen';
+  @override
   String get payWaiting => 'Warten auf deine Zahlung…';
   @override
   String get payExpired => 'Die Reservierung ist abgelaufen, bevor die Zahlung ankam. Buche neu, um eine Zeit zu wählen.';

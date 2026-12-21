@@ -309,6 +309,10 @@ class EnStrings implements AppStrings {
   @override
   String get paySecurely => 'Pay securely';
   @override
+  String payWithSavedCard(String card) => 'Pay with $card';
+  @override
+  String get payAnotherWay => 'Pay another way';
+  @override
   String get payWaiting => 'Waiting for your payment to come through…';
   @override
   String get payExpired => 'The hold ran out before your payment arrived. Book again to pick a new time.';

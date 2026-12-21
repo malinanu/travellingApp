@@ -309,6 +309,10 @@ class SiStrings implements AppStrings {
   @override
   String get paySecurely => 'ආරක්ෂිතව ගෙවන්න';
   @override
+  String payWithSavedCard(String card) => '$card මඟින් ගෙවන්න';
+  @override
+  String get payAnotherWay => 'වෙනත් ආකාරයකින් ගෙවන්න';
+  @override
   String get payWaiting => 'ඔබේ ගෙවීම ලැබෙන තුරු රැඳී සිටිමු…';
   @override
   String get payExpired => 'ඔබේ ගෙවීමට පෙර රඳවා ගැනීම අවසන් විය. නව වේලාවක් සඳහා නැවත වෙන්කරන්න.';

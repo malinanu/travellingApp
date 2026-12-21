@@ -309,6 +309,10 @@ class RuStrings implements AppStrings {
   @override
   String get paySecurely => 'Оплатить безопасно';
   @override
+  String payWithSavedCard(String card) => 'Оплатить картой $card';
+  @override
+  String get payAnotherWay => 'Оплатить другим способом';
+  @override
   String get payWaiting => 'Ждём подтверждения оплаты…';
   @override
   String get payExpired => 'Время брони истекло до оплаты. Забронируйте заново.';

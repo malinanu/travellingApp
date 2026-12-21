@@ -309,6 +309,10 @@ class NlStrings implements AppStrings {
   @override
   String get paySecurely => 'Veilig betalen';
   @override
+  String payWithSavedCard(String card) => 'Betalen met $card';
+  @override
+  String get payAnotherWay => 'Op een andere manier betalen';
+  @override
   String get payWaiting => 'Wachten tot je betaling binnen is…';
   @override
   String get payExpired => 'De reservering verliep voordat je betaling binnen was. Boek opnieuw voor een nieuw tijdstip.';

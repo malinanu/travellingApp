@@ -55,6 +55,7 @@ class _BookingPaymentSheetState extends ConsumerState<BookingPaymentSheet> with 
   CheckoutInfo? _checkout;
   _Phase _phase = _Phase.ready;
   bool _opening = false;
+  bool _charging = false;
   Timer? _poll;
 
   @override
@@ -100,6 +101,42 @@ class _BookingPaymentSheetState extends ConsumerState<BookingPaymentSheet> with 
     }
   }
 
+  /// Pays with a saved card (PayHere Charging API) when the server allows
+  /// it. A pending answer is settled by PayHere's notify, so the sheet polls
+  /// as it does after the hosted checkout.
+  Future<void> _payWithCard(PaymentCard card) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    setState(() => _charging = true);
+    try {
+      final confirmed = await ref.read(bookingsProvider.notifier).chargeSavedCard(_booking.id, card.id);
+      if (!mounted) return;
+      if (confirmed) {
+        final b = ref.read(bookingsProvider).where((x) => x.id == _booking.id).firstOrNull;
+        setState(() {
+          if (b != null) _booking = b;
+          _phase = _Phase.confirmed;
+        });
+        return;
+      }
+      setState(() => _phase = _Phase.waiting);
+      _poll?.cancel();
+      _poll = Timer.periodic(ref.read(paymentPollIntervalProvider), (_) => _check());
+      unawaited(_check());
+    } catch (e) {
+      messenger?.showSnackBar(SnackBar(content: Text(ApiClient.errorMessage(e))));
+    } finally {
+      if (mounted) setState(() => _charging = false);
+    }
+  }
+
+  /// The saved card to offer, default first; null when saved-card payment
+  /// is off or there is no card.
+  PaymentCard? _savedCard() {
+    if (ref.watch(savedCardChargingProvider).value != true) return null;
+    final cards = ref.watch(paymentMethodsProvider).value ?? const <PaymentCard>[];
+    return cards.where((c) => c.isDefault).firstOrNull ?? cards.firstOrNull;
+  }
+
   Future<void> _check() async {
     try {
       final b = await ref.read(bookingsProvider.notifier).refresh(_booking.id);
@@ -122,6 +159,8 @@ class _BookingPaymentSheetState extends ConsumerState<BookingPaymentSheet> with 
   Widget build(BuildContext context) {
     final l10n = ref.watch(l10nProvider);
     final text = Theme.of(context).textTheme;
+    final savedCard = _phase == _Phase.ready ? _savedCard() : null;
+    final busy = _opening || _charging;
     return Container(
       padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + MediaQuery.of(context).padding.bottom),
       decoration: const BoxDecoration(
@@ -184,11 +223,26 @@ class _BookingPaymentSheetState extends ConsumerState<BookingPaymentSheet> with 
                 ],
               ),
               const SizedBox(height: 12),
-              OutlinedButton(onPressed: _opening ? null : _pay, child: Text(l10n.payAgain)),
+              OutlinedButton(onPressed: busy ? null : _pay, child: Text(l10n.payAgain)),
+            ] else if (savedCard != null) ...[
+              FilledButton.icon(
+                key: const Key('payment_saved_card_button'),
+                onPressed: busy ? null : () => _payWithCard(savedCard),
+                icon: _charging
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.credit_card, size: 18),
+                label: Text(l10n.payWithSavedCard('${savedCard.brand} •••• ${savedCard.last4}')),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                key: const Key('payment_pay_button'),
+                onPressed: busy ? null : _pay,
+                child: Text(l10n.payAnotherWay),
+              ),
             ] else
               FilledButton.icon(
                 key: const Key('payment_pay_button'),
-                onPressed: _opening ? null : _pay,
+                onPressed: busy ? null : _pay,
                 icon: const Icon(Icons.lock_outline, size: 18),
                 label: Text(l10n.paySecurely),
               ),
