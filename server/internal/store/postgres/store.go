@@ -3145,7 +3145,7 @@ func (s *Store) PlaceSubRatings(ctx context.Context, placeID string) ([]domain.P
 		       count(*)::int AS cnt
 		FROM reviews r,
 		     jsonb_each_text(r.sub_ratings) AS kv
-		WHERE r.place_id = $1
+		WHERE r.place_id = $1 AND r.hidden_at IS NULL
 		  AND kv.value ~ '^[1-5]$'
 		GROUP BY kv.key
 		ORDER BY cnt DESC, dim ASC`,
@@ -3179,7 +3179,7 @@ func (s *Store) DeleteReview(ctx context.Context, id string) error {
 
 func (s *Store) ReviewsByPlace(ctx context.Context, placeID string) ([]domain.Review, error) {
 	rows, err := s.Pool.Query(ctx,
-		`SELECT `+reviewCols+reviewFrom+`WHERE r.place_id=$1 ORDER BY r.created_at DESC`, placeID)
+		`SELECT `+reviewCols+reviewFrom+`WHERE r.place_id=$1 AND r.hidden_at IS NULL ORDER BY r.created_at DESC`, placeID)
 	if err != nil {
 		return nil, err
 	}
