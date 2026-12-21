@@ -674,6 +674,19 @@ export interface FxRate {
   setBy: string;
   setAt: string;
   stale: boolean;
+  /** Checkouts in this currency stop within 48 hours (or already have). */
+  staleSoon: boolean;
+  staleAt: string;
+  /** The worker refreshed it from the public source. */
+  autoSet: boolean;
+}
+
+/** The latest rate the worker fetched from a public source. */
+export interface FxSuggestion {
+  currency: string;
+  lkrPerUnitMicros: number;
+  source: string;
+  fetchedAt: string;
 }
 
 /** A gateway notification that needs a person (chargeback, mismatch...). */
@@ -719,6 +732,10 @@ export interface PaymentIssue {
 
 export interface FxRatesResponse {
   rates: FxRate[];
+  suggestions: FxSuggestion[];
+  /** Whether the worker may refresh a rate that's about to go stale. */
+  autoApply: boolean;
+  autoApplyMaxDriftBps: number;
   gateways: { name: string; displayName: string; chargeCurrency: string }[];
   marginBps: number;
   maxAgeHours: number;

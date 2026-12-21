@@ -150,6 +150,9 @@ type Server struct {
 	// FxMarginBps is added on top of the exchange rate when a gateway
 	// charges another currency than the booking's.
 	FxMarginBps int
+	// FxSourceURL and FxAutoApply drive the worker's fx_refresh task.
+	FxSourceURL string
+	FxAutoApply bool
 	// PayoutKey encrypts vendors' bank account numbers (nil: payout
 	// accounts can't be saved).
 	PayoutKey []byte
@@ -187,6 +190,8 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		TOTPKey:              cfg.TOTPEncryptionKey,
 		Payments:             buildGateways(cfg),
 		FxMarginBps:          cfg.PayPalFxMarginBps,
+		FxSourceURL:          cfg.FxSourceURL,
+		FxAutoApply:          cfg.FxAutoApply,
 		PayoutKey:            cfg.PayoutEncryptionKey,
 		IsProduction:         cfg.IsProduction(),
 		Mail: mail.New(mail.Config{
