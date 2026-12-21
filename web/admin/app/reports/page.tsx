@@ -1,7 +1,8 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Flag, CheckCircle2, XCircle, Trash2 } from 'lucide-react';
+import { Flag, CheckCircle2, XCircle, Trash2, UserX } from 'lucide-react';
+import Link from 'next/link';
 import { useState } from 'react';
 import type { ContentReport } from '@spotto/shared';
 import Shell from '../../components/shell';
@@ -9,14 +10,18 @@ import { api } from '../../lib/api';
 
 const STATUSES = ['open', 'resolved', 'dismissed'] as const;
 
+// Who wrote the reported review or uploaded the reported photo, so a
+// moderator can suspend or ban them from the user's page.
+type ReportWithAuthor = ContentReport & { authorId?: string; authorName?: string; authorStatus?: 'active' | 'suspended' | 'banned' };
+
 export default function ReportsQueuePage() {
   const qc = useQueryClient();
   const [status, setStatus] = useState<string>('open');
   const [notes, setNotes] = useState<Record<string, string>>({});
 
-  const { data: reports = [], isLoading } = useQuery<ContentReport[]>({
+  const { data: reports = [], isLoading } = useQuery<ReportWithAuthor[]>({
     queryKey: ['admin-reports', status],
-    queryFn: () => api.get<ContentReport[]>(`/admin/reports?status=${status}`),
+    queryFn: () => api.get<ReportWithAuthor[]>(`/admin/reports?status=${status}`),
   });
 
   const act = useMutation({
@@ -72,6 +77,18 @@ export default function ReportsQueuePage() {
                 </span>
               </div>
               {rep.details && <p className="text-sm text-[color:var(--ink)]">{rep.details}</p>}
+              {rep.authorId && (
+                <p className="text-xs text-[var(--muted)] flex flex-wrap items-center gap-2">
+                  {rep.targetType === 'photo' ? 'Uploaded by' : 'Written by'} {rep.authorName || rep.authorId}
+                  {rep.authorStatus && rep.authorStatus !== 'active' && (
+                    <span className="px-1.5 py-0.5 rounded bg-rose-600/10 text-rose-600 font-bold uppercase text-[10px]">{rep.authorStatus}</span>
+                  )}
+                  <Link href={`/users?user=${encodeURIComponent(rep.authorId)}`}
+                    className="font-bold text-[var(--accent)] flex items-center gap-1 hover:underline">
+                    <UserX className="h-3.5 w-3.5" /> Suspend or ban author
+                  </Link>
+                </p>
+              )}
               {rep.status === 'open' ? (
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <input

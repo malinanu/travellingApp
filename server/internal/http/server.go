@@ -784,6 +784,10 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("users.view")).Get("/admin/users", s.handleAdminUsers)
 		r.With(s.RequireAdminPermission("users.view")).Get("/admin/users/{id}", s.handleAdminUserDetail)
 		r.With(s.RequireAdminPermission("users.revoke_sessions")).Post("/admin/users/{id}/revoke-sessions", s.handleAdminRevokeUserSessions)
+		r.With(s.RequireAdminPermission("users.suspend")).Post("/admin/users/{id}/suspend", s.handleAdminSuspendUser)
+		r.With(s.RequireAdminPermission("users.suspend")).Post("/admin/users/{id}/ban", s.handleAdminBanUser)
+		r.With(s.RequireAdminPermission("users.suspend")).Post("/admin/users/{id}/reinstate", s.handleAdminReinstateUser)
+		r.With(s.RequireAdminPermission("users.suspend")).Post("/admin/users/{id}/content-visibility", s.handleAdminSetUserContentHidden)
 		r.With(s.RequireAdminPermission("users.manage_publisher")).Put("/admin/users/{id}/publisher", s.handleAdminSetUserPublisher)
 		r.With(s.RequireAdminPermission("users.demo_privilege")).Put("/admin/users/{id}/demo-privilege", s.handleAdminSetUserDemoPrivilege)
 

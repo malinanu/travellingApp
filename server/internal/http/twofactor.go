@@ -41,7 +41,7 @@ func (s *Server) handleTwoFactorLoginVerify(w http.ResponseWriter, r *http.Reque
 	s.totpLimit.reset(limitKey)
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		s.writeSessionStartErr(w, err, "An unexpected error occurred. Please try again later.")
 		return
 	}
 	u.AvatarURL = s.signMediaPath(u.AvatarURL)
