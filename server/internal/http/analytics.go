@@ -11,6 +11,7 @@ import (
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/store/postgres"
 )
 
 // maxEventsPerBatch caps one POST /analytics/events body. The app flushes at
@@ -264,6 +265,12 @@ func (s *Server) handleVendorGrowth(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
+	ent := s.resolveVendorEntitlements(ctx, v)
+	sentThisMonth, err := s.Store.FlashSalesSince(ctx, v.ID, colomboMonthStart(time.Now()))
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
 	var lastSentMins *int // null = never sent
 	if !lastAt.IsZero() {
 		m := int(time.Since(lastAt).Minutes())
@@ -280,6 +287,10 @@ func (s *Server) handleVendorGrowth(w http.ResponseWriter, r *http.Request) {
 			"discountPct":     lastPct,
 			"cooldownMins":    int(flashCooldown.Minutes()),
 			"locationMissing": locationMissing,
+			// The plan's monthly allowance (-1 = unlimited) and this
+			// month's sends, Sri Lanka time.
+			"monthlyLimit":  ent.FlashSalesPerMonth,
+			"sentThisMonth": sentThisMonth,
 		},
 		"stampCard": nil,
 	})
@@ -311,13 +322,23 @@ func (s *Server) handleVendorFlashSale(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "set your map pin on the Business Profile page first, so we know who is nearby")
 		return
 	}
-	ok, err := s.Store.RecordFlashSaleIfAllowed(r.Context(), v.ID, pct, flashCooldown)
+	ent := s.resolveVendorEntitlements(r.Context(), v)
+	if ent.FlashSalesPerMonth == 0 {
+		writeErr(w, http.StatusPaymentRequired, "your plan doesn't include flash sales; upgrade on the Subscription page to send them")
+		return
+	}
+	res, err := s.Store.RecordFlashSaleIfAllowed(r.Context(), v.ID, pct, flashCooldown, ent.FlashSalesPerMonth, colomboMonthStart(time.Now()))
 	if err != nil {
 		storeErr(w, err)
 		return
 	}
-	if !ok {
+	switch res {
+	case postgres.FlashSaleCoolingDown:
 		writeErr(w, http.StatusTooManyRequests, "a flash sale was already sent within the last 3 hours")
+		return
+	case postgres.FlashSaleMonthlyLimit:
+		writeErr(w, http.StatusPaymentRequired, fmt.Sprintf(
+			"you've sent all %d flash sales your plan includes this month; upgrade for more, or send again from the 1st", ent.FlashSalesPerMonth))
 		return
 	}
 	audience, err := s.Store.FlashAudience(r.Context(), v.Lat, v.Lng, flashRadiusKm, colomboToday(time.Now()))

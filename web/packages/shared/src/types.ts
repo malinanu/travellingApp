@@ -952,6 +952,10 @@ export interface GrowthBlob {
     discountPct?: number;
     /** True when the business has no map pin, so reach can't be measured. */
     locationMissing?: boolean;
+    /** Flash sales the plan allows each month: 0 = none, -1 = unlimited. */
+    monthlyLimit?: number;
+    /** Flash sales sent since the 1st (Colombo time). */
+    sentThisMonth?: number;
   };
   /** Null until loyalty stamp cards have a real data model. */
   stampCard?: null | {
