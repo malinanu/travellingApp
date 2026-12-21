@@ -1,0 +1,234 @@
+'use client';
+
+// Background jobs — health of the River worker: problems found, scheduled
+// task runs, jobs that gave up, saved-link (reel) extraction failures and
+// the event outbox. Reads GET /admin/system/jobs and /admin/system/outbox.
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, CheckCircle2, Play, RotateCcw } from 'lucide-react';
+
+import Shell, { hasAdminPerm, useMe } from '../../../components/shell';
+import { InlineErrorBanner } from '../../../components/route-status';
+import { api } from '../../../lib/api';
+
+type Problem = { code: string; detail: string };
+type JobProblem = {
+  id: number; kind: string; task?: string; state: string; attempt: number; maxAttempts: number;
+  at: string; nextTry?: string; lastError: string;
+};
+type ScheduledTask = {
+  task: string; everySecs?: number; off?: boolean; lastStartedAt?: string; lastOkAt?: string;
+  lastErrorAt?: string; lastError?: string; lastDurationMs?: number; failuresInRow?: number;
+};
+type ExtractionFailure = { url: string; platform: string; status: string; attempts: number; error: string; updatedAt: string; savers: number };
+type JobHealth = {
+  ok: boolean;
+  problems: Problem[];
+  queue: {
+    workerAlive: boolean; leaderSince?: string;
+    counts: { kind: string; state: string; count: number }[];
+    oldestWaiting: { queue: string; waiting: number; oldestSecs: number }[];
+    problems: JobProblem[];
+  };
+  scheduled: ScheduledTask[];
+  extraction: { byStatus24h: { status: string; count: number }[]; pending: number; oldestDueSecs: number; stuck: number; recentFailed: ExtractionFailure[] };
+  outbox: { status: string; count: number; oldest?: string }[];
+  checkedAt: string;
+};
+type OutboxView = {
+  relayEnabled: boolean;
+  failed: { id: string; topic: string; attempts: number; createdAt: string; lastError?: string }[];
+};
+
+function ago(iso?: string) {
+  if (!iso) return '—';
+  const secs = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (secs < 90) return `${Math.round(secs)}s ago`;
+  if (secs < 5400) return `${Math.round(secs / 60)}m ago`;
+  if (secs < 172800) return `${Math.round(secs / 3600)}h ago`;
+  return `${Math.round(secs / 86400)}d ago`;
+}
+
+function every(secs?: number, off?: boolean) {
+  if (off) return 'off';
+  if (!secs) return 'calendar';
+  if (secs < 60) return `${secs}s`;
+  if (secs < 3600) return `${Math.round(secs / 60)}m`;
+  return `${Math.round(secs / 3600)}h`;
+}
+
+export default function SystemJobsPage() {
+  const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canManage = hasAdminPerm(me, 'jobs.manage');
+  const { data, isError } = useQuery<JobHealth>({
+    queryKey: ['admin-jobs'],
+    queryFn: () => api.get<JobHealth>('/admin/system/jobs'),
+    refetchInterval: 30_000,
+  });
+  const { data: outbox } = useQuery<OutboxView>({
+    queryKey: ['admin-outbox'],
+    queryFn: () => api.get<OutboxView>('/admin/system/outbox'),
+  });
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['admin-jobs'] });
+    qc.invalidateQueries({ queryKey: ['admin-outbox'] });
+  };
+  const retry = useMutation({ mutationFn: (id: number) => api.post(`/admin/system/jobs/${id}/retry`, {}), onSuccess: refresh });
+  const runTask = useMutation({ mutationFn: (task: string) => api.post(`/admin/system/scheduled/${task}/run`, {}), onSuccess: refresh });
+  const requeue = useMutation({ mutationFn: () => api.post('/admin/system/outbox/requeue', {}), onSuccess: refresh });
+
+  const ex = data?.extraction;
+  const ex24 = (s: string) => ex?.byStatus24h.find((c) => c.status === s)?.count ?? 0;
+  const outboxCount = (s: string) => data?.outbox.find((c) => c.status === s)?.count ?? 0;
+
+  return (
+    <Shell>
+      {isError && <InlineErrorBanner message="Couldn't load job health — try refreshing." />}
+      {data && (
+        <div className="panel p-4 mb-5 flex items-start gap-3"
+          style={{ borderColor: data.ok ? '#16a34a' : '#e11d48' }}>
+          {data.ok ? <CheckCircle2 size={20} color="#16a34a" /> : <AlertTriangle size={20} color="#e11d48" />}
+          <div>
+            <p className="font-bold">{data.ok ? 'Background jobs are healthy' : `${data.problems.length} problem${data.problems.length === 1 ? '' : 's'} with background jobs`}</p>
+            {data.problems.map((p, i) => (
+              <p key={i} className="text-[13px] text-muted font-medium mt-1">{p.detail}</p>
+            ))}
+            <p className="text-[11.5px] text-muted mt-1">Checked {ago(data.checkedAt)}. Monitors can poll /readyz/jobs.</p>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-4 gap-4 mb-5">
+        <Tile label="Worker" value={data ? (data.queue.workerAlive ? 'Running' : 'Down') : '—'} tone={data?.queue.workerAlive ? '#16a34a' : '#e11d48'} />
+        <Tile label="Jobs waiting" value={`${data?.queue.oldestWaiting.reduce((n, q) => n + q.waiting, 0) ?? 0}`} />
+        <Tile label="Links extracted (24h)" value={`${ex24('done') + ex24('partial')} ok · ${ex24('failed')} failed`} tone={ex24('failed') > 0 ? '#d97706' : undefined} />
+        <Tile label="Outbox" value={`${outboxCount('pending')} pending · ${outboxCount('failed')} failed`} />
+      </div>
+
+      <Section title="Scheduled tasks">
+        <table className="w-full text-[13px]">
+          <thead><tr className="text-left border-b border-line"><Th>Task</Th><Th>Every</Th><Th>Last started</Th><Th>Last success</Th><Th>Last error</Th><Th /></tr></thead>
+          <tbody>
+            {data?.scheduled.map((t) => (
+              <tr key={t.task} className="border-b border-line last:border-0">
+                <td className="px-4 py-2.5 font-bold">{t.task}</td>
+                <td className="px-4 py-2.5 text-muted">{every(t.everySecs, t.off)}</td>
+                <td className="px-4 py-2.5 text-muted">{ago(t.lastStartedAt)}</td>
+                <td className="px-4 py-2.5 text-muted">{ago(t.lastOkAt)}</td>
+                <td className="px-4 py-2.5" style={{ color: t.failuresInRow ? '#e11d48' : undefined }}>
+                  {t.failuresInRow ? `${t.failuresInRow}× in a row: ${t.lastError}` : '—'}
+                </td>
+                <td className="px-4 py-2.5 text-right">
+                  {canManage && !t.off && (
+                    <button className="btn !py-1 flex items-center gap-1 ml-auto" title="Run once now" onClick={() => runTask.mutate(t.task)}>
+                      <Play size={12} /> Run now
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+
+      <Section title="Jobs that gave up or are retrying">
+        <table className="w-full text-[13px]">
+          <thead><tr className="text-left border-b border-line"><Th>Job</Th><Th>State</Th><Th>Tries</Th><Th>When</Th><Th>Last error</Th><Th /></tr></thead>
+          <tbody>
+            {data?.queue.problems.map((j) => (
+              <tr key={j.id} className="border-b border-line last:border-0">
+                <td className="px-4 py-2.5 font-bold">{j.kind}{j.task ? ` · ${j.task}` : ''}</td>
+                <td className="px-4 py-2.5 font-bold text-[12px] uppercase" style={{ color: j.state === 'discarded' ? '#e11d48' : '#d97706' }}>
+                  {j.state === 'discarded' ? 'gave up' : 'retrying'}
+                </td>
+                <td className="px-4 py-2.5 text-muted">{j.attempt}/{j.maxAttempts}</td>
+                <td className="px-4 py-2.5 text-muted">{ago(j.at)}</td>
+                <td className="px-4 py-2.5 text-muted">{j.lastError}</td>
+                <td className="px-4 py-2.5 text-right">
+                  {canManage && (
+                    <button className="btn !py-1 flex items-center gap-1 ml-auto" onClick={() => retry.mutate(j.id)}>
+                      <RotateCcw size={12} /> Retry
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {data && data.queue.problems.length === 0 && <Empty cols={6} text="No failed jobs." />}
+          </tbody>
+        </table>
+      </Section>
+
+      <Section title={`Saved-link extraction failures${ex?.stuck ? ` · ${ex.stuck} stuck` : ''}`}>
+        <table className="w-full text-[13px]">
+          <thead><tr className="text-left border-b border-line"><Th>Link</Th><Th>Status</Th><Th>Saved by</Th><Th>When</Th><Th>Error</Th></tr></thead>
+          <tbody>
+            {ex?.recentFailed.map((f) => (
+              <tr key={f.url} className="border-b border-line last:border-0">
+                <td className="px-4 py-2.5 font-medium max-w-[320px] truncate" title={f.url}>{f.platform} · {f.url}</td>
+                <td className="px-4 py-2.5 font-bold text-[12px] uppercase" style={{ color: f.status === 'failed' ? '#e11d48' : '#d97706' }}>{f.status}</td>
+                <td className="px-4 py-2.5 text-muted">{f.savers}</td>
+                <td className="px-4 py-2.5 text-muted">{ago(f.updatedAt)}</td>
+                <td className="px-4 py-2.5 text-muted">{f.error}</td>
+              </tr>
+            ))}
+            {ex && ex.recentFailed.length === 0 && <Empty cols={5} text="No failed extractions." />}
+          </tbody>
+        </table>
+      </Section>
+
+      <Section title={`Event outbox · relay ${outbox?.relayEnabled ? 'on' : 'off'}`}
+        action={canManage && outbox?.relayEnabled && outbox.failed.length > 0 ? (
+          <button className="btn !py-1 flex items-center gap-1" onClick={() => requeue.mutate()}><RotateCcw size={12} /> Requeue all failed</button>
+        ) : undefined}>
+        {!outbox?.relayEnabled && (
+          <p className="px-4 py-3 text-[13px] text-muted">No relay runs (KAFKA_BROKERS unset), so events aren't published; pending ones are pruned after a week.</p>
+        )}
+        <table className="w-full text-[13px]">
+          <thead><tr className="text-left border-b border-line"><Th>Event</Th><Th>Topic</Th><Th>Tries</Th><Th>Created</Th><Th>Last error</Th></tr></thead>
+          <tbody>
+            {outbox?.failed.map((e) => (
+              <tr key={e.id} className="border-b border-line last:border-0">
+                <td className="px-4 py-2.5 font-medium">{e.id}</td>
+                <td className="px-4 py-2.5 text-muted">{e.topic}</td>
+                <td className="px-4 py-2.5 text-muted">{e.attempts}</td>
+                <td className="px-4 py-2.5 text-muted">{ago(e.createdAt)}</td>
+                <td className="px-4 py-2.5 text-muted">{e.lastError ?? ''}</td>
+              </tr>
+            ))}
+            {outbox && outbox.failed.length === 0 && <Empty cols={5} text="No failed events." />}
+          </tbody>
+        </table>
+      </Section>
+    </Shell>
+  );
+}
+
+function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="panel overflow-x-auto mb-5">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-line">
+        <p className="font-bold">{title}</p>
+        {action}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Tile({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="panel p-4">
+      <p className="text-[11.5px] font-bold text-muted">{label}</p>
+      <p className="text-[20px] font-bold mt-1" style={tone ? { color: tone } : undefined}>{value}</p>
+    </div>
+  );
+}
+
+function Th({ children }: { children?: React.ReactNode }) {
+  return <th className="px-4 py-3 text-[11px] font-bold uppercase text-muted">{children}</th>;
+}
+
+function Empty({ cols, text }: { cols: number; text: string }) {
+  return <tr><td colSpan={cols} className="px-4 py-6 text-center text-muted font-semibold">{text}</td></tr>;
+}

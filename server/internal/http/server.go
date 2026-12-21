@@ -47,6 +47,8 @@ type Server struct {
 	// OutboxRelay is true when KAFKA_BROKERS is set, so the worker publishes
 	// outbox events. Without it, pending events are pruned (outbox.go).
 	OutboxRelay bool
+	// jobsReady caches GET /readyz/jobs (job_health.go).
+	jobsReady jobsReadyCache
 
 	Mail Mailer
 	// River queues background jobs (emails, pushes, gateway calls) in
@@ -252,20 +254,20 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 			AppMerchantSecret: cfg.PayHereAppMerchantSecret, Sandbox: cfg.PayHereSandbox,
 			AppID: cfg.PayHereAppID, AppSecret: cfg.PayHereAppSecret,
 		}),
-		loginLimit:         newLoginLimiter(5, 15*time.Minute),
-		totpLimit:          newLoginLimiter(5, 15*time.Minute),
-		resetLimit:         newLoginLimiter(5, 15*time.Minute),
-		grantPinLimit:      newLoginLimiter(5, 15*time.Minute),
-		phoneCheckLimit:    newLoginLimiter(30, time.Hour),
+		loginLimit:         newLoginLimiter(5, 15*time.Minute).shared("login", sharedCache, limiterDB(store)),
+		totpLimit:          newLoginLimiter(5, 15*time.Minute).shared("totp", sharedCache, limiterDB(store)),
+		resetLimit:         newLoginLimiter(5, 15*time.Minute).shared("reset", sharedCache, limiterDB(store)),
+		grantPinLimit:      newLoginLimiter(5, 15*time.Minute).shared("grantpin", sharedCache, limiterDB(store)),
+		phoneCheckLimit:    newLoginLimiter(30, time.Hour).shared("phonecheck", sharedCache, limiterDB(store)),
 		// The app flushes about every 30s; 20/min allows bursts on resume.
 		analyticsLimit:     newRateLimiterWithCache(20, time.Minute, "analytics", sharedCache),
 		msgProviders:        msgProviders,
 		Verify:              msgProviders,
 		whatsAppAppSecret:   cfg.WhatsAppAppSecret,
 		whatsAppVerifyToken: cfg.WhatsAppWebhookVerifyToken,
-		guideLimit:         newDynamicRateLimiter(initialGuideLimit, 1*time.Minute),
-		globalLimit:        newDynamicRateLimiter(initialLimit, 1*time.Minute),
-		oauthCodes:         newAuthCodeStore(),
+		guideLimit:         newDynamicRateLimiter(initialGuideLimit, 1*time.Minute).shared("guide", sharedCache),
+		globalLimit:        newDynamicRateLimiter(initialLimit, 1*time.Minute).shared("global", sharedCache),
+		oauthCodes:         newAuthCodeStore(authCodeBackend(store)),
 		GroupHub:           NewGroupHub(),
 	}
 	appleAudience := cfg.AppleBundleID
@@ -470,7 +472,10 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 
 	r.Get("/healthz", s.handleHealthz)
 	r.Get("/categories", s.handleAdminCategories)
+	// Onboarding travel styles and interests (see signup_options.go).
+	r.With(publicCORS).Get("/signup-options", s.handleSignupOptions)
 	r.Get("/readyz", s.handleReadyz)
+	r.Get("/readyz/jobs", s.handleJobsReady)
 	r.Get("/claims/{code}/status", s.handleClaimStatus)
 
 	r.Post("/auth/register", s.handleRegister)
@@ -747,6 +752,9 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings", s.handleAdminPutSettings)
 		r.With(s.RequireAdminPermission(PermJobsView)).Get("/admin/system/outbox", s.handleAdminOutbox)
 		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/outbox/requeue", s.handleAdminOutboxRequeue)
+		r.With(s.RequireAdminPermission(PermJobsView)).Get("/admin/system/jobs", s.handleAdminJobs)
+		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/jobs/{id}/retry", s.handleAdminRetryJob)
+		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/scheduled/{task}/run", s.handleAdminRunTask)
 		r.Get("/admin/search", s.handleAdminSearch)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors", s.handleAdminVendors)
 		r.With(s.RequireAdminPermission("queue.approve")).Post("/admin/vendors/{id}/approve", s.vendorStatusHandler(domain.VendorApproved, "vendor.approve"))
@@ -858,6 +866,14 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("categories.manage")).Post("/admin/categories", s.handleAdminCreateCategory)
 		r.With(s.RequireAdminPermission("categories.manage")).Put("/admin/categories/{id}", s.handleAdminUpdateCategory)
 		r.With(s.RequireAdminPermission("categories.manage")).Delete("/admin/categories/{id}", s.handleAdminDeleteCategory)
+
+		// Sign-up options: onboarding travel styles and interests.
+		r.With(s.RequireAdminPermission(PermSignupOptionsView, PermSignupOptionsManage)).Get("/admin/signup-options", s.handleAdminSignupOptions)
+		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options", s.handleAdminCreateSignupOption)
+		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Put("/admin/signup-options/{kind}/order", s.handleAdminReorderSignupOptions)
+		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Put("/admin/signup-options/{kind}/{slug}", s.handleAdminUpdateSignupOption)
+		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/archive", s.handleAdminArchiveSignupOption)
+		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/restore", s.handleAdminRestoreSignupOption)
 
 		// Command Center User Access Controls
 		r.Get("/admin/access-control/catalog", s.handleAdminAccessControlCatalog)

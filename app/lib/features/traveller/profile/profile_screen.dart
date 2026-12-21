@@ -13,10 +13,12 @@ import '../../../core/theme/palette.dart';
 import '../../../core/widgets/field_glow.dart';
 import '../../../core/utils/debounced_saver.dart';
 import '../../../core/widgets/press_scale.dart';
-import '../../../core/widgets/spotto_icons.dart';
-import '../../../data/catalog/app_options.dart' as data;
+import '../../../core/widgets/pill.dart';
+import '../../../data/catalog/signup_options.dart';
+import '../../../data/catalog/tag_taxonomy.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/repositories.dart';
+import '../../../data/repositories/signup_options_repository.dart';
 import 'payment_methods_screen.dart';
 import 'profile_subpages.dart';
 import '../../../core/l10n/l10n_provider.dart';
@@ -43,6 +45,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   String? _nameError;
   late Set<String> _styles;
   late List<String> _interests;
+  TagCategory? _interestCategory;
   final Map<String, bool> _notif = {'deals': true, 'quest': true, 'group': true, 'email': false};
   bool _savedFlash = false;
   // Auto-save: debounced while editing, plus an immediate flush() wired to
@@ -57,7 +60,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     _styles = {
       ...(prefs?.styles ?? const ['nomad']),
     };
-    _interests = [...(prefs?.interests ?? const [])];
+    _interests = normalizeInterestIds(prefs?.interests ?? const []);
     final me = ref.read(meProvider);
     _name.text = _filledName = me?['name'] as String? ?? '';
     _email.text = me?['email'] as String? ?? '';
@@ -167,7 +170,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       if (prev == null && next != null) {
         setState(() {
           _styles = {...next.styles};
-          _interests = [...next.interests];
+          _interests = normalizeInterestIds(next.interests);
         });
       }
     });
@@ -175,7 +178,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final initials = name.split(' ').where((w) => w.isNotEmpty).map((w) => w[0]).take(2).join().toUpperCase();
     // Badge shows the first selected style — a small simplification rather
     // than redesigning the pill to list several.
-    final styleObj = data.travelStyles.where((s) => s.id == _styles.firstOrNull).firstOrNull;
+    final options = ref.watch(signupOptionsProvider);
+    final lang = currentLang.code;
+    final styleObj = options.travelStyle(_styles.firstOrNull);
 
     return Scaffold(
       backgroundColor: SpottoColors.sand,
@@ -324,11 +329,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             if (styleObj != null) ...[
-                              Icon(spottoIcon(styleObj.icon), size: 13, color: SpottoColors.accent),
+                              Icon(styleObj.iconData, size: 13, color: SpottoColors.accent),
                               const SizedBox(width: 5),
                             ],
                             Text(
-                              styleObj?.label ?? 'Traveler',
+                              styleObj?.labelFor(lang) ?? 'Traveler',
                               style: const TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w800,
@@ -382,38 +387,38 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       crossAxisSpacing: 10,
                       childAspectRatio: 3.1,
                       children: [
-                        for (final s in data.travelStyles)
+                        for (final s in options.travelStyles)
                           PressScale(
                             scale: 0.98,
                             onTap: () {
                               setState(() {
-                                _styles.contains(s.id) ? _styles.remove(s.id) : _styles.add(s.id);
+                                _styles.contains(s.slug) ? _styles.remove(s.slug) : _styles.add(s.slug);
                               });
                               _saver.schedule();
                             },
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 12),
                               decoration: BoxDecoration(
-                                color: _styles.contains(s.id) ? SpottoColors.accent : SpottoColors.sand,
+                                color: _styles.contains(s.slug) ? SpottoColors.accent : SpottoColors.sand,
                                 borderRadius: BorderRadius.circular(16),
                               ),
                               child: Row(
                                 children: [
                                   Icon(
-                                    spottoIcon(s.icon),
+                                    s.iconData,
                                     size: 18,
-                                    color: _styles.contains(s.id) ? Colors.white : SpottoColors.ink,
+                                    color: _styles.contains(s.slug) ? Colors.white : SpottoColors.ink,
                                   ),
                                   const SizedBox(width: 10),
                                   Expanded(
                                     child: Text(
-                                      s.label,
+                                      s.labelFor(lang),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w800,
-                                        color: _styles.contains(s.id) ? Colors.white : SpottoColors.ink,
+                                        color: _styles.contains(s.slug) ? Colors.white : SpottoColors.ink,
                                       ),
                                     ),
                                   ),
@@ -442,40 +447,66 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   const SizedBox(height: 22),
 
                   sectionCard(context, l10n.interests, [
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Pill(
+                              label: 'All',
+                              selected: _interestCategory == null,
+                              onTap: () => setState(() => _interestCategory = null),
+                            ),
+                          ),
+                          for (final cat in options.interestCategories)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: Pill(
+                                label: cat.label,
+                                icon: iconForTagCategory(cat),
+                                selected: _interestCategory == cat,
+                                onTap: () => setState(() => _interestCategory = cat),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        for (final it in data.interests)
+                        for (final it in options.interestsIn(_interestCategory))
                           PressScale(
                             scale: 0.95,
                             onTap: () {
                               setState(
-                                () => _interests.contains(it.id) ? _interests.remove(it.id) : _interests.add(it.id),
+                                () => _interests.contains(it.slug) ? _interests.remove(it.slug) : _interests.add(it.slug),
                               );
                               _saver.schedule();
                             },
                             child: Container(
                               padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
                               decoration: BoxDecoration(
-                                color: _interests.contains(it.id) ? SpottoColors.accent : SpottoColors.sand,
+                                color: _interests.contains(it.slug) ? SpottoColors.accent : SpottoColors.sand,
                                 borderRadius: BorderRadius.circular(999),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Icon(
-                                    spottoIcon(it.icon),
+                                    it.iconData,
                                     size: 15,
-                                    color: _interests.contains(it.id) ? Colors.white : SpottoColors.ink,
+                                    color: _interests.contains(it.slug) ? Colors.white : SpottoColors.ink,
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
-                                    it.label,
+                                    it.labelFor(lang),
                                     style: TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w700,
-                                      color: _interests.contains(it.id) ? Colors.white : SpottoColors.ink,
+                                      color: _interests.contains(it.slug) ? Colors.white : SpottoColors.ink,
                                     ),
                                   ),
                                 ],

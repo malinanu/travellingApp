@@ -331,6 +331,8 @@ func taskInterval(name string, def time.Duration) (every time.Duration, ok bool)
 type scheduledWorker struct {
 	river.WorkerDefaults[bgjobs.Scheduled]
 	tasks map[string]scheduledTask
+	// record stores how each pass ended, for the job-health view.
+	record func(ctx context.Context, task string, started time.Time, err error)
 }
 
 func (w *scheduledWorker) Timeout(job *river.Job[bgjobs.Scheduled]) time.Duration {
@@ -346,7 +348,12 @@ func (w *scheduledWorker) Work(ctx context.Context, job *river.Job[bgjobs.Schedu
 		// A task removed in a newer release, left in the table by an older one.
 		return river.JobCancel(fmt.Errorf("unknown scheduled task %q", job.Args.Task))
 	}
-	if err := t.run(ctx); err != nil {
+	started := time.Now()
+	err := t.run(ctx)
+	if w.record != nil {
+		w.record(ctx, t.name, started, err)
+	}
+	if err != nil {
 		log.Printf("scheduled %s: attempt %d/%d failed: %v", t.name, job.Attempt, job.MaxAttempts, err)
 		return err
 	}
@@ -399,7 +406,7 @@ func (s *Server) NewWorkerClient() (*river.Client[pgx.Tx], error) {
 			func() (river.JobArgs, *river.InsertOpts) { return bgjobs.Scheduled{Task: name}, nil },
 			&river.PeriodicJobOpts{ID: name, RunOnStart: t.runOnStart}))
 	}
-	river.AddWorker(workers, &scheduledWorker{tasks: byName})
+	river.AddWorker(workers, &scheduledWorker{tasks: byName, record: s.recordScheduledRun})
 
 	client, err := river.NewClient(riverpgxv5.New(s.Store.Pool), &river.Config{
 		Queues:       WorkerQueues(),
