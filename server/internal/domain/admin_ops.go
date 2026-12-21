@@ -17,6 +17,11 @@ type ContentReport struct {
 	ResolutionNote string     `json:"resolutionNote,omitempty"`
 	ResolvedAt     *time.Time `json:"resolvedAt,omitempty"`
 	CreatedAt      time.Time  `json:"createdAt"`
+	// AuthorID is who posted the reported review or photo (empty for a
+	// place), so the queue can suspend them in one step.
+	AuthorID     string `json:"authorId,omitempty"`
+	AuthorName   string `json:"authorName,omitempty"`
+	AuthorStatus string `json:"authorStatus,omitempty"`
 }
 
 // SupportTicket is a vendor question or help request answered by Spotto admins.

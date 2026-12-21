@@ -22,6 +22,26 @@ const FxRateMaxAge = 7 * 24 * time.Hour
 // Stale reports whether the rate is too old to charge with at now.
 func (r FxRate) Stale(now time.Time) bool { return now.Sub(r.SetAt) > FxRateMaxAge }
 
+// FxRateWarnBefore is how long before a rate goes stale it is reported as
+// about to (and, within its drift limit, refreshed from the public source).
+const FxRateWarnBefore = 48 * time.Hour
+
+// StaleAt is when checkouts in this currency stop.
+func (r FxRate) StaleAt() time.Time { return r.SetAt.Add(FxRateMaxAge) }
+
+// StaleSoon reports whether the rate goes stale within FxRateWarnBefore
+// (or already has).
+func (r FxRate) StaleSoon(now time.Time) bool { return !now.Before(r.StaleAt().Add(-FxRateWarnBefore)) }
+
+// FxSuggestion is a rate fetched from a public source, for finance to
+// compare with the rate it set.
+type FxSuggestion struct {
+	Currency         string    `json:"currency"`
+	LKRPerUnitMicros int64     `json:"lkrPerUnitMicros"`
+	Source           string    `json:"source"`
+	FetchedAt        time.Time `json:"fetchedAt"`
+}
+
 // TwoDecimalCurrency reports whether c uses two decimal places, like LKR,
 // so minor units convert with the rate alone. Only these are accepted as
 // a gateway's charge currency.

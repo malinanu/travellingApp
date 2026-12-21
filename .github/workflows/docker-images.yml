@@ -1,6 +1,6 @@
 name: Docker images
 
-# Builds the api, vendor, admin and transcriber images and publishes them to GitHub
+# Builds the api, vendor, admin, transcriber and pg-backup images and publishes them to GitHub
 # Container Registry, so the server only pulls them (docker-compose.yml)
 # instead of building on a small host — those builds kept running out of
 # disk, memory or time. Each image is built natively for amd64 and arm64
@@ -15,6 +15,7 @@ on:
       - 'web/**'
       - 'website/**'
       - 'transcriber/**'
+      - 'infra/pg-backup/**'
       - 'docker-compose*.yml'
       - '.github/workflows/docker-images.yml'
   workflow_dispatch:
@@ -37,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [api, vendor, admin, website, cms, transcriber]
+        image: [api, vendor, admin, website, cms, transcriber, pg-backup]
         arch: [amd64, arm64]
         include:
           - arch: amd64
@@ -63,6 +64,10 @@ jobs:
           - image: transcriber
             context: transcriber
             dockerfile: transcriber/Dockerfile
+          # Nightly database backups to R2 (infra/pg-backup/README.md).
+          - image: pg-backup
+            context: infra/pg-backup
+            dockerfile: infra/pg-backup/Dockerfile
     steps:
       - uses: actions/checkout@v4
 
@@ -120,7 +125,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        image: [api, vendor, admin, website, cms, transcriber]
+        image: [api, vendor, admin, website, cms, transcriber, pg-backup]
     steps:
       - uses: actions/download-artifact@v4
         with:

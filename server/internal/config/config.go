@@ -32,6 +32,15 @@ type Config struct {
 	SMTPUser           string
 	SMTPPass           string
 	EmailFrom          string
+	// EmailProvider picks resend, smtp or log; empty chooses resend when
+	// RESEND_API_KEY is set, else smtp when SMTP is set, else log.
+	EmailProvider       string
+	EmailReplyTo        string
+	ResendAPIKey        string
+	ResendWebhookSecret string
+	// EmailOpsInbox gets new vendor support tickets, beside every
+	// super-admin.
+	EmailOpsInbox      string
 	GoogleClientID     string
 	GoogleClientSecret string
 	GoogleRedirectURL  string
@@ -119,6 +128,12 @@ type Config struct {
 	PayPalSandbox      bool
 	PayPalCurrency     string
 	PayPalFxMarginBps  int
+	// FxSourceURL is where the worker fetches public exchange rates
+	// (an open.er-api.com style JSON document with USD as the base).
+	// FxAutoApply lets it refresh a rate finance set that is about to go
+	// stale, when the public rate is within 10% of it.
+	FxSourceURL string
+	FxAutoApply bool
 	// PayPalAPIBaseURL points the PayPal gateway at another API host
 	// (tests); ignored in production.
 	PayPalAPIBaseURL string
@@ -131,6 +146,10 @@ type Config struct {
 	// log. Deliberately env-var-driven rather than a DB role/invite system:
 	// there's no need yet for admin accounts to be self-service provisioned.
 	SuperAdminEmails []string
+	// AdminRequire2FA makes every admin account turn on two-step sign-in
+	// (TOTP) before it can use any /admin route. On unless
+	// ADMIN_REQUIRE_2FA=false.
+	AdminRequire2FA bool
 
 	// PayHereAppMerchantSecret: the separate secret PayHere issues for the
 	// mobile app's package name (used to verify saved-card callbacks).
@@ -276,6 +295,11 @@ func Load() Config {
 		SMTPUser:             getenv("SMTP_USER", ""),
 		SMTPPass:             getenv("SMTP_PASS", ""),
 		EmailFrom:            getenv("EMAIL_FROM", ""),
+		EmailProvider:        getenv("EMAIL_PROVIDER", ""),
+		EmailReplyTo:         getenv("EMAIL_REPLY_TO", ""),
+		ResendAPIKey:         getenv("RESEND_API_KEY", ""),
+		ResendWebhookSecret:  getenv("RESEND_WEBHOOK_SECRET", ""),
+		EmailOpsInbox:        getenv("EMAIL_OPS_INBOX", ""),
 		GoogleClientID:       getenv("GOOGLE_CLIENT_ID", ""),
 		GoogleClientSecret:   getenv("GOOGLE_CLIENT_SECRET", ""),
 		GoogleRedirectURL:    getenv("GOOGLE_REDIRECT_URL", ""),
@@ -298,6 +322,8 @@ func Load() Config {
 		PayPalSandbox:         getenv("PAYPAL_SANDBOX", "true") != "false",
 		PayPalCurrency:        strings.ToUpper(strings.TrimSpace(getenv("PAYPAL_CURRENCY", "USD"))),
 		PayPalFxMarginBps:     getenvBps("PAYPAL_FX_MARGIN_BPS", 300),
+		FxSourceURL:           strings.TrimSpace(getenv("FX_SOURCE_URL", "https://open.er-api.com/v6/latest/USD")),
+		FxAutoApply:           getenvBool("FX_AUTO_APPLY", true),
 		PayPalAPIBaseURL:      strings.TrimSpace(getenv("PAYPAL_API_BASE_URL", "")),
 		PayoutEncryptionKey:   payoutKey,
 		GeminiVideoModel:      getenv("GEMINI_VIDEO_MODEL", ""),
@@ -311,6 +337,7 @@ func Load() Config {
 		PayHereAppID:             strings.TrimSpace(getenv("PAYHERE_APP_ID", "")),
 		PayHereAppSecret:         strings.TrimSpace(getenv("PAYHERE_APP_SECRET", "")),
 		SuperAdminEmails:     superAdmins,
+		AdminRequire2FA:      getenvBool("ADMIN_REQUIRE_2FA", true),
 		AppEnv:               getenv("APP_ENV", "development"),
 		SentryDSN:            getenv("SENTRY_DSN", ""),
 		SentryEnvironment:    getenv("SENTRY_ENVIRONMENT", getenv("APP_ENV", "development")),

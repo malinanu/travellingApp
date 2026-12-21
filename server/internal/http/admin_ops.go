@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"encoding/json"
-	"html"
 	"net/http"
 	"strings"
 
@@ -173,15 +172,13 @@ func (s *Server) handleVendorSupportCreate(w http.ResponseWriter, r *http.Reques
 		storeErr(w, err)
 		return
 	}
-	if s.Mail != nil && len(s.SuperAdminEmails) > 0 {
-		body := "<p>New vendor question from <strong>" + html.EscapeString(v.Name) + "</strong>:</p>" +
-			"<p><strong>" + html.EscapeString(subject) + "</strong></p>" +
-			"<p>" + html.EscapeString(message) + "</p>"
-		for to := range s.SuperAdminEmails {
-			addr := to
-			s.sendEmail(r.Context(), addr, "["+brand.Name+" Support] "+subject, body)
-			break
-		}
+	// Every super-admin and the ops inbox hear about it (it used to go to
+	// one super-admin, picked by map order).
+	body := supportTicketEmailHTML(v.Name, subject, message, s.AdminAppURL+"/support")
+	for _, to := range s.opsRecipients() {
+		_ = s.queueEmail(r.Context(), outEmail{Key: emailSupportTicketNew, To: to,
+			Subject: "[" + brand.Name + " Support] " + v.Name + ": " + subject, HTML: body,
+			IdempotencyKey: emailSupportTicketNew + ":" + tkt.ID + ":" + to})
 	}
 	writeJSON(w, http.StatusCreated, tkt)
 }
@@ -226,10 +223,9 @@ func (s *Server) handleAdminSupportReply(w http.ResponseWriter, r *http.Request)
 		storeErr(w, err)
 		return
 	}
-	if s.Mail != nil && tkt.UserEmail != "" {
-		body := "<p>" + brand.Name + " Support replied to your ticket <strong>" + html.EscapeString(tkt.Subject) + "</strong>:</p>" +
-			"<p>" + html.EscapeString(reply) + "</p>"
-		s.sendEmail(r.Context(), tkt.UserEmail, "Re: "+tkt.Subject, body)
+	if tkt.UserEmail != "" {
+		_ = s.queueEmail(r.Context(), outEmail{Key: emailSupportReply, To: tkt.UserEmail, ToUserID: tkt.UserID,
+			Subject: "Re: " + tkt.Subject, HTML: supportReplyEmailHTML(tkt.Subject, reply, s.VendorAppURL+"/support")})
 	}
 	writeJSON(w, http.StatusOK, tkt)
 }

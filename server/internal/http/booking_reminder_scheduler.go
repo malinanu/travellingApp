@@ -11,7 +11,6 @@ import (
 	"log"
 	"time"
 
-	"github.com/spotto/server/internal/bgjobs"
 	"github.com/spotto/server/internal/brand"
 )
 
@@ -38,14 +37,13 @@ func (s *Server) runBookingReminderCheck(ctx context.Context) error {
 		if b.TravellerEmail == "" {
 			continue
 		}
-		if s.River == nil {
+		if s.Store.Jobs == nil {
 			return errors.New("booking reminders: no job queue")
 		}
 		subject := "Your " + brand.Name + " booking is coming up"
 		body := bookingReminderEmailHTML(b, s.paidLabel(ctx, b))
-		if _, err := s.River.Insert(ctx, bgjobs.Email{
-			To: b.TravellerEmail, Subject: subject, HTML: body, DedupeKey: "booking_reminder:" + b.ID,
-		}, bgjobs.DedupeOpts()); err != nil {
+		if err := s.queueEmail(ctx, outEmail{Key: emailBookingReminder, To: b.TravellerEmail, ToUserID: b.TravellerID,
+			Subject: subject, HTML: body, IdempotencyKey: emailBookingReminder + ":" + b.ID}); err != nil {
 			log.Printf("booking reminder scheduler: queue booking=%s: %v", b.ID, err)
 			continue
 		}

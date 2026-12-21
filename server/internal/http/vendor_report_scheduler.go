@@ -71,8 +71,9 @@ func (s *Server) sendVendorReport(ctx context.Context, v domain.Vendor, weekStar
 	}
 	report, err := s.buildWeeklyReport(ctx, v, weekStart)
 	if err == nil {
-		err = s.Mail.Send(owner.Email, "Your week on "+brand.Name+" — "+v.Name,
-			vendorReportEmailHTML(v, report, s.VendorAppURL+"/reports"))
+		err = s.queueEmail(ctx, outEmail{Key: emailVendorWeeklyReport, To: owner.Email, ToUserID: owner.ID,
+			Subject: "Your week on " + brand.Name + " — " + v.Name, HTML: vendorReportEmailHTML(v, report, s.VendorAppURL+"/reports"),
+			IdempotencyKey: emailVendorWeeklyReport + ":" + v.ID + ":" + weekStart.Format("2006-01-02")})
 	}
 	if err != nil {
 		log.Printf("vendor report scheduler: vendor=%s: %v", v.ID, err)

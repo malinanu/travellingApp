@@ -127,37 +127,3 @@ func TestWorkerClientAndScheduledUniqueness(t *testing.T) {
 		t.Fatalf("scheduled job queue = %q", first.Job.Queue)
 	}
 }
-
-// A booking reminder is queued under the booking's dedupe key, so queueing
-// it again (a pass that died before marking the booking) sends nothing new.
-func TestEmailDedupeKey(t *testing.T) {
-	store := connectTestStore(t)
-	client := newInsertOnlyClient(store)
-	ctx := context.Background()
-	key := "booking_reminder:" + newID("t")
-	t.Cleanup(func() {
-		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM river_job WHERE kind = 'email.send' AND args->>'dedupe_key' = $1`, key)
-	})
-	first, err := client.Insert(ctx, bgjobs.Email{To: "a@example.com", Subject: "s", HTML: "<p>one</p>", DedupeKey: key}, bgjobs.DedupeOpts())
-	if err != nil || first.UniqueSkippedAsDuplicate {
-		t.Fatalf("first insert: %+v, %v", first, err)
-	}
-	// Different body, same booking: still one email.
-	second, err := client.Insert(ctx, bgjobs.Email{To: "a@example.com", Subject: "s", HTML: "<p>two</p>", DedupeKey: key}, bgjobs.DedupeOpts())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !second.UniqueSkippedAsDuplicate {
-		t.Fatal("second reminder for the same booking was queued")
-	}
-	// Plain emails (no options) are never deduplicated.
-	for i := 0; i < 2; i++ {
-		res, err := client.Insert(ctx, bgjobs.Email{To: "a@example.com", Subject: "s", HTML: "x", DedupeKey: key + ":plain"}, nil)
-		if err != nil || res.UniqueSkippedAsDuplicate {
-			t.Fatalf("plain email %d: %+v, %v", i, res, err)
-		}
-	}
-	t.Cleanup(func() {
-		_, _ = store.Pool.Exec(context.Background(), `DELETE FROM river_job WHERE kind = 'email.send' AND args->>'dedupe_key' = $1`, key+":plain")
-	})
-}
