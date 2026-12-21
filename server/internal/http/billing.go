@@ -252,16 +252,18 @@ func (s *Server) handlePayHereNotify(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxNotifyBody)
 	if err := r.ParseForm(); err != nil {
+		s.recordWebhookRejection(r, webhookBilling, "payhere", rejectBadRequest, "", err)
 		writeErr(w, http.StatusBadRequest, "bad form")
 		return
 	}
 	n, err := payhere.ParseNotification(r.PostForm)
 	if err != nil {
+		s.recordWebhookRejection(r, webhookBilling, "payhere", rejectBadRequest, notifyOrderRef(r), err)
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := s.PayHere.VerifyNotify(n); err != nil {
-		log.Printf("billing: rejected PayHere notify order=%q from %s: %v", n.OrderID, clientIP(r), err)
+		s.recordWebhookRejection(r, webhookBilling, "payhere", rejectBadSignature, n.OrderID, err)
 		writeErr(w, http.StatusForbidden, "invalid signature")
 		return
 	}
@@ -270,7 +272,8 @@ func (s *Server) handlePayHereNotify(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, postgres.ErrNotFound) {
 		// Signed by PayHere but not an order we made: nothing to apply, and
 		// a retry won't change that, so acknowledge it.
-		log.Printf("billing: PayHere notify for unknown order %q (payment %s)", n.OrderID, n.PaymentID)
+		s.recordWebhookRejection(r, webhookBilling, "payhere", rejectUnknownOrder, n.OrderID,
+			fmt.Errorf("signed notification for unknown order (payment %s)", n.PaymentID))
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
 		return
 	}
@@ -281,8 +284,8 @@ func (s *Server) handlePayHereNotify(w http.ResponseWriter, r *http.Request) {
 	amount, amountErr := payhere.ParseAmount(n.Amount)
 	if n.Currency != order.Currency ||
 		(order.Kind == domain.OrderVendorSubscription && (amountErr != nil || amount != order.AmountCents)) {
-		log.Printf("billing: PayHere notify order=%s amount %s %s doesn't match order %d %s; not applied",
-			order.OrderID, n.Amount, n.Currency, order.AmountCents, order.Currency)
+		s.recordWebhookRejection(r, webhookBilling, "payhere", rejectAmountMismatch, order.OrderID,
+			fmt.Errorf("notified %s %s, order is %d %s", n.Amount, n.Currency, order.AmountCents, order.Currency))
 		writeJSON(w, http.StatusOK, map[string]string{"status": "mismatch"})
 		return
 	}
@@ -322,9 +325,13 @@ func (s *Server) applyVendorPayment(ctx context.Context, w http.ResponseWriter, 
 	if !out.Duplicate && !out.Stale {
 		switch {
 		case out.Activated:
-			s.emailVendorOwner(ctx, vendorID, "Your "+brand.Name+" plan is active", billingActiveEmail(ev))
+			s.emailVendorOwner(ctx, vendorID, outEmail{Key: emailBillingPlanActive,
+				Subject: "Your " + brand.Name + " plan is active", HTML: billingActiveEmail(ev),
+				IdempotencyKey: billingEmailKey(emailBillingPlanActive, ev)})
 		case ev.StatusCode == payhere.StatusFailed && out.Status == domain.SubPastDue:
-			s.emailVendorOwner(ctx, vendorID, "Your "+brand.Name+" payment didn't go through", billingFailedEmail(s.VendorAppURL+"/subscription"))
+			s.emailVendorOwner(ctx, vendorID, outEmail{Key: emailBillingFailed,
+				Subject: "Your " + brand.Name + " payment didn't go through", HTML: billingFailedEmail(s.VendorAppURL + "/subscription"),
+				IdempotencyKey: billingEmailKey(emailBillingFailed, ev)})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "duplicate": out.Duplicate})
@@ -403,10 +410,15 @@ func parseCardExpiry(s string) (int, int) {
 	return month, year
 }
 
-// emailVendorOwner queues an email to the vendor's owner. The owner and
-// their payouts setting are looked up when the job runs.
-func (s *Server) emailVendorOwner(ctx context.Context, vendorID, subject, body string) {
-	s.enqueue(ctx, bgjobs.VendorOwnerEmail{VendorID: vendorID, Subject: subject, HTML: body, Pref: "payouts"}, nil)
+// billingEmailKey makes a repeated gateway notification for the same
+// payment queue its email once. Billing email isn't gated by the owner's
+// payout notification setting: it's about their plan, not their payouts.
+func billingEmailKey(key string, ev postgres.BillingPaymentEvent) string {
+	ref := ev.ProviderPaymentID
+	if ref == "" {
+		ref = ev.Order.OrderID
+	}
+	return key + ":" + ref
 }
 
 // ---- saved cards (travellers) ----

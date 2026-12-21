@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -108,7 +109,7 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	} else {
 		token, refresh, err := s.startSession(r, u)
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+			s.writeSessionStartErr(w, err, "An unexpected error occurred. Please try again later.")
 			return
 		}
 		payload = authResp{Token: token, RefreshToken: refresh, User: u}
@@ -118,8 +119,12 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 		return
 	}
-	exchangeCode := newID("oac")
-	s.oauthCodes.put(exchangeCode, b)
+	exchangeCode := newAuthCode()
+	if err := s.oauthCodes.put(r.Context(), exchangeCode, b); err != nil {
+		log.Printf("oauth: store exchange code: %v", err)
+		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		return
+	}
 	http.Redirect(w, r, s.VendorAppURL+"/login?authCode="+exchangeCode, http.StatusFound)
 }
 
@@ -190,7 +195,7 @@ func (s *Server) handleGoogleMobileAuth(w http.ResponseWriter, r *http.Request) 
 	}
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "token generation failed")
+		s.writeSessionStartErr(w, err, "token generation failed")
 		return
 	}
 	writeJSON(w, status, map[string]any{"token": token, "refreshToken": refresh, "user": u})
@@ -206,7 +211,7 @@ func (s *Server) handleAuthExchange(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	payload, ok := s.oauthCodes.take(req.Code)
+	payload, ok := s.oauthCodes.take(r.Context(), req.Code)
 	if !ok {
 		writeErr(w, http.StatusBadRequest, "invalid or expired code")
 		return

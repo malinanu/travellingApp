@@ -9,6 +9,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, Banknote, Bell, CalendarCheck, CreditCard, Flag, History, KeyRound, Landmark, LayoutDashboard, Layers, Map, MapPin, Megaphone, MessageSquare, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, Tag, UserCheck, Users, LucideIcon,
+  ListChecks,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -29,7 +30,7 @@ const NAV: NavItem[] = [
   { group: 'Vendors & hosts', href: '/queue', label: 'Approval queue', icon: UserCheck },
   { group: 'Vendors & hosts', href: '/vendors', label: 'Vendors & hosts', icon: Store },
   { group: 'Vendors & hosts', href: '/offers', label: 'Live offers', icon: Tag },
-  { group: 'Vendors & hosts', href: '/spots', label: 'Spots', icon: MapPin },
+  { group: 'Vendors & hosts', href: '/spots', label: 'Spots', icon: MapPin, perm: 'spots.view' },
   { group: 'Vendors & hosts', href: '/reports', label: 'User reports', icon: Flag },
   { group: 'Vendors & hosts', href: '/support', label: 'Support inbox', icon: MessageSquare },
   { group: 'Bookings & money', href: '/bookings', label: 'Bookings', icon: CalendarCheck, perm: 'bookings.view' },
@@ -47,9 +48,11 @@ const NAV: NavItem[] = [
   { group: 'People & access', href: '/access-grants', label: 'Vendor PIN grants', icon: KeyRound },
   { group: 'People & access', href: '/audit-log', label: 'Audit log', icon: History, superAdminOnly: true },
   { group: 'Settings', href: '/categories', label: 'Categories', icon: Shapes },
+  { group: 'Settings', href: '/signup-options', label: 'Sign-up options', icon: ListChecks, perm: 'signup_options.view' },
   { group: 'Settings', href: '/packages', label: 'Vendor packages', icon: Layers },
   { group: 'Settings', href: '/subscriptions', label: 'Subscriptions (legacy)', icon: CreditCard },
   { group: 'Settings', href: '/app-config', label: 'App config', icon: Smartphone, perm: 'app_config.view' },
+  { group: 'Settings', href: '/system/jobs', label: 'Background jobs', icon: Activity, perm: 'jobs.view' },
 ];
 
 /** Whether this admin holds perm: super-admins hold everything; a parent
@@ -84,6 +87,9 @@ export function useMe() {
     enabled: typeof window !== 'undefined' && !!api.getToken(),
   });
 }
+
+/** Admin-only fields on /me about two-step sign-in (see admin_security.go). */
+export type AdminTwoFactorState = { adminTwoFactorRequired?: boolean; adminTwoFactorEnforced?: boolean };
 
 /** Pages publishers may open; anything else sends them to Content. */
 const PUBLISHER_PATHS = ['/content', '/profile'];
@@ -453,9 +459,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const { data: me, isError } = useMe();
   const isAdmin = me?.role === 'admin';
+  // Admins must turn on two-step sign-in before any /admin call works, so
+  // until they do, only the Profile page (where they enrol) is shown.
+  const needs2fa = isAdmin && !!(me as AdminTwoFactorState | undefined)?.adminTwoFactorRequired;
+  const onProfile = pathname.startsWith('/profile');
   const publisherOnly = !!me && !isAdmin && !!me.publisher;
   const allowedForPublisher = PUBLISHER_PATHS.some((p) => pathname.startsWith(p));
-  const { data: kpis } = useKpis(isAdmin);
+  const { data: kpis } = useKpis(isAdmin && !needs2fa);
 
   useEffect(() => {
     if (!api.getToken()) {
@@ -475,11 +485,29 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     if (publisherOnly && !allowedForPublisher) router.replace('/content');
   }, [publisherOnly, allowedForPublisher, router]);
 
-  if (!ready || (!me && !isError) || (publisherOnly && !allowedForPublisher)) {
+  useEffect(() => {
+    if (needs2fa && !onProfile) router.replace('/profile');
+  }, [needs2fa, onProfile, router]);
+
+  if (!ready || (!me && !isError) || (publisherOnly && !allowedForPublisher) || (needs2fa && !onProfile)) {
     return <div className="min-h-screen flex items-center justify-center text-muted font-bold" style={{ background: 'var(--bg)' }}>Loading…</div>;
   }
   if (me && !isAdmin && !publisherOnly) {
     return <div className="min-h-screen flex items-center justify-center font-bold">This account doesn&apos;t have access to the Command Center.</div>;
+  }
+
+  if (needs2fa) {
+    return (
+      <div className="min-h-screen overflow-y-auto p-6" style={{ background: 'var(--bg)' }}>
+        <div className="max-w-xl mx-auto mb-4 panel p-5" style={{ borderColor: 'var(--accent)' }}>
+          <h2 className="font-bold text-[15px] mb-1">Turn on two-step sign-in to continue</h2>
+          <p className="text-[13.5px] text-muted font-medium">
+            Every admin account needs an authenticator app code at sign-in. Set it up below, and the Command Center opens as soon as it&apos;s on.
+          </p>
+        </div>
+        <div className="max-w-xl mx-auto">{children}</div>
+      </div>
+    );
   }
 
   const title = NAV.find((n) => isActive(n, pathname))?.label ?? (pathname.startsWith('/profile') ? 'Profile' : '');

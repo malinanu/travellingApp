@@ -63,7 +63,8 @@ func newBookingFixture(t *testing.T, category string, configure func(*config.Con
 	now := time.Now()
 	pw, _ := auth.HashPassword("testpass123")
 	f.vendor = domain.Vendor{ID: "ven_" + suffix, Name: "Fixture " + suffix, Category: category,
-		Status: domain.VendorApproved, Tier: "Free", Flags: []string{}, SubmittedAt: now}
+		// Growth: bookable services need a plan with reservations.
+		Status: domain.VendorApproved, Tier: "growth", Flags: []string{}, SubmittedAt: now}
 	must(t, store.UpsertVendor(ctx, f.vendor))
 	must(t, store.UpdateVendorProfile(ctx, f.vendor.ID, []byte(allDayHours)))
 	vendorEmail := "v_" + suffix + "@fixture.test"

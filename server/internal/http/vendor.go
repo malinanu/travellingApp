@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -1152,6 +1153,11 @@ func (s *Server) handleVendorNotifications(w http.ResponseWriter, r *http.Reques
 	if notifs == nil {
 		notifs = []domain.VendorNotification{}
 	}
+	for i := range notifs {
+		if notifs[i].CreatedAt != nil {
+			notifs[i].Time = vendorNotificationTime(*notifs[i].CreatedAt)
+		}
+	}
 	writeJSON(w, http.StatusOK, notifs)
 }
 
@@ -1273,16 +1279,31 @@ func (s *Server) handleCreateVendorInvite(w http.ResponseWriter, r *http.Request
 		CreatedAt: time.Now(),
 		ExpiresAt: time.Now().Add(7 * 24 * time.Hour),
 	}
-	if err := s.Store.CreateVendorInvite(r.Context(), inv); err != nil {
+	ent := s.resolveVendorEntitlements(r.Context(), v)
+	if err := s.Store.CreateVendorInviteWithinSeats(r.Context(), inv, ent.TeamSeats); err != nil {
+		if errors.Is(err, postgres.ErrSeatLimit) {
+			writeErr(w, http.StatusPaymentRequired, fmt.Sprintf(
+				"your plan includes %d team seat%s and they're all taken (pending invites count); remove someone, revoke an invite or upgrade",
+				ent.TeamSeats, plural(ent.TeamSeats)))
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 		return
 	}
 	if inv.Email != "" {
 		link := s.VendorAppURL + "/join/" + inv.Code
 		email, subject, body := inv.Email, "You've been invited to join "+v.Name+" on " + brand.Name, inviteEmailHTML(v.Name, role, inv.Code, link)
-		s.sendEmail(r.Context(), email, subject, body)
+		_ = s.queueEmail(r.Context(), outEmail{Key: emailTeamInvite, To: email, Subject: subject, HTML: body})
 	}
 	writeJSON(w, http.StatusCreated, teamInvite{ID: inv.ID, Code: inv.Code, Email: inv.Email, Role: inv.Role, CreatedAt: inv.CreatedAt, ExpiresAt: inv.ExpiresAt})
+}
+
+// plural is "s" unless n is 1.
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
 }
 
 // handleRemoveVendorTeamMember detaches a staff or manager member from

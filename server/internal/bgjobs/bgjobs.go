@@ -56,46 +56,24 @@ type TxInserter interface {
 
 // ---- request-triggered jobs ----
 
-// Email sends one transactional email.
-//
-// DedupeKey, when set (with UniqueOpts on insert, see DedupeOpts), makes a
-// second insert with the same key a no-op while the first is queued,
-// running or recently completed. Callers that may run twice for the same
-// event (a scheduler tick that crashes after enqueueing) set it.
-type Email struct {
-	To        string `json:"to"`
-	Subject   string `json:"subject"`
-	HTML      string `json:"html"`
-	DedupeKey string `json:"dedupe_key,omitempty" river:"unique"`
+// EmailMessage sends one email from the email log (email_messages). The
+// row holds the address, subject and body; the job only carries its id,
+// so no email content sits in the jobs table. It is inserted in the same
+// transaction as the row (Store.QueueEmail).
+type EmailMessage struct {
+	MessageID string `json:"message_id" river:"unique"`
 }
 
-func (Email) Kind() string { return "email.send" }
+func (EmailMessage) Kind() string { return "email.message" }
 
-func (Email) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: QueueDefault, MaxAttempts: 8}
-}
-
-// DedupeOpts returns insert options that refuse a second Email with the
-// same DedupeKey while the first one is still in the jobs table (queued,
-// running, retrying, or completed within River's completed-job retention).
-func DedupeOpts() *river.InsertOpts {
-	return &river.InsertOpts{UniqueOpts: river.UniqueOpts{ByArgs: true}}
-}
-
-// VendorOwnerEmail emails a vendor's owner, looked up when the job runs.
-// Pref names the owner notification setting that has to be on ("payouts"
-// is the only one used today).
-type VendorOwnerEmail struct {
-	VendorID string `json:"vendor_id"`
-	Subject  string `json:"subject"`
-	HTML     string `json:"html"`
-	Pref     string `json:"pref,omitempty"`
-}
-
-func (VendorOwnerEmail) Kind() string { return "email.vendor_owner" }
-
-func (VendorOwnerEmail) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: QueueDefault, MaxAttempts: 8}
+func (EmailMessage) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{
+		Queue: QueueDefault,
+		// attempt^4 seconds of backoff: 10 attempts cover about 3 hours of
+		// provider outage.
+		MaxAttempts: 10,
+		UniqueOpts:  river.UniqueOpts{ByArgs: true, ByState: ActiveStates},
+	}
 }
 
 // UserPush sends a push notification to every device of one user.
@@ -114,10 +92,18 @@ func (UserPush) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{Queue: QueueDefault, MaxAttempts: 2}
 }
 
+// Vendor team members' push preferences (users.notify_*). A VendorTeamPush
+// only reaches members with its Pref switched on.
+const (
+	PushPrefRedemptions = "redemptions"
+	PushPrefReviews     = "reviews"
+)
+
 // VendorTeamPush sends a push notification to every member of a vendor's
-// team.
+// team who has Pref switched on. An empty Pref reaches everyone.
 type VendorTeamPush struct {
 	VendorID string            `json:"vendor_id"`
+	Pref     string            `json:"pref,omitempty"`
 	Title    string            `json:"title"`
 	Body     string            `json:"body"`
 	Data     map[string]string `json:"data,omitempty"`

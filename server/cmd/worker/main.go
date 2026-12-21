@@ -30,7 +30,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	store, err := postgres.Connect(ctx, cfg.DatabaseURL)
+	store, err := postgres.ConnectWithTimeouts(ctx, cfg.DatabaseURL, postgres.WorkerTimeouts())
 	if err != nil {
 		log.Fatalf("database: %v", err)
 	}
@@ -72,7 +72,7 @@ func main() {
 		}()
 		log.Printf("worker: outbox relay enabled (brokers=%v)", cfg.KafkaBrokers)
 	} else {
-		log.Printf("worker: outbox relay disabled (KAFKA_BROKERS unset)")
+		log.Printf("worker: outbox relay disabled (KAFKA_BROKERS unset); pending outbox events older than a week are pruned")
 	}
 
 	log.Printf("spotto worker running")

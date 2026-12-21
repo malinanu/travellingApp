@@ -374,7 +374,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		s.writeSessionStartErr(w, err, "An unexpected error occurred. Please try again later.")
 		return
 	}
 	u.AvatarURL = s.signMediaPath(u.AvatarURL)
@@ -427,7 +427,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		s.writeSessionStartErr(w, err, "An unexpected error occurred. Please try again later.")
 		return
 	}
 	u.AvatarURL = s.signMediaPath(u.AvatarURL)
@@ -445,6 +445,12 @@ type meResp struct {
 	// (super-admins always; other admins when granted, see superadmin.go).
 	CanManageVendorLogins bool     `json:"canManageVendorLogins,omitempty"`
 	AdminPermissions      []string `json:"adminPermissions,omitempty"`
+	// AdminTwoFactorRequired: this admin must turn on two-step sign-in
+	// before the Command Center will let them in (see admin_security.go).
+	AdminTwoFactorRequired bool `json:"adminTwoFactorRequired,omitempty"`
+	// AdminTwoFactorEnforced: two-step sign-in is mandatory for admins, so
+	// the panel hides its "turn off" button.
+	AdminTwoFactorEnforced bool `json:"adminTwoFactorEnforced,omitempty"`
 	// AdultConfirmed: the traveller said they're 18 or older, which
 	// age-restricted (alcohol) ads need.
 	AdultConfirmed bool `json:"adultConfirmed"`
@@ -467,6 +473,8 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	}
 	if u.Role == domain.RoleAdmin {
 		resp.IsSuperAdmin = s.isSuperAdmin(u.Email)
+		resp.AdminTwoFactorRequired = s.AdminRequire2FA && !u.TOTPEnabled
+		resp.AdminTwoFactorEnforced = s.AdminRequire2FA
 		resp.CanManageVendorLogins = s.hasAdminPermission(r.Context(), u.ID, u.Email, PermVendorLogins)
 		if perms, err := s.Store.AdminPermissions(r.Context(), u.ID); err == nil {
 			resp.AdminPermissions = perms
@@ -766,7 +774,8 @@ func (s *Server) handleChangeMyEmail(w http.ResponseWriter, r *http.Request) {
 	}
 	if old := u.Email; !strings.HasSuffix(old, "@spotto.dev") {
 		body := ownEmailChangedEmailHTML(email)
-		s.sendEmail(r.Context(), old, "Your "+brand.Name+" login email was changed", body)
+		_ = s.queueEmail(r.Context(), outEmail{Key: emailLoginEmailChanged, To: old, ToUserID: u.ID,
+			Subject: "Your " + brand.Name + " login email was changed", HTML: body})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"email": email, "token": token})
 }
@@ -844,7 +853,8 @@ func (s *Server) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 				log.Printf("forgot password: PUBLIC_API_URL unset, sending traveller %s the vendor-app reset link", u.ID)
 			}
 			to, body := u.Email, resetEmailHTML(link)
-			s.sendEmail(r.Context(), to, "Reset your "+brand.Name+" password", body)
+			_ = s.queueEmail(r.Context(), outEmail{Key: emailPasswordReset, To: to, ToUserID: u.ID,
+				Subject: "Reset your " + brand.Name + " password", HTML: body})
 			log.Printf("forgot password mail queued user=%s", u.ID)
 		}
 	}
@@ -1126,7 +1136,7 @@ func (s *Server) handleAppleAuth(w http.ResponseWriter, r *http.Request) {
 		}
 		token, refresh, err := s.startSession(r, u)
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, "token generation failed")
+			s.writeSessionStartErr(w, err, "token generation failed")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"token": token, "refreshToken": refresh, "user": u})
@@ -1143,7 +1153,7 @@ func (s *Server) handleAppleAuth(w http.ResponseWriter, r *http.Request) {
 			_ = s.Store.LinkUserAppleID(r.Context(), existing.ID, appleID)
 			token, refresh, err := s.startSession(r, existing)
 			if err != nil {
-				writeErr(w, http.StatusInternalServerError, "token generation failed")
+				s.writeSessionStartErr(w, err, "token generation failed")
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"token": token, "refreshToken": refresh, "user": existing})
@@ -1185,7 +1195,7 @@ func (s *Server) handleAppleAuth(w http.ResponseWriter, r *http.Request) {
 
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "token generation failed")
+		s.writeSessionStartErr(w, err, "token generation failed")
 		return
 	}
 
