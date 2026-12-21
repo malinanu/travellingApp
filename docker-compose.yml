@@ -41,6 +41,7 @@ x-spotto-env: &spotto-env
   # only injects a var into the container if it's listed here.
   ADMIN_APP_URL: ${ADMIN_APP_URL}
   SUPER_ADMIN_EMAILS: ${SUPER_ADMIN_EMAILS}
+  ADMIN_REQUIRE_2FA: ${ADMIN_REQUIRE_2FA:-true}
   # production (default) or development. Production locks the public
   # demo logins at boot and makes the seed/gendata commands refuse to run.
   APP_ENV: ${APP_ENV:-production}

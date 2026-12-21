@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/domain"
 )
 
 // handleTwoFactorLoginVerify completes a login that returned
@@ -106,6 +107,9 @@ func (s *Server) handleTwoFactorEnable(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 		return
 	}
+	if u.Role == domain.RoleAdmin {
+		s.logAdminAction(r.Context(), "admin.2fa_enabled", "user", u.ID, nil)
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"enabled": true})
 }
 
@@ -115,6 +119,13 @@ func (s *Server) handleTwoFactorDisable(w http.ResponseWriter, r *http.Request) 
 	u, err := s.Store.UserByID(r.Context(), c.Subject)
 	if err != nil {
 		storeErr(w, err)
+		return
+	}
+	if s.AdminRequire2FA && u.Role == domain.RoleAdmin {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "Admin accounts must keep two-step sign-in on. If you lost your phone, ask a super-admin to reset it.",
+			"code":  "admin_2fa_required",
+		})
 		return
 	}
 	var req struct {
@@ -142,6 +153,9 @@ func (s *Server) handleTwoFactorDisable(w http.ResponseWriter, r *http.Request) 
 	// DisableUserTOTP just bumped token_version â€” mirror that locally and
 	// re-issue a token so this same session (which just proved possession
 	// via a valid code) isn't immediately logged out by its own action.
+	if u.Role == domain.RoleAdmin {
+		s.logAdminAction(r.Context(), "admin.2fa_disabled", "user", u.ID, nil)
+	}
 	u.TOTPEnabled = false
 	u.TokenVersion++
 	token, err := s.keepOnlyThisSession(r, u)
