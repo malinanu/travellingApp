@@ -18,7 +18,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivermigrate"
 
+	"github.com/spotto/server/internal/bgjobs"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/brand"
 )
@@ -33,7 +36,12 @@ var ErrNotFound = errors.New("not found")
 const BadReviewFlagThreshold = 5
 
 type Store struct {
-	Pool             *pgxpool.Pool
+	Pool *pgxpool.Pool
+	// Jobs, when set, lets store methods queue a background job inside the
+	// transaction of the write that needs it (see bgjobs). The API and the
+	// worker set it at startup; tests and CLI tools may leave it nil.
+	Jobs bgjobs.TxInserter
+
 	embeddingVecOnce sync.Once
 	embeddingVecOK   bool
 }
@@ -111,8 +119,40 @@ func Connect(ctx context.Context, url string) (*Store, error) {
 
 func (s *Store) Close() { s.Pool.Close() }
 
-// Migrate applies embedded numbered migrations not yet recorded in schema_migrations.
+// migrateLockKey is the pg_advisory_lock key held while migrating, so the
+// API and the worker (or two API replicas) starting together don't apply
+// the same migration twice.
+const migrateLockKey int64 = 0x53504f54544f // "SPOTTO"
+
+// Migrate applies embedded numbered migrations not yet recorded in
+// schema_migrations, then River's own job-queue migrations (rivermigrate
+// keeps its own river_migration table, so upgrading River later only needs
+// a new library version). One process migrates at a time.
 func (s *Store) Migrate(ctx context.Context) error {
+	conn, err := s.Pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, migrateLockKey); err != nil {
+		return fmt.Errorf("migration lock: %w", err)
+	}
+	defer conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, migrateLockKey)
+
+	if err := s.migrateApp(ctx); err != nil {
+		return err
+	}
+	migrator, err := rivermigrate.New(riverpgxv5.New(s.Pool), nil)
+	if err != nil {
+		return fmt.Errorf("river migrator: %w", err)
+	}
+	if _, err := migrator.Migrate(ctx, rivermigrate.DirectionUp, nil); err != nil {
+		return fmt.Errorf("river migrations: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) migrateApp(ctx context.Context) error {
 	if _, err := s.Pool.Exec(ctx,
 		`CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
 		return err

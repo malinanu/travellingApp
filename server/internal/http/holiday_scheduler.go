@@ -1,10 +1,7 @@
 ﻿package httpapi
 
-// The holiday scheduler is the first *scheduled* background job in this
-// codebase â€” internal/jobs.Queue is fire-and-forget work triggered by a
-// request (e.g. sending an email after an invite), not a periodic check.
-// This runs independently of any HTTP request, so it lives here rather
-// than in internal/jobs.
+// The holiday check runs as the holiday_check scheduled task on the
+// worker (river_jobs.go).
 
 import (
 	"context"
@@ -18,26 +15,6 @@ import (
 )
 
 const holidaySchedulerInterval = 12 * time.Hour
-
-// StartHolidayScheduler periodically checks for public holidays landing
-// within holidayNoticeDays and creates a VendorNotification for every
-// approved vendor that hasn't yet recorded an open/closed decision for
-// that date (see handleVendorHolidayDecision) â€” deterministic notification
-// IDs (see runHolidayCheck) make re-running this idempotent rather than
-// spamming duplicates. Blocks until ctx is cancelled; call with `go`.
-func (s *Server) StartHolidayScheduler(ctx context.Context) {
-	s.runHolidayCheck(ctx)
-	ticker := time.NewTicker(holidaySchedulerInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.runHolidayCheck(ctx)
-		}
-	}
-}
 
 func (s *Server) runHolidayCheck(ctx context.Context) {
 	vendors, err := s.Store.Vendors(ctx, string(domain.VendorApproved))
