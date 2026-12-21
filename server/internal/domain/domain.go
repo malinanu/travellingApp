@@ -731,6 +731,9 @@ type VendorNotification struct {
 	Sub    string `json:"sub"`
 	Time   string `json:"time"`
 	Unread bool   `json:"unread"`
+	// CreatedAt is when it happened. Time is its display form in Sri Lankan
+	// time, filled in by the API from CreatedAt.
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
 }
 
 // AdminNotification mirrors VendorNotification's shape but is never stored

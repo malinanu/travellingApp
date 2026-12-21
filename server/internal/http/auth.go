@@ -445,6 +445,12 @@ type meResp struct {
 	// (super-admins always; other admins when granted, see superadmin.go).
 	CanManageVendorLogins bool     `json:"canManageVendorLogins,omitempty"`
 	AdminPermissions      []string `json:"adminPermissions,omitempty"`
+	// AdminTwoFactorRequired: this admin must turn on two-step sign-in
+	// before the Command Center will let them in (see admin_security.go).
+	AdminTwoFactorRequired bool `json:"adminTwoFactorRequired,omitempty"`
+	// AdminTwoFactorEnforced: two-step sign-in is mandatory for admins, so
+	// the panel hides its "turn off" button.
+	AdminTwoFactorEnforced bool `json:"adminTwoFactorEnforced,omitempty"`
 	// AdultConfirmed: the traveller said they're 18 or older, which
 	// age-restricted (alcohol) ads need.
 	AdultConfirmed bool `json:"adultConfirmed"`
@@ -467,6 +473,8 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	}
 	if u.Role == domain.RoleAdmin {
 		resp.IsSuperAdmin = s.isSuperAdmin(u.Email)
+		resp.AdminTwoFactorRequired = s.AdminRequire2FA && !u.TOTPEnabled
+		resp.AdminTwoFactorEnforced = s.AdminRequire2FA
 		resp.CanManageVendorLogins = s.hasAdminPermission(r.Context(), u.ID, u.Email, PermVendorLogins)
 		if perms, err := s.Store.AdminPermissions(r.Context(), u.ID); err == nil {
 			resp.AdminPermissions = perms

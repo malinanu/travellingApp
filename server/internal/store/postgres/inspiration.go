@@ -127,6 +127,7 @@ func (s *Store) CatalogPlacesInBox(ctx context.Context, minLat, maxLat, minLng, 
 	rows, err := s.Pool.Query(ctx, `
 		SELECT id, name, (data->>'lat')::float8, (data->>'lng')::float8 FROM places
 		WHERE jsonb_typeof(data->'lat') = 'number' AND jsonb_typeof(data->'lng') = 'number'
+		  AND hidden_at IS NULL AND merged_into IS NULL
 		  AND (data->>'lat')::float8 BETWEEN $1 AND $2
 		  AND (data->>'lng')::float8 BETWEEN $3 AND $4`, minLat, maxLat, minLng, maxLng)
 	if err != nil {

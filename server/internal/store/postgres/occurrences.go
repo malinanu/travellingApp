@@ -158,7 +158,7 @@ func (s *Store) ExperienceListings(ctx context.Context, f ExperienceFilter) ([]E
 		SELECT `+cols+` v.id, v.name, v.kind, v.category, p.id, v.lat, v.lng, v.town
 		FROM bookable_services sv
 		JOIN vendors v ON v.id = sv.vendor_id AND v.status = 'approved'
-		JOIN places p ON p.vendor_id = v.id
+		JOIN places p ON p.vendor_id = v.id AND p.hidden_at IS NULL AND p.merged_into IS NULL
 		WHERE sv.active AND sv.archived_at IS NULL AND sv.type = ANY($1)
 		  AND ($2 = '' OR v.category = $2)
 		  AND (sv.scheduling = 'weekly' OR EXISTS (

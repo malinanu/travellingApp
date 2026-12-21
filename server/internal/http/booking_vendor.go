@@ -144,6 +144,12 @@ func (s *Server) handleCreateService(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Existing services keep working after a downgrade; only new ones
+	// need a plan with reservations.
+	if !s.requireFeature(w, r, v, featReservations,
+		"your plan doesn't include bookings; upgrade on the Subscription page to take reservations") {
+		return
+	}
 	var svc domain.BookableService
 	if !readJSON(w, r, &svc) {
 		return

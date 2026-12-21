@@ -99,3 +99,17 @@ func (s *Server) buildPlacesList(ctx context.Context) ([]domain.Place, []map[str
 	}
 	return places, out, nil
 }
+
+// invalidatePlaces drops the cached /places list here and in Redis, so an
+// admin's change to a spot shows on the next request. Other API instances
+// (if any) catch up within their own TTL.
+func (s *Server) invalidatePlaces(ctx context.Context) {
+	if c := s.placesCache; c != nil {
+		c.mu.Lock()
+		c.maps, c.places, c.at = nil, nil, time.Time{}
+		c.mu.Unlock()
+	}
+	if s.Cache != nil {
+		_ = s.Cache.Del(ctx, rkeys.K("places", "all"))
+	}
+}
