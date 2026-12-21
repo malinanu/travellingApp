@@ -96,6 +96,7 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	if u.GoogleID == nil {
 		s.Store.LinkUserGoogleID(ctx, u.ID, info.Sub)
 	}
+	s.trustProviderEmail(ctx, &u, strings.ToLower(info.Email))
 
 	var payload any
 	if u.TOTPEnabled {
@@ -170,6 +171,8 @@ func (s *Server) handleGoogleMobileAuth(w http.ResponseWriter, r *http.Request) 
 				Role:      domain.RoleTraveller,
 				GoogleID:  &sub,
 				CreatedAt: time.Now(),
+				// Google verified the address (checked above).
+				EmailVerified: true,
 			}
 			if err := s.Store.CreateUser(r.Context(), newUser); err != nil {
 				writeErr(w, http.StatusInternalServerError, "could not create user account")
@@ -188,6 +191,7 @@ func (s *Server) handleGoogleMobileAuth(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusForbidden, "this account must sign in with email and password")
 		return
 	}
+	s.trustProviderEmail(r.Context(), &u, email)
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "token generation failed")

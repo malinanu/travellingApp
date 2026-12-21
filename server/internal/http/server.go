@@ -446,6 +446,11 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Post("/auth/forgot-password", s.handleForgotPassword)
 	r.Post("/auth/reset-password", s.handleResetPassword)
 	r.Get("/auth/verify-reset-token", s.handleVerifyResetToken)
+	// Confirm-your-email link (email_traveller.go): JSON for the apps,
+	// and the browser page the emailed link opens (verify_email_page.go).
+	r.Post("/auth/verify-email", s.handleVerifyEmail)
+	r.Get("/verify-email", s.handleVerifyEmailPage)
+	r.Post("/verify-email", s.handleVerifyEmailPage)
 	// Browser reset page for travellers (no web app) — see reset_page.go.
 	// Payments: the gateway's signed notifications, the page that forwards
 	// a traveller to the hosted checkout, and where they come back to.
@@ -484,6 +489,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Delete("/me/sessions/{id}", s.handleDeleteMySession)
 		r.Put("/me/contact", s.handleUpdateMyContact)
 		r.Put("/me/email", s.handleChangeMyEmail)
+		r.Post("/me/email/verification", s.handleResendEmailVerification)
 		// Only the vendor portal verifies numbers; keeping travellers (open
 		// sign-up) out also keeps them off a paid SMS endpoint.
 		r.With(auth.RequireRole(domain.RoleVendor)).Get("/me/phone/check", s.handleMyPhoneCheck)

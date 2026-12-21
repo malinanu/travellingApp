@@ -69,6 +69,11 @@ const (
 	emailVendorPayoutPaid          = "vendor.payout_paid"
 	emailOpsVendorApplication      = "ops.vendor_application"
 	emailOpsContactMessage         = "ops.contact_message"
+
+	emailVerifyEmail     = "auth.verify_email"
+	emailAccountDeleted  = "auth.account_deleted"
+	emailRefundProcessed = "refund.processed"
+	emailPurchaseReceipt = "purchase.receipt"
 )
 
 var emailCatalog = []emailKind{
@@ -80,7 +85,7 @@ var emailCatalog = []emailKind{
 	{emailProfilePin, postgres.EmailSecurity, "vendor", "Temporary Business Profile access PIN"},
 	{emailTeamInvite, postgres.EmailTransactional, "vendor", "Invite to join a vendor team"},
 	{emailBookingConfirmed, postgres.EmailTransactional, "traveller", "Booking confirmed"},
-	{emailBookingCancelled, postgres.EmailTransactional, "traveller", "Booking cancelled by the vendor or Spotto"},
+	{emailBookingCancelled, postgres.EmailTransactional, "traveller", "Booking cancelled, by the traveller, the vendor or Spotto, with what happens to the money"},
 	{emailBookingReminder, postgres.EmailTransactional, "traveller", "Upcoming booking reminder"},
 	{emailBillingPlanActive, postgres.EmailTransactional, "vendor", "Paid plan is active"},
 	{emailBillingFailed, postgres.EmailTransactional, "vendor", "Plan payment failed"},
@@ -100,6 +105,10 @@ var emailCatalog = []emailKind{
 	{emailVendorPayoutPaid, postgres.EmailNotification, "vendor", "Payout sent to the bank"},
 	{emailOpsVendorApplication, postgres.EmailTransactional, "admin", "New vendor application waiting for review"},
 	{emailOpsContactMessage, postgres.EmailTransactional, "admin", "New message from the website contact form"},
+	{emailVerifyEmail, postgres.EmailSecurity, "everyone", "Confirm-your-email link after sign-up or an email change"},
+	{emailAccountDeleted, postgres.EmailSecurity, "everyone", "Account deleted at the user's request"},
+	{emailRefundProcessed, postgres.EmailTransactional, "traveller", "Refund sent back to the card or account"},
+	{emailPurchaseReceipt, postgres.EmailTransactional, "traveller", "Receipt for paid content"},
 }
 
 var emailCatalogByKey = func() map[string]emailKind {

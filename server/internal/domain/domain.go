@@ -65,6 +65,10 @@ type User struct {
 	// PhoneVerified is true once the account confirmed Phone with a one-time
 	// code (WhatsApp or SMS); changing the number clears it.
 	PhoneVerified bool `json:"phoneVerified"`
+	// EmailVerified is true once the user opened the confirm link mailed to
+	// Email, or Google or Apple vouched for it at sign-in; changing the
+	// email clears it.
+	EmailVerified bool `json:"emailVerified"`
 	// VendorRole distinguishes a vendor account's own owner from invited
 	// staff — staff can use the vendor's existing tools (offers, scan/
 	// redeem) but not team management. Meaningless for non-vendor roles.

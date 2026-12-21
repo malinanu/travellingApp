@@ -118,21 +118,31 @@ func bookingConfirmedEmailHTML(b domain.Booking, serviceName, paid string) strin
 	})
 }
 
-func bookingCancelledEmailHTML(b domain.Booking, serviceName string, refund postgres.Refund) string {
-	intro := []string{"Sorry: " + serviceName + " had to cancel your booking."}
-	if refund.AmountMinor > 0 {
-		amount := formatLKR(refund.AmountMinor)
-		if refund.GatewayCurrency != "" && refund.GatewayCurrency != refund.Currency {
-			amount = formatMoney(refund.GatewayAmountMinor, refund.GatewayCurrency)
-		}
-		intro = append(intro, "We're refunding "+amount+" to the card or account you paid with. Banks usually take a few working days to show it.")
+// bookingCancelledEmailHTML tells the traveller who cancelled their
+// booking and what happens to the money (cancelMoneyLine).
+func bookingCancelledEmailHTML(b domain.Booking, serviceName, by string, refund postgres.Refund, refundStatus string) string {
+	var intro []string
+	switch by {
+	case cancelByTraveller:
+		intro = []string{"You cancelled your booking for " + serviceName + "."}
+	case cancelByAdmin:
+		intro = []string{"Sorry: " + brand.Name + " had to cancel your booking for " + serviceName + "."}
+	default:
+		intro = []string{"Sorry: " + serviceName + " had to cancel your booking."}
+	}
+	if line := cancelMoneyLine(b, refund, refundStatus); line != "" {
+		intro = append(intro, line)
+	}
+	note := "Open the " + brand.Name + " app to find another spot nearby."
+	if by == cancelByTraveller {
+		note = "If you didn't cancel this booking, reply to this email straight away."
 	}
 	return renderEmail(mail.Email{
 		Preheader: "Your booking for " + serviceName + " was cancelled.",
 		Title:     "Your booking was cancelled",
 		Intro:     intro,
 		Details:   bookingDetails(b, serviceName, ""),
-		Note:      "Open the " + brand.Name + " app to find another spot nearby.",
+		Note:      note,
 		Footer:    "You're receiving this because you made a booking on " + brand.Name + ".",
 	})
 }
