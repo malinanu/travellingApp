@@ -47,4 +47,6 @@ type AdminAccessUser struct {
 	ActiveSessions   int        `json:"activeSessions"`
 	LastActiveAt     *time.Time `json:"lastActiveAt,omitempty"`
 	CreatedAt        time.Time  `json:"createdAt"`
+	// TOTPEnabled: the admin has two-step sign-in on.
+	TOTPEnabled bool `json:"totpEnabled"`
 }

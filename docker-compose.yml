@@ -41,6 +41,7 @@ x-spotto-env: &spotto-env
   # only injects a var into the container if it's listed here.
   ADMIN_APP_URL: ${ADMIN_APP_URL}
   SUPER_ADMIN_EMAILS: ${SUPER_ADMIN_EMAILS}
+  ADMIN_REQUIRE_2FA: ${ADMIN_REQUIRE_2FA:-true}
   # production (default) or development. Production locks the public
   # demo logins at boot and makes the seed/gendata commands refuse to run.
   APP_ENV: ${APP_ENV:-production}
@@ -57,6 +58,13 @@ x-spotto-env: &spotto-env
   YTDLP_COOKIES_FILE: ${YTDLP_COOKIES_FILE:-}
   INSPIRATION_DAILY_LIMIT: ${INSPIRATION_DAILY_LIMIT:-}
   DB_MAX_CONNS: ${DB_MAX_CONNS:-}
+  # Postgres session limits (server/internal/store/postgres/pool_timeouts.go).
+  # Empty keeps the defaults: api 30s per statement, 60s idle in a
+  # transaction; worker no statement limit, 5m idle in a transaction.
+  DB_STATEMENT_TIMEOUT: ${DB_STATEMENT_TIMEOUT:-}
+  DB_IDLE_IN_TX_TIMEOUT: ${DB_IDLE_IN_TX_TIMEOUT:-}
+  DB_WORKER_STATEMENT_TIMEOUT: ${DB_WORKER_STATEMENT_TIMEOUT:-}
+  DB_WORKER_IDLE_IN_TX_TIMEOUT: ${DB_WORKER_IDLE_IN_TX_TIMEOUT:-}
   PLACES_CACHE_SECONDS: ${PLACES_CACHE_SECONDS:-}
   R2_ACCOUNT_ID: ${R2_ACCOUNT_ID}
   R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID}
@@ -76,6 +84,8 @@ x-spotto-env: &spotto-env
   PAYPAL_SANDBOX: ${PAYPAL_SANDBOX:-true}
   PAYPAL_CURRENCY: ${PAYPAL_CURRENCY:-USD}
   PAYPAL_FX_MARGIN_BPS: ${PAYPAL_FX_MARGIN_BPS:-300}
+  FX_SOURCE_URL: ${FX_SOURCE_URL:-https://open.er-api.com/v6/latest/USD}
+  FX_AUTO_APPLY: ${FX_AUTO_APPLY:-true}
   PAYOUT_ENCRYPTION_KEY: ${PAYOUT_ENCRYPTION_KEY:-}
   TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
   TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}

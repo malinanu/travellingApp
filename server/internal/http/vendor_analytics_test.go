@@ -127,7 +127,7 @@ func newAnalyticsFixture(t *testing.T, category string) *analyticsFixture {
 	now := time.Now()
 	pw, _ := auth.HashPassword("testpass123")
 	v := domain.Vendor{ID: anaPrefix + "ven", Name: "Analytics Cafe", Category: category, Town: "Weligama",
-		Status: domain.VendorApproved, Tier: "starter", Flags: []string{}, SubmittedAt: now, Lat: 5.9721, Lng: 80.4296}
+		Status: domain.VendorApproved, Tier: "growth", Flags: []string{}, SubmittedAt: now, Lat: 5.9721, Lng: 80.4296}
 	must(t, store.UpsertVendor(ctx, v))
 	placeID := anaPrefix + "plc"
 	must(t, store.UpsertPlace(ctx, domain.Place{ID: placeID, Name: v.Name, VendorID: &v.ID, Data: []byte(`{"lat":5.9721,"lng":80.4296}`)}))

@@ -30,7 +30,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	store, err := postgres.Connect(ctx, cfg.DatabaseURL)
+	store, err := postgres.ConnectWithTimeouts(ctx, cfg.DatabaseURL, postgres.WorkerTimeouts())
 	if err != nil {
 		log.Fatalf("database: %v", err)
 	}
