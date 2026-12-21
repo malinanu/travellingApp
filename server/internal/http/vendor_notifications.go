@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/spotto/server/internal/bgjobs"
 	"github.com/spotto/server/internal/domain"
 )
 
@@ -21,7 +22,7 @@ func (s *Server) TriggerClaimNotification(ctx context.Context, vendorID, travell
 	}
 	err := s.Store.UpsertVendorNotification(ctx, vendorID, n)
 	if err == nil {
-		go s.dispatchVendorPush(vendorID, n.Title, n.Sub, map[string]string{"type": "claim"})
+		s.queueVendorPush(ctx, vendorID, n.Title, n.Sub, map[string]string{"type": "claim"})
 	}
 	return err
 }
@@ -39,7 +40,7 @@ func (s *Server) TriggerReviewNotification(ctx context.Context, vendorID, travel
 	}
 	err := s.Store.UpsertVendorNotification(ctx, vendorID, n)
 	if err == nil {
-		go s.dispatchVendorPush(vendorID, n.Title, n.Sub, map[string]string{"type": "review"})
+		s.queueVendorPush(ctx, vendorID, n.Title, n.Sub, map[string]string{"type": "review"})
 	}
 	return err
 }
@@ -57,18 +58,12 @@ func (s *Server) TriggerOfferLimitNotification(ctx context.Context, vendorID, of
 	}
 	err := s.Store.UpsertVendorNotification(ctx, vendorID, n)
 	if err == nil {
-		go s.dispatchVendorPush(vendorID, n.Title, n.Sub, map[string]string{"type": "limit"})
+		s.queueVendorPush(ctx, vendorID, n.Title, n.Sub, map[string]string{"type": "limit"})
 	}
 	return err
 }
 
-func (s *Server) dispatchVendorPush(vendorID, title, body string, data map[string]string) {
-	ctx := context.Background()
-	team, err := s.Store.VendorTeamMembers(ctx, vendorID)
-	if err != nil {
-		return
-	}
-	for _, member := range team {
-		s.SendUserPushNotification(ctx, member.ID, title, body, data)
-	}
+// queueVendorPush queues a push to every member of the vendor's team.
+func (s *Server) queueVendorPush(ctx context.Context, vendorID, title, body string, data map[string]string) {
+	s.enqueue(ctx, bgjobs.VendorTeamPush{VendorID: vendorID, Title: title, Body: body, Data: data}, nil)
 }
