@@ -301,6 +301,20 @@ class NlStrings implements AppStrings {
   @override
   String get bookedShowAtCheckIn => 'Geboekt: laat dit zien bij aankomst';
   @override
+  String get reserveToUnlock => 'Reserveer om te ontgrendelen';
+  @override
+  String dealStartsAt(String when) => 'Vanaf $when';
+  @override
+  String get dealReserveHint => 'Boek hieronder om deze deal te ontgrendelen. Je code komt met je boeking.';
+  @override
+  String get bookingDealCode => 'Dealcode: laat dit zien om de deal te gebruiken';
+  @override
+  String get bookingDealPending => 'Je dealcode komt zodra deze boeking bevestigd is.';
+  @override
+  String get bookingDealUsed => 'Deal gebruikt';
+  @override
+  String get dealReserveUnavailable => 'Boeken voor deze deal is nu niet mogelijk. Kijk binnenkort nog eens.';
+  @override
   String partyOf(int n) => '$n personen';
   @override
   String get payTitle => 'Rond je betaling af';

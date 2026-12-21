@@ -1756,7 +1756,7 @@ func (s *Store) VendorsPendingBRCertVerify(ctx context.Context) ([]domain.Vendor
 
 // ---- offers ----
 
-const offerCols = `id, vendor_id, title, type, value, status, start_at, end_at, starts_at, ends_at, terms, category, reservation_required, lim, views, updated_at`
+const offerCols = `id, vendor_id, title, type, value, status, start_at, end_at, starts_at, ends_at, terms, category, reservation_required, service_id, lim, views, updated_at`
 
 // scanOffer does NOT populate Claimed/Redeemed — those are live-computed
 // from the claims table (see ClaimCountsByOfferIDs) and merged in by
@@ -1764,7 +1764,7 @@ const offerCols = `id, vendor_id, title, type, value, status, start_at, end_at, 
 func scanOffer(row pgx.Row) (domain.Offer, error) {
 	var o domain.Offer
 	err := row.Scan(&o.ID, &o.VendorID, &o.Title, &o.Type, &o.Value, &o.Status,
-		&o.StartAt, &o.EndAt, &o.StartsAt, &o.EndsAt, &o.Terms, &o.Category, &o.ReservationRequired,
+		&o.StartAt, &o.EndAt, &o.StartsAt, &o.EndsAt, &o.Terms, &o.Category, &o.ReservationRequired, &o.ServiceID,
 		&o.Limit, &o.Views, &o.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return o, ErrNotFound
@@ -1777,8 +1777,8 @@ func scanOffer(row pgx.Row) (domain.Offer, error) {
 // reset a offer's real view count).
 func (s *Store) UpsertOffer(ctx context.Context, o domain.Offer) error {
 	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO offers (id, vendor_id, title, type, value, status, start_at, end_at, starts_at, ends_at, terms, category, reservation_required, lim, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14, now())
+		INSERT INTO offers (id, vendor_id, title, type, value, status, start_at, end_at, starts_at, ends_at, terms, category, reservation_required, lim, service_id, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15, now())
 		ON CONFLICT (id) DO UPDATE SET
 			title=EXCLUDED.title, type=EXCLUDED.type, value=EXCLUDED.value,
 			status=CASE WHEN offers.taken_down_at IS NULL THEN EXCLUDED.status ELSE offers.status END,
@@ -1786,10 +1786,11 @@ func (s *Store) UpsertOffer(ctx context.Context, o domain.Offer) error {
 			starts_at=EXCLUDED.starts_at, ends_at=EXCLUDED.ends_at,
 			terms=EXCLUDED.terms, category=EXCLUDED.category,
 			reservation_required=EXCLUDED.reservation_required,
+			service_id=EXCLUDED.service_id,
 			lim=EXCLUDED.lim, updated_at=now()
 		WHERE offers.vendor_id = EXCLUDED.vendor_id`,
 		o.ID, o.VendorID, o.Title, o.Type, o.Value, o.Status, o.StartAt, o.EndAt,
-		o.StartsAt, o.EndsAt, o.Terms, o.Category, o.ReservationRequired, o.Limit)
+		o.StartsAt, o.EndsAt, o.Terms, o.Category, o.ReservationRequired, o.Limit, o.ServiceID)
 	return err
 }
 
