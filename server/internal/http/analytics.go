@@ -1,8 +1,9 @@
 package httpapi
 
 import (
-	"context"
 	"fmt"
+	"github.com/riverqueue/river"
+	"github.com/spotto/server/internal/bgjobs"
 	"log"
 	"math"
 	"net/http"
@@ -327,14 +328,13 @@ func (s *Server) handleVendorFlashSale(w http.ResponseWriter, r *http.Request) {
 	title := fmt.Sprintf("%d%% off at %s", pct, v.Name)
 	body := "Flash sale nearby for the next 2 hours. Open " + brand.Name + " to see it."
 	data := map[string]string{"type": "flash_sale", "vendorId": v.ID}
+	// Push delivery is slow; one queued job per recipient, inserted in one
+	// round trip, so a big audience neither holds the request nor gets cut
+	// off by a full in-memory queue.
+	pushes := make([]river.InsertManyParams, 0, len(audience))
 	for _, uid := range audience {
-		uid := uid
-		// Push delivery is slow and best effort; don't hold the request.
-		s.Jobs.Enqueue(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			s.SendUserPushNotification(ctx, uid, title, body, data)
-		})
+		pushes = append(pushes, river.InsertManyParams{Args: bgjobs.UserPush{UserID: uid, Title: title, Body: body, Data: data}})
 	}
+	s.enqueueMany(r.Context(), pushes)
 	writeJSON(w, http.StatusOK, map[string]any{"sent": true, "recipients": len(audience)})
 }

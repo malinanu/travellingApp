@@ -32,25 +32,6 @@ const (
 	inspirationMaxAttempts    = 3
 )
 
-// StartInspirationWorker blocks until ctx is cancelled; call with `go`.
-func (s *Server) StartInspirationWorker(ctx context.Context) {
-	if n, err := s.Store.ResetStuckExtractions(ctx, 10*time.Minute); err != nil {
-		log.Printf("inspiration worker: reset stuck jobs: %v", err)
-	} else if n > 0 {
-		log.Printf("inspiration worker: requeued %d interrupted jobs", n)
-	}
-	ticker := time.NewTicker(inspirationWorkerInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.runInspirationSweep(ctx)
-		}
-	}
-}
-
 func (s *Server) runInspirationSweep(ctx context.Context) {
 	for i := 0; i < 3; i++ { // a few per tick so a burst drains quickly
 		job, err := s.Store.ClaimPendingExtraction(ctx)

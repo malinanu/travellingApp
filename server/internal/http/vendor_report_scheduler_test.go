@@ -21,5 +21,5 @@ func TestVendorReportScheduler(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 
-	srv.StartVendorReportScheduler(ctx)
+	srv.RunVendorReports(ctx, time.Now())
 }
