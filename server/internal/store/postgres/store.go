@@ -1923,9 +1923,10 @@ func (s *Store) UpsertPlace(ctx context.Context, p domain.Place) error {
 // placeVisibleWhere hides a vendor's traveller-facing place while that vendor
 // is not approved (suspended/rejected/pending/edits) — this is what an
 // admin emergency takedown, and an ordinary suspend, rely on to pull a
-// listing from the feed. Curated places (no vendor_id) always show.
-const placeVisibleWhere = `(p.vendor_id IS NULL OR EXISTS (
-	SELECT 1 FROM vendors v WHERE v.id = p.vendor_id AND v.status = 'approved'))`
+// listing from the feed. Curated places (no vendor_id) show unless an admin
+// hid them or merged them into another place (admin_places.go).
+const placeVisibleWhere = `(p.hidden_at IS NULL AND p.merged_into IS NULL AND (p.vendor_id IS NULL OR EXISTS (
+	SELECT 1 FROM vendors v WHERE v.id = p.vendor_id AND v.status = 'approved')))`
 
 func (s *Store) Places(ctx context.Context) ([]domain.Place, error) {
 	rows, err := s.Pool.Query(ctx,
