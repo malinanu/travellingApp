@@ -846,4 +846,8 @@ type AdminUserSummary struct {
 	CreatedAt      time.Time  `json:"createdAt"`
 	ActiveSessions int        `json:"activeSessions"`
 	LastActiveAt   *time.Time `json:"lastActiveAt,omitempty"`
+	// AccountStatus is active, suspended or banned (see account_status.go).
+	AccountStatus  AccountStatus `json:"accountStatus"`
+	SuspendedUntil *time.Time    `json:"suspendedUntil,omitempty"`
+	StatusReason   string        `json:"statusReason,omitempty"`
 }

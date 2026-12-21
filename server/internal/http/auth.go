@@ -374,7 +374,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		s.writeSessionStartErr(w, err, "An unexpected error occurred. Please try again later.")
 		return
 	}
 	u.AvatarURL = s.signMediaPath(u.AvatarURL)
@@ -427,7 +427,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		s.writeSessionStartErr(w, err, "An unexpected error occurred. Please try again later.")
 		return
 	}
 	u.AvatarURL = s.signMediaPath(u.AvatarURL)
@@ -1127,7 +1127,7 @@ func (s *Server) handleAppleAuth(w http.ResponseWriter, r *http.Request) {
 		}
 		token, refresh, err := s.startSession(r, u)
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, "token generation failed")
+			s.writeSessionStartErr(w, err, "token generation failed")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"token": token, "refreshToken": refresh, "user": u})
@@ -1144,7 +1144,7 @@ func (s *Server) handleAppleAuth(w http.ResponseWriter, r *http.Request) {
 			_ = s.Store.LinkUserAppleID(r.Context(), existing.ID, appleID)
 			token, refresh, err := s.startSession(r, existing)
 			if err != nil {
-				writeErr(w, http.StatusInternalServerError, "token generation failed")
+				s.writeSessionStartErr(w, err, "token generation failed")
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"token": token, "refreshToken": refresh, "user": existing})
@@ -1186,7 +1186,7 @@ func (s *Server) handleAppleAuth(w http.ResponseWriter, r *http.Request) {
 
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "token generation failed")
+		s.writeSessionStartErr(w, err, "token generation failed")
 		return
 	}
 

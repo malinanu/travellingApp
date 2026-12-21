@@ -38,9 +38,14 @@ func (s *Store) ListContentReports(ctx context.Context, status string, limit int
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT r.id, r.target_type, r.target_id, r.place_id, r.reporter_id, COALESCE(u.name, ''),
-		       r.reason, r.details, r.status, r.resolved_by, r.resolution_note, r.resolved_at, r.created_at
+		       r.reason, r.details, r.status, r.resolved_by, r.resolution_note, r.resolved_at, r.created_at,
+		       COALESCE(au.id, ''), COALESCE(au.name, ''), COALESCE(au.account_status, '')
 		FROM content_reports r
 		LEFT JOIN users u ON u.id = r.reporter_id
+		LEFT JOIN users au ON au.id = CASE r.target_type
+			WHEN 'review' THEN (SELECT rv.traveller_id FROM reviews rv WHERE rv.id = r.target_id)
+			WHEN 'photo' THEN (SELECT m.uploaded_by FROM media m WHERE m.id = r.target_id)
+		END
 		WHERE ($1 = '' OR r.status = $1)
 		ORDER BY r.created_at DESC
 		LIMIT $2`, status, limit)
@@ -54,6 +59,7 @@ func (s *Store) ListContentReports(ctx context.Context, status string, limit int
 		if err := rows.Scan(
 			&item.ID, &item.TargetType, &item.TargetID, &item.PlaceID, &item.ReporterID, &item.ReporterName,
 			&item.Reason, &item.Details, &item.Status, &item.ResolvedBy, &item.ResolutionNote, &item.ResolvedAt, &item.CreatedAt,
+			&item.AuthorID, &item.AuthorName, &item.AuthorStatus,
 		); err != nil {
 			return nil, err
 		}

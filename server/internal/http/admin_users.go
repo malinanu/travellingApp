@@ -15,7 +15,12 @@ import (
 // handleAdminUsers searches users by ?q= (name, email or id).
 func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	users, err := s.Store.SearchUsers(r.Context(), q, 50)
+	status := r.URL.Query().Get("status")
+	if status != "" && !domain.AccountStatus(status).Valid() {
+		writeErr(w, http.StatusBadRequest, "status must be active, suspended or banned")
+		return
+	}
+	users, err := s.Store.SearchUsersByStatus(r.Context(), q, status, 50)
 	if err != nil {
 		log.Printf("admin users search q=%q: %v", q, err)
 		writeErr(w, http.StatusInternalServerError, "Couldn't search users. Please try again.")
@@ -66,7 +71,14 @@ func (s *Server) handleAdminUserDetail(w http.ResponseWriter, r *http.Request) {
 		}
 		perms = nonNilStrings(got)
 	}
+	standing, err := s.Store.UserAccountStanding(ctx, id)
+	if err != nil {
+		log.Printf("admin user detail standing user=%s: %v", id, err)
+		writeErr(w, http.StatusInternalServerError, "Couldn't load this user's account status. Please try again.")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
+		"standing":         standing,
 		"user":             u,
 		"sessions":         sessions,
 		"questCompletions": quests,
