@@ -1280,7 +1280,7 @@ func (s *Server) handleCreateVendorInvite(w http.ResponseWriter, r *http.Request
 	if inv.Email != "" {
 		link := s.VendorAppURL + "/join/" + inv.Code
 		email, subject, body := inv.Email, "You've been invited to join "+v.Name+" on " + brand.Name, inviteEmailHTML(v.Name, role, inv.Code, link)
-		s.Jobs.Enqueue(func() { s.Mail.Send(email, subject, body) })
+		s.sendEmail(r.Context(), email, subject, body)
 	}
 	writeJSON(w, http.StatusCreated, teamInvite{ID: inv.ID, Code: inv.Code, Email: inv.Email, Role: inv.Role, CreatedAt: inv.CreatedAt, ExpiresAt: inv.ExpiresAt})
 }

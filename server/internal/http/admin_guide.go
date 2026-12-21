@@ -1,7 +1,6 @@
 ﻿package httpapi
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -217,6 +216,6 @@ func (s *Server) handleAdminGuideReembed(w http.ResponseWriter, r *http.Request)
 		storeErr(w, err)
 		return
 	}
-	go s.runEmbeddingSweep(context.WithoutCancel(r.Context()))
+	s.runScheduledNow(r.Context(), "embeddings")
 	writeJSON(w, http.StatusOK, map[string]any{"cleared": n})
 }

@@ -1,5 +1,11 @@
-// Command worker runs Spotto's background schedulers and async workers
-// independently of the HTTP API server for horizontal scaling.
+// Command worker runs Spotto's background jobs: every periodic sweep and
+// every job the API queues (emails, pushes, gateway calls), on River
+// (internal/bgjobs, internal/http/river_jobs.go), plus the Kafka outbox
+// relay when KAFKA_BROKERS is set. The API never runs jobs itself.
+//
+// Any number of replicas can run: River elects one leader to schedule the
+// periodic tasks, each task runs at most once at a time, and queued jobs
+// are locked to the worker that picked them.
 package main
 
 import (
@@ -9,6 +15,7 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/config"
@@ -28,6 +35,12 @@ func main() {
 		log.Fatalf("database: %v", err)
 	}
 	defer store.Close()
+	// Safe alongside the API's own migrate at boot (one advisory lock), and
+	// it means the worker never starts against a schema without River's
+	// tables, whichever process starts first.
+	if err := store.Migrate(ctx); err != nil {
+		log.Fatalf("migrate: %v", err)
+	}
 
 	cats, err := store.GetVendorCategories(ctx)
 	if err != nil {
@@ -36,14 +49,15 @@ func main() {
 	domain.InitVendorCategories(cats)
 
 	srv := httpapi.New(store, auth.NewTokens(cfg.JWTSecret), cfg)
+	jobs, err := srv.NewWorkerClient()
+	if err != nil {
+		log.Fatalf("river: %v", err)
+	}
+	if err := jobs.Start(ctx); err != nil {
+		log.Fatalf("river start: %v", err)
+	}
 
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		srv.StartWorkers(ctx)
-	}()
-
 	pub := events.NewPublisher(events.Config{
 		Brokers:  cfg.KafkaBrokers,
 		ClientID: cfg.KafkaClientID,
@@ -57,10 +71,26 @@ func main() {
 			relay.Start(ctx)
 		}()
 		log.Printf("worker: outbox relay enabled (brokers=%v)", cfg.KafkaBrokers)
+	} else {
+		log.Printf("worker: outbox relay disabled (KAFKA_BROKERS unset)")
 	}
 
 	log.Printf("spotto worker running")
 	<-ctx.Done()
+	log.Printf("shutdown signal received, finishing running jobs...")
+
+	// Let running jobs finish; past the deadline, cancel them. A cancelled
+	// job is retried later by whichever worker is still up.
+	softCtx, softCancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer softCancel()
+	if err := jobs.Stop(softCtx); err != nil {
+		log.Printf("river: running jobs didn't finish in time, cancelling them: %v", err)
+		hardCtx, hardCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer hardCancel()
+		if err := jobs.StopAndCancel(hardCtx); err != nil {
+			log.Printf("river: stop and cancel: %v", err)
+		}
+	}
 	wg.Wait()
 	log.Printf("spotto worker stopped")
 }
