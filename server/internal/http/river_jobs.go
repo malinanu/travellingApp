@@ -24,6 +24,7 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
 	"github.com/spotto/server/internal/bgjobs"
+	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/store/postgres"
 )
 
@@ -85,8 +86,7 @@ type userPushWorker struct {
 func (w *userPushWorker) Timeout(*river.Job[bgjobs.UserPush]) time.Duration { return 30 * time.Second }
 
 func (w *userPushWorker) Work(ctx context.Context, job *river.Job[bgjobs.UserPush]) error {
-	w.s.SendUserPushNotification(ctx, job.Args.UserID, job.Args.Title, job.Args.Body, job.Args.Data)
-	return nil
+	return w.s.SendUserPushNotification(ctx, job.Args.UserID, job.Args.Title, job.Args.Body, job.Args.Data)
 }
 
 type vendorTeamPushWorker struct {
@@ -103,10 +103,30 @@ func (w *vendorTeamPushWorker) Work(ctx context.Context, job *river.Job[bgjobs.V
 	if err != nil {
 		return err
 	}
+	// A retry would re-send to members already reached, so a failure for
+	// one member is logged rather than failing the job.
 	for _, member := range team {
-		w.s.SendUserPushNotification(ctx, member.ID, job.Args.Title, job.Args.Body, job.Args.Data)
+		if !vendorPushWanted(member, job.Args.Pref) {
+			continue
+		}
+		if err := w.s.SendUserPushNotification(ctx, member.ID, job.Args.Title, job.Args.Body, job.Args.Data); err != nil {
+			log.Printf("vendor push vendor=%s: %v", job.Args.VendorID, err)
+		}
 	}
 	return nil
+}
+
+// vendorPushWanted reports whether a team member's settings allow a push
+// of the given preference kind.
+func vendorPushWanted(u domain.User, pref string) bool {
+	switch pref {
+	case bgjobs.PushPrefRedemptions:
+		return u.NotifyRedemptions
+	case bgjobs.PushPrefReviews:
+		return u.NotifyReviews
+	default:
+		return true
+	}
 }
 
 type payHereCancelWorker struct {
@@ -191,6 +211,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			timeout: 3*inspirationJobTimeout + time.Minute, run: noErr(s.runInspirationSweep)},
 		{name: "inspiration_requeue_stuck", every: 5 * time.Minute, runOnStart: true, timeout: time.Minute,
 			run: s.requeueStuckExtractions},
+		{name: "fx_refresh", every: fxRefreshInterval, runOnStart: true, timeout: 2 * time.Minute,
+			run: s.runFxRefresh},
 		{name: "analytics_mv", every: 5 * time.Minute, timeout: 10 * time.Minute,
 			run: s.Store.RefreshVendorDailyStatsMV},
 	}

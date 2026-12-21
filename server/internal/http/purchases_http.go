@@ -145,6 +145,7 @@ func (s *Server) handlePurchaseReturn(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handlePurchaseNotify(w http.ResponseWriter, r *http.Request) {
 	gw, ok := s.Payments.Get(chi.URLParam(r, "gateway"))
 	if !ok {
+		s.recordWebhookRejection(r, webhookPurchases, chi.URLParam(r, "gateway"), rejectUnknownGateway, "", nil)
 		writeErr(w, http.StatusNotFound, "unknown gateway")
 		return
 	}
@@ -154,10 +155,11 @@ func (s *Server) handlePurchaseNotify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
 		return
 	case errors.Is(err, payments.ErrBadSignature):
-		log.Printf("purchases: rejected %s notification: %v", gw.Name(), err)
+		s.recordWebhookRejection(r, webhookPurchases, gw.Name(), rejectBadSignature, notifyOrderRef(r), err)
 		writeErr(w, http.StatusBadRequest, "invalid notification")
 		return
 	case err != nil:
+		s.recordWebhookRejection(r, webhookPurchases, gw.Name(), rejectUnverified, notifyOrderRef(r), err)
 		writeErr(w, http.StatusServiceUnavailable, "try again later")
 		return
 	}

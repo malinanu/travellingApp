@@ -735,6 +735,9 @@ type VendorNotification struct {
 	Sub    string `json:"sub"`
 	Time   string `json:"time"`
 	Unread bool   `json:"unread"`
+	// CreatedAt is when it happened. Time is its display form in Sri Lankan
+	// time, filled in by the API from CreatedAt.
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
 }
 
 // AdminNotification mirrors VendorNotification's shape but is never stored
@@ -847,4 +850,8 @@ type AdminUserSummary struct {
 	CreatedAt      time.Time  `json:"createdAt"`
 	ActiveSessions int        `json:"activeSessions"`
 	LastActiveAt   *time.Time `json:"lastActiveAt,omitempty"`
+	// AccountStatus is active, suspended or banned (see account_status.go).
+	AccountStatus  AccountStatus `json:"accountStatus"`
+	SuspendedUntil *time.Time    `json:"suspendedUntil,omitempty"`
+	StatusReason   string        `json:"statusReason,omitempty"`
 }

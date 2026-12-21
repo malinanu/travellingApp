@@ -198,7 +198,10 @@ function OffersPageInner() {
   const flashCooldownMins = growth?.flash?.cooldownMins ?? 180;
   const flashLastSent = growth?.flash?.lastSentMins ?? null;
   const flashCoolingDown = flashLastSent != null && flashLastSent < flashCooldownMins;
-  const flashDisabled = sendFlashSale.isPending || flashCoolingDown || !!growth?.flash?.locationMissing;
+  const flashMonthlyLimit = growth?.flash?.monthlyLimit;
+  const flashSentThisMonth = growth?.flash?.sentThisMonth ?? 0;
+  const flashOutOfAllowance = flashMonthlyLimit != null && flashMonthlyLimit >= 0 && flashSentThisMonth >= flashMonthlyLimit;
+  const flashDisabled = sendFlashSale.isPending || flashCoolingDown || flashOutOfAllowance || !!growth?.flash?.locationMissing;
 
   const resetForm = () => {
     skipNextDirtyRef.current = true;
@@ -922,6 +925,15 @@ function OffersPageInner() {
                   </span>
                 </button>
                 <p className="text-[11.5px] text-muted font-semibold mt-2.5">Push to opted-in travellers nearby</p>
+                {flashMonthlyLimit != null && (
+                  <p className="text-[11.5px] font-semibold mt-1 text-muted">
+                    {flashMonthlyLimit < 0
+                      ? 'Unlimited flash sales on your plan'
+                      : flashMonthlyLimit === 0
+                        ? 'Flash sales are not in your plan. Upgrade on the Subscription page to send them.'
+                        : `${flashSentThisMonth} of ${flashMonthlyLimit} used this month`}
+                  </p>
+                )}
               </div>
             </div>
 

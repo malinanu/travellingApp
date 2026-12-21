@@ -693,6 +693,16 @@ func vendorBookingsFilter(r *http.Request, vendorID string) (postgres.BookingFil
 type fxRateView struct {
 	domain.FxRate
 	Stale bool `json:"stale"`
+	// StaleSoon: checkouts in this currency stop within 48 hours.
+	StaleSoon bool      `json:"staleSoon"`
+	StaleAt   time.Time `json:"staleAt"`
+	// AutoSet: the worker refreshed it from the public source.
+	AutoSet bool `json:"autoSet"`
+}
+
+func newFxRateView(rt domain.FxRate, now time.Time) fxRateView {
+	return fxRateView{FxRate: rt, Stale: rt.Stale(now), StaleSoon: rt.StaleSoon(now), StaleAt: rt.StaleAt(),
+		AutoSet: strings.HasPrefix(rt.SetBy, fxSetByAuto)}
 }
 
 // handleAdminFxRates lists the exchange rates, the gateways that need
@@ -706,7 +716,13 @@ func (s *Server) handleAdminFxRates(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	views := make([]fxRateView, len(rates))
 	for i, rt := range rates {
-		views[i] = fxRateView{FxRate: rt, Stale: rt.Stale(now)}
+		views[i] = newFxRateView(rt, now)
+	}
+	// Public rates the worker fetched, for finance to compare.
+	suggestions, err := s.Store.FxSuggestions(r.Context())
+	if err != nil {
+		storeErr(w, err)
+		return
 	}
 	type gatewayView struct {
 		Name           string `json:"name"`
@@ -717,8 +733,9 @@ func (s *Server) handleAdminFxRates(w http.ResponseWriter, r *http.Request) {
 	for _, g := range s.Payments.Enabled() {
 		gws = append(gws, gatewayView{Name: g.Name(), DisplayName: g.DisplayName(), ChargeCurrency: g.ChargeCurrency()})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"rates": views, "gateways": gws, "marginBps": s.FxMarginBps,
-		"maxAgeHours": int(domain.FxRateMaxAge / time.Hour)})
+	writeJSON(w, http.StatusOK, map[string]any{"rates": views, "suggestions": suggestions, "gateways": gws,
+		"marginBps": s.FxMarginBps, "maxAgeHours": int(domain.FxRateMaxAge / time.Hour),
+		"autoApply": s.FxAutoApply, "autoApplyMaxDriftBps": fxAutoApplyMaxDriftBps})
 }
 
 // parseRateMicros reads a decimal LKR rate ("302.5") as millionths.
@@ -773,7 +790,7 @@ func (s *Server) handleAdminSetFxRate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logAdminAction(r.Context(), "fx_rate.set", "fx_rate", cur, map[string]any{"lkrPerUnitMicros": micros, "previousMicros": prev.LKRPerUnitMicros})
-	writeJSON(w, http.StatusOK, fxRateView{FxRate: rate})
+	writeJSON(w, http.StatusOK, newFxRateView(rate, time.Now()))
 }
 
 // handleAdminPaymentIssues lists gateway notifications that need a person:

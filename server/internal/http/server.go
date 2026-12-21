@@ -61,6 +61,9 @@ type Server struct {
 	// ResendWebhookSecret verifies POST /webhooks/resend; empty turns the
 	// endpoint off.
 	ResendWebhookSecret string
+	// AdminRequire2FA: admins without TOTP get 403 admin_2fa_required on
+	// every /admin route (see admin_security.go).
+	AdminRequire2FA bool
 	// GoogleCalendarAPIKey enables live public-holiday lookups (see
 	// internal/holidays and holiday_scheduler.go) â€” empty means the
 	// scheduler falls back to a bundled static list instead.
@@ -129,6 +132,8 @@ type Server struct {
 	// FirebaseApp is used to dispatch push notifications to Flutter clients.
 	// Nil if FIREBASE_SERVICE_ACCOUNT_JSON is not configured.
 	FirebaseApp *firebase.App
+	// pushSenderOverride replaces the FCM client in tests.
+	pushSenderOverride pushSender
 
 	loginLimit    *loginLimiter // guards /auth/login (key: ip+email)
 	totpLimit     *loginLimiter // guards /auth/2fa/login-verify (key: ip+userID)
@@ -150,6 +155,9 @@ type Server struct {
 	// FxMarginBps is added on top of the exchange rate when a gateway
 	// charges another currency than the booking's.
 	FxMarginBps int
+	// FxSourceURL and FxAutoApply drive the worker's fx_refresh task.
+	FxSourceURL string
+	FxAutoApply bool
 	// PayoutKey encrypts vendors' bank account numbers (nil: payout
 	// accounts can't be saved).
 	PayoutKey []byte
@@ -189,6 +197,8 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		TOTPKey:              cfg.TOTPEncryptionKey,
 		Payments:             buildGateways(cfg),
 		FxMarginBps:          cfg.PayPalFxMarginBps,
+		FxSourceURL:          cfg.FxSourceURL,
+		FxAutoApply:          cfg.FxAutoApply,
 		PayoutKey:            cfg.PayoutEncryptionKey,
 		IsProduction:         cfg.IsProduction(),
 		Mail: mail.New(mail.Config{
@@ -203,6 +213,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		PublicAPIURL:         cfg.PublicAPIURL,
 		DefaultLocationMirissa: cfg.DefaultLocationMirissa,
 		SuperAdminEmails:     superAdminSet(cfg.SuperAdminEmails),
+		AdminRequire2FA:      cfg.AdminRequire2FA,
 		GoogleCalendarAPIKey: cfg.GoogleCalendarAPIKey,
 		TomorrowIOAPIKey:     cfg.TomorrowIOAPIKey,
 		GeminiAPIKey:         cfg.GeminiAPIKey,
@@ -706,7 +717,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// rest (dashboard, search, notifications, category list) are open to any
 	// admin. TestAdminRoutesNamePermissions keeps new routes from slipping by.
 	r.Group(func(r chi.Router) {
-		r.Use(s.Authenticated, auth.RequireRole(domain.RoleAdmin))
+		r.Use(s.Authenticated, auth.RequireRole(domain.RoleAdmin), s.RequireAdminTwoFactor, s.auditAdminWrites)
 		r.Get("/admin/kpis", s.handleAdminKPIs)
 		r.Get("/admin/analytics", s.handleAdminAnalytics)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings", s.handleAdminGetSettings)
@@ -735,6 +746,13 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/media", s.handleVendorMedia)
 		r.With(s.RequireAdminPermission("vendors.edit")).Patch("/admin/vendors/{id}", s.handleAdminVendorEdit)
 		r.With(s.RequireAdminPermission("vendors.takedown")).Post("/admin/vendors/{id}/takedown", s.handleAdminVendorTakedown)
+		r.With(s.RequireAdminPermission("spots.view")).Get("/admin/places", s.handleAdminPlaces)
+		r.With(s.RequireAdminPermission("spots.view")).Get("/admin/places/{id}", s.handleAdminPlace)
+		r.With(s.RequireAdminPermission("spots.edit")).Post("/admin/places", s.handleAdminCreatePlace)
+		r.With(s.RequireAdminPermission("spots.edit")).Patch("/admin/places/{id}", s.handleAdminEditPlace)
+		r.With(s.RequireAdminPermission("spots.hide")).Post("/admin/places/{id}/hide", s.handleAdminSetPlaceHidden(true))
+		r.With(s.RequireAdminPermission("spots.hide")).Post("/admin/places/{id}/show", s.handleAdminSetPlaceHidden(false))
+		r.With(s.RequireAdminPermission("spots.merge")).Post("/admin/places/{id}/merge", s.handleAdminMergePlace)
 		r.With(s.RequireAdminPermission("geo.view_heat", "geo.filter")).Get("/admin/regions", s.handleAdminRegions)
 		r.With(s.RequireAdminPermission("geo.view_heat")).Get("/admin/geo/heat", s.handleAdminGeoHeat)
 		r.With(s.RequireAdminPermission("geo.view_heat", "geo.filter")).Get("/admin/geo/filters", s.handleAdminGeoFilters)
@@ -804,6 +822,10 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("users.view")).Get("/admin/users", s.handleAdminUsers)
 		r.With(s.RequireAdminPermission("users.view")).Get("/admin/users/{id}", s.handleAdminUserDetail)
 		r.With(s.RequireAdminPermission("users.revoke_sessions")).Post("/admin/users/{id}/revoke-sessions", s.handleAdminRevokeUserSessions)
+		r.With(s.RequireAdminPermission("users.suspend")).Post("/admin/users/{id}/suspend", s.handleAdminSuspendUser)
+		r.With(s.RequireAdminPermission("users.suspend")).Post("/admin/users/{id}/ban", s.handleAdminBanUser)
+		r.With(s.RequireAdminPermission("users.suspend")).Post("/admin/users/{id}/reinstate", s.handleAdminReinstateUser)
+		r.With(s.RequireAdminPermission("users.suspend")).Post("/admin/users/{id}/content-visibility", s.handleAdminSetUserContentHidden)
 		r.With(s.RequireAdminPermission("users.manage_publisher")).Put("/admin/users/{id}/publisher", s.handleAdminSetUserPublisher)
 		r.With(s.RequireAdminPermission("users.demo_privilege")).Put("/admin/users/{id}/demo-privilege", s.handleAdminSetUserDemoPrivilege)
 
@@ -829,6 +851,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Post("/admin/access-control/users", s.handleAdminAccessControlAddUser)
 			r.Put("/admin/access-control/users/{id}/group", s.handleAdminAccessControlSetUserGroup)
 			r.Put("/admin/access-control/users/{id}", s.handleAdminAccessControlUpdate)
+			r.Post("/admin/access-control/users/{id}/reset-2fa", s.handleAdminResetTwoFactor)
 			// Account surgery: change traveller <-> vendor, or delete a user or
 			// a business outright (see admin_superadmin.go).
 			r.Post("/admin/users/{id}/role", s.handleAdminChangeUserRole)
@@ -860,6 +883,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Get("/admin/commission-rules", s.handleAdminCommissionRules)
 			r.Get("/admin/finance/fx-rates", s.handleAdminFxRates)
 			r.Get("/admin/finance/payment-issues", s.handleAdminPaymentIssues)
+			r.Get("/admin/finance/webhook-rejections", s.handleAdminWebhookRejections)
 		})
 		r.Group(func(r chi.Router) {
 			r.Use(s.RequireAdminPermission(PermFinancePayouts))
