@@ -255,6 +255,9 @@ function ExchangeRates({ canEdit }: { canEdit: boolean }) {
         <p className="text-[13px] text-muted mb-3">
           Bookings are priced in LKR. A gateway that charges another currency converts at the rate below, plus a {margin}% margin
           for its fees. Rates older than {maxDays} days stop that gateway from taking payments until a new rate is set.
+          {data?.autoApply
+            ? ` The public rate is checked every few hours. When a rate is 2 days from expiring and the public rate is within ${((data?.autoApplyMaxDriftBps ?? 0) / 100).toLocaleString('en-US')}% of it, the public rate replaces it automatically.`
+            : ' The public rate is shown for reference only.'}
         </p>
         {isLoading ? (
           <p className="text-[13px] text-muted">Loading…</p>
@@ -262,15 +265,30 @@ function ExchangeRates({ canEdit }: { canEdit: boolean }) {
           <EmptyState title="No rates needed" body="Every payment gateway that is switched on charges in LKR." />
         ) : (
           <DataTable
-            rows={currencies.map((c) => ({ currency: c, rate: data?.rates.find((r) => r.currency === c) }))}
+            rows={currencies.map((c) => ({
+              currency: c,
+              rate: data?.rates.find((r) => r.currency === c),
+              suggestion: data?.suggestions?.find((x) => x.currency === c),
+            }))}
             rowKey={(r) => r.currency}
             columns={[
               { key: 'cur', header: 'Currency', render: (r) => <span className="font-semibold">{r.currency}</span> },
               { key: 'rate', header: 'LKR per unit', align: 'right', render: (r) => (r.rate ? formatFxRate(r.rate.lkrPerUnitMicros) : '—') },
-              { key: 'set', header: 'Set', render: (r) => (r.rate ? formatLocalDateTime(r.rate.setAt) : 'Never') },
+              {
+                key: 'set', header: 'Set',
+                render: (r) => (r.rate ? `${formatLocalDateTime(r.rate.setAt)}${r.rate.autoSet ? ' (automatic)' : ''}` : 'Never'),
+              },
+              {
+                key: 'public', header: 'Public rate', align: 'right',
+                render: (r) => (r.suggestion ? (
+                  <span title={`${r.suggestion.source}, ${formatLocalDateTime(r.suggestion.fetchedAt)}`}>{formatFxRate(r.suggestion.lkrPerUnitMicros)}</span>
+                ) : '—'),
+              },
               {
                 key: 'state', header: 'Status',
-                render: (r) => <StatusPill status={!r.rate ? 'rate_missing' : r.rate.stale ? 'rate_stale' : 'rate_ok'} />,
+                render: (r) => (
+                  <StatusPill status={!r.rate ? 'rate_missing' : r.rate.stale ? 'rate_stale' : r.rate.staleSoon ? 'rate_stale_soon' : 'rate_ok'} />
+                ),
               },
             ]}
           />

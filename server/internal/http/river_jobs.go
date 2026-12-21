@@ -238,6 +238,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			timeout: 3*inspirationJobTimeout + time.Minute, run: noErr(s.runInspirationSweep)},
 		{name: "inspiration_requeue_stuck", every: 5 * time.Minute, runOnStart: true, timeout: time.Minute,
 			run: s.requeueStuckExtractions},
+		{name: "fx_refresh", every: fxRefreshInterval, runOnStart: true, timeout: 2 * time.Minute,
+			run: s.runFxRefresh},
 		{name: "analytics_mv", every: 5 * time.Minute, timeout: 10 * time.Minute,
 			run: s.Store.RefreshVendorDailyStatsMV},
 	}

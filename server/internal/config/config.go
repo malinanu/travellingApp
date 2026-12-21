@@ -119,6 +119,12 @@ type Config struct {
 	PayPalSandbox      bool
 	PayPalCurrency     string
 	PayPalFxMarginBps  int
+	// FxSourceURL is where the worker fetches public exchange rates
+	// (an open.er-api.com style JSON document with USD as the base).
+	// FxAutoApply lets it refresh a rate finance set that is about to go
+	// stale, when the public rate is within 10% of it.
+	FxSourceURL string
+	FxAutoApply bool
 	// PayPalAPIBaseURL points the PayPal gateway at another API host
 	// (tests); ignored in production.
 	PayPalAPIBaseURL string
@@ -293,6 +299,8 @@ func Load() Config {
 		PayPalSandbox:         getenv("PAYPAL_SANDBOX", "true") != "false",
 		PayPalCurrency:        strings.ToUpper(strings.TrimSpace(getenv("PAYPAL_CURRENCY", "USD"))),
 		PayPalFxMarginBps:     getenvBps("PAYPAL_FX_MARGIN_BPS", 300),
+		FxSourceURL:           strings.TrimSpace(getenv("FX_SOURCE_URL", "https://open.er-api.com/v6/latest/USD")),
+		FxAutoApply:           getenvBool("FX_AUTO_APPLY", true),
 		PayPalAPIBaseURL:      strings.TrimSpace(getenv("PAYPAL_API_BASE_URL", "")),
 		PayoutEncryptionKey:   payoutKey,
 		GeminiVideoModel:      getenv("GEMINI_VIDEO_MODEL", ""),
