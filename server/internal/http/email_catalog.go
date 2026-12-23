@@ -58,6 +58,19 @@ const (
 	emailSupportTicketNew   = "support.ticket_opened"
 	emailSupportReply       = "support.ticket_reply"
 	emailVendorWeeklyReport = "vendor.weekly_report"
+
+	emailVendorApplicationReceived = "vendor.application_received"
+	emailVendorApproved            = "vendor.approved"
+	emailVendorChangesRequested    = "vendor.changes_requested"
+	emailVendorRejected            = "vendor.rejected"
+	emailVendorSuspended           = "vendor.suspended"
+	emailVendorReinstated          = "vendor.reinstated"
+	emailVendorNewBooking          = "vendor.new_booking"
+	emailVendorBookingCancelled    = "vendor.booking_cancelled"
+	emailVendorOfferTakenDown      = "vendor.offer_taken_down"
+	emailVendorPayoutPaid          = "vendor.payout_paid"
+	emailOpsVendorApplication      = "ops.vendor_application"
+	emailOpsContactMessage         = "ops.contact_message"
 )
 
 var emailCatalog = []emailKind{
@@ -78,6 +91,18 @@ var emailCatalog = []emailKind{
 	{emailSupportTicketNew, postgres.EmailTransactional, "admin", "New vendor support question"},
 	{emailSupportReply, postgres.EmailTransactional, "vendor", "Support replied to a ticket"},
 	{emailVendorWeeklyReport, postgres.EmailNotification, "vendor", "Weekly performance report"},
+	{emailVendorApplicationReceived, postgres.EmailTransactional, "vendor", "Business registration received, under review"},
+	{emailVendorApproved, postgres.EmailTransactional, "vendor", "Business approved"},
+	{emailVendorChangesRequested, postgres.EmailTransactional, "vendor", "Changes needed before approval, with the admin's note"},
+	{emailVendorRejected, postgres.EmailTransactional, "vendor", "Application declined, with the admin's note"},
+	{emailVendorSuspended, postgres.EmailTransactional, "vendor", "Business suspended, with the admin's note"},
+	{emailVendorReinstated, postgres.EmailTransactional, "vendor", "Business reinstated"},
+	{emailVendorNewBooking, postgres.EmailNotification, "vendor", "New booking"},
+	{emailVendorBookingCancelled, postgres.EmailNotification, "vendor", "Traveller cancelled a booking"},
+	{emailVendorOfferTakenDown, postgres.EmailTransactional, "vendor", "Offer taken down by " + brand.Name + ", with the admin's note"},
+	{emailVendorPayoutPaid, postgres.EmailNotification, "vendor", "Payout sent to the bank"},
+	{emailOpsVendorApplication, postgres.EmailTransactional, "admin", "New vendor application waiting for review"},
+	{emailOpsContactMessage, postgres.EmailTransactional, "admin", "New message from the website contact form"},
 }
 
 var emailCatalogByKey = func() map[string]emailKind {

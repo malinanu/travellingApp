@@ -361,6 +361,8 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 			return
 		}
+	} else if u.VendorID != nil {
+		s.emailVendorApplication(r.Context(), *u.VendorID, u)
 	}
 	// Re-fetch rather than reusing the in-memory u: several columns (the
 	// notification-preference defaults in particular) are only set by the

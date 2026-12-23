@@ -30,20 +30,18 @@ func (s *Server) handlePublicContact(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "message is required")
 		return
 	}
+	leadID := newID("lead_")
+	name, who, source := sanitizeText(req.Name, 120), sanitizeText(req.Who, 60), sanitizeText(req.Source, 120)
 	_, err := s.Store.Pool.Exec(r.Context(), `
 		INSERT INTO public_leads (id, kind, name, email, who, message, source)
 		VALUES ($1, 'contact', $2, $3, $4, $5, $6)`,
-		newID("lead_"),
-		sanitizeText(req.Name, 120),
-		email,
-		sanitizeText(req.Who, 60),
-		msg,
-		sanitizeText(req.Source, 120),
+		leadID, name, email, who, msg, source,
 	)
 	if err != nil {
 		storeErr(w, err)
 		return
 	}
+	s.emailContactMessage(r.Context(), leadID, name, email, who, source, msg)
 	writeJSON(w, http.StatusCreated, map[string]string{"status": "received"})
 }
 
