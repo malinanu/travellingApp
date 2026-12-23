@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/brand.g.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/l10n/language_selector_sheet.dart';
 import '../../../core/storage/local_store.dart';
@@ -445,7 +446,7 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
         Text('Tell us your vibe. We\'ll find your spot.', style: text.displaySmall),
         const SizedBox(height: 12),
         Text(
-          'Answer a few quick taps and Spotto will show the best places for right now, every time you open the app.',
+          'Answer a few quick taps and $kBrandName will show the best places for right now, every time you open the app.',
           style: text.bodyLarge,
         ),
         const Spacer(),
