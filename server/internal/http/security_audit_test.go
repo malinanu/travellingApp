@@ -226,7 +226,7 @@ func TestAdminRoutesNamePermissions(t *testing.T) {
 		"GET /admin/kpis": true, "GET /admin/analytics": true, "GET /admin/search": true,
 		"GET /admin/content/review-count": true, "GET /admin/growth": true,
 		"GET /admin/notifications": true, "POST /admin/notifications/read": true,
-		"GET /admin/categories": true, "GET /admin/access-control/catalog": true,
+		"GET /admin/access-control/catalog": true,
 	}
 	routes, ok := h.(chi.Routes)
 	if !ok {

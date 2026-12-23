@@ -2,31 +2,49 @@
 
 // Cross-admin history of destructive actions (vendor approve/reject/
 // suspend, feed moderation, subscription upgrades, vendor-grant admin
-// overrides) — super-admin only, since it names which specific admin did
-// what. Port of the access-grants page's flat-table convention.
+// overrides). Needs audit_log.view, since it names which specific admin did
+// what; the details column (reasons, before/after) needs audit_log.inspect,
+// and the API leaves metadata out otherwise. Port of the access-grants
+// page's flat-table convention.
 
 import { useQuery } from '@tanstack/react-query';
 import { timeAgo, type AdminAuditLogEntry } from '@spotto/shared';
-import Shell, { useMe } from '../../components/shell';
+import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 
 function targetLabel(e: AdminAuditLogEntry) {
   return e.targetId ? `${e.targetType} · ${e.targetId}` : e.targetType;
 }
 
+function Details({ metadata }: { metadata: unknown }) {
+  if (!metadata || typeof metadata !== 'object') return <span className="text-muted">—</span>;
+  const reason = (metadata as { reason?: unknown }).reason;
+  return (
+    <div className="space-y-1">
+      {typeof reason === 'string' && reason && <p className="text-[12.5px]">&ldquo;{reason}&rdquo;</p>}
+      <details>
+        <summary className="cursor-pointer text-[12px] text-muted font-semibold">Show all</summary>
+        <pre className="mt-1 max-w-md overflow-x-auto whitespace-pre-wrap text-[11.5px]">{JSON.stringify(metadata, null, 2)}</pre>
+      </details>
+    </div>
+  );
+}
+
 export default function AuditLogPage() {
   const { data: me } = useMe();
+  const canView = hasAdminPerm(me, 'audit_log.view');
+  const canInspect = hasAdminPerm(me, 'audit_log.inspect');
   const { data: entries = [] } = useQuery<AdminAuditLogEntry[]>({
     queryKey: ['admin-audit-log'],
     queryFn: () => api.get<AdminAuditLogEntry[]>('/admin/audit-log'),
-    enabled: !!me?.isSuperAdmin,
+    enabled: canView,
   });
 
-  if (me && !me.isSuperAdmin) {
+  if (me && !canView) {
     return (
       <Shell>
         <div className="panel p-8 text-center text-muted font-semibold">
-          Super-admin only — ask a super-admin for access if you need to review this history.
+          You need the audit trail permission to see this history. A super-admin can grant it in Access control.
         </div>
       </Shell>
     );
@@ -38,7 +56,7 @@ export default function AuditLogPage() {
         <table className="w-full text-[13.5px]">
           <thead className="sticky top-0" style={{ background: 'var(--surface)' }}>
             <tr className="text-left border-b border-line">
-              <Th>When</Th><Th>Admin</Th><Th>Action</Th><Th>Target</Th>
+              <Th>When</Th><Th>Admin</Th><Th>Action</Th><Th>Target</Th>{canInspect && <Th>Details</Th>}
             </tr>
           </thead>
           <tbody>
@@ -48,10 +66,11 @@ export default function AuditLogPage() {
                 <td className="px-4 py-3 font-bold">{e.actorName || e.actorEmail || e.actorId}</td>
                 <td className="px-4 py-3 font-mono text-[12.5px]">{e.action}</td>
                 <td className="px-4 py-3 text-muted font-medium">{targetLabel(e)}</td>
+                {canInspect && <td className="px-4 py-3"><Details metadata={e.metadata} /></td>}
               </tr>
             ))}
             {entries.length === 0 && (
-              <tr><td colSpan={4} className="px-4 py-8 text-center text-muted font-semibold">No admin actions recorded yet.</td></tr>
+              <tr><td colSpan={canInspect ? 5 : 4} className="px-4 py-8 text-center text-muted font-semibold">No admin actions recorded yet.</td></tr>
             )}
           </tbody>
         </table>
