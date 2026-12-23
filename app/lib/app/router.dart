@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../core/l10n/l10n_provider.dart';
 import '../core/l10n/language_selection_screen.dart';
+import '../core/remote_config/remote_app_config.dart';
 import '../core/storage/local_store.dart';
 import '../data/repositories/repositories.dart';
 import '../features/traveller/auth/auth_screen.dart';
@@ -75,7 +76,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/t/language', builder: (context, state) => const LanguageSelectionScreen()),
       GoRoute(path: '/t/auth', builder: (context, state) => const AuthScreen()),
       GoRoute(path: '/t/onboarding', builder: (context, state) => const OnboardingScreen()),
-      GoRoute(path: '/t/guide', builder: (context, state) => const GuideScreen()),
+      GoRoute(
+        path: '/t/guide',
+        // Admins can switch the Local Guide off (App config); the API refuses
+        // chats too, this just keeps travellers off a screen that can't work.
+        redirect: (context, state) => ref.read(remoteAppConfigProvider).flagOn(AppFlags.localGuide) ? null : '/t',
+        builder: (context, state) => const GuideScreen(),
+      ),
       GoRoute(path: '/t/profile', builder: (context, state) => const ProfileScreen()),
       GoRoute(path: '/t/weather', builder: (context, state) => const WeatherScreen()),
       GoRoute(path: '/t/bookings', builder: (context, state) => const MyBookingsScreen()),
