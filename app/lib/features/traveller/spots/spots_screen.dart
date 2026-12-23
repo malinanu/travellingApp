@@ -15,6 +15,7 @@ import '../../../core/widgets/category_icons.dart';
 import '../../../core/widgets/illustration.dart';
 import '../../../core/widgets/press_scale.dart';
 import '../../../core/widgets/progressive_image.dart';
+import '../../../core/widgets/verified_badge.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/repositories.dart';
 import '../../../data/vendor_categories.dart';
@@ -1252,15 +1253,25 @@ class _SpotTileCard extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    place.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13.5,
-                      color: SpottoColors.ink,
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          place.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                            color: SpottoColors.ink,
+                          ),
+                        ),
+                      ),
+                      if (place.verified) ...[
+                        const SizedBox(width: 3),
+                        const VerifiedBadge(compact: true),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Row(

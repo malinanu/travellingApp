@@ -34,6 +34,7 @@ import '../../../core/widgets/progressive_image.dart';
 import '../../../core/widgets/sheet_scaffold.dart';
 import '../../../core/widgets/spotto_icons.dart';
 import '../../../core/widgets/stat_chip.dart';
+import '../../../core/widgets/verified_badge.dart';
 import '../../../data/catalog/app_options.dart' as data;
 import '../../../data/models/models.dart';
 import '../../../data/repositories/content_repository.dart';
@@ -188,6 +189,10 @@ class BusinessDrawerBody extends ConsumerWidget {
                           [place.type, place.distance, priceLevel].where((s) => s.isNotEmpty).join(' · '),
                           style: text.bodyMedium?.copyWith(color: Colors.white.withValues(alpha: 0.9)),
                         ),
+                        if (place.verified) ...[
+                          const SizedBox(height: 6),
+                          const VerifiedBadge(),
+                        ],
                       ],
                     ),
                   ),
@@ -405,7 +410,9 @@ class BusinessDrawerBody extends ConsumerWidget {
               if (place.artisan) ...[_CheckInButton(place: place), const SizedBox(height: 14)],
 
               // tags
-              Wrap(spacing: 8, runSpacing: 8, children: [for (final t in place.tags) Pill(label: t)]),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final t in place.tags) FactTagPill(label: t, verified: place.verifiedTags.contains(t)),
+              ]),
               const SizedBox(height: 14),
               Text(place.blurb, style: text.bodyLarge),
               if (place.special.isNotEmpty ||

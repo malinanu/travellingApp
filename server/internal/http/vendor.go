@@ -964,6 +964,7 @@ func (s *Server) syncVendorPlace(ctx context.Context, v domain.Vendor) error {
 		tags = []string{}
 	}
 	data["tags"] = tags
+	s.setPlaceVerification(ctx, v, tags, data)
 	data["blurb"] = profile.Blurb
 	setStoryField := func(key, val string) {
 		val = strings.TrimSpace(val)
