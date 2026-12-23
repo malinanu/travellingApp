@@ -135,7 +135,8 @@ function TripAnalyticsPanel() {
 
 // ----------------------------------------------------------------- settings
 
-const weightRows: { key: keyof VisitorMatchWeights; label: string; hint: string }[] = [
+type EditableWeight = 'highlight' | 'bestTime' | 'noRepeat' | 'distanceFromBase';
+const weightRows: { key: EditableWeight; label: string; hint: string }[] = [
   { key: 'highlight', label: 'Highlight', hint: 'Boost for places staff marked as a must-see.' },
   { key: 'bestTime', label: 'Best time', hint: 'Boost when the slot is the place\u2019s best time of day.' },
   { key: 'noRepeat', label: 'No repeat', hint: 'Push down places already seen earlier in the trip.' },
@@ -144,13 +145,16 @@ const weightRows: { key: keyof VisitorMatchWeights; label: string; hint: string 
 
 /** Form state: numbers and lists kept as typed text. */
 interface Draft {
+  /** The config as loaded; fields the form doesn't show are sent back from here. */
+  base: VisitorMatchConfig;
   enabled: boolean;
-  weights: Record<keyof VisitorMatchWeights, string>;
-  slots: { slot: string; time: string; occasions: string }[];
+  weights: Record<EditableWeight, string>;
+  slots: { id: string; time: string; occasions: string }[];
 }
 
 function draftFrom(c: VisitorMatchConfig): Draft {
   return {
+    base: c,
     enabled: c.enabled,
     weights: {
       highlight: String(c.weights?.highlight ?? 0),
@@ -158,29 +162,29 @@ function draftFrom(c: VisitorMatchConfig): Draft {
       noRepeat: String(c.weights?.noRepeat ?? 0),
       distanceFromBase: String(c.weights?.distanceFromBase ?? 0),
     },
-    slots: (c.slots ?? []).map((s) => ({ slot: s.slot, time: s.time, occasions: (s.occasions ?? []).join(', ') })),
+    slots: (c.slots ?? []).map((s) => ({ id: s.id, time: s.time, occasions: (s.occasions ?? []).join(', ') })),
   };
 }
 
 /** Turns the form into a config, or the first problem to fix. */
 function configFrom(d: Draft): { config?: VisitorMatchConfig; error?: string } {
-  const weights = {} as VisitorMatchWeights;
+  const weights = { ...d.base.weights } as VisitorMatchWeights;
   for (const { key, label } of weightRows) {
     const raw = d.weights[key].trim();
     const n = raw === '' ? NaN : Number(raw);
     if (Number.isNaN(n) || n < 0 || n > 100) return { error: `${label} must be a number from 0 to 100.` };
     weights[key] = n;
   }
-  const slots = [];
-  for (const s of d.slots) {
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(s.time)) return { error: `${s.slot}: time must look like 09:00.` };
+  const slots: VisitorMatchConfig['slots'] = [];
+  for (const [i, s] of d.slots.entries()) {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(s.time)) return { error: `${s.id}: time must look like 09:00.` };
     const occasions = s.occasions.split(',').map((o) => o.trim()).filter(Boolean);
-    if (occasions.length === 0) return { error: `${s.slot}: give at least one occasion.` };
+    if (occasions.length === 0) return { error: `${s.id}: give at least one occasion.` };
     const bad = occasions.find((o) => !/^[a-z0-9_]+$/.test(o));
-    if (bad) return { error: `${s.slot}: "${bad}" isn't an occasion id (like occ_heritage).` };
-    slots.push({ slot: s.slot, time: s.time, occasions });
+    if (bad) return { error: `${s.id}: "${bad}" isn't an occasion id (like occ_heritage).` };
+    slots.push({ ...d.base.slots[i], id: s.id, time: s.time, occasions });
   }
-  return { config: { enabled: d.enabled, weights, slots } };
+  return { config: { ...d.base, enabled: d.enabled, weights, slots } };
 }
 
 /** The endpoint may answer {config, defaults} or a bare config. */
@@ -264,14 +268,14 @@ function VisitorMatchingForm() {
           </thead>
           <tbody>
             {draft.slots.map((s, i) => (
-              <tr key={s.slot} className="border-t border-black/[0.06]">
-                <td className="py-1.5 font-semibold">{s.slot}</td>
+              <tr key={s.id} className="border-t border-black/[0.06]">
+                <td className="py-1.5 font-semibold">{s.id}</td>
                 <td className="py-1.5 pr-2">
-                  <input aria-label={`${s.slot} time`} className="input w-full py-1.5" placeholder="09:00" disabled={!canEdit}
+                  <input aria-label={`${s.id} time`} className="input w-full py-1.5" placeholder="09:00" disabled={!canEdit}
                     value={s.time} onChange={(e) => setSlot(i, { time: e.target.value })} />
                 </td>
                 <td className="py-1.5">
-                  <input aria-label={`${s.slot} occasions`} className="input w-full py-1.5" disabled={!canEdit}
+                  <input aria-label={`${s.id} occasions`} className="input w-full py-1.5" disabled={!canEdit}
                     value={s.occasions} onChange={(e) => setSlot(i, { occasions: e.target.value })} />
                 </td>
               </tr>

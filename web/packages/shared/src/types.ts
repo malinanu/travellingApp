@@ -1565,19 +1565,31 @@ export interface VisitorMatchWeights {
   bestTime: number;
   noRepeat: number;
   distanceFromBase: number;
+  /** Set by the server (matching.VisitorWeights); kept as-is by the form. */
+  visitLength?: number;
+  season?: number;
+  interest?: number;
+  avoid?: number;
 }
 
 /** One slot of a trip day: e.g. slot_morning at "09:00" for occ_sightseeing, occ_heritage. */
 export interface VisitorSlotTemplate {
-  slot: string;
+  id: string;
   time: string;
   occasions: string[];
+  /** Trip paces that get this slot (relaxed, balanced, packed). */
+  paces?: string[];
 }
 
+/** Mirrors matching.VisitorConfig on the server. Fields the form doesn't edit are sent back unchanged. */
 export interface VisitorMatchConfig {
   enabled: boolean;
   weights: VisitorMatchWeights;
   slots: VisitorSlotTemplate[];
+  distanceHalfLifeKm?: number;
+  radiusStepsKm?: number[];
+  picksPerSlot?: number;
+  lastSlotMinutes?: number;
 }
 
 /** GET/PUT /admin/settings/matching-visitor. */
