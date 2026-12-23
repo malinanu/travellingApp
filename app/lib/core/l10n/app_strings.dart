@@ -158,6 +158,13 @@ abstract class AppStrings {
   String get lateCancelNoRefund;
   String get meetingPointLabel;
   String get bookedShowAtCheckIn;
+  String get reserveToUnlock;
+  String dealStartsAt(String when);
+  String get dealReserveHint;
+  String get bookingDealCode;
+  String get bookingDealPending;
+  String get bookingDealUsed;
+  String get dealReserveUnavailable;
   String partyOf(int n);
   String get payTitle;
   String payHeldUntil(String time);

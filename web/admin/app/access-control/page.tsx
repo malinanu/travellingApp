@@ -32,6 +32,7 @@ import {
   Layers,
   Lock,
   LucideIcon,
+  Mail,
   Map,
   Minus,
   Newspaper,
@@ -86,6 +87,7 @@ const FEATURE_ICONS: Record<string, LucideIcon> = {
   History,
   ShieldAlert,
   ShieldCheck,
+  Mail,
 };
 
 const CATEGORY_META: Record<string, { label: string; bg: string; text: string; border: string }> = {

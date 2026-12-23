@@ -369,6 +369,11 @@ type Offer struct {
 	Terms               string      `json:"terms,omitempty"`
 	Category            string      `json:"category,omitempty"`
 	ReservationRequired bool        `json:"reservationRequired"`
+	// ServiceID, on a reservation-required offer, names the bookable service
+	// the deal unlocks with: the traveller books it and gets the claim code
+	// with the booking confirmation. Nil means the vendor checks the
+	// reservation in person when the code is shown.
+	ServiceID *string `json:"serviceId,omitempty"`
 	Limit               int         `json:"limit"`
 	// Claimed/Redeemed are live-computed from the claims table (see
 	// Store.ClaimCountsByOfferIDs), not stored columns — never set these

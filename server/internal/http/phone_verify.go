@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/messaging"
 	"github.com/spotto/server/internal/phone"
 	"github.com/spotto/server/internal/store/postgres"
 	"github.com/spotto/server/internal/verifymsg"
@@ -141,6 +142,11 @@ func (s *Server) handlePhoneVerifyStart(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, "channel must be whatsapp or sms")
 		return
 	}
+	settings := s.phoneCodeMessaging(r)
+	if req.Channel == verifymsg.ChannelWhatsApp && !settings.WantsWhatsApp(messaging.KindPhoneVerification) {
+		writeErr(w, http.StatusServiceUnavailable, "Sending codes by WhatsApp isn't available yet — try SMS.")
+		return
+	}
 	if phone.Key(u.Phone) == "" {
 		writeErr(w, http.StatusBadRequest, "Add your phone number first.")
 		return
@@ -195,7 +201,9 @@ func (s *Server) handlePhoneVerifyStart(w http.ResponseWriter, r *http.Request) 
 		storeErr(w, err)
 		return
 	}
-	if err := s.Verify.Send(r.Context(), req.Channel, u.Phone, code); err != nil {
+	res, err := s.Verify.Send(r.Context(), req.Channel, u.Phone, code, settings.For(messaging.KindPhoneVerification).TemplateOptions())
+	s.logPhoneCodeSend(r, req.Channel, u.Phone, res, err)
+	if err != nil {
 		if relErr := s.Store.ReleasePhoneCodeSend(r.Context(), sendID); relErr != nil {
 			log.Printf("phone codes: release send %d: %v", sendID, relErr)
 		}
@@ -223,6 +231,52 @@ func (s *Server) handlePhoneVerifyStart(w http.ResponseWriter, r *http.Request) 
 		"sentTo":    phone.Masked(u.Phone),
 		"expiresIn": int(phoneCodeTTL.Seconds()),
 		"resendIn":  int(phoneResendAfter.Seconds()),
+	})
+}
+
+// phoneCodeMessaging loads the admin's WhatsApp/SMS settings; on a store
+// error it uses the defaults (WhatsApp off), so SMS codes keep working.
+func (s *Server) phoneCodeMessaging(r *http.Request) messaging.Settings {
+	st, err := s.Store.MessagingSettings(r.Context())
+	if err != nil {
+		log.Printf("phone codes: messaging settings: %v", err)
+		return messaging.DefaultSettings()
+	}
+	return st
+}
+
+// logPhoneCodeSend records the send in message_sends, so WhatsApp delivery
+// statuses have a row to land on. Logged-only codes (no provider, outside
+// production) aren't recorded.
+func (s *Server) logPhoneCodeSend(r *http.Request, channel, rawPhone string, res verifymsg.Result, sendErr error) {
+	if res.Provider == "" || res.Provider == verifymsg.ProviderLog {
+		return
+	}
+	rec := messaging.SendRecord{Kind: messaging.KindPhoneVerification, Channel: channel, Provider: res.Provider,
+		PhoneKey: phone.Key(rawPhone), ProviderMessageID: res.MessageID, Status: "sent"}
+	if sendErr != nil {
+		rec.Status, rec.Error = "failed", sendErr.Error()
+	}
+	if err := s.Store.LogMessageSend(r.Context(), rec); err != nil {
+		log.Printf("phone codes: log send: %v", err)
+	}
+}
+
+// handlePhoneVerifyChannels tells the Account page which buttons to show:
+// SMS always (it is the default), WhatsApp only once a super-admin has
+// switched it on for codes and the server can send it.
+func (s *Server) handlePhoneVerifyChannels(w http.ResponseWriter, r *http.Request) {
+	c := auth.FromContext(r.Context())
+	u, err := s.Store.UserByID(r.Context(), c.Subject)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	settings := s.phoneCodeMessaging(r)
+	opts := settings.For(messaging.KindPhoneVerification).TemplateOptions()
+	writeJSON(w, http.StatusOK, map[string]bool{
+		"whatsapp": settings.WantsWhatsApp(messaging.KindPhoneVerification) && s.Verify.Available(verifymsg.ChannelWhatsApp, u.Phone, opts),
+		"sms":      s.Verify.Available(verifymsg.ChannelSMS, u.Phone, opts),
 	})
 }
 

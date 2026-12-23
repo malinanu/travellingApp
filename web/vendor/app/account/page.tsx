@@ -406,6 +406,14 @@ function PhoneVerification({ me, typed, saved }: { me?: User; typed: string; sav
     queryFn: () => api.get(`/me/phone/check?phone=${encodeURIComponent(checkFor)}`),
     enabled: checkFor.replace(/\D/g, '').length >= 7,
   });
+  // WhatsApp shows only once a super-admin has switched it on for codes
+  // and the server has its keys; SMS is the default.
+  const { data: channels } = useQuery<{ whatsapp: boolean; sms: boolean }>({
+    queryKey: ['phone-verify-channels', me?.phone],
+    queryFn: () => api.get('/me/phone/verify/channels'),
+    enabled: !!me?.phone && saved && !me?.phoneVerified,
+  });
+  const whatsappOn = !!channels?.whatsapp;
   const [sent, setSent] = useState<(PhoneCodeSent & { resendAt: number }) | null>(null);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -447,7 +455,7 @@ function PhoneVerification({ me, typed, saved }: { me?: User; typed: string; sav
 
   const showVerify = !!me?.phone && saved;
   const resendIn = sent ? Math.max(0, Math.ceil((sent.resendAt - now) / 1000)) : 0;
-  const otherChannel = sent?.channel === 'whatsapp' ? 'sms' : 'whatsapp';
+  const otherChannel = sent?.channel === 'whatsapp' ? 'sms' : whatsappOn ? 'whatsapp' : null;
   const sendButton = 'rounded-xl border border-line bg-white px-3.5 py-2 font-extrabold text-[13px] inline-flex items-center gap-1.5 disabled:opacity-60';
 
   return (
@@ -471,9 +479,11 @@ function PhoneVerification({ me, typed, saved }: { me?: User; typed: string; sav
                 Not verified yet — get a 6-digit code to confirm this number is yours.
               </p>
               <div className="flex flex-wrap gap-2">
-                <button className={sendButton} disabled={send.isPending} onClick={() => send.mutate('whatsapp')}>
-                  <MessageCircle size={15} /> Code on WhatsApp
-                </button>
+                {whatsappOn && (
+                  <button className={sendButton} disabled={send.isPending} onClick={() => send.mutate('whatsapp')}>
+                    <MessageCircle size={15} /> Code on WhatsApp
+                  </button>
+                )}
                 <button className={sendButton} disabled={send.isPending} onClick={() => send.mutate('sms')}>
                   <MessageSquare size={15} /> Code by SMS
                 </button>
@@ -504,10 +514,14 @@ function PhoneVerification({ me, typed, saved }: { me?: User; typed: string; sav
                 ) : (
                   <>
                     Didn’t get it?{' '}
-                    <button className="text-accent font-extrabold" disabled={send.isPending} onClick={() => send.mutate(otherChannel)}>
-                      Send {otherChannel === 'sms' ? 'by SMS' : 'on WhatsApp'} instead
-                    </button>
-                    {' '}or{' '}
+                    {otherChannel && (
+                      <>
+                        <button className="text-accent font-extrabold" disabled={send.isPending} onClick={() => send.mutate(otherChannel)}>
+                          Send {otherChannel === 'sms' ? 'by SMS' : 'on WhatsApp'} instead
+                        </button>
+                        {' '}or{' '}
+                      </>
+                    )}
                     <button className="text-accent font-extrabold" disabled={send.isPending} onClick={() => send.mutate(sent.channel)}>
                       send again
                     </button>

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -217,6 +219,9 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
 		Note         string `json:"note"`
 		// Gateway picks how to pay a paid booking ("" = the default).
 		Gateway string `json:"gateway,omitempty"`
+		// OfferID books to unlock a reserve-to-unlock deal; its claim code
+		// comes with the confirmed booking (see booking_deals.go).
+		OfferID string `json:"offerId,omitempty"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -339,6 +344,16 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var dealOffer *domain.Offer
+	if offerID := strings.TrimSpace(req.OfferID); offerID != "" {
+		o, problem := s.bookingOfferFor(r.Context(), offerID, svc, startAt)
+		if problem != "" {
+			writeErr(w, http.StatusConflict, problem)
+			return
+		}
+		dealOffer = &o
+	}
+
 	booking := domain.Booking{
 		ID: newID("bkg"), VendorID: svc.VendorID, ServiceID: svc.ID, Type: svc.Type,
 		PlaceID: place.ID, TravellerID: c.Subject, StartAt: startAt, EndAt: endAt,
@@ -400,11 +415,25 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
 	}
 	created.ServiceName = svc.Name
 	created.VendorName = vendorNameOf(r.Context(), s, svc.VendorID)
+	if dealOffer != nil {
+		if err := s.Store.LinkBookingOffer(r.Context(), created.ID, dealOffer.ID); err != nil {
+			// Without the link the traveller would pay and get no deal, so
+			// give the seats back and say so.
+			log.Printf("booking deals: link %s to %s: %v", created.ID, dealOffer.ID, err)
+			s.Store.CancelBookingWithRefund(r.Context(), postgres.CancelRequest{BookingID: created.ID, By: "system", Actor: "system", Now: time.Now()})
+			writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+			return
+		}
+	}
 
 	if created.Status == domain.BookingConfirmed {
 		// Free: confirmed now. A paid booking is confirmed by its payment.
 		s.notifyBookingConfirmed(r.Context(), created)
-		writeJSON(w, http.StatusCreated, bookingWithCheckout{Booking: created})
+		out := bookingWithCheckout{Booking: created}
+		if dealOffer != nil {
+			out.Deal = s.bookingDealOf(r.Context(), created)
+		}
+		writeJSON(w, http.StatusCreated, out)
 		return
 	}
 	co, err := s.startCheckout(r, created, quote)
@@ -415,7 +444,11 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
 		writePaymentStartErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, bookingWithCheckout{Booking: created, Checkout: co})
+	out := bookingWithCheckout{Booking: created, Checkout: co}
+	if dealOffer != nil {
+		out.Deal = s.bookingDealOf(r.Context(), created)
+	}
+	writeJSON(w, http.StatusCreated, out)
 }
 
 // maxLiveHolds is how many unpaid bookings one traveller may hold at once.
