@@ -1056,13 +1056,23 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                                   bestTimeSlots: [time],
                                   relevanceScore: 0.5,
                                 ));
-                      return MomentBar(
-                        activeMoment: activeMoment,
-                        alternatives: const [],
-                        isOverridden: overrideState.hasOverride,
-                        onSelectMoment: (m) => ref.read(momentOverrideProvider.notifier).applyPreset(m),
-                        onClearOverride: () => ref.read(momentOverrideProvider.notifier).clear(),
-                        onSomethingElse: () => _somethingElse(overrideState, time),
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          MomentBar(
+                            activeMoment: activeMoment,
+                            alternatives: const [],
+                            isOverridden: overrideState.hasOverride,
+                            onSelectMoment: (m) => ref.read(momentOverrideProvider.notifier).applyPreset(m),
+                            onClearOverride: () => ref.read(momentOverrideProvider.notifier).clear(),
+                            onSomethingElse: () => _somethingElse(overrideState, time),
+                          ),
+                          // Just-now chips (3 hours, ✕ to cancel) and the
+                          // "make it your usual?" banner (override_memory.dart).
+                          const JustNowOverrideChips(),
+                          const OverrideSuggestionBanner(),
+                        ],
                       );
                     },
                   ),
