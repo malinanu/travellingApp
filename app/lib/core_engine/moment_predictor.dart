@@ -11,6 +11,7 @@ import '../data/catalog/tag_taxonomy.dart';
 import '../data/models/core_engine_models.dart';
 import '../data/models/models.dart';
 import '../data/repositories/repositories.dart';
+import 'post_visit_feedback.dart';
 
 /// Canonical time-of-day slots used across Core Engine predictions and places.
 abstract final class MomentTimeSlots {
@@ -350,7 +351,12 @@ class MomentPredictor {
 }
 
 /// Converts legacy [UserPrefs] + [me] map into a Core Engine [UserProfile].
-UserProfile userProfileFromPrefs(UserPrefs? prefs, {Map<String, dynamic>? me}) {
+/// [tagWeights] are the taste weights learned from post-visit feedback.
+UserProfile userProfileFromPrefs(
+  UserPrefs? prefs, {
+  Map<String, dynamic>? me,
+  Map<String, double> tagWeights = const {},
+}) {
   return UserProfile(
     id: (me?['id'] as String?) ?? 'local_user',
     displayName: (me?['name'] as String?) ?? 'Traveller',
@@ -359,6 +365,7 @@ UserProfile userProfileFromPrefs(UserPrefs? prefs, {Map<String, dynamic>? me}) {
       ...?prefs?.styles,
       ...?prefs?.interests,
     ]),
+    tagWeights: tagWeights,
   );
 }
 
@@ -372,7 +379,7 @@ final predictedMomentsProvider = Provider<List<Moment>>((ref) {
   final timeSlot = ref.watch(timeFilterProvider);
   final weather = ref.watch(currentWeatherProvider).value ?? ref.watch(cachedWeatherProvider);
 
-  final profile = userProfileFromPrefs(prefs, me: me);
+  final profile = userProfileFromPrefs(prefs, me: me, tagWeights: ref.watch(learnedTagWeightsProvider));
   final context = TravelContext(
     timeSlot: timeSlot,
     weatherCondition: weather?.now.conditionLabel,

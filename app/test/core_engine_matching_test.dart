@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spotto/core/analytics/place_events.dart';
+import 'package:spotto/core/utils/analytics_service.dart';
 import 'package:spotto/core_engine/core_engine.dart';
 import 'package:spotto/data/models/models.dart';
 
@@ -336,12 +337,8 @@ void main() {
   });
 
   group('Core Engine 8/9 — Event logging & PostVisitFeedbackSheet', () {
-    test('PostVisitFeedbackLogger logs to PlaceEventTracker and updates UserProfile tagWeights', () async {
-      final sentBatches = <List<Map<String, Object?>>>[];
-      final tracker = PlaceEventTracker(
-        autoFlush: false,
-        send: (batch) async => sentBatches.add(batch),
-      );
+    test('PostVisitFeedbackLogger logs feedback_submitted and updates UserProfile tagWeights', () async {
+      final tracker = PlaceEventTracker(autoFlush: false, send: (_) async {});
       PostVisitFeedback? persisted;
       final logger = PostVisitFeedbackLogger(
         tracker: tracker,
@@ -350,35 +347,44 @@ void main() {
 
       final feedback = PostVisitFeedback(
         placeId: 'place_123',
-        sentiment: PostVisitSentiment.lovedIt,
-        selectedTags: ['coworking', 'quiet'],
-        matchPercentAtVisit: 91,
-        momentId: 'specialty_coffee_work',
+        visitKind: VisitKind.claim,
+        visitRef: 'clm_1',
+        vibe: VibeAnswer.asExpected,
+        wouldReturn: true,
+        rating: 5,
       );
 
-      logger.logFeedback(feedback, source: PlaceEventSource.drawer);
-      expect(tracker.pending, 1);
+      logger.logFeedback(feedback);
       expect(persisted?.placeId, 'place_123');
-
-      await tracker.flush();
-      expect(sentBatches, hasLength(1));
-      expect(sentBatches.first.first['placeId'], 'place_123');
-      expect(sentBatches.first.first['kind'], 'profile_view');
+      final logged = AnalyticsService.instance.getRecentEvents().last;
+      expect(logged['event'], 'feedbackSubmitted');
+      expect(logged['name'], 'feedback_submitted');
+      expect(logged['vibe'], 'as_expected');
 
       final profile = UserProfile(id: 'u1', displayName: 'Alex');
       final updated = logger.applyFeedbackToProfile(
         profile,
         feedback,
-        placeTags: ['cafe'],
+        placeTags: ['cafe', 'quiet'],
       );
+      // Would go back with 5 stars: +0.25 on each of the place's tags.
       expect(updated.tagWeights['specialty-coffee'], 0.25);
-      expect(updated.tagWeights['coworking'], 0.25);
       expect(updated.tagWeights['quiet'], 0.25);
+
+      final notAgain = PostVisitFeedback(
+        placeId: 'place_123',
+        visitKind: VisitKind.claim,
+        visitRef: 'clm_1',
+        vibe: VibeAnswer.livelier,
+        wouldReturn: false,
+      );
+      expect(logger.applyFeedbackToProfile(updated, notAgain, placeTags: ['quiet']).tagWeights['quiet'], 0.05);
+      expect(PostVisitFeedbackLogger.tagDelta(PostVisitFeedback(
+        placeId: 'p', visitKind: VisitKind.booking, visitRef: 'b', vibe: VibeAnswer.quieter, wouldReturn: true,
+      )), 0.10);
     });
 
-    testWidgets('PostVisitFeedbackSheet collects sentiment, tags, and logs via logger', (tester) async {
-      final tracker = PlaceEventTracker(autoFlush: false, send: (_) async {});
-      final logger = PostVisitFeedbackLogger(tracker: tracker);
+    testWidgets('PostVisitFeedbackSheet asks the spec questions and returns the answers', (tester) async {
       PostVisitFeedback? submitted;
 
       await tester.pumpWidget(
@@ -391,9 +397,8 @@ void main() {
                     context,
                     placeId: 'place_99',
                     placeName: 'Ceylon Brew',
-                    matchPercent: 88,
-                    momentId: 'specialty_coffee_work',
-                    logger: logger,
+                    visitKind: VisitKind.booking,
+                    visitRef: 'bkg_9',
                   );
                 },
                 child: const Text('Feedback'),
@@ -407,24 +412,35 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('How was Ceylon Brew?'), findsOneWidget);
-      expect(find.text('88% match'), findsOneWidget);
+      expect(find.text('The vibe was…'), findsOneWidget);
+      for (final label in ['Quieter than expected', 'As expected', 'Livelier than expected', 'Would you go back?', 'Yes', 'No']) {
+        expect(find.text(label), findsOneWidget, reason: label);
+      }
 
-      await tester.tap(find.byKey(const Key('feedback_sentiment_loved_it')));
-      await tester.tap(find.byKey(const Key('feedback_tag_coworking')));
-      await tester.enterText(
-        find.byKey(const Key('feedback_comment_field')),
-        'Super fast fiber wifi',
-      );
+      // Send waits for both required questions; stars are optional.
+      final send = find.byKey(const Key('feedback_submit_button'));
+      expect(tester.widget<FilledButton>(send).onPressed, isNull);
+      await tester.tap(find.byKey(const Key('feedback_vibe_livelier')));
+      await tester.pump();
+      expect(tester.widget<FilledButton>(send).onPressed, isNull);
+      await tester.tap(find.byKey(const Key('feedback_return_yes')));
+      await tester.tap(find.byKey(const Key('feedback_star_4')));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('feedback_submit_button')));
+      await tester.tap(send);
       await tester.pumpAndSettle();
 
       expect(submitted, isNotNull);
-      expect(submitted!.sentiment, PostVisitSentiment.lovedIt);
-      expect(submitted!.selectedTags, ['coworking']);
-      expect(submitted!.comment, 'Super fast fiber wifi');
-      expect(tracker.pending, 1);
+      expect(submitted!.vibe, VibeAnswer.livelier);
+      expect(submitted!.wouldReturn, isTrue);
+      expect(submitted!.rating, 4);
+      expect(submitted!.toJson(), {
+        'visitKind': 'booking',
+        'visitRef': 'bkg_9',
+        'vibeAnswer': 'livelier',
+        'wouldReturn': true,
+        'rating': 4,
+      });
     });
   });
 }

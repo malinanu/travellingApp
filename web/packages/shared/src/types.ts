@@ -201,6 +201,46 @@ export interface VibeAggregate {
   sampleSize: number;
 }
 
+/** What guests said on the post-visit card about one place (or one of its
+ * modes): "The vibe was quieter / as expected / livelier than expected",
+ * "Would you go back?" and optional stars. energyShift is the average
+ * answer, -1 (quieter) to +1 (livelier); guestEnergyReady from 10 answers. */
+export interface VibeFeedbackSummary {
+  modeId?: string;
+  answers: number;
+  quieter: number;
+  asExpected: number;
+  livelier: number;
+  energyShift: number;
+  guestEnergyReady: boolean;
+  wouldReturnYes: number;
+  wouldReturnNo: number;
+  ratings: number;
+  avgRating: number;
+  dismissed: number;
+}
+
+/** One post-visit answer, as the admin panel lists it (no guest identity). */
+export interface VisitFeedbackEntry {
+  id: string;
+  placeId: string;
+  modeId?: string;
+  visitKind: 'claim' | 'booking';
+  visitRef: string;
+  visitTime: string;
+  vibeAnswer?: 'quieter' | 'as_expected' | 'livelier';
+  wouldReturn?: boolean;
+  rating?: number;
+  createdAt: string;
+}
+
+/** GET /vendor/vibe-feedback and GET /admin/vendors/{id}/feedback. */
+export interface VibeFeedbackResponse extends VibeFeedbackSummary {
+  minAnswers: number;
+  modes: VibeFeedbackSummary[];
+  recent?: VisitFeedbackEntry[];
+}
+
 /** A traveller's rating/text for a Place; 1-2 star reviews count against the
  * owning vendor for the admin map's red-flag threshold. */
 export interface Review {

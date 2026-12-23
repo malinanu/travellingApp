@@ -9,4 +9,5 @@ export 'moment_override.dart';
 export 'override_memory.dart';
 export 'moment_predictor.dart';
 export 'post_visit_feedback.dart';
+export 'post_visit_prompt.dart';
 export 'speech_input.dart';

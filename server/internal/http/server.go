@@ -662,6 +662,10 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/me/saved-places", s.handleListSavedPlaces)
 		r.Post("/me/saved-places", s.handleAddSavedPlace)
 		r.Delete("/me/saved-places/{id}", s.handleDeleteSavedPlace)
+		// Post-visit feedback card (pending is empty while the flag is off).
+		r.Get("/me/visit-feedback/pending", s.handlePendingVisitFeedback)
+		r.With(s.requireAppFlag(domain.FlagPostVisitFeedback)).Post("/me/visit-feedback", s.handleAnswerVisitFeedback)
+		r.Post("/me/visit-feedback/dismiss", s.handleDismissVisitFeedback)
 	})
 
 	// Vendor (approved vendors only, checked in handlers where relevant).
@@ -697,6 +701,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/vendor/bookings", s.handleVendorBookings)
 		r.Get("/vendor/dashboard", s.handleVendorDashboard)
 		r.Get("/vendor/redemptions", s.handleVendorRedemptions)
+		r.Get("/vendor/vibe-feedback", s.handleVendorVibeFeedback)
 		r.Get("/vendor/notifications", s.handleVendorNotifications)
 		r.Post("/vendor/notifications/read", s.handleVendorNotificationsRead)
 		r.Get("/vendor/team", s.handleVendorTeam)
@@ -839,6 +844,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/modes", s.handleAdminVendorModes)
 		r.With(s.RequireAdminPermission("vendors.edit")).Put("/admin/vendors/{id}/modes", s.handleAdminPutVendorModes)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/vibe", s.handleAdminVendorVibe)
+		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/feedback", s.handleAdminVendorFeedback)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/media", s.handleVendorMedia)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view", PermFieldVerify)).Get("/admin/vendors/{id}/field-verification", s.handleAdminFieldCheck)
 		r.With(s.RequireAdminPermission(PermFieldVerify)).Patch("/admin/vendors/{id}/field-verification", s.handleAdminUpdateFieldCheck)

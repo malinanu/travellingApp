@@ -385,6 +385,11 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 	if subs, err := s.Store.PlaceSubRatings(r.Context(), p.ID); err == nil && len(subs) > 0 {
 		m["subRatings"] = subs
 	}
+	if g, err := s.Store.GuestRatings(r.Context(), []string{p.ID}); err == nil {
+		if gr, ok := g[p.ID]; ok {
+			m["guestRating"] = gr
+		}
+	}
 	// A vendor's complete modes (vendor_modes.go), with activeNow in Sri
 	// Lanka time. Places without a vendor, or vendors who haven't set
 	// modes up yet, get an empty list.

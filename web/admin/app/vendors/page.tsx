@@ -21,7 +21,7 @@ import {
   FieldError, emailRule, fieldErrorId, minLengthRule, requiredRule, useRequiredFields, type AdminVendorProfileGrant,
   type AdminVendorStats, type AdminVendorSummary, type AdminVendorTeam, type Claim, type Media,
   type MediaRole, type Offer, type Review, type User, type Vendor, type VendorLoginHandoverResult, type VendorProfile,
-  type VendorStatus, type VibeAggregate, useConfirm,
+  type VendorStatus, type VibeAggregate, type VibeFeedbackResponse, useConfirm,
 } from '@spotto/shared';
 import { BookingsTable } from '../../components/bookings-table';
 import { FIELD_VERIFY_PERM, FieldCheckPill, FieldVerificationTab, useFieldCheck } from '../../components/field-verification';
@@ -254,13 +254,14 @@ const VENDOR_ACTION_PROMPT: Record<string, { title: string; label: string; confi
   suspend: { title: 'Suspend this business?', label: 'Why? This note is emailed to the business.', confirm: 'Suspend' },
 };
 
-type DetailTab = 'overview' | 'verification' | 'modes' | 'bookings' | 'reviews' | 'offers' | 'activity' | 'team' | 'history';
+type DetailTab = 'overview' | 'verification' | 'modes' | 'bookings' | 'reviews' | 'feedback' | 'offers' | 'activity' | 'team' | 'history';
 const DETAIL_TABS: { id: DetailTab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'verification', label: 'Field verification' },
   { id: 'modes', label: 'Modes' },
   { id: 'bookings', label: 'Bookings' },
   { id: 'reviews', label: 'Reviews' },
+  { id: 'feedback', label: 'Guest feedback' },
   { id: 'offers', label: 'Offers' },
   { id: 'activity', label: 'Activity' },
   { id: 'team', label: 'Team' },
@@ -393,6 +394,7 @@ function VendorMonitor({
             {tab === 'modes' && <VendorModesPanel vendorId={vendor.id} canEdit={hasAdminPerm(me, 'vendors.edit')} />}
             {tab === 'bookings' && <BookingsTable vendorId={vendor.id} />}
             {tab === 'reviews' && <ReviewsTab vendorId={vendor.id} />}
+            {tab === 'feedback' && <FeedbackTab vendorId={vendor.id} />}
             {tab === 'offers' && <OffersTab vendorId={vendor.id} />}
             {tab === 'activity' && <ActivityTab vendorId={vendor.id} stats={stats} />}
             {tab === 'team' && <TeamTab vendorId={vendor.id} />}
@@ -635,6 +637,67 @@ function ReviewsTab({ vendorId }: { vendorId: string }) {
             </div>
             {rv.text && <p className="text-[13px] font-medium mt-1 leading-relaxed">{rv.text}</p>}
             <p className="text-[11px] text-muted font-semibold mt-1">{timeAgo(rv.createdAt)}</p>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+const VIBE_ANSWER_LABEL: Record<string, string> = {
+  quieter: 'Quieter than expected',
+  as_expected: 'As expected',
+  livelier: 'Livelier than expected',
+};
+
+// Post-visit card answers for this vendor: read-only counts and the latest
+// answers, without who gave them.
+function FeedbackTab({ vendorId }: { vendorId: string }) {
+  const { data, isError, isLoading } = useQuery<VibeFeedbackResponse>({
+    queryKey: ['admin-vendor-feedback', vendorId],
+    queryFn: () => api.get<VibeFeedbackResponse>(`/admin/vendors/${vendorId}/feedback`),
+  });
+  if (isError) return <InlineErrorBanner message="Couldn't load guest feedback." />;
+  if (isLoading || !data) return <TabEmpty label="Loading guest feedback…" />;
+  if (data.answers === 0) return <TabEmpty label={`No post-visit answers yet${data.dismissed ? ` (${data.dismissed} closed without answering)` : ''}.`} />;
+  const shift = `${data.energyShift > 0 ? '+' : ''}${data.energyShift.toFixed(2)}`;
+  return (
+    <>
+      <div className="grid grid-cols-4 gap-2 mb-4">
+        {[
+          { label: 'Answers', value: String(data.answers) },
+          { label: 'Energy shift', value: data.guestEnergyReady ? shift : `${shift} · needs ${data.minAnswers}` },
+          { label: 'Would go back', value: `${data.wouldReturnYes} / ${data.wouldReturnYes + data.wouldReturnNo}` },
+          { label: 'Card rating', value: data.ratings ? `${data.avgRating.toFixed(1)}★ (${data.ratings})` : '—' },
+        ].map((c) => (
+          <div key={c.label} className="rounded-xl px-3 py-2.5" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+            <p className="text-[11px] font-bold text-muted uppercase">{c.label}</p>
+            <p className="text-[14px] font-bold mt-0.5">{c.value}</p>
+          </div>
+        ))}
+      </div>
+      <p className="text-[12px] font-semibold text-muted mb-3">
+        Quieter {data.quieter} · As expected {data.asExpected} · Livelier {data.livelier} · Closed without answering {data.dismissed}
+        {data.modes.length > 0 && ` · By mode: ${data.modes.map((m) => `${m.modeId} ${m.energyShift > 0 ? '+' : ''}${m.energyShift.toFixed(2)} (${m.answers})`).join(', ')}`}
+      </p>
+      <div className="space-y-2">
+        {(data.recent ?? []).map((f) => (
+          <div key={f.id} className="flex items-center justify-between rounded-xl px-3.5 py-2.5"
+            style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+            <div className="min-w-0">
+              <p className="font-bold text-[13px]">
+                {VIBE_ANSWER_LABEL[f.vibeAnswer ?? ''] ?? f.vibeAnswer} · {f.wouldReturn ? 'Would go back' : "Wouldn't go back"}
+              </p>
+              <p className="text-[11.5px] text-muted font-semibold">
+                After a {f.visitKind === 'booking' ? 'reservation' : 'deal redeem'}{f.modeId ? ` · ${f.modeId}` : ''} · {timeAgo(f.createdAt)}
+              </p>
+            </div>
+            {f.rating != null && (
+              <span className="flex items-center gap-0.5 text-[12.5px] font-bold shrink-0"
+                style={{ color: f.rating <= 2 ? '#e11d48' : '#a97b00' }}>
+                {f.rating}<Star size={12} />
+              </span>
+            )}
           </div>
         ))}
       </div>

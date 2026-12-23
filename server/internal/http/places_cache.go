@@ -89,6 +89,11 @@ func (s *Server) buildPlacesList(ctx context.Context) ([]domain.Place, []map[str
 	if err != nil {
 		vibes = nil // best-effort, as placeJSON treats a vibe error
 	}
+	// Spotto's own ratings (reviews + post-visit card stars), best-effort.
+	ratings, err := s.Store.GuestRatings(ctx, ids)
+	if err != nil {
+		ratings = nil
+	}
 	out := make([]map[string]any, len(places))
 	for i, p := range places {
 		var vibe *domain.VibeAggregate
@@ -96,6 +101,9 @@ func (s *Server) buildPlacesList(ctx context.Context) ([]domain.Place, []map[str
 			vibe = &v
 		}
 		out[i] = s.placeJSONWithVibe(p, vibe)
+		if g, ok := ratings[p.ID]; ok {
+			out[i]["guestRating"] = g
+		}
 	}
 	return places, out, nil
 }

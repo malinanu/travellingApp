@@ -1,75 +1,102 @@
 // Core Engine 8/9: Event logging + post-visit feedback.
 //
-// Provides PostVisitFeedbackLogger (wired to PlaceEventTracker) and
-// PostVisitFeedbackSheet for capturing quick post-visit sentiment and tags.
+// After a redeemed deal QR code or a reservation, the app asks once (spec
+// section 10): "How was [Vendor name]?" — the vibe compared to what was
+// expected, whether they'd go back, and an optional star rating. The answer
+// goes to the server (it corrects the place's vibe and feeds its rating)
+// and tunes this user's UserProfile.tagWeights on the device.
+//
+// PostVisitFeedbackSheet is the card; post_visit_prompt.dart decides when
+// it shows.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/analytics/place_events.dart';
+import '../core/storage/local_store.dart';
 import '../core/theme/palette.dart';
+import '../core/utils/analytics_service.dart';
 import '../core/widgets/press_scale.dart';
 import '../core/widgets/sheet_scaffold.dart';
 import '../data/catalog/tag_taxonomy.dart';
 import '../data/models/core_engine_models.dart';
-import 'package:spotto/core/brand.g.dart';
+import '../data/repositories/repositories.dart';
 
-/// Overall traveller sentiment after visiting a place.
-enum PostVisitSentiment {
-  lovedIt('loved_it', 'Loved it', Icons.favorite_rounded),
-  good('good', 'Good', Icons.thumb_up_alt_rounded),
-  notForMe('not_for_me', 'Not for me', Icons.thumb_down_alt_rounded);
+/// "The vibe was…" — worth -1 / 0 / +1 on the place's energy slider.
+enum VibeAnswer {
+  quieter('quieter', 'Quieter than expected'),
+  asExpected('as_expected', 'As expected'),
+  livelier('livelier', 'Livelier than expected');
 
   final String wireName;
   final String label;
-  final IconData icon;
 
-  const PostVisitSentiment(this.wireName, this.label, this.icon);
+  const VibeAnswer(this.wireName, this.label);
 }
 
-/// Structured post-visit feedback payload.
+/// Which kind of visit the card is about.
+enum VisitKind {
+  claim('claim'),
+  booking('booking');
+
+  final String wireName;
+  const VisitKind(this.wireName);
+
+  static VisitKind? fromWire(Object? v) {
+    for (final k in values) {
+      if (k.wireName == v) return k;
+    }
+    return null;
+  }
+}
+
+/// One answered card.
 class PostVisitFeedback {
   final String placeId;
-  final PostVisitSentiment sentiment;
-  final List<String> selectedTags;
-  final String? comment;
-  final int? matchPercentAtVisit;
-  final String? momentId;
+  final VisitKind visitKind;
+  final String visitRef;
+  final VibeAnswer vibe;
+  final bool wouldReturn;
+
+  /// Optional 1-5 stars.
+  final int? rating;
   final DateTime submittedAt;
 
   PostVisitFeedback({
     required this.placeId,
-    required this.sentiment,
-    List<String> selectedTags = const [],
-    this.comment,
-    this.matchPercentAtVisit,
-    this.momentId,
+    required this.visitKind,
+    required this.visitRef,
+    required this.vibe,
+    required this.wouldReturn,
+    this.rating,
     DateTime? submittedAt,
-  })  : selectedTags = List<String>.unmodifiable(selectedTags),
-        submittedAt = submittedAt ?? DateTime.now();
+  }) : submittedAt = submittedAt ?? DateTime.now();
 
+  /// Body for POST /me/visit-feedback.
   Map<String, dynamic> toJson() => {
-        'placeId': placeId,
-        'sentiment': sentiment.wireName,
-        'selectedTags': selectedTags,
-        if (comment != null && comment!.isNotEmpty) 'comment': comment,
-        if (matchPercentAtVisit != null) 'matchPercentAtVisit': matchPercentAtVisit,
-        if (momentId != null) 'momentId': momentId,
-        'submittedAt': submittedAt.toUtc().toIso8601String(),
+        'visitKind': visitKind.wireName,
+        'visitRef': visitRef,
+        'vibeAnswer': vibe.wireName,
+        'wouldReturn': wouldReturn,
+        if (rating != null) 'rating': rating,
       };
 }
 
-/// Logs Core Engine place interactions and post-visit feedback through
-/// [PlaceEventTracker], and computes adaptive [UserProfile.tagWeights] updates.
+/// Logs place interactions through [PlaceEventTracker], logs the
+/// feedback_submitted event, and computes adaptive [UserProfile.tagWeights]
+/// updates from an answered card.
 class PostVisitFeedbackLogger {
   final PlaceEventTracker _tracker;
   final void Function(PostVisitFeedback feedback)? _onFeedback;
+  final AnalyticsService _analytics;
 
   PostVisitFeedbackLogger({
     required PlaceEventTracker tracker,
     void Function(PostVisitFeedback feedback)? onFeedback,
+    AnalyticsService? analytics,
   })  : _tracker = tracker,
-        _onFeedback = onFeedback;
+        _onFeedback = onFeedback,
+        _analytics = analytics ?? AnalyticsService.instance;
 
   /// Forwards a place interaction event to [PlaceEventTracker].
   void logInteraction(
@@ -80,32 +107,38 @@ class PostVisitFeedbackLogger {
     _tracker.log(placeId, kind, source);
   }
 
-  /// Logs post-visit feedback via [PlaceEventTracker] and optional callback.
-  void logFeedback(
-    PostVisitFeedback feedback, {
-    PlaceEventSource source = PlaceEventSource.drawer,
-  }) {
+  /// Logs feedback_submitted and calls the optional callback.
+  void logFeedback(PostVisitFeedback feedback) {
     if (feedback.placeId.isEmpty) return;
-    _tracker.log(feedback.placeId, PlaceEventKind.profileView, source);
+    _analytics.logEvent(AnalyticsEvent.feedbackSubmitted, properties: {
+      'name': 'feedback_submitted',
+      'placeId': feedback.placeId,
+      'visitKind': feedback.visitKind.wireName,
+      'vibe': feedback.vibe.wireName,
+      'wouldReturn': feedback.wouldReturn,
+      if (feedback.rating != null) 'rating': feedback.rating,
+    });
     _onFeedback?.call(feedback);
   }
 
-  /// Returns a new [UserProfile] with [tagWeights] updated from [feedback].
+  /// How much an answer moves the place's tags: "would go back" with 4-5
+  /// stars counts as loving it, "would go back" otherwise as good, and
+  /// "wouldn't go back" as not for them.
+  static double tagDelta(PostVisitFeedback feedback) {
+    if (!feedback.wouldReturn) return -0.20;
+    final r = feedback.rating;
+    return r != null && r >= 4 ? 0.25 : 0.10;
+  }
+
+  /// Returns a new [UserProfile] with [tagWeights] updated from [feedback]
+  /// for each of the visited place's tags.
   UserProfile applyFeedbackToProfile(
     UserProfile profile,
     PostVisitFeedback feedback, {
     List<String> placeTags = const [],
   }) {
-    final delta = switch (feedback.sentiment) {
-      PostVisitSentiment.lovedIt => 0.25,
-      PostVisitSentiment.good => 0.10,
-      PostVisitSentiment.notForMe => -0.20,
-    };
-
-    final affectedTags = TagTaxonomyConfig.normalizeAll([
-      ...placeTags,
-      ...feedback.selectedTags,
-    ]);
+    final delta = tagDelta(feedback);
+    final affectedTags = TagTaxonomyConfig.normalizeAll(placeTags);
     if (affectedTags.isEmpty) return profile;
 
     final updatedWeights = Map<String, double>.from(profile.tagWeights);
@@ -126,32 +159,55 @@ final postVisitFeedbackLoggerProvider = Provider<PostVisitFeedbackLogger>((ref) 
   return PostVisitFeedbackLogger(tracker: tracker);
 });
 
-const List<({String id, String label})> _kFeedbackTagOptions = [
-  (id: 'coworking', label: 'Great Wi-Fi'),
-  (id: 'quiet', label: 'Quiet'),
-  (id: 'social', label: 'Lively'),
-  (id: 'local-food', label: 'Great Food'),
-  (id: 'sunset', label: 'Great View'),
-  (id: 'budget', label: 'Good Value'),
-];
+/// Taste weights learned from answered cards, kept with the Core Engine
+/// [UserProfile] on the device (StoreKeys.userProfile) and read by moment
+/// prediction and matching.
+class LearnedTagWeightsNotifier extends Notifier<Map<String, double>> {
+  @override
+  Map<String, double> build() {
+    try {
+      final raw = ref.read(localStoreProvider).getJson(StoreKeys.userProfile);
+      return raw == null ? const {} : UserProfile.fromJson(raw).tagWeights;
+    } catch (_) {
+      return const {}; // no local store (tests, or startup failed)
+    }
+  }
 
-/// Modal bottom sheet for collecting quick post-visit feedback on a place.
+  /// Applies [feedback] to the stored profile for the visited place's
+  /// [placeTags] and saves it.
+  Future<void> learn(PostVisitFeedback feedback, List<String> placeTags) async {
+    final store = ref.read(localStoreProvider);
+    final raw = store.getJson(StoreKeys.userProfile);
+    final profile = raw == null
+        ? UserProfile(id: 'local_user', displayName: 'Traveller')
+        : UserProfile.fromJson(raw);
+    final updated = ref
+        .read(postVisitFeedbackLoggerProvider)
+        .applyFeedbackToProfile(profile, feedback, placeTags: placeTags);
+    await store.setJson(StoreKeys.userProfile, updated.toJson());
+    state = updated.tagWeights;
+  }
+}
+
+final learnedTagWeightsProvider =
+    NotifierProvider<LearnedTagWeightsNotifier, Map<String, double>>(LearnedTagWeightsNotifier.new);
+
+/// The "How was [Vendor name]?" card. Pops with the answered
+/// [PostVisitFeedback], or null when closed.
 class PostVisitFeedbackSheet extends StatefulWidget {
   final String placeId;
   final String placeName;
-  final int? matchPercent;
-  final String? momentId;
+  final VisitKind visitKind;
+  final String visitRef;
   final PostVisitFeedbackLogger? logger;
-  final PlaceEventSource source;
 
   const PostVisitFeedbackSheet({
     super.key,
     required this.placeId,
     required this.placeName,
-    this.matchPercent,
-    this.momentId,
+    required this.visitKind,
+    required this.visitRef,
     this.logger,
-    this.source = PlaceEventSource.drawer,
   });
 
   @override
@@ -159,31 +215,75 @@ class PostVisitFeedbackSheet extends StatefulWidget {
 }
 
 class _PostVisitFeedbackSheetState extends State<PostVisitFeedbackSheet> {
-  PostVisitSentiment? _sentiment;
-  final Set<String> _selectedTags = {};
-  final TextEditingController _commentController = TextEditingController();
+  VibeAnswer? _vibe;
+  bool? _wouldReturn;
+  int? _rating;
 
-  @override
-  void dispose() {
-    _commentController.dispose();
-    super.dispose();
-  }
+  bool get _complete => _vibe != null && _wouldReturn != null;
 
   void _submit() {
-    final sentiment = _sentiment;
-    if (sentiment == null) return;
-
+    if (!_complete) return;
     final feedback = PostVisitFeedback(
       placeId: widget.placeId,
-      sentiment: sentiment,
-      selectedTags: _selectedTags.toList(growable: false),
-      comment: _commentController.text.trim().isEmpty ? null : _commentController.text.trim(),
-      matchPercentAtVisit: widget.matchPercent,
-      momentId: widget.momentId,
+      visitKind: widget.visitKind,
+      visitRef: widget.visitRef,
+      vibe: _vibe!,
+      wouldReturn: _wouldReturn!,
+      rating: _rating,
     );
-    widget.logger?.logFeedback(feedback, source: widget.source);
+    widget.logger?.logFeedback(feedback);
     Navigator.of(context).pop(feedback);
   }
+
+  Widget _option({
+    required Key key,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final text = Theme.of(context).textTheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: PressScale(
+        key: key,
+        scale: 0.96,
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? SpottoColors.accentTint : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? SpottoColors.accent : SpottoColors.line,
+              width: selected ? 1.5 : 1.0,
+            ),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: text.labelMedium?.copyWith(
+              color: selected ? SpottoColors.ink : SpottoColors.inkSoft,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _question(String label) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                color: SpottoColors.ink,
+                fontWeight: FontWeight.w700,
+              ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -208,144 +308,83 @@ class _PostVisitFeedbackSheetState extends State<PostVisitFeedbackSheet> {
                     ),
                   ),
                 ),
-                if (widget.matchPercent != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: SpottoColors.accentTint,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      '${widget.matchPercent}% match',
-                      style: text.labelSmall?.copyWith(
-                        color: SpottoColors.accent,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
+                IconButton(
+                  key: const Key('feedback_close_button'),
+                  tooltip: 'Not now',
+                  icon: const Icon(Icons.close_rounded, color: SpottoColors.muted),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
               ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Your quick check-in tunes future $kBrandName recommendations.',
-              style: text.bodySmall?.copyWith(color: SpottoColors.muted),
-            ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+            _question('The vibe was…'),
             Row(
               children: [
-                for (final s in PostVisitSentiment.values)
+                for (final v in VibeAnswer.values)
                   Expanded(
                     child: Padding(
-                      padding: EdgeInsets.only(
-                        right: s == PostVisitSentiment.values.last ? 0 : 8,
-                      ),
-                      child: PressScale(
-                        key: Key('feedback_sentiment_${s.wireName}'),
-                        scale: 0.96,
-                        onTap: () => setState(() => _sentiment = s),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-                          decoration: BoxDecoration(
-                            color: _sentiment == s ? SpottoColors.accentTint : Colors.white,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: _sentiment == s ? SpottoColors.accent : SpottoColors.line,
-                              width: _sentiment == s ? 1.5 : 1.0,
-                            ),
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                s.icon,
-                                size: 22,
-                                color: _sentiment == s ? SpottoColors.accent : SpottoColors.muted,
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                s.label,
-                                textAlign: TextAlign.center,
-                                style: text.labelSmall?.copyWith(
-                                  color: _sentiment == s ? SpottoColors.ink : SpottoColors.inkSoft,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                      padding: EdgeInsets.only(right: v == VibeAnswer.values.last ? 0 : 8),
+                      child: _option(
+                        key: Key('feedback_vibe_${v.wireName}'),
+                        label: v.label,
+                        selected: _vibe == v,
+                        onTap: () => setState(() => _vibe = v),
                       ),
                     ),
                   ),
               ],
             ),
-            const SizedBox(height: 16),
-            Text(
-              'WHAT STOOD OUT?',
-              style: text.labelSmall?.copyWith(
-                color: SpottoColors.muted,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.8,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+            const SizedBox(height: 18),
+            _question('Would you go back?'),
+            Row(
               children: [
-                for (final opt in _kFeedbackTagOptions)
-                  FilterChip(
-                    key: Key('feedback_tag_${opt.id}'),
-                    label: Text(opt.label),
-                    selected: _selectedTags.contains(opt.id),
-                    selectedColor: SpottoColors.accentTint,
-                    checkmarkColor: SpottoColors.accent,
-                    backgroundColor: Colors.white,
-                    side: BorderSide(
-                      color: _selectedTags.contains(opt.id) ? SpottoColors.accent : SpottoColors.line,
+                for (final yes in const [true, false])
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(right: yes ? 8 : 0),
+                      child: _option(
+                        key: Key('feedback_return_${yes ? 'yes' : 'no'}'),
+                        label: yes ? 'Yes' : 'No',
+                        selected: _wouldReturn == yes,
+                        onTap: () => setState(() => _wouldReturn = yes),
+                      ),
                     ),
-                    onSelected: (selected) {
-                      setState(() {
-                        if (selected) {
-                          _selectedTags.add(opt.id);
-                        } else {
-                          _selectedTags.remove(opt.id);
-                        }
-                      });
-                    },
                   ),
               ],
             ),
-            const SizedBox(height: 14),
-            TextField(
-              key: const Key('feedback_comment_field'),
-              controller: _commentController,
-              maxLines: 2,
-              decoration: InputDecoration(
-                hintText: 'Optional note (e.g. best sunset table upstairs)',
-                filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: SpottoColors.line),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: SpottoColors.line),
-                ),
-              ),
+            const SizedBox(height: 18),
+            Text(
+              'Rate it (optional)',
+              style: text.labelMedium?.copyWith(color: SpottoColors.muted, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                for (var star = 1; star <= 5; star++)
+                  IconButton(
+                    key: Key('feedback_star_$star'),
+                    tooltip: '$star star${star == 1 ? '' : 's'}',
+                    onPressed: () => setState(() => _rating = _rating == star ? null : star),
+                    icon: Icon(
+                      (_rating ?? 0) >= star ? Icons.star_rounded : Icons.star_outline_rounded,
+                      color: (_rating ?? 0) >= star ? SpottoColors.sun : SpottoColors.muted,
+                      size: 30,
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               child: FilledButton(
                 key: const Key('feedback_submit_button'),
-                onPressed: _sentiment == null ? null : _submit,
+                onPressed: _complete ? _submit : null,
                 style: FilledButton.styleFrom(
                   backgroundColor: SpottoColors.accent,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
-                child: const Text('Save feedback'),
+                child: const Text('Send'),
               ),
             ),
           ],
@@ -355,16 +394,15 @@ class _PostVisitFeedbackSheetState extends State<PostVisitFeedbackSheet> {
   }
 }
 
-/// Opens [PostVisitFeedbackSheet] and returns the submitted [PostVisitFeedback],
-/// or `null` if dismissed.
+/// Opens [PostVisitFeedbackSheet] and returns the answered
+/// [PostVisitFeedback], or `null` if it was closed.
 Future<PostVisitFeedback?> showPostVisitFeedbackSheet(
   BuildContext context, {
   required String placeId,
   required String placeName,
-  int? matchPercent,
-  String? momentId,
+  required VisitKind visitKind,
+  required String visitRef,
   PostVisitFeedbackLogger? logger,
-  PlaceEventSource source = PlaceEventSource.drawer,
 }) {
   return showModalBottomSheet<PostVisitFeedback>(
     context: context,
@@ -373,10 +411,9 @@ Future<PostVisitFeedback?> showPostVisitFeedbackSheet(
     builder: (_) => PostVisitFeedbackSheet(
       placeId: placeId,
       placeName: placeName,
-      matchPercent: matchPercent,
-      momentId: momentId,
+      visitKind: visitKind,
+      visitRef: visitRef,
       logger: logger,
-      source: source,
     ),
   );
 }
