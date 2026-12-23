@@ -261,6 +261,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "push",
+		Name:        "Push Notification Composer",
+		Description: "Write push notifications, test them on one phone, and send them to travellers or vendors now or at a set time.",
+		Category:    "operations",
+		Icon:        "BellRing",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: "push.view", FeatureID: "push", Name: "View push notifications", Description: "See sent and scheduled notifications and audience sizes", Risk: "low"},
+			{ID: "push.send", FeatureID: "push", Name: "Send push notifications", Description: "Write, test, schedule and send notifications to app users", Risk: "critical"},
+		},
+	},
+	{
 		ID:          "jobs",
 		Name:        "Background Jobs & Event Outbox",
 		Description: "Health of the background worker's queues and scheduled tasks, and the event outbox it relays.",

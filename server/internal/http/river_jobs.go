@@ -79,6 +79,19 @@ func (s *Server) enqueueMany(ctx context.Context, params []river.InsertManyParam
 
 // ---- workers for request-triggered jobs ----
 
+type pushCampaignWorker struct {
+	river.WorkerDefaults[bgjobs.PushCampaign]
+	s *Server
+}
+
+func (w *pushCampaignWorker) Timeout(*river.Job[bgjobs.PushCampaign]) time.Duration {
+	return pushStaleAfter
+}
+
+func (w *pushCampaignWorker) Work(ctx context.Context, job *river.Job[bgjobs.PushCampaign]) error {
+	return w.s.DeliverPushCampaign(ctx, job.Args.CampaignID)
+}
+
 // EnqueueMessage queues a WhatsApp/SMS send (messaging.Enqueuer).
 func (s *Server) EnqueueMessage(ctx context.Context, m messaging.Message) {
 	s.enqueue(ctx, bgjobs.Message{MessageKind: m.Kind, Phone: m.Phone, SMSText: m.SMSText, TemplateParams: m.TemplateParams}, nil)
@@ -243,6 +256,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runFxRefresh},
 		{name: "analytics_mv", every: 5 * time.Minute, timeout: 10 * time.Minute,
 			run: s.Store.RefreshVendorDailyStatsMV},
+		{name: "push_campaigns", every: pushSchedulerTick, timeout: pushStaleAfter,
+			run: s.runPushCampaigns},
 	}
 }
 
@@ -382,6 +397,7 @@ func WorkerQueues() map[string]river.QueueConfig {
 func (s *Server) NewWorkerClient() (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &emailMessageWorker{s: s})
+	river.AddWorker(workers, &pushCampaignWorker{s: s})
 	river.AddWorker(workers, &messageWorker{s: s})
 	river.AddWorker(workers, &userPushWorker{s: s})
 	river.AddWorker(workers, &vendorTeamPushWorker{s: s})

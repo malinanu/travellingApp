@@ -56,6 +56,20 @@ type TxInserter interface {
 
 // ---- request-triggered jobs ----
 
+// PushCampaign sends an admin push campaign that the admin chose to send
+// now (the campaign row is already claimed as "sending"). It is not
+// retried: a second run could notify people twice, and a send that stops
+// midway is marked failed by the push_campaigns sweep.
+type PushCampaign struct {
+	CampaignID string `json:"campaign_id"`
+}
+
+func (PushCampaign) Kind() string { return "push.campaign" }
+
+func (PushCampaign) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: QueueDefault, MaxAttempts: 1}
+}
+
 // Message sends one business-initiated WhatsApp or SMS message through
 // messaging.Notifier, which picks the channel from the admin settings.
 // The fields mirror messaging.Message (this package can't import it).
