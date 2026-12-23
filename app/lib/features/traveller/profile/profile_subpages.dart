@@ -1,5 +1,5 @@
 // Profile sub-pages. Security and Privacy are wired to the real API; Help
-// is static content. Saved cards live on PaymentMethodsScreen.
+// has static FAQs plus the support and legal links admins set in App config. Saved cards live on PaymentMethodsScreen.
 
 import 'dart:convert';
 import 'dart:io';
@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
@@ -15,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/plan/plan_reminder.dart';
+import '../../../core/remote_config/remote_app_config.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/utils/required_fields.dart';
 import '../../../data/repositories/ads_repository.dart';
@@ -654,6 +656,33 @@ class PrivacyPage extends ConsumerStatefulWidget {
 class _PrivacyPageState extends ConsumerState<PrivacyPage> {
   String? _busyField;
   bool _exporting = false;
+  bool _deleting = false;
+
+  /// Deletes the account for good (DELETE /me) after the traveller types
+  /// DELETE, then signs out on this phone. Required by both app stores.
+  Future<void> _deleteAccount() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => const _DeleteAccountDialog(),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _deleting = true);
+    try {
+      await ref.read(apiProvider).dio.delete('/me');
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      final router = GoRouter.of(context);
+      ref.read(authProvider.notifier).signOut();
+      messenger.showSnackBar(const SnackBar(content: Text('Your account has been deleted.')));
+      router.go('/t/auth');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiClient.errorMessage(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+  }
 
   Future<void> _setPrivacy(String field, bool value) async {
     setState(() => _busyField = field);
@@ -847,20 +876,31 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
             onTap: _exporting ? () {} : _downloadMyData,
           ),
           const Divider(height: 1),
-          profRow(context, Icons.delete_outline, 'Delete account', danger: true, onTap: () {}),
+          profRow(context, Icons.policy_outlined, 'Privacy policy',
+              onTap: () => openExternalLink(context, ref.read(remoteAppConfigProvider).links.privacyUrl)),
+          const Divider(height: 1),
+          profRow(
+            context,
+            Icons.delete_outline,
+            _deleting ? 'Deleting your account…' : 'Delete account',
+            danger: true,
+            onTap: _deleting ? () {} : _deleteAccount,
+          ),
         ]),
       ],
     );
   }
 }
 
-class HelpPage extends StatelessWidget {
+class HelpPage extends ConsumerWidget {
   final VoidCallback onBack;
   const HelpPage({super.key, required this.onBack});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
+    final links = ref.watch(remoteAppConfigProvider).links;
+    final version = ref.watch(appVersionProvider).value;
     return _SubPage(
       title: 'Help & support',
       onBack: onBack,
@@ -894,11 +934,100 @@ class HelpPage extends StatelessWidget {
         ]),
         const SizedBox(height: 22),
         sectionCard(context, 'Contact us', [
-          profRow(context, Icons.chat_bubble_outline, 'Chat with support',
-              sub: 'Usually replies within an hour', onTap: () {}),
-          const Divider(height: 1),
-          profRow(context, Icons.mail_outline, kBrandHelloEmail, onTap: () {}),
+          profRow(context, Icons.mail_outline, 'Email support', sub: links.supportEmail,
+              onTap: () => openExternalLink(context, Uri(
+                    scheme: 'mailto',
+                    path: links.supportEmail,
+                    query: 'subject=${Uri.encodeComponent('$kBrandName support${version == null ? '' : ' (app $version)'}')}',
+                  ).toString())),
+          if (links.supportWhatsApp.isNotEmpty) ...[
+            const Divider(height: 1),
+            profRow(context, Icons.chat_bubble_outline, 'WhatsApp support', sub: links.supportWhatsApp,
+                onTap: () => openExternalLink(context, 'https://wa.me/${links.supportWhatsApp.replaceAll(RegExp(r'[^0-9]'), '')}')),
+          ],
+          if (links.supportUrl.isNotEmpty) ...[
+            const Divider(height: 1),
+            profRow(context, Icons.help_center_outlined, 'Help centre',
+                onTap: () => openExternalLink(context, links.supportUrl)),
+          ],
         ]),
+        const SizedBox(height: 22),
+        sectionCard(context, 'Legal', [
+          profRow(context, Icons.policy_outlined, 'Privacy policy',
+              onTap: () => openExternalLink(context, links.privacyUrl)),
+          const Divider(height: 1),
+          profRow(context, Icons.description_outlined, 'Terms of use',
+              onTap: () => openExternalLink(context, links.termsUrl)),
+        ]),
+        if (version != null) ...[
+          const SizedBox(height: 16),
+          Center(child: Text('$kBrandName $version', style: text.bodySmall?.copyWith(color: SpottoColors.muted))),
+        ],
+      ],
+    );
+  }
+}
+
+
+/// Opens a link outside the app (browser, mail app, WhatsApp), with a
+/// message if nothing on the phone can open it.
+Future<void> openExternalLink(BuildContext context, String url) async {
+  final uri = Uri.tryParse(url);
+  final messenger = ScaffoldMessenger.of(context);
+  final opened = uri != null && await launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false);
+  if (!opened) {
+    messenger.showSnackBar(SnackBar(content: Text("Couldn't open $url")));
+  }
+}
+
+class _DeleteAccountDialog extends StatefulWidget {
+  const _DeleteAccountDialog();
+
+  @override
+  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final ready = _controller.text.trim().toUpperCase() == 'DELETE';
+    return AlertDialog(
+      title: const Text('Delete your account?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'This removes your profile, trips, saved spots, saved cards and sign-in for good. '
+            "It can't be undone. Download your data first if you want a copy.",
+            style: text.bodyMedium,
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(labelText: 'Type DELETE to confirm'),
+            onChanged: (_) => setState(() {}),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Keep my account')),
+        TextButton(
+          onPressed: ready ? () => Navigator.of(context).pop(true) : null,
+          style: TextButton.styleFrom(foregroundColor: SpottoColors.coral),
+          child: const Text('Delete account'),
+        ),
       ],
     );
   }

@@ -417,6 +417,9 @@ export interface Offer {
   terms?: string;
   category?: string;
   reservationRequired?: boolean;
+  /** Reserve-to-unlock: the bookable service a traveller books to get this
+   * deal's code. Only set when reservationRequired is true. */
+  serviceId?: string;
   limit: number;
   /** Live-computed from real claims, not a stored counter. */
   claimed: number;
@@ -445,7 +448,7 @@ export interface Claim {
   travellerStyle?: string;
 }
 
-export type ValidateResult = 'valid' | 'already_redeemed' | 'wrong_vendor' | 'unknown' | 'not_paid' | 'cancelled';
+export type ValidateResult = 'valid' | 'already_redeemed' | 'wrong_vendor' | 'unknown' | 'not_paid' | 'cancelled' | 'booking_cancelled';
 
 export interface ValidateResponse {
   result: ValidateResult;
@@ -455,6 +458,9 @@ export interface ValidateResponse {
    * server's handleValidate prefix dispatch. */
   booking?: Booking;
   redeemedAt?: string;
+  /** Set with result 'booking_cancelled': the status of the booking that
+   * unlocked this deal code. */
+  bookingStatus?: BookingStatus;
 }
 
 export type BookingServiceType = 'session' | 'table' | 'stay' | 'rental' | 'experience' | 'event';
@@ -1350,6 +1356,34 @@ export interface AdminPhoneCodeSettings {
   limitOther: number;
   sentSriLanka: number;
   sentOther: number;
+}
+
+/** WhatsApp/SMS routing on the admin dashboard (GET /admin/settings/messaging). */
+export type MessagingRoute = 'sms' | 'whatsapp';
+
+export interface AdminMessagingKind {
+  id: string;
+  label: string;
+  description: string;
+  userRequested: boolean;
+  templateCategory: 'AUTHENTICATION' | 'UTILITY' | 'MARKETING';
+  route: MessagingRoute;
+  template: string;
+  templateLang: string;
+}
+
+export interface AdminMessagingSettings {
+  whatsappEnabled: boolean;
+  kinds: AdminMessagingKind[];
+  providers: {
+    whatsapp: boolean;
+    whatsappDefaultTemplate: boolean;
+    whatsappWebhook: boolean;
+    textlk: boolean;
+    twilio: boolean;
+  };
+  /** Sends in the last 24 hours: channel -> status -> count. */
+  last24h: Record<string, Record<string, number>>;
 }
 
 export interface AdminKPIs {

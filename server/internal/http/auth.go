@@ -1004,6 +1004,15 @@ func (s *Server) requireEditableVendor(w http.ResponseWriter, r *http.Request) (
 // handleDeleteAccount removes the user account and associated personal data.
 func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 	c := auth.FromContext(r.Context())
+	// Self-service deletion is for travellers. An admin or a business login
+	// is removed by a super admin, who can hand the business over first.
+	if c.Role == domain.RoleAdmin || c.Role == domain.RoleVendor {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "This account is linked to the admin panel or a business, so it can't be deleted from the app. Please contact support.",
+			"code":  "delete_needs_support",
+		})
+		return
+	}
 	// Read the address first: it's gone once the account is.
 	gone, lookupErr := s.Store.UserByID(r.Context(), c.Subject)
 	if err := s.Store.DeleteUser(r.Context(), c.Subject); err != nil {

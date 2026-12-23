@@ -840,30 +840,63 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 		Status:      domain.ClaimClaimed,
 		ClaimedAt:   time.Now(),
 	}
+	offerLimit := 0
 	// Resolve offerId defensively â€” never fail the claim over a bad/stale
 	// id; offerLabel/offerValue keep working exactly as before this field
 	// existed either way.
 	if req.OfferID != "" {
 		if o, err := s.Store.OfferByID(r.Context(), req.OfferID); err == nil &&
 			place.VendorID != nil && o.VendorID == *place.VendorID {
+			// A known offer has to be on now: a scheduled deal can't be
+			// claimed early, nor an ended one late.
+			if problem := offerClaimableNow(o, time.Now()); problem != "" {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": problem, "code": "offer_not_live"})
+				return
+			}
+			// A reserve-to-unlock deal comes with a booking of its
+			// service, not from a direct claim.
+			if offerUnlocksWithBooking(o) {
+				writeJSON(w, http.StatusConflict, map[string]string{
+					"error":     "Reserve to unlock this deal. You'll get the code with your booking.",
+					"code":      "reservation_required",
+					"serviceId": *o.ServiceID,
+				})
+				return
+			}
 			if o.Limit > 0 && o.Claimed >= o.Limit {
 				writeErr(w, http.StatusBadRequest, "this offer has reached its claim limit")
 				return
 			}
 			claim.OfferID = &o.ID
+			offerLimit = o.Limit
 		}
 	}
-	// Retry on the rare code collision (unique index on code).
+	// The checks above are a fast path. ClaimOnce repeats them under a lock
+	// so parallel taps get one code and the offer's limit holds. Retry only
+	// on the rare code collision (unique index on code).
 	for range 5 {
 		claim.Code = newClaimCode()
-		err = s.Store.CreateClaim(r.Context(), claim)
-		if err == nil {
+		got, created, err := s.Store.ClaimOnce(r.Context(), claim, offerLimit)
+		switch {
+		case err == nil && created:
 			if place.VendorID != nil {
 				if err := s.TriggerClaimNotification(context.WithoutCancel(r.Context()), *place.VendorID, "Traveller", req.OfferLabel); err != nil {
 					log.Printf("claim notification vendor=%s: %v", *place.VendorID, err)
 				}
 			}
-			writeJSON(w, http.StatusCreated, claim)
+			writeJSON(w, http.StatusCreated, got)
+			return
+		case err == nil:
+			writeJSON(w, http.StatusOK, got)
+			return
+		case errors.Is(err, postgres.ErrClaimRedeemed):
+			writeErr(w, http.StatusBadRequest, "you have already redeemed an offer at this spot")
+			return
+		case errors.Is(err, postgres.ErrOfferLimitReached):
+			writeErr(w, http.StatusBadRequest, "this offer has reached its claim limit")
+			return
+		case !postgres.IsUniqueViolation(err):
+			storeErr(w, err)
 			return
 		}
 	}
@@ -877,9 +910,16 @@ func (s *Server) handleMyClaims(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
+	// A deal code from a booking that was cancelled, expired or marked a
+	// no-show no longer works, so it isn't shown.
+	dead, err := s.Store.DeadBookingClaimIDs(r.Context(), c.Subject)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
 	active := make([]domain.Claim, 0, len(claims))
 	for _, clm := range claims {
-		if clm.Status == domain.ClaimClaimed {
+		if clm.Status == domain.ClaimClaimed && !dead[clm.ID] {
 			active = append(active, clm)
 		}
 	}

@@ -201,6 +201,16 @@ function ResultCard({ r, code, onReset }: { r: ValidateResponse; code: string; o
           </p>
         </div>
       )}
+      {r.result === 'booking_cancelled' && (
+        <div className={`${base} bg-sand border border-line`}>
+          <p className="flex items-center gap-2 font-extrabold text-lg">
+            <XCircle size={22} /> Booking cancelled
+          </p>
+          <p className="mt-2 text-[14px] font-semibold text-muted">
+            {code} came with a reservation that was cancelled or missed, so this deal can&rsquo;t be used.
+          </p>
+        </div>
+      )}
       {r.result === 'wrong_vendor' && (
         <div className={`${base} bg-[#fde4d8] border border-coral/40`}>
           <p className="flex items-center gap-2 text-coral font-extrabold text-lg">

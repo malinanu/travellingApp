@@ -301,6 +301,20 @@ class EnStrings implements AppStrings {
   @override
   String get bookedShowAtCheckIn => 'Booked: show this at check-in';
   @override
+  String get reserveToUnlock => 'Reserve to unlock';
+  @override
+  String dealStartsAt(String when) => 'Starts $when';
+  @override
+  String get dealReserveHint => 'Book below to unlock this deal. Your code comes with your booking.';
+  @override
+  String get bookingDealCode => 'Deal code: show this to use your deal';
+  @override
+  String get bookingDealPending => 'Your deal code arrives once this booking is confirmed.';
+  @override
+  String get bookingDealUsed => 'Deal used';
+  @override
+  String get dealReserveUnavailable => 'Booking for this deal isn\'t open right now. Check back soon.';
+  @override
   String partyOf(int n) => 'Party of $n';
   @override
   String get payTitle => 'Complete your payment';

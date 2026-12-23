@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/pprof"
 	"os"
+	"sync"
 	"time"
 
 	firebase "firebase.google.com/go/v4"
@@ -32,6 +33,7 @@ import (
 	"github.com/spotto/server/internal/placedetails"
 	"github.com/spotto/server/internal/reelextract"
 	"github.com/spotto/server/internal/store/postgres"
+	"github.com/spotto/server/internal/messaging"
 	"github.com/spotto/server/internal/verifymsg"
 	"github.com/spotto/server/internal/weather"
 	"github.com/spotto/server/internal/youtube"
@@ -43,6 +45,11 @@ type Server struct {
 	TOTPKey []byte // AES-256 key for encrypting TOTP secrets at rest
 	IsProduction bool
 	DefaultLocationMirissa bool
+	// OutboxRelay is true when KAFKA_BROKERS is set, so the worker publishes
+	// outbox events. Without it, pending events are pruned (outbox.go).
+	OutboxRelay bool
+	// jobsReady caches GET /readyz/jobs (job_health.go).
+	jobsReady jobsReadyCache
 
 	Mail Mailer
 	// River queues background jobs (emails, pushes, gateway calls) in
@@ -102,6 +109,12 @@ type Server struct {
 	// (places_cache.go); nil or a zero TTL means no caching.
 	placesCache *placesCache
 	Cache       cache.Store
+
+	// Request metrics and configured integrations for the admin System
+	// health page (system_health.go).
+	httpMetrics  *httpMetrics
+	metricsOnce  sync.Once
+	integrations []integrationStatus
 	// Inspiration Board extraction (inspiration_worker.go). Places is nil
 	// when no Places key is configured: places then stay unresolved.
 	Places *googleplaces.Client
@@ -132,6 +145,9 @@ type Server struct {
 	// FirebaseApp is used to dispatch push notifications to Flutter clients.
 	// Nil if FIREBASE_SERVICE_ACCOUNT_JSON is not configured.
 	FirebaseApp *firebase.App
+	// PushSender overrides how push campaigns reach FCM (tests set a fake);
+	// nil uses FirebaseApp. See push_campaigns.go.
+	PushSender PushSender
 	// pushSenderOverride replaces the FCM client in tests.
 	pushSenderOverride pushSender
 
@@ -143,6 +159,14 @@ type Server struct {
 	// Verify delivers phone-verification codes (WhatsApp, text.lk, Twilio)
 	// — see internal/verifymsg; tests swap in a fake.
 	Verify verifymsg.Sender
+	// Messages sends business-initiated WhatsApp/SMS messages by the admin
+	// dashboard's routing (internal/messaging); msgProviders is the real
+	// provider set behind both, for the dashboard's status panel.
+	Messages     *messaging.Notifier
+	msgProviders *verifymsg.Providers
+	// WhatsApp webhook secrets (see handleWhatsAppWebhook).
+	whatsAppAppSecret   string
+	whatsAppVerifyToken string
 	analyticsLimit *rateLimiter // guards /analytics/events (key: userID)
 	guideLimit    *dynamicRateLimiter // guards /guide/chat (key: userID or clientIP)
 	globalLimit   *dynamicRateLimiter
@@ -173,6 +197,13 @@ type Mailer interface {
 }
 
 func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server {
+	msgProviders := verifymsg.New(verifymsg.Config{
+		Production:     cfg.AppEnv == "production",
+		TextLKAPIToken: cfg.TextLKAPIToken, TextLKSenderID: cfg.TextLKSenderID,
+		TwilioAccountSID: cfg.TwilioAccountSID, TwilioAuthToken: cfg.TwilioAuthToken, TwilioFromNumber: cfg.TwilioFromNumber,
+		WhatsAppPhoneNumberID: cfg.WhatsAppPhoneNumberID, WhatsAppAccessToken: cfg.WhatsAppAccessToken,
+		WhatsAppTemplate: cfg.WhatsAppOTPTemplate, WhatsAppTemplateLang: cfg.WhatsAppTemplateLang, WhatsAppAPIVersion: cfg.WhatsAppAPIVersion,
+	})
 	initialLimit, err := store.GetRateLimitRPM(context.Background())
 	if err != nil {
 		initialLimit = 60
@@ -201,6 +232,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		FxAutoApply:          cfg.FxAutoApply,
 		PayoutKey:            cfg.PayoutEncryptionKey,
 		IsProduction:         cfg.IsProduction(),
+		OutboxRelay:          len(cfg.KafkaBrokers) > 0,
 		Mail: mail.New(mail.Config{
 			Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Pass: cfg.SMTPPass, From: cfg.EmailFrom,
 			ReplyTo: cfg.EmailReplyTo, Provider: cfg.EmailProvider, ResendAPIKey: cfg.ResendAPIKey,
@@ -232,23 +264,20 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 			AppMerchantSecret: cfg.PayHereAppMerchantSecret, Sandbox: cfg.PayHereSandbox,
 			AppID: cfg.PayHereAppID, AppSecret: cfg.PayHereAppSecret,
 		}),
-		loginLimit:         newLoginLimiter(5, 15*time.Minute),
-		totpLimit:          newLoginLimiter(5, 15*time.Minute),
-		resetLimit:         newLoginLimiter(5, 15*time.Minute),
-		grantPinLimit:      newLoginLimiter(5, 15*time.Minute),
-		phoneCheckLimit:    newLoginLimiter(30, time.Hour),
+		loginLimit:         newLoginLimiter(5, 15*time.Minute).shared("login", sharedCache, limiterDB(store)),
+		totpLimit:          newLoginLimiter(5, 15*time.Minute).shared("totp", sharedCache, limiterDB(store)),
+		resetLimit:         newLoginLimiter(5, 15*time.Minute).shared("reset", sharedCache, limiterDB(store)),
+		grantPinLimit:      newLoginLimiter(5, 15*time.Minute).shared("grantpin", sharedCache, limiterDB(store)),
+		phoneCheckLimit:    newLoginLimiter(30, time.Hour).shared("phonecheck", sharedCache, limiterDB(store)),
 		// The app flushes about every 30s; 20/min allows bursts on resume.
 		analyticsLimit:     newRateLimiterWithCache(20, time.Minute, "analytics", sharedCache),
-		Verify: verifymsg.New(verifymsg.Config{
-			Production:     cfg.AppEnv == "production",
-			TextLKAPIToken: cfg.TextLKAPIToken, TextLKSenderID: cfg.TextLKSenderID,
-			TwilioAccountSID: cfg.TwilioAccountSID, TwilioAuthToken: cfg.TwilioAuthToken, TwilioFromNumber: cfg.TwilioFromNumber,
-			WhatsAppPhoneNumberID: cfg.WhatsAppPhoneNumberID, WhatsAppAccessToken: cfg.WhatsAppAccessToken,
-			WhatsAppTemplate: cfg.WhatsAppOTPTemplate, WhatsAppTemplateLang: cfg.WhatsAppTemplateLang, WhatsAppAPIVersion: cfg.WhatsAppAPIVersion,
-		}),
-		guideLimit:         newDynamicRateLimiter(initialGuideLimit, 1*time.Minute),
-		globalLimit:        newDynamicRateLimiter(initialLimit, 1*time.Minute),
-		oauthCodes:         newAuthCodeStore(),
+		msgProviders:        msgProviders,
+		Verify:              msgProviders,
+		whatsAppAppSecret:   cfg.WhatsAppAppSecret,
+		whatsAppVerifyToken: cfg.WhatsAppWebhookVerifyToken,
+		guideLimit:         newDynamicRateLimiter(initialGuideLimit, 1*time.Minute).shared("guide", sharedCache),
+		globalLimit:        newDynamicRateLimiter(initialLimit, 1*time.Minute).shared("global", sharedCache),
+		oauthCodes:         newAuthCodeStore(authCodeBackend(store)),
 		GroupHub:           NewGroupHub(),
 	}
 	appleAudience := cfg.AppleBundleID
@@ -293,6 +322,8 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 			s.FirebaseApp = app
 		}
 	}
+	s.integrations = integrationStatuses(cfg)
+	s.Messages = &messaging.Notifier{Providers: msgProviders, Store: store, Queue: s}
 	return s
 }
 
@@ -360,7 +391,9 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Use(s.GlobalRateLimitMiddleware)
 	r.Use(middleware.Logger)
 	r.Use(slowRequestLogger(200 * time.Millisecond))
+	r.Use(s.observeRequests)
 	r.Use(middleware.Recoverer)
+	r.Use(sentryPanics)
 	// Gzip JSON and HTML responses when the client accepts it (the app's
 	// http client and every browser do). Media and other binary types are
 	// left alone: they are already compressed.
@@ -411,6 +444,11 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// it's authenticated by the md5sig signed with our merchant secret.
 	// Kept separate from /payments/{gateway}/notify (used by booking payments).
 	r.Post("/billing/payhere/notify", s.handlePayHereNotify)
+	// Meta's WhatsApp Cloud API webhook: GET answers the subscription
+	// check, POST carries delivery statuses and replies (STOP/START). No
+	// session: POSTs are authenticated by their X-Hub-Signature-256.
+	r.Get("/webhooks/whatsapp", s.handleWhatsAppWebhookVerify)
+	r.Post("/webhooks/whatsapp", s.handleWhatsAppWebhook)
 	// Resend delivery events (signed); 404 until RESEND_WEBHOOK_SECRET is set.
 	r.Post("/webhooks/resend", s.handleResendWebhook)
 	// Public for the same reason: place photos load through plain image
@@ -447,7 +485,10 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 
 	r.Get("/healthz", s.handleHealthz)
 	r.Get("/categories", s.handleAdminCategories)
+	// Onboarding travel styles and interests (see signup_options.go).
+	r.With(publicCORS).Get("/signup-options", s.handleSignupOptions)
 	r.Get("/readyz", s.handleReadyz)
+	r.Get("/readyz/jobs", s.handleJobsReady)
 	r.Get("/claims/{code}/status", s.handleClaimStatus)
 
 	r.Post("/auth/register", s.handleRegister)
@@ -504,7 +545,11 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		// Only the vendor portal verifies numbers; keeping travellers (open
 		// sign-up) out also keeps them off a paid SMS endpoint.
 		r.With(auth.RequireRole(domain.RoleVendor)).Get("/me/phone/check", s.handleMyPhoneCheck)
+		r.With(auth.RequireRole(domain.RoleVendor)).Get("/me/phone/verify/channels", s.handlePhoneVerifyChannels)
 		r.With(auth.RequireRole(domain.RoleVendor)).Post("/me/phone/verify", s.handlePhoneVerifyStart)
+		// Standing WhatsApp opt-in for notifications (codes need none).
+		r.Get("/me/whatsapp-consent", s.handleGetWhatsAppConsent)
+		r.Put("/me/whatsapp-consent", s.handlePutWhatsAppConsent)
 		r.With(auth.RequireRole(domain.RoleVendor)).Post("/me/phone/verify/confirm", s.handlePhoneVerifyConfirm)
 		r.Put("/me/notification-prefs", s.handleUpdateNotificationPrefs)
 		r.Post("/me/push-token", s.handleRegisterPushToken)
@@ -554,11 +599,11 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/me/quest", s.handleGetQuest)
 		r.Post("/claims", s.handleCreateClaim)
 		r.Get("/me/claims", s.handleMyClaims)
-		r.Post("/bookings", s.handleCreateBooking)
+		r.With(s.requireAppFlag(domain.FlagBookings)).Post("/bookings", s.handleCreateBooking)
 		r.Post("/bookings/{id}/cancel", s.handleCancelMyBooking)
 		r.Get("/bookings/{id}/status", s.handleBookingStatus)
-		r.Post("/bookings/{id}/checkout", s.handleBookingCheckout)
-		r.Post("/bookings/{id}/charge", s.handleBookingCharge)
+		r.With(s.requireAppFlag(domain.FlagBookings)).Post("/bookings/{id}/checkout", s.handleBookingCheckout)
+		r.With(s.requireAppFlag(domain.FlagBookings)).Post("/bookings/{id}/charge", s.handleBookingCharge)
 		r.Get("/bookings/{id}/cancel-preview", s.handleCancelPreview)
 		r.Get("/me/bookings", s.handleMyBookings)
 		r.Get("/me/trip", s.handleGetTrip)
@@ -567,16 +612,16 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Put("/me/group", s.handlePutGroup)
 		r.Put("/me/location", s.handleUpdateMyLocation)
 		r.Get("/travellers/nearby", s.handleNearbyTravellers)
-		r.Post("/guide/chat", s.handleGuideChat)
+		r.With(s.requireAppFlag(domain.FlagLocalGuide)).Post("/guide/chat", s.handleGuideChat)
 		r.Get("/guide/conversations/latest", s.handleGuideLatestConversation)
 		r.Post("/guide/conversations/clear", s.handleGuideClearConversation)
 		r.Post("/guide/conversations/summarize", s.handleGuideSummarizeConversation)
 		r.Post("/trip/inspiration/extract-places", s.handleExtractPlacesFromLink)
 		r.Get("/me/inspirations", s.handleListInspirations)
-		r.Post("/me/inspirations", s.handleAddInspiration)
+		r.With(s.requireAppFlag(domain.FlagInspirationBoard)).Post("/me/inspirations", s.handleAddInspiration)
 		r.Get("/me/inspirations/{id}", s.handleGetInspiration)
 		r.Delete("/me/inspirations/{id}", s.handleDeleteInspiration)
-		r.Post("/me/inspirations/{id}/retry", s.handleRetryInspiration)
+		r.With(s.requireAppFlag(domain.FlagInspirationBoard)).Post("/me/inspirations/{id}/retry", s.handleRetryInspiration)
 		r.Get("/search", s.handleSearch)
 		r.Post("/content/{id}/purchase", s.handleContentPurchase)
 		r.Get("/me/library", s.handleMyLibrary)
@@ -722,7 +767,15 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/admin/analytics", s.handleAdminAnalytics)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings", s.handleAdminGetSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/phone-codes", s.handleAdminPhoneCodeSettings)
+		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/messaging", s.handleAdminMessagingSettings)
 		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings", s.handleAdminPutSettings)
+		r.With(s.RequireAdminPermission("app_config.view")).Get("/admin/app-config", s.handleAdminGetAppConfig)
+		r.With(s.RequireAdminPermission("app_config.manage")).Put("/admin/app-config", s.handleAdminPutAppConfig)
+		r.With(s.RequireAdminPermission(PermJobsView)).Get("/admin/system/outbox", s.handleAdminOutbox)
+		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/outbox/requeue", s.handleAdminOutboxRequeue)
+		r.With(s.RequireAdminPermission(PermJobsView)).Get("/admin/system/jobs", s.handleAdminJobs)
+		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/jobs/{id}/retry", s.handleAdminRetryJob)
+		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/scheduled/{task}/run", s.handleAdminRunTask)
 		r.Get("/admin/search", s.handleAdminSearch)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors", s.handleAdminVendors)
 		r.With(s.RequireAdminPermission("queue.approve")).Post("/admin/vendors/{id}/approve", s.vendorStatusHandler(domain.VendorApproved, "vendor.approve"))
@@ -780,6 +833,15 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/admin/growth", s.handleAdminGrowth)
 		r.Get("/admin/notifications", s.handleAdminNotifications)
 		r.Post("/admin/notifications/read", s.handleAdminNotificationsRead)
+		// Push composer: write, test, send now or schedule (push_campaigns.go).
+		r.With(s.RequireAdminPermission("push.view")).Get("/admin/push/campaigns", s.handleAdminPushCampaigns)
+		r.With(s.RequireAdminPermission("push.view")).Post("/admin/push/audience", s.handleAdminPushAudience)
+		r.With(s.RequireAdminPermission("push.send")).Post("/admin/push/campaigns", s.handleAdminCreatePushCampaign)
+		r.With(s.RequireAdminPermission("push.send")).Put("/admin/push/campaigns/{id}", s.handleAdminUpdatePushCampaign)
+		r.With(s.RequireAdminPermission("push.send")).Post("/admin/push/campaigns/{id}/test", s.handleAdminTestPushCampaign)
+		r.With(s.RequireAdminPermission("push.send")).Post("/admin/push/campaigns/{id}/send", s.handleAdminSendPushCampaign)
+		r.With(s.RequireAdminPermission("push.send")).Post("/admin/push/campaigns/{id}/schedule", s.handleAdminSchedulePushCampaign)
+		r.With(s.RequireAdminPermission("push.send")).Post("/admin/push/campaigns/{id}/cancel", s.handleAdminCancelPushCampaign)
 		r.With(s.RequireAdminPermission("access_grants.view")).Get("/admin/vendor-grants", s.handleAdminVendorGrants)
 		r.With(s.RequireAdminPermission("access_grants.manage")).Post("/admin/vendor-grants/{id}/extend", s.handleExtendVendorGrant)
 		r.With(s.RequireAdminPermission("access_grants.manage")).Post("/admin/vendor-grants/{id}/revoke", s.handleRevokeVendorGrantAdmin)
@@ -791,6 +853,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("local_guide.system_health", "local_guide.view_chats")).Get("/admin/local-guide/errors", s.handleAdminGuideErrors)
 		r.With(s.RequireAdminPermission("local_guide.configure_limits")).Put("/admin/local-guide/quota", s.handleAdminPutAIQuota)
 		r.With(s.RequireAdminPermission("local_guide.system_health")).Post("/admin/local-guide/health", s.handleAdminGuideHealth)
+		r.With(s.RequireAdminPermission("system.health")).Get("/admin/system/health", s.handleAdminSystemHealth)
 		r.With(s.RequireAdminPermission("local_guide.system_health")).Post("/admin/local-guide/reembed", s.handleAdminGuideReembed)
 
 		// Ads
@@ -835,6 +898,14 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("categories.manage")).Put("/admin/categories/{id}", s.handleAdminUpdateCategory)
 		r.With(s.RequireAdminPermission("categories.manage")).Delete("/admin/categories/{id}", s.handleAdminDeleteCategory)
 
+		// Sign-up options: onboarding travel styles and interests.
+		r.With(s.RequireAdminPermission(PermSignupOptionsView, PermSignupOptionsManage)).Get("/admin/signup-options", s.handleAdminSignupOptions)
+		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options", s.handleAdminCreateSignupOption)
+		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Put("/admin/signup-options/{kind}/order", s.handleAdminReorderSignupOptions)
+		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Put("/admin/signup-options/{kind}/{slug}", s.handleAdminUpdateSignupOption)
+		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/archive", s.handleAdminArchiveSignupOption)
+		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/restore", s.handleAdminRestoreSignupOption)
+
 		// Command Center User Access Controls
 		r.Get("/admin/access-control/catalog", s.handleAdminAccessControlCatalog)
 		r.With(s.RequireAdminPermission("access_control.view")).Get("/admin/access-control/admins", s.handleAdminAccessControlAdmins)
@@ -859,6 +930,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Post("/admin/vendors/{id}/delete", s.handleAdminDeleteVendor)
 			// Daily limits on paid phone-verification codes.
 			r.Put("/admin/settings/phone-codes", s.handleAdminPutPhoneCodeLimits)
+			// WhatsApp on/off, which messages go by WhatsApp, and templates.
+			r.Put("/admin/settings/messaging", s.handleAdminPutMessagingSettings)
 		})
 
 		// Bookings and money. Super-admins always pass; other admins need the

@@ -164,6 +164,11 @@ type Config struct {
 	// seeders refuse to run and the API locks the public demo logins at
 	// boot (see seed.LockDemoAccounts).
 	AppEnv string
+
+	// Sentry error and crash reporting for the API. Empty DSN = off.
+	SentryDSN              string
+	SentryEnvironment      string
+	SentryTracesSampleRate float64
 	// AdminEmail/AdminPassword define the deployment's admin account. The
 	// API creates or updates it at every boot (seed.EnsureAdmin), so the env
 	// stays the source of truth and rotating it means changing the env and
@@ -201,6 +206,11 @@ type Config struct {
 	WhatsAppOTPTemplate   string
 	WhatsAppTemplateLang  string
 	WhatsAppAPIVersion    string
+	// Meta webhooks (delivery statuses, STOP/START replies): the app secret
+	// that signs each POST, and the verify token Meta echoes when the
+	// callback URL is registered. Without both the webhook answers 503.
+	WhatsAppAppSecret          string
+	WhatsAppWebhookVerifyToken string
 
 	// DefaultLocationMirissa switches the staging/fallback location to Mirissa
 	// (Lat: 5.9483, Lng: 80.4552) for investor presentations and staging demos.
@@ -334,6 +344,9 @@ func Load() Config {
 		SuperAdminEmails:     superAdmins,
 		AdminRequire2FA:      getenvBool("ADMIN_REQUIRE_2FA", true),
 		AppEnv:               getenv("APP_ENV", "development"),
+		SentryDSN:            getenv("SENTRY_DSN", ""),
+		SentryEnvironment:    getenv("SENTRY_ENVIRONMENT", getenv("APP_ENV", "development")),
+		SentryTracesSampleRate: getenvRate("SENTRY_TRACES_SAMPLE_RATE", 0),
 		AdminEmail:           adminEmail,
 		AdminPassword:        adminPassword,
 		FirebaseServiceAccount: getenv("FIREBASE_SERVICE_ACCOUNT_JSON", ""),
@@ -353,6 +366,8 @@ func Load() Config {
 		WhatsAppOTPTemplate:   getenv("WHATSAPP_OTP_TEMPLATE", ""),
 		WhatsAppTemplateLang:  getenv("WHATSAPP_OTP_TEMPLATE_LANG", ""),
 		WhatsAppAPIVersion:    getenv("WHATSAPP_API_VERSION", ""),
+		WhatsAppAppSecret:          getenv("WHATSAPP_APP_SECRET", ""),
+		WhatsAppWebhookVerifyToken: getenv("WHATSAPP_WEBHOOK_VERIFY_TOKEN", ""),
 		DefaultLocationMirissa: getenvBool("DEFAULT_LOCATION_MIRISSA", false),
 		KafkaBrokers:           splitNonEmpty(getenv("KAFKA_BROKERS", "")),
 		KafkaClientID:          getenv("KAFKA_CLIENT_ID", "spotto-api"),
@@ -569,4 +584,13 @@ func getenvNonNegInt(key string, fallback int) int {
 		return fallback
 	}
 	return n
+}
+
+// getenvRate reads a 0..1 fraction; anything else falls back.
+func getenvRate(key string, fallback float64) float64 {
+	v, err := strconv.ParseFloat(strings.TrimSpace(os.Getenv(key)), 64)
+	if err != nil || v < 0 || v > 1 {
+		return fallback
+	}
+	return v
 }

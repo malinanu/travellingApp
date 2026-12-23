@@ -15,12 +15,12 @@ import '../../../core/theme/palette.dart';
 import '../../../core/widgets/field_glow.dart';
 import '../../../core/widgets/pill.dart';
 import '../../../core/widgets/spotto_card.dart';
-import '../../../core/widgets/spotto_icons.dart';
 import '../../../core_engine/core_engine.dart';
-import '../../../data/catalog/app_options.dart' as data;
+import '../../../data/catalog/signup_options.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/nearby_alerts_repository.dart';
 import '../../../data/repositories/repositories.dart';
+import '../../../data/repositories/signup_options_repository.dart';
 import '../inspiration/nearby_alerts_ui.dart';
 import 'package:spotto/core/brand.g.dart';
 
@@ -154,7 +154,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     if (_finishing) return;
     setState(() => _finishing = true);
 
-    final normalizedPreferred = TagTaxonomyConfig.normalizeAll(picked);
+    // Keeps interests the taxonomy doesn't know (added by an admin after
+    // this app shipped) instead of dropping them; see normalizeInterestIds.
+    final normalizedPreferred = normalizeInterestIds(picked);
     final normalizedAvoided = TagTaxonomyConfig.normalizeAll(avoidedTags);
     final prefs = UserPrefs(styles: styles.toList(), interests: normalizedPreferred);
     final userProfile = _buildUserProfile(normalizedPreferred, normalizedAvoided);
@@ -280,7 +282,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     );
   }
 
-  IconData _iconForTagCategory(TagCategory category) => switch (category) {
+  IconData iconForTagCategory(TagCategory category) => switch (category) {
         TagCategory.activity => Icons.explore_outlined,
         TagCategory.vibe => Icons.auto_awesome_outlined,
         TagCategory.food => Icons.restaurant_outlined,
@@ -293,6 +295,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final text = Theme.of(context).textTheme;
     final l10n = ref.watch(l10nProvider);
     final currentLang = ref.watch(appLanguageProvider);
+    final lang = currentLang.code;
+    final options = ref.watch(signupOptionsProvider);
 
     Widget toggleRow(
       String title,
@@ -401,27 +405,27 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               Expanded(
                 child: ListView(
                   children: [
-                    for (final s in data.travelStyles) ...[
+                    for (final s in options.travelStyles) ...[
                       SpottoCard(
                         onTap: () => setState(() {
-                          styles.contains(s.id) ? styles.remove(s.id) : styles.add(s.id);
+                          styles.contains(s.slug) ? styles.remove(s.slug) : styles.add(s.slug);
                           if (styles.isNotEmpty) _stepError = null;
                         }),
-                        color: styles.contains(s.id) ? SpottoColors.accentTint : Colors.white,
+                        color: styles.contains(s.slug) ? SpottoColors.accentTint : Colors.white,
                         child: Row(
                           children: [
-                            Icon(spottoIcon(s.icon), color: SpottoColors.accent),
+                            Icon(s.iconData, color: SpottoColors.accent),
                             const SizedBox(width: 14),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(s.label, style: text.titleMedium),
-                                  Text(s.blurb, style: text.bodySmall),
+                                  Text(s.labelFor(lang), style: text.titleMedium),
+                                  if (s.blurbFor(lang).isNotEmpty) Text(s.blurbFor(lang), style: text.bodySmall),
                                 ],
                               ),
                             ),
-                            if (styles.contains(s.id))
+                            if (styles.contains(s.slug))
                               const Icon(Icons.check_circle, color: SpottoColors.accent),
                           ],
                         ),
@@ -469,12 +473,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         onTap: () => setState(() => _activeTagCategory = null),
                       ),
                     ),
-                    for (final cat in TagTaxonomyConfig.categories)
+                    for (final cat in options.interestCategories)
                       Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: Pill(
                           label: cat.label,
-                          icon: _iconForTagCategory(cat),
+                          icon: iconForTagCategory(cat),
                           selected: _activeTagCategory == cat,
                           onTap: () => setState(() => _activeTagCategory = cat),
                         ),
@@ -496,15 +500,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         spacing: 10,
                         runSpacing: 10,
                         children: [
-                          for (final tag in _activeTagCategory == null
-                              ? TagTaxonomyConfig.canonicalTags
-                              : TagTaxonomyConfig.byCategory(_activeTagCategory!))
+                          for (final tag in options.interestsIn(_activeTagCategory))
                             Pill(
-                              label: tag.label,
-                              icon: _iconForTagCategory(tag.category),
-                              selected: picked.contains(tag.id),
+                              label: tag.labelFor(lang),
+                              icon: tag.iconData,
+                              selected: picked.contains(tag.slug),
                               onTap: () => setState(() {
-                                picked.contains(tag.id) ? picked.remove(tag.id) : picked.add(tag.id);
+                                picked.contains(tag.slug) ? picked.remove(tag.slug) : picked.add(tag.slug);
                                 if (picked.isNotEmpty) _stepError = null;
                               }),
                             ),

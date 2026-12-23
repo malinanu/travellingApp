@@ -9,6 +9,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, Banknote, Bell, CalendarCheck, CreditCard, Flag, History, KeyRound, Landmark, LayoutDashboard, Layers, Mail, Map, MapPin, Megaphone, MessageSquare, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, Tag, UserCheck, Users, LucideIcon,
+  ListChecks,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -39,6 +40,7 @@ const NAV: NavItem[] = [
   { group: 'Growth & content', href: '/ads', label: 'Ads & brand campaigns', icon: Megaphone, perm: 'ads.view' },
   { group: 'Growth & content', href: '/quests', label: 'Quests', icon: Activity },
   { group: 'Growth & content', href: '/events', label: 'Events', icon: CalendarCheck },
+  { group: 'Growth & content', href: '/push', label: 'Push notifications', icon: Bell, perm: 'push.view' },
   { group: 'Growth & content', href: '/content', label: 'Content', icon: Newspaper, forPublishers: true },
   { group: 'Growth & content', href: '/local-guide', label: 'Local Guide', icon: Sparkles },
   { group: 'Growth & content', href: '/geo', label: 'Geo-analytics', icon: Map },
@@ -48,8 +50,12 @@ const NAV: NavItem[] = [
   { group: 'People & access', href: '/audit-log', label: 'Audit log', icon: History, superAdminOnly: true },
   { group: 'People & access', href: '/emails', label: 'Emails', icon: Mail, perm: 'email.view' },
   { group: 'Settings', href: '/categories', label: 'Categories', icon: Shapes },
+  { group: 'Settings', href: '/signup-options', label: 'Sign-up options', icon: ListChecks, perm: 'signup_options.view' },
   { group: 'Settings', href: '/packages', label: 'Vendor packages', icon: Layers },
   { group: 'Settings', href: '/subscriptions', label: 'Subscriptions (legacy)', icon: CreditCard },
+  { group: 'Settings', href: '/app-config', label: 'App config', icon: Smartphone, perm: 'app_config.view' },
+  { group: 'Settings', href: '/system', label: 'System health', icon: Activity, perm: 'system.health' },
+  { group: 'Settings', href: '/system/jobs', label: 'Background jobs', icon: Activity, perm: 'jobs.view' },
 ];
 
 /** Whether this admin holds perm: super-admins hold everything; a parent

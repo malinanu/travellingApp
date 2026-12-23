@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -119,8 +120,12 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 		return
 	}
-	exchangeCode := newID("oac")
-	s.oauthCodes.put(exchangeCode, b)
+	exchangeCode := newAuthCode()
+	if err := s.oauthCodes.put(r.Context(), exchangeCode, b); err != nil {
+		log.Printf("oauth: store exchange code: %v", err)
+		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		return
+	}
 	http.Redirect(w, r, s.VendorAppURL+"/login?authCode="+exchangeCode, http.StatusFound)
 }
 
@@ -210,7 +215,7 @@ func (s *Server) handleAuthExchange(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	payload, ok := s.oauthCodes.take(req.Code)
+	payload, ok := s.oauthCodes.take(r.Context(), req.Code)
 	if !ok {
 		writeErr(w, http.StatusBadRequest, "invalid or expired code")
 		return

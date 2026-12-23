@@ -206,6 +206,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "signup_options",
+		Name:        "Sign-up Options",
+		Description: "Travel styles and interests travellers pick during sign-up and on their profile.",
+		Category:    "operations",
+		Icon:        "ListChecks",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermSignupOptionsView, FeatureID: "signup_options", Name: "View sign-up options", Description: "See the travel styles and interests offered at sign-up, archived ones included", Risk: "low"},
+			{ID: PermSignupOptionsManage, FeatureID: "signup_options", Name: "Manage sign-up options", Description: "Create, edit, reorder, archive and restore sign-up travel styles and interests", Risk: "medium"},
+		},
+	},
+	{
 		ID:          "access_grants",
 		Name:        "Access Grants PIN Manager",
 		Description: "Audit temporary manager PIN delegations across vendors, extend durations, or revoke immediately.",
@@ -228,6 +239,16 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "system",
+		Name:        "System Health",
+		Description: "API, database and cache status, error rate and latency, recent failed requests, and which outside services are configured.",
+		Category:    "operations",
+		Icon:        "Activity",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: "system.health", FeatureID: "system", Name: "View system health", Description: "See service status, error rates, recent failures and integration setup (no secrets are shown)", Risk: "low"},
+		},
+	},
+	{
 		ID:          "email",
 		Name:        "Email Log & Suppression List",
 		Description: "Every email the platform sends, its delivery status and bounce reasons, plus the addresses we no longer send to.",
@@ -247,6 +268,39 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: "settings.view", FeatureID: "settings", Name: "View system settings", Description: "Inspect platform configurations and phone-code thresholds", Risk: "low"},
 			{ID: "settings.manage_limits", FeatureID: "settings", Name: "Update verification limits", Description: "Adjust daily SMS/WhatsApp OTP verification budgets", Risk: "high"},
+		},
+	},
+	{
+		ID:          "app_config",
+		Name:        "App Config",
+		Description: "Force app updates, maintenance mode, feature switches, and the support and legal links shown in the app.",
+		Category:    "operations",
+		Icon:        "Smartphone",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: "app_config.view", FeatureID: "app_config", Name: "View app config", Description: "See app versions, maintenance mode, feature switches and links", Risk: "low"},
+			{ID: "app_config.manage", FeatureID: "app_config", Name: "Change app config", Description: "Force updates, turn maintenance mode or features on and off, and change support and legal links", Risk: "critical"},
+		},
+	},
+	{
+		ID:          "push",
+		Name:        "Push Notification Composer",
+		Description: "Write push notifications, test them on one phone, and send them to travellers or vendors now or at a set time.",
+		Category:    "operations",
+		Icon:        "BellRing",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: "push.view", FeatureID: "push", Name: "View push notifications", Description: "See sent and scheduled notifications and audience sizes", Risk: "low"},
+			{ID: "push.send", FeatureID: "push", Name: "Send push notifications", Description: "Write, test, schedule and send notifications to app users", Risk: "critical"},
+		},
+	},
+	{
+		ID:          "jobs",
+		Name:        "Background Jobs & Event Outbox",
+		Description: "Health of the background worker's queues and scheduled tasks, and the event outbox it relays.",
+		Category:    "operations",
+		Icon:        "Activity",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermJobsView, FeatureID: "jobs", Name: "View job health", Description: "See queue backlogs, failed jobs, scheduled task runs and outbox counts", Risk: "low"},
+			{ID: PermJobsManage, FeatureID: "jobs", Name: "Retry failed jobs", Description: "Requeue failed jobs and outbox events", Risk: "medium"},
 		},
 	},
 	{
