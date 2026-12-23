@@ -15,6 +15,7 @@ import '../features/traveller/guide/guide_screen.dart';
 import '../features/traveller/inspiration/inspiration_board_screen.dart';
 import '../features/traveller/inspiration/inspiration_link_screen.dart';
 import '../features/traveller/onboarding/locals_onboarding_screen.dart';
+import '../features/traveller/vibe/finish_vibe.dart';
 import '../features/traveller/profile/profile_screen.dart';
 import '../features/traveller/shell/traveller_shell.dart';
 import '../features/traveller/discover/discover_screen.dart';
@@ -81,6 +82,18 @@ final routerProvider = Provider<GoRouter>((ref) {
       // Profile → "Edit your vibe": the same questions, opened with the
       // user's answers.
       GoRoute(path: '/t/vibe', builder: (context, state) => const LocalsOnboardingScreen(editing: true)),
+      // Home → "Finish your vibe" (or a skipped question asked later): just
+      // the skipped screens, or the ones in ?steps=5,7.
+      GoRoute(
+        path: '/t/vibe/finish',
+        builder: (context, state) {
+          final asked = [
+            for (final s in (state.uri.queryParameters['steps'] ?? '').split(',')) ?int.tryParse(s.trim()),
+          ];
+          final steps = asked.isNotEmpty ? asked : stepsForSkipped(ref.read(matchProfileProvider).skippedQuestions);
+          return LocalsOnboardingScreen(onlySteps: steps.isEmpty ? null : steps, editing: steps.isEmpty);
+        },
+      ),
       GoRoute(
         path: '/t/guide',
         // Admins can switch the Local Guide off (App config); the API refuses

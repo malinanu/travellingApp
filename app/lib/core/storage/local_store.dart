@@ -53,6 +53,9 @@ abstract final class StoreKeys {
   // Locals onboarding (match_profile_repository.dart).
   static const matchProfile = 'spotto_match_profile'; // last GET/PUT /me/match-profile response
   static const pendingMatchProfile = 'spotto_pending_match_profile'; // answers given signed out/offline, sent later
+  // Finish your vibe (features/traveller/vibe/finish_vibe.dart): session
+  // count, card snooze, when each skipped question was last asked.
+  static const finishVibe = 'spotto_finish_vibe';
 }
 
 class LocalStore {

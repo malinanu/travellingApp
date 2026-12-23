@@ -38,6 +38,7 @@ import '../../../data/repositories/ads_repository.dart';
 import '../ads/ad_tile.dart';
 import '../group/group_sheet.dart';
 import 'for_you_card.dart';
+import '../vibe/finish_vibe.dart';
 import '../group/group_ws_provider.dart';
 import 'categories_sheet.dart';
 import 'quest_sheet.dart';
@@ -1065,6 +1066,9 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                       );
                     },
                   ),
+                  // Skipped onboarding questions: second, so results
+                  // always come first (spec principle 1).
+                  if (ref.watch(finishVibeCardVisibleProvider)) const FinishVibeSlide(key: Key('discover_finish_vibe')),
                   if (discoverAd != null) AdTile(key: ValueKey('discover_ad_${discoverAd.campaignId}'), ad: discoverAd, compact: true),
                   ForYouSlide(
                     key: const Key('discover_events_entry'),
