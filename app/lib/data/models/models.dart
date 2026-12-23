@@ -144,6 +144,11 @@ class Deal {
   final String? terms;
   final String? category;
   final bool reservationRequired;
+  /// Reserve-to-unlock: the bookable service whose confirmed booking
+  /// issues this deal's code. Null when the deal is claimed directly.
+  final String? serviceId;
+  /// A scheduled deal that hasn't gone live yet (startsAt is in the future).
+  final bool upcoming;
 
   const Deal({
     this.id,
@@ -157,8 +162,13 @@ class Deal {
     this.terms,
     this.category,
     this.reservationRequired = false,
+    this.serviceId,
+    this.upcoming = false,
   });
   static const none = Deal(active: false);
+
+  /// The deal's code comes with a booking rather than a direct claim.
+  bool get unlocksWithBooking => reservationRequired && (serviceId ?? '').isNotEmpty;
 
   factory Deal.fromJson(Map<String, dynamic> json) => Deal(
         id: json['id'] as String?,
@@ -172,7 +182,46 @@ class Deal {
         terms: json['terms'] as String?,
         category: json['category'] as String?,
         reservationRequired: json['reservationRequired'] as bool? ?? false,
+        serviceId: json['serviceId'] as String?,
+        upcoming: json['upcoming'] as bool? ?? false,
       );
+}
+
+/// The deal a reserve-to-unlock booking carries. [code] is empty until the
+/// booking is confirmed (after payment for a paid booking).
+class BookingDeal {
+  final String offerId;
+  final String title;
+  final String value;
+  final String terms;
+  final String code;
+  final String claimStatus; // claimed | redeemed | ''
+
+  const BookingDeal({
+    required this.offerId,
+    this.title = '',
+    this.value = '',
+    this.terms = '',
+    this.code = '',
+    this.claimStatus = '',
+  });
+
+  bool get unlocked => code.isNotEmpty;
+  bool get redeemed => claimStatus == 'redeemed';
+
+  factory BookingDeal.fromJson(Map<String, dynamic> json) => BookingDeal(
+        offerId: json['offerId'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        value: json['value'] as String? ?? '',
+        terms: json['terms'] as String? ?? '',
+        code: json['code'] as String? ?? '',
+        claimStatus: json['claimStatus'] as String? ?? '',
+      );
+
+  Map<String, dynamic> toJson() => {
+        'offerId': offerId, 'title': title, 'value': value, 'terms': terms,
+        'code': code, 'claimStatus': claimStatus,
+      };
 }
 
 class MenuItem {
@@ -957,6 +1006,8 @@ class Booking {
   /// e.g. USD when PayPal took the payment. 0/'' until paid.
   final int chargeAmountMinor;
   final String chargeCurrency;
+  /// The reserve-to-unlock deal this booking carries, if any.
+  final BookingDeal? deal;
 
   const Booking({
     required this.id,
@@ -983,6 +1034,7 @@ class Booking {
     this.lateCancelRefundPct = 0,
     this.chargeAmountMinor = 0,
     this.chargeCurrency = '',
+    this.deal,
   });
 
   factory Booking.fromJson(Map<String, dynamic> json) => Booking(
@@ -1010,6 +1062,7 @@ class Booking {
         lateCancelRefundPct: (json['lateCancelRefundPct'] as num?)?.toInt() ?? 0,
         chargeAmountMinor: (json['chargeAmountMinor'] as num?)?.toInt() ?? 0,
         chargeCurrency: json['chargeCurrency'] as String? ?? '',
+        deal: json['deal'] is Map ? BookingDeal.fromJson((json['deal'] as Map).cast<String, dynamic>()) : null,
       );
 
   /// Round-trips for LocalStore caching (see BookingsNotifier) — never sent
@@ -1023,6 +1076,7 @@ class Booking {
         'refundedMinor': refundedMinor, 'holdExpiresAt': holdExpiresAt, 'occurrenceId': occurrenceId,
         'freeCancelHours': freeCancelHours, 'lateCancelRefundPct': lateCancelRefundPct,
         'chargeAmountMinor': chargeAmountMinor, 'chargeCurrency': chargeCurrency,
+        if (deal != null) 'deal': deal!.toJson(),
       };
 
   Booking copyWith({String? status, String? paymentStatus, int? refundedMinor}) => Booking(
@@ -1032,7 +1086,7 @@ class Booking {
         amountMinor: amountMinor, currency: currency, paymentStatus: paymentStatus ?? this.paymentStatus,
         refundedMinor: refundedMinor ?? this.refundedMinor, holdExpiresAt: holdExpiresAt,
         occurrenceId: occurrenceId, freeCancelHours: freeCancelHours, lateCancelRefundPct: lateCancelRefundPct,
-        chargeAmountMinor: chargeAmountMinor, chargeCurrency: chargeCurrency,
+        chargeAmountMinor: chargeAmountMinor, chargeCurrency: chargeCurrency, deal: deal,
       );
 
   bool get isPaid => amountMinor > 0;

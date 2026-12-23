@@ -40,7 +40,7 @@ var allConfigured = Config{
 
 func TestSriLankanSMSGoesToTextLK(t *testing.T) {
 	p, got := newTestProviders(t, allConfigured, 200, `{"status":"success"}`)
-	if err := p.Send(context.Background(), ChannelSMS, "076 123 4567", "123456"); err != nil {
+	if _, err := p.Send(context.Background(), ChannelSMS, "076 123 4567", "123456", Options{}); err != nil {
 		t.Fatal(err)
 	}
 	var body map[string]string
@@ -55,7 +55,7 @@ func TestSriLankanSMSGoesToTextLK(t *testing.T) {
 
 func TestForeignSMSGoesToTwilio(t *testing.T) {
 	p, got := newTestProviders(t, allConfigured, 201, `{"sid":"SM1"}`)
-	if err := p.Send(context.Background(), ChannelSMS, "+44 7700 900123", "654321"); err != nil {
+	if _, err := p.Send(context.Background(), ChannelSMS, "+44 7700 900123", "654321", Options{}); err != nil {
 		t.Fatal(err)
 	}
 	form, _ := url.ParseQuery(string(got.body))
@@ -69,10 +69,14 @@ func TestForeignSMSGoesToTwilio(t *testing.T) {
 
 func TestWhatsAppSendsTheCopyCodeTemplate(t *testing.T) {
 	p, got := newTestProviders(t, allConfigured, 200, `{"messages":[{"id":"wamid.1"}]}`)
-	if err := p.Send(context.Background(), ChannelWhatsApp, "0761234567", "111222"); err != nil {
+	res, err := p.Send(context.Background(), ChannelWhatsApp, "0761234567", "111222", Options{})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got.path != "/v23.0/1098/messages" || got.auth != "Bearer wa-token" {
+	if res.MessageID != "wamid.1" || res.Provider != ProviderMeta {
+		t.Fatalf("result %+v", res)
+	}
+	if got.path != "/"+DefaultWhatsAppAPIVersion+"/1098/messages" || got.auth != "Bearer wa-token" {
 		t.Fatalf("path %q auth %q", got.path, got.auth)
 	}
 	var body struct {
@@ -99,22 +103,63 @@ func TestWhatsAppSendsTheCopyCodeTemplate(t *testing.T) {
 
 func TestProviderErrorsSurface(t *testing.T) {
 	p, _ := newTestProviders(t, allConfigured, 200, `{"status":"error","message":"Insufficient balance"}`)
-	if err := p.Send(context.Background(), ChannelSMS, "0761234567", "123456"); err == nil || !strings.Contains(err.Error(), "Insufficient balance") {
+	if _, err := p.Send(context.Background(), ChannelSMS, "0761234567", "123456", Options{}); err == nil || !strings.Contains(err.Error(), "Insufficient balance") {
 		t.Fatalf("err = %v", err)
 	}
 	p, _ = newTestProviders(t, allConfigured, 401, `{"error":"bad token"}`)
-	if err := p.Send(context.Background(), ChannelWhatsApp, "0761234567", "123456"); err == nil {
+	if _, err := p.Send(context.Background(), ChannelWhatsApp, "0761234567", "123456", Options{}); err == nil {
 		t.Fatal("want an error for HTTP 401")
 	}
 }
 
 func TestUnconfiguredChannel(t *testing.T) {
 	dev := New(Config{})
-	if err := dev.Send(context.Background(), ChannelSMS, "0761234567", "123456"); err != nil {
+	if _, err := dev.Send(context.Background(), ChannelSMS, "0761234567", "123456", Options{}); err != nil {
 		t.Fatalf("outside production an unconfigured channel logs the code: %v", err)
 	}
 	prod := New(Config{Production: true})
-	if err := prod.Send(context.Background(), ChannelWhatsApp, "0761234567", "123456"); !errors.Is(err, ErrChannelUnavailable) {
+	if _, err := prod.Send(context.Background(), ChannelWhatsApp, "0761234567", "123456", Options{}); !errors.Is(err, ErrChannelUnavailable) {
 		t.Fatalf("err = %v, want ErrChannelUnavailable", err)
+	}
+}
+
+func TestAdminTemplateOverridesTheEnvDefault(t *testing.T) {
+	cfg := allConfigured
+	cfg.WhatsAppTemplate = ""
+	cfg.Production = true
+	p, got := newTestProviders(t, cfg, 200, `{"messages":[{"id":"wamid.2"}]}`)
+	if p.Available(ChannelWhatsApp, "0761234567", Options{}) {
+		t.Fatal("no template anywhere: WhatsApp must not be offered")
+	}
+	opts := Options{WhatsAppTemplate: "spotto_code", WhatsAppTemplateLang: "en"}
+	if !p.Available(ChannelWhatsApp, "0761234567", opts) {
+		t.Fatal("an admin-set template should make WhatsApp available")
+	}
+	if _, err := p.Send(context.Background(), ChannelWhatsApp, "0761234567", "333444", opts); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got.body), `"name":"spotto_code"`) || !strings.Contains(string(got.body), `"code":"en"`) {
+		t.Fatalf("body %s", got.body)
+	}
+}
+
+func TestUtilityTemplateAndFreeTextSMS(t *testing.T) {
+	p, got := newTestProviders(t, allConfigured, 200, `{"messages":[{"id":"wamid.3"}]}`)
+	id, err := p.SendWhatsAppTemplate(context.Background(), "0761234567", WhatsAppTemplate{Name: "booking_confirmed", Lang: "en", BodyParams: []string{"Ella Trek", "Jan 2"}})
+	if err != nil || id != "wamid.3" {
+		t.Fatalf("id %q err %v", id, err)
+	}
+	if strings.Contains(string(got.body), `"button"`) || !strings.Contains(string(got.body), `"Ella Trek"`) {
+		t.Fatalf("a utility template has body params and no copy button: %s", got.body)
+	}
+	p, got = newTestProviders(t, allConfigured, 200, `{"status":"success"}`)
+	if _, err := p.SendSMS(context.Background(), "0761234567", "Hello from Spotto"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got.body), "Hello from Spotto") {
+		t.Fatalf("body %s", got.body)
+	}
+	if _, err := New(Config{}).SendSMS(context.Background(), "0761234567", "x"); !errors.Is(err, ErrChannelUnavailable) {
+		t.Fatalf("SendSMS never only logs: err = %v", err)
 	}
 }

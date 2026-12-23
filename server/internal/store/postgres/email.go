@@ -82,6 +82,9 @@ type EmailMessage struct {
 	SentAt            *time.Time `json:"sentAt,omitempty"`
 	DeliveredAt       *time.Time `json:"deliveredAt,omitempty"`
 	UpdatedAt         time.Time  `json:"updatedAt"`
+	// BodiesClearedAt is when the stored bodies were dropped: after 30
+	// days, or as soon as a security email is finished with.
+	BodiesClearedAt *time.Time `json:"bodiesClearedAt,omitempty"`
 }
 
 func newEmailID() string {
@@ -159,13 +162,18 @@ func (s *Store) LogDirectEmail(ctx context.Context, e NewEmail) (string, error) 
 
 const emailCols = `id, email_key, category, to_address, COALESCE(to_user_id, ''), subject, html, text_body,
 	idempotency_key, status, provider, COALESCE(provider_message_id, ''), error, detail, attempts,
-	created_at, sent_at, delivered_at, updated_at`
+	created_at, sent_at, delivered_at, updated_at, bodies_cleared_at`
+
+// emailSummaryCols is emailCols without the bodies, for lists.
+const emailSummaryCols = `id, email_key, category, to_address, COALESCE(to_user_id, ''), subject, '', '',
+	idempotency_key, status, provider, COALESCE(provider_message_id, ''), error, detail, attempts,
+	created_at, sent_at, delivered_at, updated_at, bodies_cleared_at`
 
 func scanEmail(row pgx.Row) (EmailMessage, error) {
 	var m EmailMessage
 	err := row.Scan(&m.ID, &m.Key, &m.Category, &m.To, &m.ToUserID, &m.Subject, &m.HTML, &m.Text,
 		&m.IdempotencyKey, &m.Status, &m.Provider, &m.ProviderMessageID, &m.Error, &m.Detail, &m.Attempts,
-		&m.CreatedAt, &m.SentAt, &m.DeliveredAt, &m.UpdatedAt)
+		&m.CreatedAt, &m.SentAt, &m.DeliveredAt, &m.UpdatedAt, &m.BodiesClearedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, ErrNotFound
 	}
@@ -183,6 +191,13 @@ func (s *Store) StartEmailAttempt(ctx context.Context, id string) error {
 	return err
 }
 
+// securityBodyClear drops a security email's bodies once it is finished
+// with: they hold live reset links, setup links and PINs, which nobody
+// should be able to read back out of the log.
+const securityBodyClear = `html = CASE WHEN category = 'security' THEN '' ELSE html END,
+			text_body = CASE WHEN category = 'security' THEN '' ELSE text_body END,
+			bodies_cleared_at = CASE WHEN category = 'security' THEN COALESCE(bodies_cleared_at, now()) ELSE bodies_cleared_at END`
+
 // MarkEmailSent records a send the provider accepted. A webhook that
 // already moved the message further on (delivered) is left alone.
 func (s *Store) MarkEmailSent(ctx context.Context, id, provider, providerID string) error {
@@ -194,7 +209,8 @@ func (s *Store) MarkEmailSent(ctx context.Context, id, provider, providerID stri
 		UPDATE email_messages SET
 			status = CASE WHEN status IN ('queued', 'failed') THEN 'sent' ELSE status END,
 			provider = $2, provider_message_id = COALESCE($3, provider_message_id),
-			error = '', sent_at = COALESCE(sent_at, now()), updated_at = now()
+			error = '', sent_at = COALESCE(sent_at, now()), updated_at = now(),
+			`+securityBodyClear+`
 		WHERE id = $1`, id, provider, pid)
 	return err
 }
@@ -209,9 +225,14 @@ func (s *Store) MarkEmailFailed(ctx context.Context, id, provider, errText strin
 	if len(errText) > 1000 {
 		errText = errText[:1000]
 	}
-	_, err := s.Pool.Exec(ctx, `
-		UPDATE email_messages SET status = $2, provider = $3, error = $4, updated_at = now()
-		WHERE id = $1 AND status IN ('queued', 'failed')`, id, status, provider, errText)
+	q := `UPDATE email_messages SET status = $2, provider = $3, error = $4, updated_at = now()
+		WHERE id = $1 AND status IN ('queued', 'failed')`
+	if final {
+		q = `UPDATE email_messages SET status = $2, provider = $3, error = $4, updated_at = now(),
+			` + securityBodyClear + `
+		WHERE id = $1 AND status IN ('queued', 'failed')`
+	}
+	_, err := s.Pool.Exec(ctx, q, id, status, provider, errText)
 	return err
 }
 
@@ -222,7 +243,8 @@ func (s *Store) MarkEmailNotSent(ctx context.Context, id, status, detail string)
 		return fmt.Errorf("store: %q is not a not-sent status", status)
 	}
 	_, err := s.Pool.Exec(ctx, `
-		UPDATE email_messages SET status = $2, detail = $3, updated_at = now()
+		UPDATE email_messages SET status = $2, detail = $3, updated_at = now(),
+			`+securityBodyClear+`
 		WHERE id = $1 AND status = 'queued'`, id, status, detail)
 	return err
 }
@@ -355,4 +377,153 @@ func (s *Store) PruneEmailLog(ctx context.Context, bodyAge, rowAge time.Duration
 		return cleared, 0, err
 	}
 	return cleared, tag.RowsAffected(), nil
+}
+
+// EmailFilter narrows the email log for the admin viewer.
+type EmailFilter struct {
+	Status    string
+	Key       string
+	Category  string
+	Recipient string    // a whole address matches exactly; anything else is a substring
+	Since     time.Time // created at or after
+	Until     time.Time // created before
+	Before    string    // id of the last row of the previous page
+	Limit     int
+}
+
+func (f EmailFilter) where() (string, []any) {
+	var conds []string
+	var args []any
+	add := func(cond string, v any) {
+		args = append(args, v)
+		conds = append(conds, fmt.Sprintf(cond, len(args)))
+	}
+	if f.Status != "" {
+		add("status = $%d", f.Status)
+	}
+	if f.Key != "" {
+		add("email_key = $%d", f.Key)
+	}
+	if f.Category != "" {
+		add("category = $%d", f.Category)
+	}
+	if r := NormalizeEmailAddress(f.Recipient); r != "" {
+		if strings.Contains(r, "@") && !strings.HasPrefix(r, "@") && !strings.HasSuffix(r, "@") {
+			add("lower(to_address) = $%d", r)
+		} else {
+			add(`lower(to_address) LIKE '%%' || $%d || '%%' ESCAPE '\'`, likeEscape(r))
+		}
+	}
+	if !f.Since.IsZero() {
+		add("created_at >= $%d", f.Since)
+	}
+	if !f.Until.IsZero() {
+		add("created_at < $%d", f.Until)
+	}
+	if f.Before != "" {
+		add("(created_at, id) < (SELECT created_at, id FROM email_messages WHERE id = $%d)", f.Before)
+	}
+	if len(conds) == 0 {
+		return "", nil
+	}
+	return " WHERE " + strings.Join(conds, " AND "), args
+}
+
+func likeEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
+// ListEmails returns logged emails newest first, without their bodies.
+func (s *Store) ListEmails(ctx context.Context, f EmailFilter) ([]EmailMessage, error) {
+	if f.Limit <= 0 || f.Limit > 10000 {
+		f.Limit = 100
+	}
+	where, args := f.where()
+	rows, err := s.Pool.Query(ctx, `SELECT `+emailSummaryCols+` FROM email_messages`+where+
+		fmt.Sprintf(` ORDER BY created_at DESC, id DESC LIMIT %d`, f.Limit), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []EmailMessage{}
+	for rows.Next() {
+		m, err := scanEmail(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// EmailStatusCounts counts logged emails by status since a time.
+func (s *Store) EmailStatusCounts(ctx context.Context, since time.Time) (map[string]int, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT status, count(*) FROM email_messages WHERE created_at >= $1 GROUP BY status`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var st string
+		var n int
+		if err := rows.Scan(&st, &n); err != nil {
+			return nil, err
+		}
+		out[st] = n
+	}
+	return out, rows.Err()
+}
+
+// SuppressedAddress is one row of the suppression list.
+type SuppressedAddress struct {
+	Address        string    `json:"address"`
+	Reason         string    `json:"reason"`
+	Source         string    `json:"source"`
+	Detail         string    `json:"detail,omitempty"`
+	CreatedBy      string    `json:"createdBy,omitempty"`
+	CreatedByEmail string    `json:"createdByEmail,omitempty"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+// ListEmailSuppressions returns suppressed addresses newest first; query
+// matches part of the address.
+func (s *Store) ListEmailSuppressions(ctx context.Context, query string, limit int) ([]SuppressedAddress, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 500
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT es.address, es.reason, es.source, es.detail, COALESCE(es.created_by, ''), COALESCE(u.email, ''), es.created_at
+		FROM email_suppressions es
+		LEFT JOIN users u ON u.id = es.created_by
+		WHERE $1 = '' OR es.address LIKE '%' || $1 || '%' ESCAPE '\'
+		ORDER BY es.created_at DESC, es.address
+		LIMIT `+fmt.Sprint(limit), likeEscape(NormalizeEmailAddress(query)))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SuppressedAddress{}
+	for rows.Next() {
+		var a SuppressedAddress
+		if err := rows.Scan(&a.Address, &a.Reason, &a.Source, &a.Detail, &a.CreatedBy, &a.CreatedByEmail, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// SuppressedAddressByAddress returns one suppression, or ErrNotFound.
+func (s *Store) SuppressedAddressByAddress(ctx context.Context, address string) (SuppressedAddress, error) {
+	var a SuppressedAddress
+	err := s.Pool.QueryRow(ctx, `
+		SELECT es.address, es.reason, es.source, es.detail, COALESCE(es.created_by, ''), COALESCE(u.email, ''), es.created_at
+		FROM email_suppressions es LEFT JOIN users u ON u.id = es.created_by
+		WHERE es.address = $1`, NormalizeEmailAddress(address)).
+		Scan(&a.Address, &a.Reason, &a.Source, &a.Detail, &a.CreatedBy, &a.CreatedByEmail, &a.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return a, ErrNotFound
+	}
+	return a, err
 }

@@ -52,6 +52,9 @@ type checkoutInfo struct {
 type bookingWithCheckout struct {
 	domain.Booking
 	Checkout *checkoutInfo `json:"checkout,omitempty"`
+	// Deal is the reserve-to-unlock deal this booking was made for, with
+	// its claim code once the booking is confirmed (see booking_deals.go).
+	Deal *bookingDeal `json:"deal,omitempty"`
 
 	// ChargeAmountMinor/ChargeCurrency are what the traveller was charged
 	// for a paid booking: the booking's LKR amount, or e.g. USD on PayPal.
@@ -83,6 +86,7 @@ func (s *Server) travellerBookings(ctx context.Context, list []domain.Booking) [
 	for i, b := range list {
 		out[i] = withCharge(bookingWithCheckout{Booking: b}, paid)
 	}
+	s.attachBookingDeals(ctx, out)
 	return out
 }
 
@@ -406,6 +410,8 @@ func (s *Server) processRefund(ctx context.Context, rf postgres.Refund) {
 // notifyBookingConfirmed tells the traveller (email) and the vendor's team
 // (dashboard notification and push) about a confirmed booking.
 func (s *Server) notifyBookingConfirmed(ctx context.Context, b domain.Booking) {
+	// A booking made to unlock a deal gets the deal's claim code now.
+	s.issueBookingDealClaim(ctx, b)
 	serviceName := b.ServiceName
 	if serviceName == "" {
 		if svc, err := s.Store.BookableServiceByID(ctx, b.ServiceID); err == nil {
@@ -471,6 +477,9 @@ func (s *Server) handleBookingStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if p, ok := s.paidPayment(r.Context(), b); ok {
 		out["chargeAmountMinor"], out["chargeCurrency"], out["paidWith"] = p.AmountMinor, p.Currency, p.Gateway
+	}
+	if d := s.bookingDealOf(r.Context(), b); d != nil {
+		out["deal"] = d
 	}
 	writeJSON(w, http.StatusOK, out)
 }

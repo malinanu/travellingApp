@@ -301,6 +301,20 @@ class FrStrings implements AppStrings {
   @override
   String get bookedShowAtCheckIn => 'Réservé : à montrer à l\'arrivée';
   @override
+  String get reserveToUnlock => 'Réserver pour débloquer';
+  @override
+  String dealStartsAt(String when) => 'À partir de $when';
+  @override
+  String get dealReserveHint => 'Réservez ci-dessous pour débloquer cette offre. Le code arrive avec votre réservation.';
+  @override
+  String get bookingDealCode => 'Code de l\'offre : à montrer pour en profiter';
+  @override
+  String get bookingDealPending => 'Le code de l\'offre arrive dès que la réservation est confirmée.';
+  @override
+  String get bookingDealUsed => 'Offre utilisée';
+  @override
+  String get dealReserveUnavailable => 'La réservation pour cette offre n\'est pas ouverte pour l\'instant. Revenez bientôt.';
+  @override
   String partyOf(int n) => '$n personnes';
   @override
   String get payTitle => 'Finalisez votre paiement';

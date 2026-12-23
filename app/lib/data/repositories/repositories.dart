@@ -1503,6 +1503,14 @@ class ClaimsNotifier extends Notifier<Map<String, String>> {
   }
 
   String? codeFor(String placeId) => state[placeId];
+
+  /// Records a deal code the server issued some other way (a reserve-to-
+  /// unlock deal's code comes with its confirmed booking, not a claim).
+  void adopt(String placeId, String code) {
+    if (state[placeId] == code) return;
+    state = {...state, placeId: code};
+    ref.read(localStoreProvider).setJson(StoreKeys.claims, state);
+  }
 }
 
 final claimsProvider = NotifierProvider<ClaimsNotifier, Map<String, String>>(ClaimsNotifier.new);
@@ -1600,6 +1608,7 @@ class BookingsNotifier extends Notifier<List<Booking>> {
     required int partySize,
     String note = '',
     String? gateway,
+    String? offerId,
   }) async {
     final res = await ref
         .read(apiProvider)
@@ -1616,6 +1625,7 @@ class BookingsNotifier extends Notifier<List<Booking>> {
             'partySize': partySize,
             'note': note,
             'gateway': ?gateway,
+            'offerId': ?offerId,
           },
         );
     final data = (res.data as Map).cast<String, dynamic>();
