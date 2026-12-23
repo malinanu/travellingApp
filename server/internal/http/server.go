@@ -115,6 +115,8 @@ type Server struct {
 	httpMetrics  *httpMetrics
 	metricsOnce  sync.Once
 	integrations []integrationStatus
+	// backups reads backup status from the heartbeat monitor (backup_health.go).
+	backups *backupMonitor
 	// Inspiration Board extraction (inspiration_worker.go). Places is nil
 	// when no Places key is configured: places then stay unresolved.
 	Places *googleplaces.Client
@@ -323,6 +325,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		}
 	}
 	s.integrations = integrationStatuses(cfg)
+	s.backups = newBackupMonitor(cfg.HealthchecksAPIURL, cfg.HealthchecksAPIKey, cfg.BackupHealthcheck, cfg.RestoreTestHealthcheck)
 	s.Messages = &messaging.Notifier{Providers: msgProviders, Store: store, Queue: s}
 	return s
 }

@@ -278,6 +278,7 @@ func integrationStatuses(cfg config.Config) []integrationStatus {
 		{Name: "Google Places", Configured: set(cfg.GooglePlacesAPIKey)},
 		{Name: "Gemini AI", Configured: set(cfg.GeminiAPIKey)},
 		{Name: "Weather (Tomorrow.io)", Configured: set(cfg.TomorrowIOAPIKey)},
+		{Name: "Backup monitor (Healthchecks)", Configured: set(cfg.HealthchecksAPIKey) && (set(cfg.BackupHealthcheck) || set(cfg.RestoreTestHealthcheck))},
 	}
 }
 
@@ -317,6 +318,7 @@ type systemHealthResp struct {
 	HTTP         httpSummary               `json:"http"`
 	Runtime      map[string]any            `json:"runtime"`
 	Integrations []integrationStatus       `json:"integrations"`
+	Backups      backupHealth              `json:"backups"`
 }
 
 func (s *Server) handleAdminSystemHealth(w http.ResponseWriter, r *http.Request) {
@@ -392,6 +394,10 @@ func (s *Server) handleAdminSystemHealth(w http.ResponseWriter, r *http.Request)
 		rep.Status, rep.Detail = "off", "SENTRY_DSN isn't set, so crashes only reach the server log"
 	}
 	resp.Checks = append(resp.Checks, rep)
+
+	// Backups, from the heartbeat monitor pg-backup pings (cached 5 min).
+	resp.Backups = s.backups.status(ctx)
+	resp.Checks = append(resp.Checks, backupHealthCheck(resp.Backups))
 
 	resp.Status = "ok"
 	for _, c := range resp.Checks {

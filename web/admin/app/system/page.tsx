@@ -35,7 +35,10 @@ type SystemHealth = {
   };
   runtime: { goroutines: number; heapMB: number; sysMB: number; gcRuns: number; cpus: number };
   integrations: Integration[];
+  backups?: Backups;
 };
+type BackupCheck = { name: string; status: Status; detail: string; lastPing?: string; nextPing?: string };
+type Backups = { connected: boolean; checks: BackupCheck[]; checkedAt: string; monitorNote?: string };
 
 const STATUS_LABEL: Record<Status, string> = { ok: 'Healthy', degraded: 'Needs a look', down: 'Down', off: 'Off' };
 const STATUS_COLOR: Record<Status, string> = { ok: '#16a34a', degraded: '#d97706', down: 'var(--danger)', off: 'var(--muted)' };
@@ -61,6 +64,37 @@ function Stat({ label, value, hint, tone }: { label: string; value: string; hint
       <div className="text-[12px] font-bold uppercase tracking-wide text-muted">{label}</div>
       <div className="text-[22px] font-extrabold mt-1" style={tone && tone !== 'ok' ? { color: STATUS_COLOR[tone] } : undefined}>{value}</div>
       {hint && <div className="text-[12px] text-muted font-medium mt-0.5">{hint}</div>}
+    </div>
+  );
+}
+
+/** Nightly backup and weekly restore test, as the heartbeat monitor that
+ * infra/pg-backup pings reports them (read every 5 minutes at most). */
+function BackupsPanel({ b }: { b: Backups }) {
+  return (
+    <div className="panel overflow-hidden">
+      <div className="px-4 py-3 font-bold border-b border-line flex items-baseline justify-between">
+        <span>Database backups</span>
+        {b.checks.length > 0 && <span className="text-[12px] text-muted font-medium">From the backup monitor, checked {timeAgo(b.checkedAt)}</span>}
+      </div>
+      {b.checks.length === 0 ? (
+        <div className="px-4 py-4 text-[13px] text-muted font-medium">{b.monitorNote ?? "The backup monitor isn't connected."}</div>
+      ) : (
+        <ul className="text-[13px]">
+          {b.checks.map((c) => (
+            <li key={c.name} className="px-4 py-2.5 border-b border-line last:border-0 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Dot status={c.status} />
+              <span className="font-semibold">{c.name}</span>
+              <span className="text-[12px] font-bold" style={{ color: STATUS_COLOR[c.status] }}>{STATUS_LABEL[c.status]}</span>
+              <span className="text-muted font-medium flex-1 min-w-[200px]">{c.detail}</span>
+              <span className="text-[12px] text-muted font-medium whitespace-nowrap">
+                {c.lastPing ? `Last ran ${timeAgo(c.lastPing)}` : 'Never ran'}
+                {c.nextPing ? ` · next due ${new Date(c.nextPing).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -153,6 +187,8 @@ export default function SystemHealthPage() {
               <Stat label="Postgres" value="Unreachable" tone="down" />
             )}
           </div>
+
+          {data.backups && <BackupsPanel b={data.backups} />}
 
           <div className="panel p-4">
             <div className="flex items-baseline justify-between mb-2">
