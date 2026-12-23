@@ -178,7 +178,7 @@ class RuStrings implements AppStrings {
   @override
   String get profile => 'Профиль';
   @override
-  String get travelStyle => 'Стиль путешествий';
+  String get travelStyle => 'Ваш стиль';
   @override
   String get interests => 'Что вам нравится';
   @override
@@ -208,7 +208,7 @@ class RuStrings implements AppStrings {
   @override
   String get welcomeTitle => 'Добро пожаловать в $kBrandName';
   @override
-  String get welcomeSubtitle => 'Откройте Шри-Ланку как местный житель';
+  String get welcomeSubtitle => 'Нужное место прямо сейчас, рядом с вами';
   @override
   String get signIn => 'Войти';
   @override
@@ -341,7 +341,7 @@ class RuStrings implements AppStrings {
   @override
   String get noBookingsYet => 'Пока нет бронирований';
   @override
-  String get noBookingsHint => 'Бронируйте столик, урок сёрфинга, номер или тур с местными на странице места.';
+  String get noBookingsHint => 'Бронируйте столик, мастер-класс, вечер или впечатление на странице места.';
   @override
   String get completePayment => 'Завершить оплату';
   @override
@@ -383,7 +383,7 @@ class RuStrings implements AppStrings {
   @override
   String get experiencesTitle => 'Впечатления и события';
   @override
-  String get experiencesSubtitle => 'Туры, мастер-классы и вечеринки от местных';
+  String get experiencesSubtitle => 'Мастер-классы, вечеринки и развлечения рядом с вами';
   @override
   String get experiencesEmpty => 'Здесь пока нечего бронировать. Загляните позже.';
   @override
@@ -393,7 +393,7 @@ class RuStrings implements AppStrings {
   @override
   String get localHostBadge => 'Местный гид';
   @override
-  String get experiencesEntrySubtitle => 'Сёрфинг, киты, кулинария, барные туры…';
+  String get experiencesEntrySubtitle => 'Мастер-классы, живая музыка, гастропрогулки, вечеринки…';
   @override
   String get payAtCheckoutTitle => 'Оплата при бронировании';
   @override
@@ -473,7 +473,7 @@ class RuStrings implements AppStrings {
   @override
   String get vibeAroundMap => 'вокруг центра карты';
   @override
-  String get vibeTravelAlerts => 'Сообщать о подходящих местах в пути';
+  String get vibeTravelAlerts => 'Сообщать о подходящих местах, когда я вне дома';
   @override
   String get planReminderTitle => 'Планы на вечер?';
   @override

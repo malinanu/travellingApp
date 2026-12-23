@@ -282,7 +282,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       sections.add(_Message(
         icon: Icons.search_off_rounded,
         title: 'Nothing for "$q" yet.',
-        body: 'Try a town or a place name, like Sigiriya or Galle.',
+        body: 'Try an area or a place name, like Nugegoda or Colombo 7.',
       ));
     }
     return ListView(

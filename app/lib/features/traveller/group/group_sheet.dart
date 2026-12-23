@@ -78,7 +78,7 @@ class _GroupSheetState extends ConsumerState<_GroupSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('TRAVEL GROUP',
+                      Text('YOUR CREW',
                           style: text.labelSmall
                               ?.copyWith(color: SpottoColors.accent, letterSpacing: 1)),
                       Text(group.name,
@@ -156,7 +156,7 @@ class _GroupSheetState extends ConsumerState<_GroupSheet> {
                           const Icon(Icons.person_add_outlined,
                               size: 13, color: SpottoColors.accent),
                           const SizedBox(width: 5),
-                          Text('ADD TRAVELLERS NEARBY',
+                          Text('ADD PEOPLE NEARBY',
                               style: text.labelSmall?.copyWith(
                                   color: SpottoColors.muted, letterSpacing: 0.6)),
                         ],

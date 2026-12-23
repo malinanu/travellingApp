@@ -114,7 +114,7 @@ func (s *Server) buildWeeklyReport(ctx context.Context, v domain.Vendor, weekSta
 func (r weeklyReport) tip() string {
 	switch {
 	case r.Cur.Impressions == 0 && r.Cur.ProfileViews == 0:
-		return "Travellers haven't seen you on the map yet this week. Check your map pin, photos and opening hours are set, so " + brand.Name + " can show you to people nearby."
+		return "Nobody has seen you on the map yet this week. Check your map pin, photos and opening hours are set, so " + brand.Name + " can show you to people nearby."
 	case r.LiveOffers == 0:
 		return "You have no live offer. Places with a live deal get opened more often from the map; even a small one like a free extra shot helps."
 	case r.Cur.ProfileViews > 20 && r.Cur.Claims == 0:
@@ -124,6 +124,6 @@ func (r weeklyReport) tip() string {
 	case r.Prev.ProfileViews > 0 && r.Cur.ProfileViews < r.Prev.ProfileViews:
 		return "Views dipped compared with last week. New photos or a flash sale at a quiet time can bring them back up."
 	default:
-		return "Nice week. Keep your offer and photos fresh, since travellers check them before they come."
+		return "Nice week. Keep your offer and photos fresh, since people check them before they come."
 	}
 }

@@ -230,7 +230,7 @@ func vendorReportEmailHTML(v domain.Vendor, r weeklyReport, reportsURL string) s
 		details = append(details, mail.Detail{Label: "Top offer", Value: fmt.Sprintf("%s (%d redeemed)", r.TopOffer, r.TopOfferN)})
 	}
 	return renderEmail(mail.Email{
-		Preheader: fmt.Sprintf("%d travellers saw %s on "+brand.Name+" last week.", r.Cur.Impressions, v.Name),
+		Preheader: fmt.Sprintf("%d people saw %s on "+brand.Name+" last week.", r.Cur.Impressions, v.Name),
 		Title:     "Your week on " + brand.Name,
 		Intro:     []string{"Here's how " + v.Name + " did on " + brand.Name + ", " + weekLabel + "."},
 		Details:   details,

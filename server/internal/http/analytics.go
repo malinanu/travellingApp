@@ -157,7 +157,7 @@ func (s *Server) handleVendorDashboard(w http.ResponseWriter, r *http.Request) {
 		{ID: "views", Label: "Profile Views", Value: cur.ProfileViews, Icon: "Eye", Tone: "sun",
 			Delta: pctDelta(cur.ProfileViews, prev.ProfileViews), Hint: "last 7 days"},
 		{ID: "impressions", Label: "Map Appearances", Value: cur.Impressions, Icon: "MapPin", Tone: "teal",
-			Delta: pctDelta(cur.Impressions, prev.Impressions), Hint: "times travellers saw you"},
+			Delta: pctDelta(cur.Impressions, prev.Impressions), Hint: "times people saw you"},
 		{ID: "directions", Label: "Direction Taps", Value: cur.Directions, Icon: "Navigation", Tone: "coral",
 			Delta: pctDelta(cur.Directions, prev.Directions), Hint: "last 7 days"},
 	}

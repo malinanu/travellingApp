@@ -178,7 +178,7 @@ class NlStrings implements AppStrings {
   @override
   String get profile => 'Profiel';
   @override
-  String get travelStyle => 'Jouw reisstijl';
+  String get travelStyle => 'Jouw stijl';
   @override
   String get interests => 'Jouw interesses';
   @override
@@ -208,7 +208,7 @@ class NlStrings implements AppStrings {
   @override
   String get welcomeTitle => 'Welkom bij $kBrandName';
   @override
-  String get welcomeSubtitle => 'Ervaar Sri Lanka als een local';
+  String get welcomeSubtitle => 'De juiste plek voor nu, bij jou in de buurt';
   @override
   String get signIn => 'Inloggen';
   @override
@@ -341,7 +341,7 @@ class NlStrings implements AppStrings {
   @override
   String get noBookingsYet => 'Nog geen boekingen';
   @override
-  String get noBookingsHint => 'Boek een tafel, surfles, kamer of tour van een local via de pagina van een plek.';
+  String get noBookingsHint => 'Boek een tafel, een les, een avond uit of een ervaring via de pagina van een plek.';
   @override
   String get completePayment => 'Betaling afronden';
   @override
@@ -383,7 +383,7 @@ class NlStrings implements AppStrings {
   @override
   String get experiencesTitle => 'Ervaringen & evenementen';
   @override
-  String get experiencesSubtitle => 'Tours, lessen en avonden uit, georganiseerd door locals';
+  String get experiencesSubtitle => 'Lessen, avonden uit en dingen om te doen bij jou in de buurt';
   @override
   String get experiencesEmpty => 'Hier valt nog niets te boeken. Kom snel terug.';
   @override
@@ -393,7 +393,7 @@ class NlStrings implements AppStrings {
   @override
   String get localHostBadge => 'Local host';
   @override
-  String get experiencesEntrySubtitle => 'Surfen, walvissen spotten, koken, kroegentochten…';
+  String get experiencesEntrySubtitle => 'Lessen, livemuziek, foodwalks, avonden uit…';
   @override
   String get payAtCheckoutTitle => 'Je betaalt bij het afrekenen';
   @override

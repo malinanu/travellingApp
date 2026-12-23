@@ -178,7 +178,7 @@ class EnStrings implements AppStrings {
   @override
   String get profile => 'Profile';
   @override
-  String get travelStyle => 'Travel style';
+  String get travelStyle => 'Your style';
   @override
   String get interests => 'Interests';
   @override
@@ -208,7 +208,7 @@ class EnStrings implements AppStrings {
   @override
   String get welcomeTitle => 'Welcome to $kBrandName';
   @override
-  String get welcomeSubtitle => 'Discover Sri Lanka like a local';
+  String get welcomeSubtitle => 'The right spot for right now, near you';
   @override
   String get signIn => 'Sign In';
   @override
@@ -341,7 +341,7 @@ class EnStrings implements AppStrings {
   @override
   String get noBookingsYet => 'No bookings yet';
   @override
-  String get noBookingsHint => 'Book a table, a surf lesson, a room or a local\'s tour from any place\'s page.';
+  String get noBookingsHint => 'Book a table, a class, a night out or an experience from any place\'s page.';
   @override
   String get completePayment => 'Complete payment';
   @override
@@ -383,7 +383,7 @@ class EnStrings implements AppStrings {
   @override
   String get experiencesTitle => 'Experiences & events';
   @override
-  String get experiencesSubtitle => 'Tours, classes and nights out run by locals';
+  String get experiencesSubtitle => 'Classes, nights out and things to do near you';
   @override
   String get experiencesEmpty => 'Nothing to book here yet. Check back soon.';
   @override
@@ -393,7 +393,7 @@ class EnStrings implements AppStrings {
   @override
   String get localHostBadge => 'Local host';
   @override
-  String get experiencesEntrySubtitle => 'Surf, whale watching, cooking, bar tours…';
+  String get experiencesEntrySubtitle => 'Classes, live music, food walks, nights out…';
   @override
   String get payAtCheckoutTitle => 'You pay at checkout';
   @override
@@ -473,7 +473,7 @@ class EnStrings implements AppStrings {
   @override
   String get vibeAroundMap => 'around the map centre';
   @override
-  String get vibeTravelAlerts => 'Alert me near matches while I travel';
+  String get vibeTravelAlerts => 'Alert me near matches while I\'m out';
   @override
   String get planReminderTitle => 'Plans tonight?';
   @override

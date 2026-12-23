@@ -1645,7 +1645,7 @@ func (s *Server) handleQuestValidate(w http.ResponseWriter, r *http.Request, v d
 		return
 	}
 
-	travellerName := "Traveller"
+	travellerName := "Guest"
 	if u, err := s.Store.UserByID(r.Context(), travellerID); err == nil && strings.TrimSpace(u.Name) != "" {
 		travellerName = u.Name
 	}
@@ -1683,7 +1683,7 @@ func (s *Server) handleVendorQuestCompletions(w http.ResponseWriter, r *http.Req
 	for i := range list {
 		list[i].TravellerEmail = ""
 		if strings.TrimSpace(list[i].TravellerName) == "" {
-			list[i].TravellerName = "Traveller"
+			list[i].TravellerName = "Guest"
 		}
 	}
 	writeJSON(w, http.StatusOK, list)

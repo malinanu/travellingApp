@@ -57,7 +57,7 @@ class _AppGateState extends ConsumerState<AppGate> {
           title: 'Update $kBrandName to continue',
           message: cfg.updateMessage.isNotEmpty
               ? cfg.updateMessage
-              : 'This version of $kBrandName is no longer supported. The update takes a minute and keeps your trips and saved spots.',
+              : 'This version of $kBrandName is no longer supported. The update takes a minute and keeps your saved spots and plans.',
           detail: 'You have version $version.',
           actionLabel: 'Update now',
           onAction: store.storeUrl.isEmpty ? null : () => _openStore(store.storeUrl),

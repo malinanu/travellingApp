@@ -8,7 +8,7 @@ const (
 	// Name is the product name shown to users in emails, SMS and pages.
 	Name = "Spotto"
 	// Tagline is the one-line description used in email footers.
-	Tagline = "Sri Lanka travel, local spots"
+	Tagline = "Everyday spots in Sri Lanka, right now"
 	// Domain is the public domain used in share links (no scheme).
 	Domain = "spotto.app"
 	// HelloEmail, SupportEmail and PartnersEmail are the contact addresses.

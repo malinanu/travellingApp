@@ -795,7 +795,7 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
         sectionCard(context, 'Location & sharing', [
           toggleRow(
             'Share live location',
-            'Other opted-in travellers nearby can see you on the map',
+            'Other opted-in people nearby can see you on the map',
             Icons.place_outlined,
             value: me['shareLocation'] as bool? ?? false,
             onChanged: (v) => _setPrivacy('shareLocation', v),
@@ -851,7 +851,7 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
           const Divider(height: 1),
           toggleRow(
             'Personalised offers',
-            'Deals matched to your travel style',
+            'Deals matched to your vibe',
             Icons.campaign_outlined,
             value: me['personalisedOffers'] as bool? ?? false,
             onChanged: (v) => _setPrivacy('personalisedOffers', v),

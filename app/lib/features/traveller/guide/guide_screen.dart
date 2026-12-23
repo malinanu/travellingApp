@@ -26,25 +26,25 @@ import 'guide_place.dart';
 import 'package:spotto/core/brand.g.dart';
 
 const _guideSuggestions = [
-  'Where can I work today with a sea view?',
-  'Help me plan a trip',
+  "Where's good for dinner near me tonight?",
   "Where's the move for sunset tonight?",
   'Any deals on right now?',
+  'Help me plan a trip',
 ];
 
 const _guideSuggestionsRainy = [
-  'Where can I work today with a sea view?',
   "What's good to do in the rain?",
-  'Help me plan a trip',
+  'Where can I work today with a sea view?',
   'Any deals on right now?',
+  'Help me plan a trip',
 ];
 
 String _guideGreeting(String styleLabel, String weather) => weather == 'rainy'
     ? "Hey! It's raining right now 🌧️ — I've bumped indoor spots to "
         "the top. Ask me where to go and I'll keep you dry (and caffeinated)."
     : "Hey! I'm your $kBrandName local guide 🌴 I've set things up for a "
-        '${styleLabel.toLowerCase()} — ask me where to work, surf, eat or catch '
-        "the sunset and I'll point you to the right spot.";
+        '${styleLabel.toLowerCase()} — ask me where to eat, work, meet friends or '
+        "catch the sunset and I'll point you to the right spot.";
 
 class _Msg {
   final bool mine;
@@ -91,7 +91,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
 
   String get _styleLabel {
     final style = ref.read(prefsProvider)?.styles.firstOrNull;
-    return ref.read(signupOptionsProvider).travelStyle(style)?.labelFor(ref.read(appLanguageProvider).code) ?? 'Traveler';
+    return ref.read(signupOptionsProvider).travelStyle(style)?.labelFor(ref.read(appLanguageProvider).code) ?? 'Local';
   }
 
   @override
