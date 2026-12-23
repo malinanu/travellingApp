@@ -53,6 +53,7 @@ const NAV: NavItem[] = [
   { group: 'Settings', href: '/signup-options', label: 'Sign-up options', icon: ListChecks, perm: 'signup_options.view' },
   { group: 'Settings', href: '/packages', label: 'Vendor packages', icon: Layers },
   { group: 'Settings', href: '/subscriptions', label: 'Subscriptions (legacy)', icon: CreditCard },
+  { group: 'Settings', href: '/app-config', label: 'App config', icon: Smartphone, perm: 'app_config.view' },
   { group: 'Settings', href: '/system/jobs', label: 'Background jobs', icon: Activity, perm: 'jobs.view' },
 ];
 

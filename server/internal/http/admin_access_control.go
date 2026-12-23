@@ -261,6 +261,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "app_config",
+		Name:        "App Config",
+		Description: "Force app updates, maintenance mode, feature switches, and the support and legal links shown in the app.",
+		Category:    "operations",
+		Icon:        "Smartphone",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: "app_config.view", FeatureID: "app_config", Name: "View app config", Description: "See app versions, maintenance mode, feature switches and links", Risk: "low"},
+			{ID: "app_config.manage", FeatureID: "app_config", Name: "Change app config", Description: "Force updates, turn maintenance mode or features on and off, and change support and legal links", Risk: "critical"},
+		},
+	},
+	{
 		ID:          "push",
 		Name:        "Push Notification Composer",
 		Description: "Write push notifications, test them on one phone, and send them to travellers or vendors now or at a set time.",

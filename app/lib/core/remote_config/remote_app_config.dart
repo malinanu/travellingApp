@@ -1,0 +1,220 @@
+// Remote app config from GET /config's "app" block, set by admins on the
+// admin panel's App config page: force-update versions, maintenance mode,
+// feature flags and the support and legal links.
+//
+// Loaded at launch (last good copy first, then the network), again whenever
+// the app comes back to the foreground, and every minute while maintenance
+// mode is on so the app reopens by itself when it ends.
+
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
+import '../../data/repositories/repositories.dart';
+import '../brand.g.dart';
+
+/// Feature flag keys. Keep in step with server/internal/domain/app_config.go.
+abstract final class AppFlags {
+  static const localGuide = 'local_guide';
+  static const inspirationBoard = 'inspiration_board';
+  static const bookings = 'bookings';
+}
+
+class PlatformVersions {
+  final String minVersion;
+  final String latestVersion;
+  final String storeUrl;
+  const PlatformVersions({this.minVersion = '', this.latestVersion = '', this.storeUrl = ''});
+
+  factory PlatformVersions.fromJson(Object? raw) {
+    final m = raw is Map ? raw : const {};
+    return PlatformVersions(
+      minVersion: (m['minVersion'] as String?) ?? '',
+      latestVersion: (m['latestVersion'] as String?) ?? '',
+      storeUrl: (m['storeUrl'] as String?) ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'minVersion': minVersion, 'latestVersion': latestVersion, 'storeUrl': storeUrl};
+}
+
+class AppLinks {
+  final String supportEmail;
+  final String supportWhatsApp;
+  final String supportUrl;
+  final String privacyUrl;
+  final String termsUrl;
+  const AppLinks({
+    this.supportEmail = kBrandSupportEmail,
+    this.supportWhatsApp = '',
+    this.supportUrl = '',
+    this.privacyUrl = 'https://$kBrandDomain/privacy',
+    this.termsUrl = 'https://$kBrandDomain/terms',
+  });
+
+  factory AppLinks.fromJson(Object? raw) {
+    final m = raw is Map ? raw : const {};
+    String pick(String key, String fallback) {
+      final v = m[key];
+      return v is String && v.trim().isNotEmpty ? v.trim() : fallback;
+    }
+
+    const d = AppLinks();
+    return AppLinks(
+      supportEmail: pick('supportEmail', d.supportEmail),
+      supportWhatsApp: pick('supportWhatsApp', ''),
+      supportUrl: pick('supportUrl', ''),
+      privacyUrl: pick('privacyUrl', d.privacyUrl),
+      termsUrl: pick('termsUrl', d.termsUrl),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'supportEmail': supportEmail,
+        'supportWhatsApp': supportWhatsApp,
+        'supportUrl': supportUrl,
+        'privacyUrl': privacyUrl,
+        'termsUrl': termsUrl,
+      };
+}
+
+class RemoteAppConfig {
+  final PlatformVersions android;
+  final PlatformVersions ios;
+  final String updateMessage;
+  final bool maintenance;
+  final String maintenanceMessage;
+  final DateTime? maintenanceEndsAt;
+  final Map<String, bool> flags;
+  final AppLinks links;
+
+  const RemoteAppConfig({
+    this.android = const PlatformVersions(),
+    this.ios = const PlatformVersions(),
+    this.updateMessage = '',
+    this.maintenance = false,
+    this.maintenanceMessage = '',
+    this.maintenanceEndsAt,
+    this.flags = const {},
+    this.links = const AppLinks(),
+  });
+
+  factory RemoteAppConfig.fromJson(Map<String, dynamic> j) {
+    final m = j['maintenance'] is Map ? j['maintenance'] as Map : const {};
+    final f = j['flags'] is Map ? j['flags'] as Map : const {};
+    return RemoteAppConfig(
+      android: PlatformVersions.fromJson(j['android']),
+      ios: PlatformVersions.fromJson(j['ios']),
+      updateMessage: (j['updateMessage'] as String?) ?? '',
+      maintenance: m['enabled'] == true,
+      maintenanceMessage: (m['message'] as String?) ?? '',
+      maintenanceEndsAt: m['endsAt'] is String ? DateTime.tryParse(m['endsAt'] as String)?.toLocal() : null,
+      flags: {for (final e in f.entries) if (e.key is String && e.value is bool) e.key as String: e.value as bool},
+      links: AppLinks.fromJson(j['links']),
+    );
+  }
+
+  /// What's kept on the phone between launches. Maintenance is left out on
+  /// purpose: an offline launch must never get stuck behind an old
+  /// maintenance screen.
+  Map<String, dynamic> toCacheJson() => {
+        'android': android.toJson(),
+        'ios': ios.toJson(),
+        'updateMessage': updateMessage,
+        'flags': flags,
+        'links': links.toJson(),
+      };
+
+  /// Unknown flags count as on, so a missing config never hides a feature.
+  bool flagOn(String key) => flags[key] ?? true;
+
+  /// This phone's store entry, or null on platforms without one (web, desktop).
+  PlatformVersions? get forThisPlatform {
+    if (kIsWeb) return null;
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.android => android,
+      TargetPlatform.iOS => ios,
+      _ => null,
+    };
+  }
+}
+
+/// Compares dotted versions ("1.4" == "1.4.0"). Build suffixes such as
+/// "+12" or "-beta" are ignored. Returns <0, 0 or >0.
+int compareAppVersions(String a, String b) {
+  List<int> parts(String v) => v
+      .split(RegExp(r'[+\-]'))
+      .first
+      .split('.')
+      .map((p) => int.tryParse(p.trim()) ?? 0)
+      .toList();
+  final pa = parts(a), pb = parts(b);
+  for (var i = 0; i < 3; i++) {
+    final x = i < pa.length ? pa[i] : 0;
+    final y = i < pb.length ? pb[i] : 0;
+    if (x != y) return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+const _cacheKey = 'spotto_app_config';
+
+class RemoteAppConfigNotifier extends Notifier<RemoteAppConfig> {
+  Timer? _poll;
+  AppLifecycleListener? _lifecycle;
+  bool _loading = false;
+
+  @override
+  RemoteAppConfig build() {
+    _lifecycle = AppLifecycleListener(onResume: refresh);
+    ref.onDispose(() {
+      _poll?.cancel();
+      _lifecycle?.dispose();
+    });
+    Future.microtask(refresh);
+    final cached = ref.read(localStoreProvider).getJson(_cacheKey);
+    return cached == null ? const RemoteAppConfig() : RemoteAppConfig.fromJson(cached);
+  }
+
+  Future<void> refresh() async {
+    if (_loading) return;
+    _loading = true;
+    try {
+      final res = await ref.read(apiProvider).dio.get('/config');
+      final data = res.data;
+      final app = data is Map && data['app'] is Map ? (data['app'] as Map).cast<String, dynamic>() : null;
+      if (app == null) return;
+      final cfg = RemoteAppConfig.fromJson(app);
+      state = cfg;
+      await ref.read(localStoreProvider).setJson(_cacheKey, cfg.toCacheJson());
+      _schedulePoll(cfg.maintenance);
+    } catch (e) {
+      // Offline or the API is down: keep what we have. If maintenance was
+      // on, keep polling so the app reopens once the API answers again.
+      debugPrint('remote app config refresh failed: $e');
+    } finally {
+      _loading = false;
+    }
+  }
+
+  void _schedulePoll(bool maintenance) {
+    if (!maintenance) {
+      _poll?.cancel();
+      _poll = null;
+      return;
+    }
+    _poll ??= Timer.periodic(const Duration(minutes: 1), (_) => refresh());
+  }
+}
+
+final remoteAppConfigProvider =
+    NotifierProvider<RemoteAppConfigNotifier, RemoteAppConfig>(RemoteAppConfigNotifier.new);
+
+/// This build's version name, e.g. "1.3.0".
+final appVersionProvider = FutureProvider<String>((ref) async {
+  final info = await PackageInfo.fromPlatform();
+  return info.version;
+});

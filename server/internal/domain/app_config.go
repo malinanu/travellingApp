@@ -1,0 +1,78 @@
+package domain
+
+import "time"
+
+// AppConfig is the remote configuration the traveller app reads from
+// GET /config on launch and when it comes back to the foreground. Admins
+// change it from the admin panel's App config page.
+type AppConfig struct {
+	Android       AppPlatformConfig `json:"android"`
+	IOS           AppPlatformConfig `json:"ios"`
+	UpdateMessage string            `json:"updateMessage"`
+	Maintenance   AppMaintenance    `json:"maintenance"`
+	Flags         map[string]bool   `json:"flags"`
+	Links         AppLinks          `json:"links"`
+	UpdatedAt     *time.Time        `json:"updatedAt,omitempty"`
+	UpdatedBy     string            `json:"updatedBy,omitempty"`
+}
+
+// AppPlatformConfig holds one store's versions. Below MinVersion the app
+// blocks with an update screen; below LatestVersion it shows a dismissible
+// prompt. Empty means no check.
+type AppPlatformConfig struct {
+	MinVersion    string `json:"minVersion"`
+	LatestVersion string `json:"latestVersion"`
+	StoreURL      string `json:"storeUrl"`
+}
+
+// AppMaintenance puts the app behind a maintenance screen while Enabled.
+type AppMaintenance struct {
+	Enabled bool       `json:"enabled"`
+	Message string     `json:"message"`
+	EndsAt  *time.Time `json:"endsAt,omitempty"`
+}
+
+// AppLinks are the support and legal links the app shows in Profile.
+type AppLinks struct {
+	SupportEmail    string `json:"supportEmail"`
+	SupportWhatsApp string `json:"supportWhatsApp"`
+	SupportURL      string `json:"supportUrl"`
+	PrivacyURL      string `json:"privacyUrl"`
+	TermsURL        string `json:"termsUrl"`
+}
+
+// AppFeatureFlag is one switch admins can turn off without a release. The
+// API enforces each one as well, so older app builds are covered too.
+type AppFeatureFlag struct {
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+	Default     bool   `json:"default"`
+}
+
+// Feature flag keys.
+const (
+	FlagLocalGuide       = "local_guide"
+	FlagInspirationBoard = "inspiration_board"
+	FlagBookings         = "bookings"
+)
+
+// AppFeatureFlags is the catalog of flags. Only these keys can be saved.
+var AppFeatureFlags = []AppFeatureFlag{
+	{Key: FlagLocalGuide, Label: "Local Guide chat", Description: "The AI Local Guide. When off, travellers can't start or continue a chat.", Default: true},
+	{Key: FlagInspirationBoard, Label: "Spots from shared links", Description: "Turning shared reels and links into saved spots. When off, no new links are processed; saved ones stay.", Default: true},
+	{Key: FlagBookings, Label: "New bookings", Description: "Booking experiences in the app. When off, no new bookings or payments start; existing bookings can still be viewed and cancelled.", Default: true},
+}
+
+// FlagOn reports whether a flag is on, falling back to its catalog default.
+func (c AppConfig) FlagOn(key string) bool {
+	if v, ok := c.Flags[key]; ok {
+		return v
+	}
+	for _, f := range AppFeatureFlags {
+		if f.Key == key {
+			return f.Default
+		}
+	}
+	return true
+}
