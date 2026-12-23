@@ -206,6 +206,11 @@ type Config struct {
 	WhatsAppOTPTemplate   string
 	WhatsAppTemplateLang  string
 	WhatsAppAPIVersion    string
+	// Meta webhooks (delivery statuses, STOP/START replies): the app secret
+	// that signs each POST, and the verify token Meta echoes when the
+	// callback URL is registered. Without both the webhook answers 503.
+	WhatsAppAppSecret          string
+	WhatsAppWebhookVerifyToken string
 
 	// DefaultLocationMirissa switches the staging/fallback location to Mirissa
 	// (Lat: 5.9483, Lng: 80.4552) for investor presentations and staging demos.
@@ -361,6 +366,8 @@ func Load() Config {
 		WhatsAppOTPTemplate:   getenv("WHATSAPP_OTP_TEMPLATE", ""),
 		WhatsAppTemplateLang:  getenv("WHATSAPP_OTP_TEMPLATE_LANG", ""),
 		WhatsAppAPIVersion:    getenv("WHATSAPP_API_VERSION", ""),
+		WhatsAppAppSecret:          getenv("WHATSAPP_APP_SECRET", ""),
+		WhatsAppWebhookVerifyToken: getenv("WHATSAPP_WEBHOOK_VERIFY_TOKEN", ""),
 		DefaultLocationMirissa: getenvBool("DEFAULT_LOCATION_MIRISSA", false),
 		KafkaBrokers:           splitNonEmpty(getenv("KAFKA_BROKERS", "")),
 		KafkaClientID:          getenv("KAFKA_CLIENT_ID", "spotto-api"),

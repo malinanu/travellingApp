@@ -249,6 +249,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "email",
+		Name:        "Email Log & Suppression List",
+		Description: "Every email the platform sends, its delivery status and bounce reasons, plus the addresses we no longer send to.",
+		Category:    "operations",
+		Icon:        "Mail",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermEmailView, FeatureID: "email", Name: "View email log", Description: "Search sent emails, read non-security emails as sent, export the log and see the suppression list", Risk: "medium"},
+			{ID: PermEmailManage, FeatureID: "email", Name: "Resend & manage suppressions", Description: "Resend an email, block an address by hand, or let a bounced or complained address receive email again", Risk: "high"},
+		},
+	},
+	{
 		ID:          "settings",
 		Name:        "Platform Settings & Phone Limits",
 		Description: "Global system thresholds, daily OTP SMS/WhatsApp verification limits, and anti-abuse safeguards.",
@@ -257,6 +268,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: "settings.view", FeatureID: "settings", Name: "View system settings", Description: "Inspect platform configurations and phone-code thresholds", Risk: "low"},
 			{ID: "settings.manage_limits", FeatureID: "settings", Name: "Update verification limits", Description: "Adjust daily SMS/WhatsApp OTP verification budgets", Risk: "high"},
+		},
+	},
+	{
+		ID:          "push",
+		Name:        "Push Notification Composer",
+		Description: "Write push notifications, test them on one phone, and send them to travellers or vendors now or at a set time.",
+		Category:    "operations",
+		Icon:        "BellRing",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: "push.view", FeatureID: "push", Name: "View push notifications", Description: "See sent and scheduled notifications and audience sizes", Risk: "low"},
+			{ID: "push.send", FeatureID: "push", Name: "Send push notifications", Description: "Write, test, schedule and send notifications to app users", Risk: "critical"},
 		},
 	},
 	{
