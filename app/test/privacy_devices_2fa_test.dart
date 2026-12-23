@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:spotto/core/storage/local_store.dart';
 import 'package:spotto/data/repositories/nearby_alerts_repository.dart';
 import 'package:spotto/data/repositories/repositories.dart';
-import 'package:spotto/features/traveller/onboarding/onboarding_screen.dart';
 import 'package:spotto/features/traveller/profile/profile_subpages.dart';
 
 class _FakeMeNotifier extends MeNotifier {
@@ -107,60 +106,6 @@ void main() {
     expect(loginVerifyCalled, isTrue);
     expect(auth.pendingTwoFactorToken, isNull);
     expect(container.read(authProvider), isTrue);
-  });
-
-  testWidgets('OnboardingScreen Step 3 displays all 6 privacy toggles', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    final store = await LocalStore.init();
-    final client = ApiClient(store);
-
-    tester.view.physicalSize = const Size(900, 2400);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          localStoreProvider.overrideWithValue(store),
-          apiProvider.overrideWithValue(client),
-          nearbyAlertsProvider.overrideWith(() => _FakeNearbyAlertsNotifier()),
-        ],
-        child: const MaterialApp(home: OnboardingScreen()),
-      ),
-    );
-    await tester.pump();
-
-    // Welcome -> Step 1
-    await tester.tap(find.text('Get Started'));
-    await tester.pump(const Duration(milliseconds: 100));
-
-    // Step 1: Pick a style
-    await tester.tap(find.text('Digital Nomad'));
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.tap(find.text('Next'));
-    await tester.pump(const Duration(milliseconds: 100));
-
-    // Step 2: Pick an interest
-    await tester.tap(find.text('Beach & Sunsets'));
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.tap(find.text('Next'));
-    await tester.pump(const Duration(milliseconds: 100));
-
-    // Skip optional steps U3-U7 to reach U8 Privacy & Permissions
-    for (var i = 0; i < 5; i++) {
-      await tester.tap(find.text('Skip'));
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-
-    // Step 8 (U8): Privacy & Permissions
-    expect(find.text('Privacy & Permissions'), findsOneWidget);
-    expect(find.text('Share live location'), findsOneWidget);
-    expect(find.text('Nearby saved-place alerts'), findsOneWidget);
-    expect(find.text('Visible to group'), findsOneWidget);
-    expect(find.text('Count my vibe votes'), findsOneWidget);
-    expect(find.text('Usage analytics'), findsOneWidget);
-    expect(find.text('Personalised offers'), findsOneWidget);
-    expect(find.text('Get Started'), findsOneWidget);
   });
 
   testWidgets('PrivacyPage displays toggles and Download my data button', (tester) async {

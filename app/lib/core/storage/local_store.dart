@@ -50,9 +50,9 @@ abstract final class StoreKeys {
   static const hasSelectedLanguage = 'spotto_has_selected_lang'; // whether traveller completed initial language choice
   static const installed = 'spotto_installed'; // set on first launch, see LocalStore.init
   static const onboarded = 'spotto_onboarded'; // onboarding finished on this device; survives sign-out
-  static const pendingPrivacy = 'spotto_pending_privacy'; // privacy choices made before sign-in, pushed after it
-  static const userProfile = 'spotto_user_profile'; // Core Engine UserProfile JSON
-  static const preferredAreas = 'spotto_preferred_areas'; // selected SriLankaArea IDs from onboarding
+  // Locals onboarding (match_profile_repository.dart).
+  static const matchProfile = 'spotto_match_profile'; // last GET/PUT /me/match-profile response
+  static const pendingMatchProfile = 'spotto_pending_match_profile'; // answers given signed out/offline, sent later
 }
 
 class LocalStore {
