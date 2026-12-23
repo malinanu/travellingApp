@@ -4,6 +4,7 @@
 // Spotto Redis key inventory (DB 1, ACL user "spotto"):
 //   - spotto:places:all          (cache, TTL ~30s + jitter)
 //   - spotto:categories:all      (cache, TTL ~5m + jitter)
+//   - spotto:signup-options:active (cache, TTL ~60s + jitter)
 //   - spotto:rl:<bucket>:<id>    (ephemeral rate-limit window, TTL = window)
 //
 // Durable keys: none. Sessions, bookings, outbox, and tokens live in Postgres.

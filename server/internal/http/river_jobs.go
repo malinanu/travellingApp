@@ -25,6 +25,7 @@ import (
 
 	"github.com/spotto/server/internal/bgjobs"
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/messaging"
 	"github.com/spotto/server/internal/store/postgres"
 )
 
@@ -77,6 +78,44 @@ func (s *Server) enqueueMany(ctx context.Context, params []river.InsertManyParam
 }
 
 // ---- workers for request-triggered jobs ----
+
+type pushCampaignWorker struct {
+	river.WorkerDefaults[bgjobs.PushCampaign]
+	s *Server
+}
+
+func (w *pushCampaignWorker) Timeout(*river.Job[bgjobs.PushCampaign]) time.Duration {
+	return pushStaleAfter
+}
+
+func (w *pushCampaignWorker) Work(ctx context.Context, job *river.Job[bgjobs.PushCampaign]) error {
+	return w.s.DeliverPushCampaign(ctx, job.Args.CampaignID)
+}
+
+// EnqueueMessage queues a WhatsApp/SMS send (messaging.Enqueuer).
+func (s *Server) EnqueueMessage(ctx context.Context, m messaging.Message) {
+	s.enqueue(ctx, bgjobs.Message{MessageKind: m.Kind, Phone: m.Phone, SMSText: m.SMSText, TemplateParams: m.TemplateParams}, nil)
+}
+
+type messageWorker struct {
+	river.WorkerDefaults[bgjobs.Message]
+	s *Server
+}
+
+func (w *messageWorker) Timeout(*river.Job[bgjobs.Message]) time.Duration {
+	return bgjobs.DefaultTimeout
+}
+
+func (w *messageWorker) Work(ctx context.Context, job *river.Job[bgjobs.Message]) error {
+	_, err := w.s.Messages.Send(ctx, messaging.Message{
+		Kind: job.Args.MessageKind, Phone: job.Args.Phone, SMSText: job.Args.SMSText, TemplateParams: job.Args.TemplateParams,
+	})
+	if errors.Is(err, messaging.ErrNoChannel) {
+		// No channel will appear by retrying; Send has logged it.
+		return river.JobCancel(err)
+	}
+	return err
+}
 
 type userPushWorker struct {
 	river.WorkerDefaults[bgjobs.UserPush]
@@ -201,6 +240,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: func(ctx context.Context) error { s.RunBillingExpiry(ctx, time.Now()); return nil }},
 		{name: "housekeeping", every: housekeepingInterval, runOnStart: true, timeout: 15 * time.Minute,
 			run: func(ctx context.Context) error { s.RunHousekeeping(ctx, time.Now()); return nil }},
+		{name: "outbox_retention", every: outboxRetentionInterval, runOnStart: true, timeout: 15 * time.Minute,
+			run: func(ctx context.Context) error { return s.RunOutboxRetention(ctx, time.Now()) }},
 		{name: "presence_prune", every: 24 * time.Hour, runOnStart: true, timeout: 15 * time.Minute,
 			run: s.runPresencePrune},
 		{name: "thumbnails", every: thumbnailWorkerInterval, runOnStart: true, timeout: 5 * time.Minute,
@@ -215,6 +256,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runFxRefresh},
 		{name: "analytics_mv", every: 5 * time.Minute, timeout: 10 * time.Minute,
 			run: s.Store.RefreshVendorDailyStatsMV},
+		{name: "push_campaigns", every: pushSchedulerTick, timeout: pushStaleAfter,
+			run: s.runPushCampaigns},
 	}
 }
 
@@ -303,6 +346,8 @@ func taskInterval(name string, def time.Duration) (every time.Duration, ok bool)
 type scheduledWorker struct {
 	river.WorkerDefaults[bgjobs.Scheduled]
 	tasks map[string]scheduledTask
+	// record stores how each pass ended, for the job-health view.
+	record func(ctx context.Context, task string, started time.Time, err error)
 }
 
 func (w *scheduledWorker) Timeout(job *river.Job[bgjobs.Scheduled]) time.Duration {
@@ -318,7 +363,12 @@ func (w *scheduledWorker) Work(ctx context.Context, job *river.Job[bgjobs.Schedu
 		// A task removed in a newer release, left in the table by an older one.
 		return river.JobCancel(fmt.Errorf("unknown scheduled task %q", job.Args.Task))
 	}
-	if err := t.run(ctx); err != nil {
+	started := time.Now()
+	err := t.run(ctx)
+	if w.record != nil {
+		w.record(ctx, t.name, started, err)
+	}
+	if err != nil {
 		log.Printf("scheduled %s: attempt %d/%d failed: %v", t.name, job.Attempt, job.MaxAttempts, err)
 		return err
 	}
@@ -347,6 +397,8 @@ func WorkerQueues() map[string]river.QueueConfig {
 func (s *Server) NewWorkerClient() (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &emailMessageWorker{s: s})
+	river.AddWorker(workers, &pushCampaignWorker{s: s})
+	river.AddWorker(workers, &messageWorker{s: s})
 	river.AddWorker(workers, &userPushWorker{s: s})
 	river.AddWorker(workers, &vendorTeamPushWorker{s: s})
 	river.AddWorker(workers, &payHereCancelWorker{s: s})
@@ -370,7 +422,7 @@ func (s *Server) NewWorkerClient() (*river.Client[pgx.Tx], error) {
 			func() (river.JobArgs, *river.InsertOpts) { return bgjobs.Scheduled{Task: name}, nil },
 			&river.PeriodicJobOpts{ID: name, RunOnStart: t.runOnStart}))
 	}
-	river.AddWorker(workers, &scheduledWorker{tasks: byName})
+	river.AddWorker(workers, &scheduledWorker{tasks: byName, record: s.recordScheduledRun})
 
 	client, err := river.NewClient(riverpgxv5.New(s.Store.Pool), &river.Config{
 		Queues:       WorkerQueues(),
