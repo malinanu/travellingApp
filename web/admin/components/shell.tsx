@@ -47,7 +47,7 @@ const NAV: NavItem[] = [
   { group: 'People & access', href: '/users', label: 'Users', icon: Users },
   { group: 'People & access', href: '/access-control', label: 'Admin access', icon: ShieldCheck },
   { group: 'People & access', href: '/access-grants', label: 'Vendor PIN grants', icon: KeyRound },
-  { group: 'People & access', href: '/audit-log', label: 'Audit log', icon: History, superAdminOnly: true },
+  { group: 'People & access', href: '/audit-log', label: 'Audit log', icon: History, perm: 'audit_log.view' },
   { group: 'People & access', href: '/emails', label: 'Emails', icon: Mail, perm: 'email.view' },
   { group: 'Settings', href: '/categories', label: 'Categories', icon: Shapes },
   { group: 'Settings', href: '/signup-options', label: 'Sign-up options', icon: ListChecks, perm: 'signup_options.view' },

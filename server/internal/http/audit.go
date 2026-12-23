@@ -56,5 +56,14 @@ func (s *Server) handleAdminAuditLog(w http.ResponseWriter, r *http.Request) {
 	if entries == nil {
 		entries = []domain.AdminAuditLog{}
 	}
+	// Before/after payloads, reasons and IPs are for admins who may inspect them.
+	if c := auth.FromContext(r.Context()); c != nil {
+		u, err := s.Store.UserByID(r.Context(), c.Subject)
+		if err != nil || !s.hasAdminPermission(r.Context(), u.ID, u.Email, PermAuditLogInspect) {
+			for i := range entries {
+				entries[i].Metadata = nil
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, entries)
 }

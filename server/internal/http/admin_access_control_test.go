@@ -3,6 +3,8 @@ package httpapi_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/spotto/server/internal/auth"
@@ -55,8 +57,43 @@ func TestMasterCommandCenterFeaturesCatalog(t *testing.T) {
 	if !seenFeatures["access_control"] {
 		t.Fatalf("expected 'access_control' feature in MasterCommandCenterFeatures catalog")
 	}
-	if !seenPermissions["access_control.view"] || !seenPermissions["access_control.manage"] {
-		t.Fatalf("expected 'access_control.view' and 'access_control.manage' permissions")
+	if !seenPermissions["access_control.view"] {
+		t.Fatalf("expected 'access_control.view' permission")
+	}
+	// Changing access is super-admin only, so the catalogue must not offer a
+	// grant that would suggest otherwise.
+	if seenPermissions["access_control.manage"] {
+		t.Fatalf("'access_control.manage' must not be grantable; access writes are super-admin only")
+	}
+}
+
+// TestCatalogPermissionsAreChecked fails when a permission in the catalogue
+// is never named by the server code, because a super-admin could tick it in
+// Access control and it would do nothing.
+func TestCatalogPermissionsAreChecked(t *testing.T) {
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var src strings.Builder
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || name == "admin_access_control.go" {
+			continue
+		}
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src.Write(b)
+	}
+	code := src.String()
+	for _, f := range httpapi.MasterCommandCenterFeatures {
+		for _, p := range f.SubPermissions {
+			if !strings.Contains(code, `"`+p.ID+`"`) {
+				t.Errorf("permission %s is in the catalogue but no route or handler checks it", p.ID)
+			}
+		}
 	}
 }
 
