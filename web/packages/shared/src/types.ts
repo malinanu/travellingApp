@@ -1050,16 +1050,19 @@ export interface Subscription {
   state: 'active' | 'soon' | 'cancelling' | 'overdue' | 'pending' | 'comp' | 'free' | string;
   since: string;
   provider?: 'payhere' | 'manual' | '';
-  interval?: 'monthly' | 'yearly' | '';
+  interval?: BillingInterval | '';
   amount: number;
   currency: string;
 }
+
+/** How often a vendor plan is charged. six_month is the seasonal package. */
+export type BillingInterval = 'monthly' | 'six_month' | 'yearly';
 
 /** A vendor's paid plan (vendor_subscriptions). Absent = free package. */
 export interface VendorSubscription {
   vendorId: string;
   packageSlug: string;
-  interval: 'monthly' | 'yearly';
+  interval: BillingInterval;
   status: 'pending' | 'active' | 'past_due' | 'cancelled' | 'expired';
   amount: number;
   currency: string;
@@ -1119,6 +1122,8 @@ export interface VendorPackage {
   /** Whole rupees. The starter package is always 0. */
   monthlyPrice: number;
   yearlyPrice: number;
+  /** Seasonal package: one charge for six months. 0 or absent = not offered. */
+  sixMonthPrice?: number;
   badge?: string;
   highlighted: boolean;
   activeOffers: number;

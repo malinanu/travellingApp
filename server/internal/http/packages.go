@@ -52,16 +52,16 @@ func (s *Server) handleAdminSavePackages(w http.ResponseWriter, r *http.Request)
 		}
 		seenSlugs[pkg.Slug] = true
 
-		if pkg.MonthlyPrice < 0 || pkg.YearlyPrice < 0 {
+		if pkg.MonthlyPrice < 0 || pkg.YearlyPrice < 0 || pkg.SixMonthPrice < 0 {
 			writeErr(w, http.StatusBadRequest, "package prices cannot be negative")
 			return
 		}
 		pkg.Currency = domain.PackageCurrency
-		if pkg.Slug == domain.FreePackageSlug && (pkg.MonthlyPrice != 0 || pkg.YearlyPrice != 0) {
+		if pkg.Slug == domain.FreePackageSlug && (pkg.MonthlyPrice != 0 || pkg.YearlyPrice != 0 || pkg.SixMonthPrice != 0) {
 			writeErr(w, http.StatusBadRequest, "the starter package must stay free: lapsed paid plans fall back to it")
 			return
 		}
-		if pkg.Slug != domain.FreePackageSlug && pkg.MonthlyPrice == 0 && pkg.YearlyPrice == 0 {
+		if pkg.Slug != domain.FreePackageSlug && pkg.MonthlyPrice == 0 && pkg.YearlyPrice == 0 && pkg.SixMonthPrice == 0 {
 			writeErr(w, http.StatusBadRequest, "only the starter package can be free")
 			return
 		}
