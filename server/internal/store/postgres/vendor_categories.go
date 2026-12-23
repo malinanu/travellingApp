@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"encoding/json"
-	"time"
 
 	"github.com/spotto/server/internal/domain"
 )
@@ -216,30 +215,6 @@ func (s *Store) RecategorizeUncategorizedVendors(ctx context.Context) (int, erro
 type Point struct {
 	Lat, Lng float64
 	Weight   int
-}
-
-// LiveVendorPoints lists every approved business that has a location.
-func (s *Store) LiveVendorPoints(ctx context.Context) ([]Point, error) {
-	return collectPoints(ctx, s, `
-		SELECT lat, lng, 1 FROM vendors
-		WHERE status = 'approved' AND (lat <> 0 OR lng <> 0)`)
-}
-
-// PlaceActivitySince counts traveller actions — check-ins, vibe check-ins,
-// reviews and saved places — per place since the given time, with the
-// place's location.
-func (s *Store) PlaceActivitySince(ctx context.Context, since time.Time) ([]Point, error) {
-	return collectPoints(ctx, s, `
-		SELECT (p.data->>'lat')::float8, (p.data->>'lng')::float8, a.n::int
-		FROM (
-			SELECT place_id, count(*) AS n FROM (
-				SELECT place_id FROM checkins WHERE created_at >= $1
-				UNION ALL SELECT place_id FROM vibe_checkins WHERE created_at >= $1
-				UNION ALL SELECT place_id FROM reviews WHERE created_at >= $1
-				UNION ALL SELECT place_id FROM saved_places WHERE created_at >= $1
-			) acts GROUP BY place_id
-		) a JOIN places p ON p.id = a.place_id
-		WHERE jsonb_typeof(p.data->'lat') = 'number' AND jsonb_typeof(p.data->'lng') = 'number'`, since)
 }
 
 func collectPoints(ctx context.Context, s *Store, sql string, args ...any) ([]Point, error) {
