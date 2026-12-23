@@ -23,6 +23,7 @@ import '../catalog/trip_catalog.dart';
 import '../models/models.dart';
 import '../vendor_categories.dart';
 import 'inspiration_repository.dart';
+import 'match_profile_repository.dart';
 import 'nearby_alerts_repository.dart';
 import 'package:spotto/core/brand.g.dart';
 
@@ -424,7 +425,6 @@ class AuthNotifier extends Notifier<bool> {
     final user = data['user'] as Map<String, dynamic>? ?? const {};
     await store.setJson(StoreKeys.me, user);
     final styles = parseStringList(user['travelStyle']);
-    final pendingPrivacy = store.getJson(StoreKeys.pendingPrivacy);
     if (styles.isNotEmpty) {
       ref
           .read(prefsProvider.notifier)
@@ -439,13 +439,7 @@ class AuthNotifier extends Notifier<bool> {
       // in. Best effort; the answers stay on the device either way.
       final local = ref.read(prefsProvider);
       if (local != null) ref.read(prefsProvider.notifier).save(local);
-      if (pendingPrivacy != null) {
-        ref.read(apiProvider).dio.put('/me/privacy', data: pendingPrivacy).ignore();
-      }
     }
-    // A returning account keeps the privacy settings it already has, so the
-    // onboarding defaults never overwrite them.
-    if (pendingPrivacy != null) await store.remove(StoreKeys.pendingPrivacy);
     final demoOverride = resolveDemoLocation(user);
     setServerDefaultLocation(demoOverride);
     ref.invalidate(devicePositionProvider);
@@ -453,6 +447,11 @@ class AuthNotifier extends Notifier<bool> {
     ref.invalidate(weatherLocationProvider);
     ref.invalidate(currentWeatherProvider);
     state = true;
+    // Locals onboarding: keep a returning account's profile, or send the
+    // answers given before this sign-in (bounded; never fails sign-in).
+    // Awaited so the router knows straight away whether to ask the
+    // questions.
+    await ref.read(matchProfileProvider.notifier).syncAfterSignIn();
     ref.invalidate(claimsProvider);
     ref.invalidate(tripProvider);
     ref.invalidate(groupProvider);
@@ -477,6 +476,7 @@ class AuthNotifier extends Notifier<bool> {
     store.clearToken();
     store.setBool(StoreKeys.auth, false);
     store.remove(StoreKeys.prefs);
+    ref.read(matchProfileProvider.notifier).clear();
     store.remove(StoreKeys.claims);
     store.remove(StoreKeys.redeemedDeals);
     store.remove(StoreKeys.trip);

@@ -440,6 +440,9 @@ func (s *Server) vendorStatusHandler(status domain.VendorStatus, action string) 
 			meta["reason"] = reason
 		}
 		s.logAdminAction(r.Context(), action, "vendor", id, meta)
+		// The "Verified by Spotto" badge needs the vendor live as well as
+		// field-checked, so it follows status changes.
+		s.refreshPlaceVerification(r.Context(), id)
 		s.emailVendorStatusChange(r.Context(), id, prev, status, reason)
 		writeJSON(w, http.StatusOK, map[string]string{"id": id, "status": string(status)})
 	}

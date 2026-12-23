@@ -3,16 +3,28 @@
 // Manages user-triggered overrides on top of MomentPredictor, parses free-form
 // text or voice transcripts into canonical taxonomy tags + Moment, and renders
 // the SomethingElseSheet quick-override bottom sheet.
+//
+// Every override is "Just now" (spec section 9): it lasts 3 hours from when
+// it was set, survives an app restart (kept in LocalStore) and then clears
+// itself. Profile fields a typed or spoken request changes (budget, company,
+// dietary, energy) ride along as [MomentOverrideState.fields]; see
+// override_memory.dart for the chips, the per-session tracking and the
+// "make it your usual?" banner.
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/storage/local_store.dart';
 import '../core/theme/palette.dart';
 import '../core/widgets/press_scale.dart';
 import '../core/widgets/sheet_scaffold.dart';
 import '../data/catalog/tag_taxonomy.dart';
 import '../data/models/core_engine_models.dart';
+import '../data/repositories/repositories.dart';
 import 'moment_predictor.dart';
+import 'override_memory.dart';
 import 'speech_input.dart';
 
 /// How a [MomentOverrideState] was initiated.
@@ -30,17 +42,28 @@ class MomentOverrideState {
   final MomentOverrideSource? source;
   final DateTime? createdAt;
 
+  /// When this Just-now override ends ([createdAt] + 3 hours).
+  final DateTime? expiresAt;
+
+  /// Profile fields changed just for now (budget, company, dietary, energy).
+  final List<FieldOverride> fields;
+
   const MomentOverrideState({
     this.activeMoment,
     this.customQuery,
     this.intentTags = const [],
     this.source,
     this.createdAt,
+    this.expiresAt,
+    this.fields = const [],
   });
 
   static const empty = MomentOverrideState();
 
   bool get hasOverride => activeMoment != null;
+
+  /// Whether the override still applies at [now].
+  bool isActiveAt(DateTime now) => hasOverride && (expiresAt == null || now.isBefore(expiresAt!));
 
   MomentOverrideState copyWith({
     Moment? activeMoment,
@@ -48,6 +71,8 @@ class MomentOverrideState {
     List<String>? intentTags,
     MomentOverrideSource? source,
     DateTime? createdAt,
+    DateTime? expiresAt,
+    List<FieldOverride>? fields,
   }) {
     return MomentOverrideState(
       activeMoment: activeMoment ?? this.activeMoment,
@@ -55,6 +80,39 @@ class MomentOverrideState {
       intentTags: intentTags ?? this.intentTags,
       source: source ?? this.source,
       createdAt: createdAt ?? this.createdAt,
+      expiresAt: expiresAt ?? this.expiresAt,
+      fields: fields ?? this.fields,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    if (activeMoment != null) 'moment': activeMoment!.toJson(),
+    'query': ?customQuery,
+    'tags': intentTags,
+    'source': ?source?.name,
+    'createdAt': ?createdAt?.millisecondsSinceEpoch,
+    'expiresAt': ?expiresAt?.millisecondsSinceEpoch,
+    'fields': [for (final f in fields) f.toJson()],
+  };
+
+  static MomentOverrideState fromJson(Map<String, dynamic> j) {
+    DateTime? at(Object? v) => v is num ? DateTime.fromMillisecondsSinceEpoch(v.toInt()) : null;
+    final m = j['moment'];
+    final src = j['source'];
+    return MomentOverrideState(
+      activeMoment: m is Map ? Moment.fromJson(m.cast<String, dynamic>()) : null,
+      customQuery: j['query'] as String?,
+      intentTags: [
+        for (final t in (j['tags'] as List? ?? const []))
+          if (t is String) t,
+      ],
+      source: MomentOverrideSource.values.where((v) => v.name == src).firstOrNull,
+      createdAt: at(j['createdAt']),
+      expiresAt: at(j['expiresAt']),
+      fields: [
+        for (final f in (j['fields'] as List? ?? const []))
+          if (f is Map) FieldOverride.fromJson(f.cast<String, dynamic>()),
+      ],
     );
   }
 }
@@ -244,59 +302,125 @@ final List<Moment> kQuickOverridePresets = [
   ),
 ];
 
-/// Riverpod notifier managing the active [MomentOverrideState].
-class MomentOverrideNotifier extends Notifier<MomentOverrideState> {
-  @override
-  MomentOverrideState build() => MomentOverrideState.empty;
+const kMomentOverrideKey = 'spotto_moment_override';
 
-  void applyPreset(Moment preset) {
-    state = MomentOverrideState(
-      activeMoment: preset,
-      customQuery: preset.title,
-      intentTags: preset.tags,
-      source: MomentOverrideSource.preset,
-      createdAt: DateTime.now(),
+/// Riverpod notifier managing the active [MomentOverrideState]. Each new
+/// override lasts [kJustNowDuration]; it is kept on the device so a restart
+/// doesn't lose it, and cleared when the time is up.
+class MomentOverrideNotifier extends Notifier<MomentOverrideState> {
+  Timer? _timer;
+  LocalStore get _store => ref.read(localStoreProvider);
+  DateTime _now() => ref.read(overrideClockProvider)();
+
+  @override
+  MomentOverrideState build() {
+    ref.onDispose(() => _timer?.cancel());
+    final saved = _store.getJson(kMomentOverrideKey);
+    if (saved == null) return MomentOverrideState.empty;
+    final s = MomentOverrideState.fromJson(saved);
+    if (!s.isActiveAt(_now()) || s.expiresAt == null) {
+      unawaited(_store.remove(kMomentOverrideKey));
+      return MomentOverrideState.empty;
+    }
+    _schedule(s.expiresAt);
+    return s;
+  }
+
+  /// Sets a new Just-now override. Re-applying the one already active (e.g.
+  /// today's plan restoring it after a restart) keeps its original end time
+  /// and isn't counted as another use.
+  void _set(MomentOverrideState next, {bool restore = false}) {
+    final now = _now();
+    final cur = state;
+    if (cur.isActiveAt(now) && cur.activeMoment?.id == next.activeMoment?.id && cur.customQuery == next.customQuery) {
+      return;
+    }
+    final s = next.copyWith(createdAt: now, expiresAt: now.add(kJustNowDuration));
+    state = s;
+    unawaited(_store.setJson(kMomentOverrideKey, s.toJson()));
+    _schedule(s.expiresAt);
+    if (!restore && s.fields.isNotEmpty) ref.read(overrideSessionProvider.notifier).recordUse(s.fields);
+  }
+
+  void _schedule(DateTime? at) {
+    _timer?.cancel();
+    _timer = null;
+    if (at == null) return;
+    final wait = at.difference(_now());
+    _timer = Timer(wait.isNegative ? Duration.zero : wait, expireIfDue);
+  }
+
+  /// Clears the override once its 3 hours are up (also called when the app
+  /// comes back to the foreground, as timers don't run in the background).
+  void expireIfDue() {
+    if (!ref.mounted) return;
+    final until = state.expiresAt;
+    if (state.hasOverride && until != null && !_now().isBefore(until)) clear();
+  }
+
+  void applyPreset(Moment preset, {bool restore = false}) {
+    _set(
+      MomentOverrideState(
+        activeMoment: preset,
+        customQuery: preset.title,
+        intentTags: preset.tags,
+        source: MomentOverrideSource.preset,
+      ),
+      restore: restore,
     );
   }
 
-  void applyCustomText(String query, {String areaId = 'island', String? timeSlot}) {
+  void applyCustomText(String query, {String areaId = 'island', String? timeSlot, bool restore = false}) {
+    _applyQuery(query, MomentOverrideSource.text, areaId: areaId, timeSlot: timeSlot, restore: restore);
+  }
+
+  void applyVoiceTranscript(String transcript, {String areaId = 'island', String? timeSlot}) {
+    _applyQuery(transcript, MomentOverrideSource.voice, areaId: areaId, timeSlot: timeSlot);
+  }
+
+  void _applyQuery(String query, MomentOverrideSource source,
+      {required String areaId, String? timeSlot, bool restore = false}) {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return;
     final moment = buildCustomMomentFromQuery(
       trimmed,
       areaId: areaId,
       timeSlot: timeSlot,
-      source: MomentOverrideSource.text,
+      source: source,
     );
-    state = MomentOverrideState(
-      activeMoment: moment,
-      customQuery: trimmed,
-      intentTags: moment.tags,
-      source: MomentOverrideSource.text,
-      createdAt: DateTime.now(),
+    _set(
+      MomentOverrideState(
+        activeMoment: moment,
+        customQuery: trimmed,
+        intentTags: moment.tags,
+        source: source,
+        fields: parseFieldOverrides(trimmed, activeBudgetTier: profileBudgetTier(ref)),
+      ),
+      restore: restore,
     );
   }
 
-  void applyVoiceTranscript(String transcript, {String areaId = 'island', String? timeSlot}) {
-    final trimmed = transcript.trim();
-    if (trimmed.isEmpty) return;
-    final moment = buildCustomMomentFromQuery(
-      trimmed,
-      areaId: areaId,
-      timeSlot: timeSlot,
-      source: MomentOverrideSource.voice,
+  /// Drops one field change (its chip's ✕); the rest of the override stays.
+  void removeField(String key) {
+    if (!state.fields.any((f) => f.key == key)) return;
+    final s = MomentOverrideState(
+      activeMoment: state.activeMoment,
+      customQuery: state.customQuery,
+      intentTags: state.intentTags,
+      source: state.source,
+      createdAt: state.createdAt,
+      expiresAt: state.expiresAt,
+      fields: [for (final f in state.fields) if (f.key != key) f],
     );
-    state = MomentOverrideState(
-      activeMoment: moment,
-      customQuery: trimmed,
-      intentTags: moment.tags,
-      source: MomentOverrideSource.voice,
-      createdAt: DateTime.now(),
-    );
+    state = s;
+    unawaited(_store.setJson(kMomentOverrideKey, s.toJson()));
   }
 
   void clear() {
+    _timer?.cancel();
+    _timer = null;
     state = MomentOverrideState.empty;
+    unawaited(_store.remove(kMomentOverrideKey));
   }
 }
 

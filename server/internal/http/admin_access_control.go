@@ -32,6 +32,7 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 			{ID: "queue.approve", FeatureID: "queue", Name: "Approve vendor", Description: "Approve vendor applications and grant immediate public listing", Risk: "high"},
 			{ID: "queue.reject", FeatureID: "queue", Name: "Reject vendor", Description: "Decline vendor applications and provide rejection feedback", Risk: "high"},
 			{ID: "queue.request_edits", FeatureID: "queue", Name: "Request application edits", Description: "Ask vendors to revise business docs, photos, or descriptions", Risk: "medium"},
+			{ID: "queue.verify_facts", FeatureID: "queue", Name: "Field-verify vendor facts", Description: "Record the field team check: verify each fact, approve photos, confirm spend per person", Risk: "high"},
 		},
 	},
 	{

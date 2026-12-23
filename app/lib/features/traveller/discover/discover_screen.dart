@@ -39,6 +39,7 @@ import '../../../data/repositories/ads_repository.dart';
 import '../ads/ad_tile.dart';
 import '../group/group_sheet.dart';
 import 'for_you_card.dart';
+import '../vibe/finish_vibe.dart';
 import '../group/group_ws_provider.dart';
 import 'categories_sheet.dart';
 import 'quest_sheet.dart';
@@ -1062,16 +1063,29 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                                   bestTimeSlots: [time],
                                   relevanceScore: 0.5,
                                 ));
-                      return MomentBar(
-                        activeMoment: activeMoment,
-                        alternatives: const [],
-                        isOverridden: overrideState.hasOverride,
-                        onSelectMoment: (m) => ref.read(momentOverrideProvider.notifier).applyPreset(m),
-                        onClearOverride: () => ref.read(momentOverrideProvider.notifier).clear(),
-                        onSomethingElse: () => _somethingElse(overrideState, time),
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          MomentBar(
+                            activeMoment: activeMoment,
+                            alternatives: const [],
+                            isOverridden: overrideState.hasOverride,
+                            onSelectMoment: (m) => ref.read(momentOverrideProvider.notifier).applyPreset(m),
+                            onClearOverride: () => ref.read(momentOverrideProvider.notifier).clear(),
+                            onSomethingElse: () => _somethingElse(overrideState, time),
+                          ),
+                          // Just-now chips (3 hours, ✕ to cancel) and the
+                          // "make it your usual?" banner (override_memory.dart).
+                          const JustNowOverrideChips(),
+                          const OverrideSuggestionBanner(),
+                        ],
                       );
                     },
                   ),
+                  // Skipped onboarding questions: second, so results
+                  // always come first (spec principle 1).
+                  if (ref.watch(finishVibeCardVisibleProvider)) const FinishVibeSlide(key: Key('discover_finish_vibe')),
                   if (discoverAd != null) AdTile(key: ValueKey('discover_ad_${discoverAd.campaignId}'), ad: discoverAd, compact: true),
                   ForYouSlide(
                     key: const Key('discover_events_entry'),

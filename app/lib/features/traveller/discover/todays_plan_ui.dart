@@ -58,6 +58,14 @@ String refineLabel(AppStrings l, String id) => switch (id) {
       _ => id,
     };
 
+/// A match card's label (spec section 8).
+String matchLabelText(AppStrings l, MatchLabel label) => switch (label) {
+      MatchLabel.great => l.matchLabelGreat,
+      MatchLabel.good => l.matchLabelGood,
+      MatchLabel.worthALook => l.matchLabelWorthALook,
+      MatchLabel.closest => l.matchLabelClosest,
+    };
+
 /// The plan's name as the traveller sees it.
 String planLabel(AppStrings l, TodaysPlan plan) =>
     plan.occasionId != null ? occasionLabel(l, plan.occasionId!) : (plan.customQuery ?? '');
@@ -493,9 +501,22 @@ class _MatchRow extends ConsumerWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    l.vibeMatchLine(match.percent, match.distanceKm.toStringAsFixed(1)),
+                    '${l.vibeMatchLine(match.percent, match.distanceKm.toStringAsFixed(1))} · ${matchLabelText(l, match.label)}',
+                    key: Key('vibe_match_label_${p.id}'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: SpottoColors.accent),
                   ),
+                  if (match.reasons.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      match.reasons.take(kMaxMatchReasons).join(' · '),
+                      key: Key('vibe_match_reasons_${p.id}'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: SpottoColors.muted),
+                    ),
+                  ],
                   if (p.deal.active && (p.deal.label?.isNotEmpty ?? false)) ...[
                     const SizedBox(height: 4),
                     Container(

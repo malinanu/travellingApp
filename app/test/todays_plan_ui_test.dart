@@ -135,7 +135,12 @@ void main() {
       matches: [
         VibeMatch(place: _place('garden', deal: true, dealLabel: 'Free croissant with coffee'), percent: 94, distanceKm: 0.6, isBestDeal: true),
         VibeMatch(place: _place('harbour'), percent: 89, distanceKm: 1.2),
-        VibeMatch(place: _place('corner'), percent: 81, distanceKm: 2.4),
+        VibeMatch(
+            place: _place('corner'),
+            percent: 81,
+            distanceKm: 2.4,
+            reasons: const ['Live music', '15% off till 7 pm', 'Great for sunset spot', '8 min away']),
+        VibeMatch(place: _place('far'), percent: 41, distanceKm: 4.4, label: MatchLabel.closest),
       ],
     );
     final (c, _) = await container(vibe: vibe);
@@ -149,9 +154,12 @@ void main() {
         onOpenPlace: (p) => opened = p,
       ),
     ));
-    expect(find.text('3 spots match your vibe'), findsOneWidget);
+    expect(find.text('4 spots match your vibe'), findsOneWidget);
     expect(find.text('Within 5 km · evening'), findsOneWidget);
-    expect(find.text('94% vibe match · 0.6 km'), findsOneWidget);
+    // Each card shows its match %, its label and up to 3 reasons.
+    expect(find.text('94% vibe match · 0.6 km · Great match'), findsOneWidget);
+    expect(find.text('81% vibe match · 2.4 km · Good match'), findsOneWidget);
+    expect(find.text('Live music · 15% off till 7 pm · Great for sunset spot'), findsOneWidget);
     expect(find.text('Free croissant with coffee'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('vibe_match_garden')));
@@ -160,6 +168,9 @@ void main() {
     await tester.tap(find.byKey(const Key('vibe_radius_10')));
     await tester.pump();
     expect(c.read(vibeRadiusProvider), 10.0);
+
+    await tester.scrollUntilVisible(find.byKey(const Key('vibe_match_far')), 40, scrollable: find.byType(Scrollable).last);
+    expect(find.text('41% vibe match · 4.4 km · Closest option'), findsOneWidget);
   });
 
   testWidgets('the For you slide summarises the matches and opens the full list', (tester) async {

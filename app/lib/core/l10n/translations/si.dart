@@ -460,6 +460,15 @@ class SiStrings implements AppStrings {
   String vibeWithin(int km, String when) => 'කි.මී. $km ක් ඇතුළත · $when';
   @override
   String vibeMatchLine(int pct, String km) => '$pct% ගැළපීම · කි.මී. $km';
+  // Match labels on result cards (spec section 8: 85+, 70–84, 55–69, under 55).
+  @override
+  String get matchLabelGreat => 'ඉතා හොඳ ගැළපීමක්';
+  @override
+  String get matchLabelGood => 'හොඳ ගැළපීමක්';
+  @override
+  String get matchLabelWorthALook => 'බැලීමට වටී';
+  @override
+  String get matchLabelClosest => 'ආසන්නතම විකල්පය';
   @override
   String vibeTryWider(int km) => 'කි.මී. $km උත්සාහ කරන්න';
   @override
