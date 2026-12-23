@@ -53,6 +53,16 @@ func (s *Server) RequireSuperAdmin(next http.Handler) http.Handler {
 // it per admin; they always hold it themselves.
 const PermVendorLogins = "vendor_logins"
 
+// Sub-permissions checked by route guards in server.go. Each one is listed in
+// MasterCommandCenterFeatures so super-admins can grant it.
+const (
+	PermSupportReply    = "users.support_reply"
+	PermAuditLogView    = "audit_log.view"
+	PermAuditLogInspect = "audit_log.inspect"
+	PermUsersChangeRole = "users.change_role"
+	PermUsersDelete     = "users.delete"
+)
+
 // hasAdminPermission reports whether this admin may use perm: super-admins
 // always can, other admins only when a super-admin granted it. Supports
 // hierarchical matching where holding a parent feature (e.g. "queue") grants its

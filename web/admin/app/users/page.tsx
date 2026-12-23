@@ -261,7 +261,13 @@ function UserDetail({ id }: { id: string }) {
         </div>
       )}
 
-      {me?.isSuperAdmin && user.role !== 'admin' && <SuperAdminControls user={user} />}
+      {user.role !== 'admin' && (hasAdminPerm(me, 'users.change_role') || hasAdminPerm(me, 'users.delete')) && (
+        <SuperAdminControls
+          user={user}
+          canChangeRole={hasAdminPerm(me, 'users.change_role')}
+          canDelete={hasAdminPerm(me, 'users.delete')}
+        />
+      )}
     </div>
   );
 }
@@ -1012,7 +1018,7 @@ const isOwner = (u: User) => u.role === 'vendor' && !!u.vendorId && (u.vendorRol
 // traveller and vendor, or delete it for good. An owner who leaves a
 // business that still has other members hands it to one of them; a sole
 // owner leaves it with no owner until an admin fixes or deletes it.
-function SuperAdminControls({ user }: { user: User }) {
+function SuperAdminControls({ user, canChangeRole, canDelete }: { user: User; canChangeRole: boolean; canDelete: boolean }) {
   const owner = isOwner(user);
   const { data: team, isLoading: teamLoading } = useQuery<AdminVendorTeam>({
     queryKey: ['admin-vendor-team', user.vendorId],
@@ -1044,7 +1050,7 @@ function SuperAdminControls({ user }: { user: User }) {
 
   return (
     <div className="panel p-5">
-      <CardTitle icon={ShieldAlert}>Super-admin controls</CardTitle>
+      <CardTitle icon={ShieldAlert}>Account controls</CardTitle>
       <p className="text-[12.5px] font-semibold">
         Account type:{' '}
         {user.role === 'traveller' ? 'Traveller' : (
@@ -1061,7 +1067,7 @@ function SuperAdminControls({ user }: { user: User }) {
       {open === 'traveller' && (
         <MakeTravellerForm user={user} businessName={business?.name} handover={handover} onCancel={() => setOpen(null)} onDone={finish} />
       )}
-      {open === null && (
+      {open === null && canChangeRole && (
         <div className="flex flex-wrap items-center gap-2 mt-3">
           {(user.role === 'traveller' || !user.vendorId) && (
             <button className="btn py-1.5 px-3 text-[12px] flex items-center gap-1.5" onClick={() => { setDone(null); setOpen('vendor'); }}>
@@ -1081,6 +1087,7 @@ function SuperAdminControls({ user }: { user: User }) {
         </p>
       )}
 
+      {canDelete && (
       <div className="mt-4 rounded-lg p-3" style={{ border: `1px solid color-mix(in srgb, ${RED} 35%, transparent)`, background: `color-mix(in srgb, ${RED} 5%, transparent)` }}>
         {open === 'delete' ? (
           <DeleteUserForm user={user} businessName={business?.name} handover={handover} onCancel={() => setOpen(null)} />
@@ -1097,6 +1104,7 @@ function SuperAdminControls({ user }: { user: User }) {
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

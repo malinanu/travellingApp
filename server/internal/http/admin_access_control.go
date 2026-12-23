@@ -68,6 +68,7 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		Icon:        "Users",
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: "users.view", FeatureID: "users", Name: "View accounts & devices", Description: "Search users and inspect signed-in devices and quest history", Risk: "low"},
+			{ID: "users.support_reply", FeatureID: "users", Name: "Answer support tickets", Description: "Reply to vendor support tickets; the reply is emailed to the vendor", Risk: "medium"},
 			{ID: "users.revoke_sessions", FeatureID: "users", Name: "Revoke active sessions", Description: "Sign user out of all devices and terminate session tokens", Risk: "high"},
 			{ID: "users.suspend", FeatureID: "users", Name: "Suspend, ban and reinstate accounts", Description: "Block a traveller from signing in and posting, for a set time or for good, and hide what they posted", Risk: "high"},
 			{ID: "users.manage_publisher", FeatureID: "users", Name: "Manage publisher access", Description: "Grant or revoke travel story and guide writing permissions", Risk: "medium"},
@@ -306,12 +307,11 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 	{
 		ID:          "access_control",
 		Name:        "Command Center User Access Control",
-		Description: "Operator permission management, feature breaking tool, and granular To-Do access allocations.",
+		Description: "See which operators hold which permissions. Changing access stays with super-admins, so no one can grant themselves more.",
 		Category:    "security",
 		Icon:        "ShieldCheck",
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: "access_control.view", FeatureID: "access_control", Name: "View operator access controls", Description: "Browse command center access control boards and operator permissions", Risk: "low"},
-			{ID: "access_control.manage", FeatureID: "access_control", Name: "Manage & break access controls", Description: "Break features down, reassign permissions, and save operator access allocations", Risk: "critical"},
 		},
 	},
 }

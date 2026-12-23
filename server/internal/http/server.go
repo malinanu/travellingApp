@@ -829,7 +829,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("vendors.moderate_reviews", "content.unpublish")).Get("/admin/reports", s.handleAdminReports)
 		r.With(s.RequireAdminPermission("vendors.moderate_reviews", "content.unpublish")).Post("/admin/reports/{id}/action", s.handleAdminReportAction)
 		r.With(s.RequireAdminPermission("users.view")).Get("/admin/support", s.handleAdminSupportList)
-		r.With(s.RequireAdminPermission("users.view")).Post("/admin/support/{id}/reply", s.handleAdminSupportReply)
+		r.With(s.RequireAdminPermission(PermSupportReply)).Post("/admin/support/{id}/reply", s.handleAdminSupportReply)
 		r.Get("/admin/growth", s.handleAdminGrowth)
 		r.Get("/admin/notifications", s.handleAdminNotifications)
 		r.Post("/admin/notifications/read", s.handleAdminNotificationsRead)
@@ -893,7 +893,9 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("users.demo_privilege")).Put("/admin/users/{id}/demo-privilege", s.handleAdminSetUserDemoPrivilege)
 
 		// Categories
-		r.Get("/admin/categories", s.handleAdminCategories)
+		// The category list also fills the pickers on the users, spots and geo
+		// pages, so their permissions can read it too.
+		r.With(s.RequireAdminPermission("categories.view", "categories.manage", "users", "spots", "geo")).Get("/admin/categories", s.handleAdminCategories)
 		r.With(s.RequireAdminPermission("categories.manage")).Post("/admin/categories", s.handleAdminCreateCategory)
 		r.With(s.RequireAdminPermission("categories.manage")).Put("/admin/categories/{id}", s.handleAdminUpdateCategory)
 		r.With(s.RequireAdminPermission("categories.manage")).Delete("/admin/categories/{id}", s.handleAdminDeleteCategory)
@@ -911,10 +913,20 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("access_control.view")).Get("/admin/access-control/admins", s.handleAdminAccessControlAdmins)
 		r.With(s.RequireAdminPermission("access_control.view")).Get("/admin/access-control/groups", s.handleAdminAccessControlGroups)
 
-		// Cross-admin history of destructive actions
+		// Cross-admin history of destructive actions. Super-admins always pass;
+		// before/after metadata needs audit_log.inspect (see handleAdminAuditLog).
+		r.With(s.RequireAdminPermission(PermAuditLogView)).Get("/admin/audit-log", s.handleAdminAuditLog)
+
+		// Account surgery: change traveller <-> vendor, or delete a user (see
+		// admin_superadmin.go). Super-admins always pass; others need the grant.
+		// The handlers refuse admin accounts as targets either way.
+		r.With(s.RequireAdminPermission(PermUsersChangeRole)).Post("/admin/users/{id}/role", s.handleAdminChangeUserRole)
+		r.With(s.RequireAdminPermission(PermUsersDelete)).Post("/admin/users/{id}/delete", s.handleAdminDeleteUser)
+
 		r.Group(func(r chi.Router) {
 			r.Use(s.RequireSuperAdmin)
-			r.Get("/admin/audit-log", s.handleAdminAuditLog)
+			// Changing who can do what stays with super-admins: a delegate
+			// could otherwise grant themselves everything.
 			r.Put("/admin/users/{id}/permissions", s.handleAdminSetUserPermissions)
 			r.Post("/admin/access-control/groups", s.handleAdminAccessControlCreateGroup)
 			r.Put("/admin/access-control/groups/{id}", s.handleAdminAccessControlUpdateGroup)
@@ -923,10 +935,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Put("/admin/access-control/users/{id}/group", s.handleAdminAccessControlSetUserGroup)
 			r.Put("/admin/access-control/users/{id}", s.handleAdminAccessControlUpdate)
 			r.Post("/admin/access-control/users/{id}/reset-2fa", s.handleAdminResetTwoFactor)
-			// Account surgery: change traveller <-> vendor, or delete a user or
-			// a business outright (see admin_superadmin.go).
-			r.Post("/admin/users/{id}/role", s.handleAdminChangeUserRole)
-			r.Post("/admin/users/{id}/delete", s.handleAdminDeleteUser)
+			// Deleting a business outright (see admin_superadmin.go).
 			r.Post("/admin/vendors/{id}/delete", s.handleAdminDeleteVendor)
 			// Daily limits on paid phone-verification codes.
 			r.Put("/admin/settings/phone-codes", s.handleAdminPutPhoneCodeLimits)
