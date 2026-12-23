@@ -240,9 +240,10 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Promote the first sponsored place (if any) into the labelled sponsored slot
-	// at index 0 while preserving relative order of all remaining organic results.
-	PromoteSponsoredSlot(out)
+	// Mark the first sponsored place for the labelled sponsored slot. The list
+	// itself stays in organic order: sponsorship never moves a place up a
+	// ranked list; clients show the slot apart from it (build spec section 8).
+	MarkSponsoredSlot(out)
 
 	if offsetStr := r.URL.Query().Get("offset"); offsetStr != "" {
 		if offset, err := strconv.Atoi(offsetStr); err == nil && offset > 0 {
@@ -262,22 +263,19 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 	writeJSONWithETag(w, r, http.StatusOK, out)
 }
 
-// PromoteSponsoredSlot promotes the first sponsored place into index 0 with
-// sponsoredSlot=true while preserving the relative order of all organic results.
-func PromoteSponsoredSlot(out []map[string]any) {
-	for i, m := range out {
+// MarkSponsoredSlot sets sponsoredSlot=true on the first sponsored place and
+// leaves the order of out untouched, so a sponsored place is never mixed into
+// the ranked (distance or vibe) order. Clients render it in a separate,
+// labelled slot.
+func MarkSponsoredSlot(out []map[string]any) {
+	for _, m := range out {
 		sp, _ := m["isSponsored"].(bool)
 		if !sp {
 			sp, _ = m["sponsored"].(bool)
 		}
 		if sp {
 			m["sponsoredSlot"] = true
-			if i > 0 {
-				promoted := out[i]
-				copy(out[1:i+1], out[0:i])
-				out[0] = promoted
-			}
-			break
+			return
 		}
 	}
 }
@@ -390,6 +388,15 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 	if g, err := s.Store.GuestRatings(r.Context(), []string{p.ID}); err == nil {
 		if gr, ok := g[p.ID]; ok {
 			m["guestRating"] = gr
+		}
+	}
+	// A vendor's complete modes (vendor_modes.go), with activeNow in Sri
+	// Lanka time. Places without a vendor, or vendors who haven't set
+	// modes up yet, get an empty list.
+	m["vendorModes"] = []vendorModeView{}
+	if p.VendorID != nil {
+		if modes, err := s.placeModesJSON(r.Context(), *p.VendorID, time.Now()); err == nil {
+			m["vendorModes"] = modes
 		}
 	}
 	// Only the single-place fetch enriches with live Places details, not

@@ -61,6 +61,7 @@ dependencies:
   # firebase_messaging 17.1.0 pin 13.2.0 exactly, so the iOS build can't resolve.
   # Move all three together when upgrading.
   firebase_crashlytics: 6.1.0
+  speech_to_text: ^7.5.0
 
 dev_dependencies:
   flutter_test:
@@ -73,4 +74,5 @@ flutter:
   assets:
     - assets/illustrations/
     - assets/map/
+    - assets/taxonomy/
     - assets/weather/

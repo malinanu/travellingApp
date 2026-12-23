@@ -1475,7 +1475,7 @@ func (s *Store) VendorStats(ctx context.Context, vendorID string) (AdminVendorSt
 		FROM vendors v
 		LEFT JOIN LATERAL (
 			SELECT package_slug AS tier,
-			       CASE WHEN billing_interval = 'yearly' THEN amount / 12 ELSE amount END AS mrr,
+			       CASE billing_interval WHEN 'yearly' THEN amount / 12 WHEN 'six_month' THEN amount / 6 ELSE amount END AS mrr,
 			       status AS state, current_period_end AS renews_at
 			FROM vendor_subscriptions WHERE vendor_id = v.id
 		) sub ON true
@@ -1559,7 +1559,7 @@ func (s *Store) VendorSummary(ctx context.Context) (AdminVendorSummary, error) {
 			(SELECT count(*) FROM offers WHERE status = 'draft'),
 			(SELECT count(*) FROM vendor_subscriptions
 				WHERE provider = 'payhere' AND status IN ('active','past_due')),
-			(SELECT COALESCE(sum(CASE WHEN billing_interval = 'yearly' THEN amount / 12 ELSE amount END), 0)
+			(SELECT COALESCE(sum(CASE billing_interval WHEN 'yearly' THEN amount / 12 WHEN 'six_month' THEN amount / 6 ELSE amount END), 0)
 				FROM vendor_subscriptions
 				WHERE provider = 'payhere' AND status IN ('active','past_due') AND NOT cancel_at_period_end)`,
 		BadReviewFlagThreshold).Scan(

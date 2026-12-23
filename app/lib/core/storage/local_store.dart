@@ -36,6 +36,9 @@ abstract final class StoreKeys {
   static const signupOptions = 'spotto_signup_options'; // last good /signup-options response
   static const signupOptionsAt = 'spotto_signup_options_at'; // when it was last fetched (ms epoch)
   static const signupOptionsEtag = 'spotto_signup_options_etag'; // ETag for conditional GET /signup-options
+  static const taxonomy = 'spotto_taxonomy'; // last good /api/v1/taxonomy response (shared tag list)
+  static const taxonomyAt = 'spotto_taxonomy_at'; // when it was last fetched (ms epoch)
+  static const taxonomyEtag = 'spotto_taxonomy_etag'; // ETag for conditional GET /api/v1/taxonomy
   static const lastPosition = 'spotto_last_pos'; // {lat, lng, at} of the last device fix
   // Last good responses for the rest of the Discover screen, so it opens
   // fully populated instead of on placeholders while the network catches up.
@@ -47,9 +50,13 @@ abstract final class StoreKeys {
   static const hasSelectedLanguage = 'spotto_has_selected_lang'; // whether traveller completed initial language choice
   static const installed = 'spotto_installed'; // set on first launch, see LocalStore.init
   static const onboarded = 'spotto_onboarded'; // onboarding finished on this device; survives sign-out
-  static const pendingPrivacy = 'spotto_pending_privacy'; // privacy choices made before sign-in, pushed after it
-  static const userProfile = 'spotto_user_profile'; // Core Engine UserProfile JSON
-  static const preferredAreas = 'spotto_preferred_areas'; // selected SriLankaArea IDs from onboarding
+  static const userProfile = 'spotto_user_profile'; // Core Engine UserProfile JSON (post-visit learned tag weights)
+  // Locals onboarding (match_profile_repository.dart).
+  static const matchProfile = 'spotto_match_profile'; // last GET/PUT /me/match-profile response
+  static const pendingMatchProfile = 'spotto_pending_match_profile'; // answers given signed out/offline, sent later
+  // Finish your vibe (features/traveller/vibe/finish_vibe.dart): session
+  // count, card snooze, when each skipped question was last asked.
+  static const finishVibe = 'spotto_finish_vibe';
 }
 
 class LocalStore {

@@ -460,6 +460,15 @@ class NlStrings implements AppStrings {
   String vibeWithin(int km, String when) => 'Binnen $km km · $when';
   @override
   String vibeMatchLine(int pct, String km) => '$pct% vibe-match · $km km';
+  // Match labels on result cards (spec section 8: 85+, 70–84, 55–69, under 55).
+  @override
+  String get matchLabelGreat => 'Geweldige match';
+  @override
+  String get matchLabelGood => 'Goede match';
+  @override
+  String get matchLabelWorthALook => 'Het bekijken waard';
+  @override
+  String get matchLabelClosest => 'Dichtstbijzijnde optie';
   @override
   String vibeTryWider(int km) => 'Probeer $km km';
   @override

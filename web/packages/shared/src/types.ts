@@ -377,6 +377,59 @@ export const VENDOR_FACT_VERIFICATION_ITEMS: VendorFactVerificationItem[] = [
   },
 ];
 
+/** Field team check before go-live (spec section 6, V10) —
+ * GET/PATCH /admin/vendors/{id}/field-verification. Staff-only. */
+export type FieldCheckMethod = 'visit' | 'video_call';
+export type FieldCheckFactStatus = 'verified' | 'not_verified' | 'unchecked';
+export type FieldCheckPhotoStatus = 'approved' | 'rejected' | 'unchecked';
+
+export interface VendorFieldCheckFact {
+  /** feat_* taxonomy ID, "amenity:<label>", or a self-check key. */
+  id: string;
+  label: string;
+  group: 'facts' | 'amenities' | 'checklist';
+  status: FieldCheckFactStatus;
+  verifiedBy?: string;
+  verifiedAt?: string;
+}
+
+export interface VendorFieldCheckPhoto extends Media {
+  status: FieldCheckPhotoStatus;
+  checkedBy?: string;
+  checkedAt?: string;
+}
+
+export interface VendorFieldCheck {
+  check: {
+    vendorId: string;
+    method?: FieldCheckMethod;
+    notes: string;
+    confirmedSpendLkr?: number;
+    spendConfirmedBy?: string;
+    spendConfirmedAt?: string;
+    completedBy?: string;
+    completedAt?: string;
+    updatedBy?: string;
+    updatedAt?: string;
+  };
+  facts: VendorFieldCheckFact[];
+  photos: VendorFieldCheckPhoto[];
+  vendorSpend: { priceRange?: string; spendPerPerson?: number };
+  complete: boolean;
+  /** What still has to be done before the check can be marked complete. */
+  missing: string[];
+  verifiedFactIds: string[];
+}
+
+export interface VendorFieldCheckUpdate {
+  method?: FieldCheckMethod | '';
+  notes?: string;
+  /** 0 clears it. */
+  confirmedSpendLkr?: number;
+  facts?: Record<string, boolean>;
+  photos?: Record<string, boolean>;
+}
+
 export interface VendorProfile {
   /** Full ordered list of selected category IDs when a business spans multiple
    * categories; `Vendor.category` remains the primary category. */
@@ -875,6 +928,50 @@ export interface DashboardBlob {
   }[];
 }
 
+/** Map appearances, profile views and direction taps in one time slot. */
+export interface SlotStat {
+  impressions: number;
+  profileViews: number;
+  directions: number;
+}
+
+/** One time block (tb_*) or weekday in GET /vendor/insights/search-trends. */
+export interface TrendSlot {
+  id: string;
+  label: string;
+  hours?: string;
+  you: SlotStat;
+  /** The category's totals (you included); null without a comparison. */
+  category: SlotStat | null;
+  /** Your share of the category's activity in this slot, in %. */
+  sharePct: number | null;
+}
+
+/**
+ * Response of GET /vendor/insights/search-trends ("What people look for"),
+ * read from a nightly rollup of the last 30 days. Searches are only shown
+ * once searched at least `minSearches` times, and the category comparison
+ * only for groups of at least `minBusinesses` businesses.
+ */
+export interface SearchTrends {
+  windowDays: number;
+  minSearches: number;
+  minBusinesses: number;
+  searches: {
+    scope: 'area_category' | 'area' | 'country_category' | 'country' | 'none';
+    areaName: string;
+    terms: { term: string; searches: number }[];
+  };
+  comparison: 'area' | 'country' | 'none';
+  areaName: string;
+  categoryLabel: string;
+  businesses: number;
+  blocks: TrendSlot[];
+  days: TrendSlot[];
+  busiestBlock: string;
+  computedAt: string | null;
+}
+
 /** A traveller finishing one day's quest (GET /admin/quests/completions,
  * GET /vendor/quest/completions — the vendor list has no travellerEmail). */
 export interface QuestCompletion {
@@ -1090,16 +1187,19 @@ export interface Subscription {
   state: 'active' | 'soon' | 'cancelling' | 'overdue' | 'pending' | 'comp' | 'free' | string;
   since: string;
   provider?: 'payhere' | 'manual' | '';
-  interval?: 'monthly' | 'yearly' | '';
+  interval?: BillingInterval | '';
   amount: number;
   currency: string;
 }
+
+/** How often a vendor plan is charged. six_month is the seasonal package. */
+export type BillingInterval = 'monthly' | 'six_month' | 'yearly';
 
 /** A vendor's paid plan (vendor_subscriptions). Absent = free package. */
 export interface VendorSubscription {
   vendorId: string;
   packageSlug: string;
-  interval: 'monthly' | 'yearly';
+  interval: BillingInterval;
   status: 'pending' | 'active' | 'past_due' | 'cancelled' | 'expired';
   amount: number;
   currency: string;
@@ -1159,6 +1259,8 @@ export interface VendorPackage {
   /** Whole rupees. The starter package is always 0. */
   monthlyPrice: number;
   yearlyPrice: number;
+  /** Seasonal package: one charge for six months. 0 or absent = not offered. */
+  sixMonthPrice?: number;
   badge?: string;
   highlighted: boolean;
   activeOffers: number;
@@ -1432,6 +1534,31 @@ export interface AdminMessagingKind {
   templateLang: string;
 }
 
+/** Matching engine tuning (spec section 8), at /admin/settings/matching. */
+export interface MatchWeights {
+  occasion: number;
+  vibe: number;
+  distance: number;
+  value: number;
+  quality: number;
+}
+
+export interface MatchConfig {
+  weights: MatchWeights;
+  weatherPoints: number;
+  weatherEnabled: boolean;
+  radiusStepsKm: number[];
+  minCandidates: number;
+  stillOpenMinutes: number;
+  roadFactor: number;
+  maxResults: number;
+}
+
+export interface AdminMatchSettings {
+  config: MatchConfig;
+  defaults: MatchConfig;
+}
+
 export interface AdminMessagingSettings {
   whatsappEnabled: boolean;
   kinds: AdminMessagingKind[];
@@ -1645,6 +1772,17 @@ export interface AdminGuideStatsResponse {
   embeddings: AdminEmbeddingStats;
   /** In-memory snapshot of the embedding worker's last sweep (resets on deploy). */
   embedWorker: { lastRunAt?: string; lastError: string; lastEmbedded: number; pausedUntil?: string };
+  /** Local Guide web search switch and daily cap; absent on older servers. */
+  webSearch?: AdminGuideWebSearch;
+}
+
+/** Local Guide web search (Google Search grounding): PUT /admin/local-guide/web-search. */
+export interface AdminGuideWebSearch {
+  enabled: boolean;
+  /** Most web searches the guide may run per Sri Lanka day. */
+  dailyCap: number;
+  /** Searches so far today (GET only). */
+  usedToday?: number;
 }
 
 /** One feature+model's Gemini calls over today (Pacific) / 7d / 30d. */

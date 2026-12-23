@@ -6,6 +6,7 @@ import '../core/l10n/l10n_provider.dart';
 import '../core/l10n/language_selection_screen.dart';
 import '../core/remote_config/remote_app_config.dart';
 import '../core/storage/local_store.dart';
+import '../data/repositories/match_profile_repository.dart';
 import '../data/repositories/repositories.dart';
 import '../features/traveller/auth/auth_screen.dart';
 import '../features/traveller/bookings/my_bookings_screen.dart';
@@ -13,7 +14,8 @@ import '../features/traveller/experiences/experiences_screen.dart';
 import '../features/traveller/guide/guide_screen.dart';
 import '../features/traveller/inspiration/inspiration_board_screen.dart';
 import '../features/traveller/inspiration/inspiration_link_screen.dart';
-import '../features/traveller/onboarding/onboarding_screen.dart';
+import '../features/traveller/onboarding/locals_onboarding_screen.dart';
+import '../features/traveller/vibe/finish_vibe.dart';
 import '../features/traveller/profile/profile_screen.dart';
 import '../features/traveller/shell/traveller_shell.dart';
 import '../features/traveller/discover/discover_screen.dart';
@@ -30,10 +32,11 @@ final rootNavigatorKey = GlobalKey<NavigatorState>();
 /// null to let them in. One order on every platform: the onboarding questions
 /// (with the language chip) on first launch, then sign-in, then the app.
 /// Someone who has been through onboarding on this device and signed out goes
-/// straight to sign-in.
-String? startRedirect({required bool signedIn, required bool hasPrefs, required bool onboarded}) {
-  if (!signedIn) return (hasPrefs || onboarded) ? '/t/auth' : '/t/onboarding';
-  if (!hasPrefs) return '/t/onboarding';
+/// straight to sign-in. [profileReady] is onboardingDoneProvider: the locals
+/// onboarding is done, or the account has the older traveller preferences.
+String? startRedirect({required bool signedIn, required bool profileReady, required bool onboarded}) {
+  if (!signedIn) return (profileReady || onboarded) ? '/t/auth' : '/t/onboarding';
+  if (!profileReady) return '/t/onboarding';
   return null;
 }
 
@@ -45,8 +48,8 @@ final routerProvider = Provider<GoRouter>((ref) {
   // on a signed-in screen with a dead token until their next navigation.
   final authChanges = ValueNotifier<bool>(ref.read(authProvider));
   ref.listen(authProvider, (_, signedIn) => authChanges.value = signedIn);
-  final prefsChanges = ValueNotifier<bool>(ref.read(prefsProvider) != null);
-  ref.listen(prefsProvider, (_, prefs) => prefsChanges.value = prefs != null);
+  final prefsChanges = ValueNotifier<bool>(ref.read(onboardingDoneProvider));
+  ref.listen(onboardingDoneProvider, (_, done) => prefsChanges.value = done);
   final langChanges = ValueNotifier<bool>(ref.read(hasSelectedLanguageProvider));
   ref.listen(hasSelectedLanguageProvider, (_, selected) => langChanges.value = selected);
   final refreshListenable = Listenable.merge([authChanges, prefsChanges, langChanges]);
@@ -61,13 +64,13 @@ final routerProvider = Provider<GoRouter>((ref) {
     initialLocation: '/t',
     refreshListenable: refreshListenable,
     redirect: (context, state) {
-      final hasPrefs = ref.read(prefsProvider) != null;
+      final profileReady = ref.read(onboardingDoneProvider);
       final loc = state.matchedLocation;
       final isOnboarding = loc == '/t/onboarding';
       final isAuth = loc == '/t/auth';
       final isLang = loc == '/t/language';
 
-      if (!hasPrefs && !isOnboarding && !isAuth && !isLang) {
+      if (!profileReady && !isOnboarding && !isAuth && !isLang) {
         return '/t/onboarding';
       }
       return null;
@@ -75,7 +78,22 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(path: '/t/language', builder: (context, state) => const LanguageSelectionScreen()),
       GoRoute(path: '/t/auth', builder: (context, state) => const AuthScreen()),
-      GoRoute(path: '/t/onboarding', builder: (context, state) => const OnboardingScreen()),
+      GoRoute(path: '/t/onboarding', builder: (context, state) => const LocalsOnboardingScreen()),
+      // Profile → "Edit your vibe": the same questions, opened with the
+      // user's answers.
+      GoRoute(path: '/t/vibe', builder: (context, state) => const LocalsOnboardingScreen(editing: true)),
+      // Home → "Finish your vibe" (or a skipped question asked later): just
+      // the skipped screens, or the ones in ?steps=5,7.
+      GoRoute(
+        path: '/t/vibe/finish',
+        builder: (context, state) {
+          final asked = [
+            for (final s in (state.uri.queryParameters['steps'] ?? '').split(',')) ?int.tryParse(s.trim()),
+          ];
+          final steps = asked.isNotEmpty ? asked : stepsForSkipped(ref.read(matchProfileProvider).skippedQuestions);
+          return LocalsOnboardingScreen(onlySteps: steps.isEmpty ? null : steps, editing: steps.isEmpty);
+        },
+      ),
       GoRoute(
         path: '/t/guide',
         // Admins can switch the Local Guide off (App config); the API refuses
@@ -121,7 +139,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state, shell) => TravellerShell(shell: shell, location: state.uri.path),
         redirect: (context, state) => startRedirect(
           signedIn: ref.read(authProvider),
-          hasPrefs: ref.read(prefsProvider) != null,
+          profileReady: ref.read(onboardingDoneProvider),
           onboarded: ref.read(localStoreProvider).getBool(StoreKeys.onboarded),
         ),
         branches: [

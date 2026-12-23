@@ -460,6 +460,15 @@ class EnStrings implements AppStrings {
   String vibeWithin(int km, String when) => 'Within $km km · $when';
   @override
   String vibeMatchLine(int pct, String km) => '$pct% vibe match · $km km';
+  // Match labels on result cards (spec section 8: 85+, 70–84, 55–69, under 55).
+  @override
+  String get matchLabelGreat => 'Great match';
+  @override
+  String get matchLabelGood => 'Good match';
+  @override
+  String get matchLabelWorthALook => 'Worth a look';
+  @override
+  String get matchLabelClosest => 'Closest option';
   @override
   String vibeTryWider(int km) => 'Try $km km';
   @override

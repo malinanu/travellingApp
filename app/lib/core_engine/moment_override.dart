@@ -3,16 +3,29 @@
 // Manages user-triggered overrides on top of MomentPredictor, parses free-form
 // text or voice transcripts into canonical taxonomy tags + Moment, and renders
 // the SomethingElseSheet quick-override bottom sheet.
+//
+// Every override is "Just now" (spec section 9): it lasts 3 hours from when
+// it was set, survives an app restart (kept in LocalStore) and then clears
+// itself. Profile fields a typed or spoken request changes (budget, company,
+// dietary, energy) ride along as [MomentOverrideState.fields]; see
+// override_memory.dart for the chips, the per-session tracking and the
+// "make it your usual?" banner.
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/storage/local_store.dart';
 import '../core/theme/palette.dart';
 import '../core/widgets/press_scale.dart';
 import '../core/widgets/sheet_scaffold.dart';
 import '../data/catalog/tag_taxonomy.dart';
 import '../data/models/core_engine_models.dart';
+import '../data/repositories/repositories.dart';
 import 'moment_predictor.dart';
+import 'override_memory.dart';
+import 'speech_input.dart';
 
 /// How a [MomentOverrideState] was initiated.
 enum MomentOverrideSource {
@@ -29,17 +42,28 @@ class MomentOverrideState {
   final MomentOverrideSource? source;
   final DateTime? createdAt;
 
+  /// When this Just-now override ends ([createdAt] + 3 hours).
+  final DateTime? expiresAt;
+
+  /// Profile fields changed just for now (budget, company, dietary, energy).
+  final List<FieldOverride> fields;
+
   const MomentOverrideState({
     this.activeMoment,
     this.customQuery,
     this.intentTags = const [],
     this.source,
     this.createdAt,
+    this.expiresAt,
+    this.fields = const [],
   });
 
   static const empty = MomentOverrideState();
 
   bool get hasOverride => activeMoment != null;
+
+  /// Whether the override still applies at [now].
+  bool isActiveAt(DateTime now) => hasOverride && (expiresAt == null || now.isBefore(expiresAt!));
 
   MomentOverrideState copyWith({
     Moment? activeMoment,
@@ -47,6 +71,8 @@ class MomentOverrideState {
     List<String>? intentTags,
     MomentOverrideSource? source,
     DateTime? createdAt,
+    DateTime? expiresAt,
+    List<FieldOverride>? fields,
   }) {
     return MomentOverrideState(
       activeMoment: activeMoment ?? this.activeMoment,
@@ -54,6 +80,39 @@ class MomentOverrideState {
       intentTags: intentTags ?? this.intentTags,
       source: source ?? this.source,
       createdAt: createdAt ?? this.createdAt,
+      expiresAt: expiresAt ?? this.expiresAt,
+      fields: fields ?? this.fields,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    if (activeMoment != null) 'moment': activeMoment!.toJson(),
+    'query': ?customQuery,
+    'tags': intentTags,
+    'source': ?source?.name,
+    'createdAt': ?createdAt?.millisecondsSinceEpoch,
+    'expiresAt': ?expiresAt?.millisecondsSinceEpoch,
+    'fields': [for (final f in fields) f.toJson()],
+  };
+
+  static MomentOverrideState fromJson(Map<String, dynamic> j) {
+    DateTime? at(Object? v) => v is num ? DateTime.fromMillisecondsSinceEpoch(v.toInt()) : null;
+    final m = j['moment'];
+    final src = j['source'];
+    return MomentOverrideState(
+      activeMoment: m is Map ? Moment.fromJson(m.cast<String, dynamic>()) : null,
+      customQuery: j['query'] as String?,
+      intentTags: [
+        for (final t in (j['tags'] as List? ?? const []))
+          if (t is String) t,
+      ],
+      source: MomentOverrideSource.values.where((v) => v.name == src).firstOrNull,
+      createdAt: at(j['createdAt']),
+      expiresAt: at(j['expiresAt']),
+      fields: [
+        for (final f in (j['fields'] as List? ?? const []))
+          if (f is Map) FieldOverride.fromJson(f.cast<String, dynamic>()),
+      ],
     );
   }
 }
@@ -243,59 +302,125 @@ final List<Moment> kQuickOverridePresets = [
   ),
 ];
 
-/// Riverpod notifier managing the active [MomentOverrideState].
-class MomentOverrideNotifier extends Notifier<MomentOverrideState> {
-  @override
-  MomentOverrideState build() => MomentOverrideState.empty;
+const kMomentOverrideKey = 'spotto_moment_override';
 
-  void applyPreset(Moment preset) {
-    state = MomentOverrideState(
-      activeMoment: preset,
-      customQuery: preset.title,
-      intentTags: preset.tags,
-      source: MomentOverrideSource.preset,
-      createdAt: DateTime.now(),
+/// Riverpod notifier managing the active [MomentOverrideState]. Each new
+/// override lasts [kJustNowDuration]; it is kept on the device so a restart
+/// doesn't lose it, and cleared when the time is up.
+class MomentOverrideNotifier extends Notifier<MomentOverrideState> {
+  Timer? _timer;
+  LocalStore get _store => ref.read(localStoreProvider);
+  DateTime _now() => ref.read(overrideClockProvider)();
+
+  @override
+  MomentOverrideState build() {
+    ref.onDispose(() => _timer?.cancel());
+    final saved = _store.getJson(kMomentOverrideKey);
+    if (saved == null) return MomentOverrideState.empty;
+    final s = MomentOverrideState.fromJson(saved);
+    if (!s.isActiveAt(_now()) || s.expiresAt == null) {
+      unawaited(_store.remove(kMomentOverrideKey));
+      return MomentOverrideState.empty;
+    }
+    _schedule(s.expiresAt);
+    return s;
+  }
+
+  /// Sets a new Just-now override. Re-applying the one already active (e.g.
+  /// today's plan restoring it after a restart) keeps its original end time
+  /// and isn't counted as another use.
+  void _set(MomentOverrideState next, {bool restore = false}) {
+    final now = _now();
+    final cur = state;
+    if (cur.isActiveAt(now) && cur.activeMoment?.id == next.activeMoment?.id && cur.customQuery == next.customQuery) {
+      return;
+    }
+    final s = next.copyWith(createdAt: now, expiresAt: now.add(kJustNowDuration));
+    state = s;
+    unawaited(_store.setJson(kMomentOverrideKey, s.toJson()));
+    _schedule(s.expiresAt);
+    if (!restore && s.fields.isNotEmpty) ref.read(overrideSessionProvider.notifier).recordUse(s.fields);
+  }
+
+  void _schedule(DateTime? at) {
+    _timer?.cancel();
+    _timer = null;
+    if (at == null) return;
+    final wait = at.difference(_now());
+    _timer = Timer(wait.isNegative ? Duration.zero : wait, expireIfDue);
+  }
+
+  /// Clears the override once its 3 hours are up (also called when the app
+  /// comes back to the foreground, as timers don't run in the background).
+  void expireIfDue() {
+    if (!ref.mounted) return;
+    final until = state.expiresAt;
+    if (state.hasOverride && until != null && !_now().isBefore(until)) clear();
+  }
+
+  void applyPreset(Moment preset, {bool restore = false}) {
+    _set(
+      MomentOverrideState(
+        activeMoment: preset,
+        customQuery: preset.title,
+        intentTags: preset.tags,
+        source: MomentOverrideSource.preset,
+      ),
+      restore: restore,
     );
   }
 
-  void applyCustomText(String query, {String areaId = 'island', String? timeSlot}) {
+  void applyCustomText(String query, {String areaId = 'island', String? timeSlot, bool restore = false}) {
+    _applyQuery(query, MomentOverrideSource.text, areaId: areaId, timeSlot: timeSlot, restore: restore);
+  }
+
+  void applyVoiceTranscript(String transcript, {String areaId = 'island', String? timeSlot}) {
+    _applyQuery(transcript, MomentOverrideSource.voice, areaId: areaId, timeSlot: timeSlot);
+  }
+
+  void _applyQuery(String query, MomentOverrideSource source,
+      {required String areaId, String? timeSlot, bool restore = false}) {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return;
     final moment = buildCustomMomentFromQuery(
       trimmed,
       areaId: areaId,
       timeSlot: timeSlot,
-      source: MomentOverrideSource.text,
+      source: source,
     );
-    state = MomentOverrideState(
-      activeMoment: moment,
-      customQuery: trimmed,
-      intentTags: moment.tags,
-      source: MomentOverrideSource.text,
-      createdAt: DateTime.now(),
+    _set(
+      MomentOverrideState(
+        activeMoment: moment,
+        customQuery: trimmed,
+        intentTags: moment.tags,
+        source: source,
+        fields: parseFieldOverrides(trimmed, activeBudgetTier: profileBudgetTier(ref)),
+      ),
+      restore: restore,
     );
   }
 
-  void applyVoiceTranscript(String transcript, {String areaId = 'island', String? timeSlot}) {
-    final trimmed = transcript.trim();
-    if (trimmed.isEmpty) return;
-    final moment = buildCustomMomentFromQuery(
-      trimmed,
-      areaId: areaId,
-      timeSlot: timeSlot,
-      source: MomentOverrideSource.voice,
+  /// Drops one field change (its chip's ✕); the rest of the override stays.
+  void removeField(String key) {
+    if (!state.fields.any((f) => f.key == key)) return;
+    final s = MomentOverrideState(
+      activeMoment: state.activeMoment,
+      customQuery: state.customQuery,
+      intentTags: state.intentTags,
+      source: state.source,
+      createdAt: state.createdAt,
+      expiresAt: state.expiresAt,
+      fields: [for (final f in state.fields) if (f.key != key) f],
     );
-    state = MomentOverrideState(
-      activeMoment: moment,
-      customQuery: trimmed,
-      intentTags: moment.tags,
-      source: MomentOverrideSource.voice,
-      createdAt: DateTime.now(),
-    );
+    state = s;
+    unawaited(_store.setJson(kMomentOverrideKey, s.toJson()));
   }
 
   void clear() {
+    _timer?.cancel();
+    _timer = null;
     state = MomentOverrideState.empty;
+    unawaited(_store.remove(kMomentOverrideKey));
   }
 }
 
@@ -322,6 +447,21 @@ class SomethingElseResult {
         isCleared = true;
 }
 
+/// Shown when a typed or spoken request parses to nothing usable (spec 9).
+const kSomethingElseNotUnderstood = "Didn't quite get that. Try picking a chip?";
+
+/// Spec 9 copy for the "+ Something else" field.
+const kSomethingElsePlaceholder = "Tell us what you're in the mood for…";
+const kSomethingElseExamples = [
+  'cheap beers and live music, 4 of us',
+  'quiet café to work, AC please',
+  'fancy dinner for our anniversary',
+];
+
+const kSpeechPermissionDeniedMessage =
+    'Microphone access is off, so voice is unavailable. You can still type, or allow it in Settings.';
+const kSpeechUnavailableMessage = "Voice input isn't available on this device. You can still type.";
+
 /// Modal bottom sheet allowing the traveller to override their current Moment
 /// via quick-override chips, free-form text, or voice input.
 class SomethingElseSheet extends StatefulWidget {
@@ -330,10 +470,11 @@ class SomethingElseSheet extends StatefulWidget {
   final String areaId;
   final String? timeSlot;
 
-  /// Optional platform voice capture callback. If provided, tapping the mic
-  /// invokes it and populates the transcript; otherwise toggles an in-sheet
-  /// voice prompt mode so users (and tests) can speak or type a transcript.
-  final Future<String?> Function()? onVoiceCapture;
+  /// Speech-to-text behind the mic button. Null uses the device recogniser.
+  final SpeechRecognizer? speechRecognizer;
+
+  /// The app is in Sinhala: offer Sinhala speech if the device supports it.
+  final bool appInSinhala;
 
   const SomethingElseSheet({
     super.key,
@@ -341,7 +482,8 @@ class SomethingElseSheet extends StatefulWidget {
     this.presets = const [],
     this.areaId = 'island',
     this.timeSlot,
-    this.onVoiceCapture,
+    this.speechRecognizer,
+    this.appInSinhala = false,
   });
 
   @override
@@ -350,9 +492,18 @@ class SomethingElseSheet extends StatefulWidget {
 
 class _SomethingElseSheetState extends State<SomethingElseSheet> {
   late final TextEditingController _controller;
+  SpeechRecognizer? _recognizer;
   bool _isListening = false;
   bool _voiceUsed = false;
   List<String> _detectedTags = const [];
+
+  /// Spec 9: shown when the text parses to nothing usable.
+  bool _notUnderstood = false;
+
+  /// Null until the mic is first tapped.
+  SpeechAvailability? _speechAvailability;
+  List<String> _speechLocales = const [];
+  bool _speakSinhala = false;
 
   @override
   void initState() {
@@ -363,37 +514,99 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
 
   @override
   void dispose() {
+    if (_isListening) _recognizer?.cancel();
     _controller.dispose();
     super.dispose();
   }
 
+  bool get _micDisabled =>
+      _speechAvailability == SpeechAvailability.permissionDenied ||
+      _speechAvailability == SpeechAvailability.unavailable;
+
+  bool get _offerSinhala => widget.appInSinhala && supportsSinhala(_speechLocales);
+
+  void _setText(String value) {
+    _controller.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+  }
+
   Future<void> _handleMicTap() async {
-    if (widget.onVoiceCapture != null) {
-      setState(() => _isListening = true);
-      try {
-        final transcript = await widget.onVoiceCapture!();
-        if (!mounted) return;
-        setState(() => _isListening = false);
-        if (transcript != null && transcript.trim().isNotEmpty) {
-          _controller.text = transcript.trim();
-          _voiceUsed = true;
-          _detectedTags = parseIntentTagsFromText(transcript);
-          setState(() {});
-        }
-      } catch (_) {
-        if (mounted) setState(() => _isListening = false);
-      }
+    final recognizer = _recognizer ??= widget.speechRecognizer ?? SpeechToTextRecognizer();
+    if (_isListening) {
+      await recognizer.stop();
       return;
     }
+    final availability = await recognizer.initialize();
+    if (!mounted) return;
+    if (availability != SpeechAvailability.ready) {
+      setState(() => _speechAvailability = availability);
+      return;
+    }
+    if (_speechAvailability == null) {
+      _speechLocales = await recognizer.localeIds();
+      if (!mounted) return;
+    }
+    final localeId = pickSpeechLocale(_speechLocales, preferSinhala: _speakSinhala && _offerSinhala);
     setState(() {
-      _isListening = !_isListening;
-      if (_isListening) _voiceUsed = true;
+      _speechAvailability = availability;
+      _isListening = true;
+      _notUnderstood = false;
+    });
+    try {
+      await recognizer.listen(
+        localeId: localeId,
+        onResult: (words, isFinal) {
+          if (!mounted) return;
+          // Live partial text in the field while they speak.
+          setState(() => _setText(words));
+        },
+        onError: (failure) {
+          if (!mounted) return;
+          setState(() {
+            if (failure == SpeechFailure.permissionDenied) {
+              _speechAvailability = SpeechAvailability.permissionDenied;
+            }
+          });
+        },
+        onDone: _finishListening,
+      );
+    } catch (_) {
+      if (mounted) setState(() => _isListening = false);
+    }
+  }
+
+  /// Listening stopped: parse the final words exactly like typed text.
+  void _finishListening() {
+    if (!mounted || !_isListening) return;
+    setState(() {
+      _isListening = false;
+      final heard = _controller.text.trim();
+      if (heard.isEmpty) {
+        if (!_micDisabled) _notUnderstood = true;
+        return;
+      }
+      _voiceUsed = true;
+      _detectedTags = parseIntentTagsFromText(heard);
+      _notUnderstood = _detectedTags.isEmpty;
     });
   }
 
   void _submitText() {
     final query = _controller.text.trim();
     if (query.isEmpty) return;
+    if (_isListening) _recognizer?.cancel();
+    final tags = parseIntentTagsFromText(query);
+    if (tags.isEmpty) {
+      // Nothing usable: keep the current results and stay on the sheet.
+      setState(() {
+        _isListening = false;
+        _detectedTags = const [];
+        _notUnderstood = true;
+      });
+      return;
+    }
     final source = _voiceUsed ? MomentOverrideSource.voice : MomentOverrideSource.text;
     final moment = buildCustomMomentFromQuery(
       query,
@@ -411,6 +624,7 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
     final text = Theme.of(context).textTheme;
     final presets = widget.presets.isNotEmpty ? widget.presets : kQuickOverridePresets;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final micHidden = _speechAvailability == SpeechAvailability.unavailable;
 
     return SheetScaffold(
       padding: EdgeInsets.fromLTRB(20, 8, 20, 20 + bottomInset),
@@ -463,27 +677,40 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
                       controller: _controller,
                       textInputAction: TextInputAction.search,
                       onChanged: (val) => setState(() {
+                        _voiceUsed = false;
+                        _notUnderstood = false;
                         _detectedTags = parseIntentTagsFromText(val);
                       }),
                       onSubmitted: (_) => _submitText(),
                       decoration: InputDecoration(
-                        hintText: _isListening
-                            ? 'Listening… speak your vibe'
-                            : 'e.g. quiet coffee to work, sunset drinks…',
+                        hintText: _isListening ? 'Listening…' : kSomethingElsePlaceholder,
                         border: InputBorder.none,
                         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       ),
                     ),
                   ),
-                  IconButton(
-                    key: const Key('something_else_mic_button'),
-                    tooltip: _isListening ? 'Stop listening' : 'Voice input',
-                    onPressed: _handleMicTap,
-                    icon: Icon(
-                      _isListening ? Icons.mic_rounded : Icons.mic_none_rounded,
-                      color: _isListening ? SpottoColors.coral : SpottoColors.accent,
+                  if (!micHidden)
+                    IconButton(
+                      key: const Key('something_else_mic_button'),
+                      tooltip: _micDisabled
+                          ? 'Voice unavailable'
+                          : _isListening
+                              ? 'Stop listening'
+                              : 'Speak your request',
+                      onPressed: _micDisabled ? null : _handleMicTap,
+                      icon: Icon(
+                        _micDisabled
+                            ? Icons.mic_off_rounded
+                            : _isListening
+                                ? Icons.mic_rounded
+                                : Icons.mic_none_rounded,
+                        color: _micDisabled
+                            ? SpottoColors.muted
+                            : _isListening
+                                ? SpottoColors.coral
+                                : SpottoColors.accent,
+                      ),
                     ),
-                  ),
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: FilledButton(
@@ -500,6 +727,54 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
                 ],
               ),
             ),
+            const SizedBox(height: 6),
+            Text(
+              key: const Key('something_else_examples'),
+              kSomethingElseExamples.map((e) => '"$e"').join(' · '),
+              style: text.bodySmall?.copyWith(color: SpottoColors.muted),
+            ),
+            if (!_isListening && _offerSinhala && !_micDisabled)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Wrap(
+                  spacing: 6,
+                  children: [
+                    ChoiceChip(
+                      key: const Key('something_else_speech_en'),
+                      label: const Text('English'),
+                      selected: !_speakSinhala,
+                      onSelected: (_) => setState(() => _speakSinhala = false),
+                    ),
+                    ChoiceChip(
+                      key: const Key('something_else_speech_si'),
+                      label: const Text('සිංහල'),
+                      selected: _speakSinhala,
+                      onSelected: (_) => setState(() => _speakSinhala = true),
+                    ),
+                  ],
+                ),
+              ),
+            if (_micDisabled) ...[
+              const SizedBox(height: 6),
+              Text(
+                key: const Key('something_else_speech_message'),
+                _speechAvailability == SpeechAvailability.permissionDenied
+                    ? kSpeechPermissionDeniedMessage
+                    : kSpeechUnavailableMessage,
+                style: text.bodySmall?.copyWith(color: SpottoColors.muted),
+              ),
+            ],
+            if (_notUnderstood) ...[
+              const SizedBox(height: 6),
+              Text(
+                key: const Key('something_else_not_understood'),
+                kSomethingElseNotUnderstood,
+                style: text.bodySmall?.copyWith(
+                  color: SpottoColors.coral,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
             if (_detectedTags.isNotEmpty) ...[
               const SizedBox(height: 8),
               Wrap(
@@ -587,7 +862,8 @@ Future<SomethingElseResult?> showSomethingElseSheet(
   MomentOverrideState currentOverride = MomentOverrideState.empty,
   String areaId = 'island',
   String? timeSlot,
-  Future<String?> Function()? onVoiceCapture,
+  SpeechRecognizer? speechRecognizer,
+  bool appInSinhala = false,
 }) {
   return showModalBottomSheet<SomethingElseResult>(
     context: context,
@@ -597,7 +873,8 @@ Future<SomethingElseResult?> showSomethingElseSheet(
       currentOverride: currentOverride,
       areaId: areaId,
       timeSlot: timeSlot,
-      onVoiceCapture: onVoiceCapture,
+      speechRecognizer: speechRecognizer,
+      appInSinhala: appInSinhala,
     ),
   );
 }

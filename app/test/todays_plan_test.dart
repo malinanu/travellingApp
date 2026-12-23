@@ -36,6 +36,11 @@ Place place(
       'deal': {'active': deal, 'label': deal ? '20% off' : null},
     });
 
+class _LocalPlaces extends PlacesNotifier {
+  @override
+  List<Place> build() => [place('local_bar', category: 'bars')];
+}
+
 void main() {
   group('occasionsForDay', () {
     test('Friday evening puts drinks with friends first', () {
@@ -207,6 +212,123 @@ void main() {
       expect(c.read(vibeRadiusProvider), 10.0);
       c.read(vibeRadiusProvider.notifier).set(7);
       expect(c.read(vibeRadiusProvider), 10.0);
+    });
+  });
+
+  group('server matches', () {
+    Future<ProviderContainer> containerWith(Future<List<VibeMatch>> Function(ServerMatchQuery) fetch,
+        {String plan = '{"day":"2026-12-11","occasionId":"drinks_friends","refines":[]}'}) async {
+      SharedPreferences.setMockInitialValues({kTodaysPlanKey: plan});
+      final store = await LocalStore.init();
+      return ProviderContainer(overrides: [
+        localStoreProvider.overrideWithValue(store),
+        planClockProvider.overrideWithValue(() => DateTime(2026, 12, 11, 19)),
+        devicePositionProvider.overrideWith((ref) async => ((lat: center.lat, lng: center.lng), DeviceLocationResult.granted)),
+        placesProvider.overrideWith(_LocalPlaces.new),
+        matchFetcherProvider.overrideWithValue(fetch),
+      ]);
+    }
+
+    test('parses the server response', () {
+      final got = parseServerMatches({
+        'results': [
+          {
+            'placeId': 'a',
+            'matchPercent': 86,
+            'distanceKm': 1.2,
+            'deal': {'id': 'o1'},
+            'label': 'great_match',
+            'reasonTexts': ['15% off till 7 pm', 'Great for sunset spot', 'Your vibe: easy buzz, mixed crowd', 'extra'],
+            'place': {'id': 'a', 'name': 'A'},
+          },
+          {'placeId': 'b', 'matchPercent': 64, 'distanceKm': 0.4, 'place': {'id': 'b', 'name': 'B'}},
+        ],
+      });
+      expect(got.map((m) => (m.place.id, m.percent, m.distanceKm, m.isBestDeal)).toList(),
+          [('a', 86, 1.2, true), ('b', 64, 0.4, false)]);
+      expect(got.first.label, MatchLabel.great);
+      expect(got.first.reasons, ['15% off till 7 pm', 'Great for sunset spot', 'Your vibe: easy buzz, mixed crowd']);
+      // No label from the server: worked out from the %.
+      expect(got.last.label, MatchLabel.worthALook);
+      expect(got.last.reasons, isEmpty);
+      expect(() => parseServerMatches({'nope': 1}), throwsA(anything));
+    });
+
+    test('the home results come from the server, asked with the plan occasion and the rounded centre', () async {
+      final asked = <ServerMatchQuery>[];
+      final c = await containerWith((q) async {
+        asked.add(q);
+        return [
+          VibeMatch(place: place('srv_a'), percent: 86, distanceKm: 1.2, isBestDeal: true),
+          VibeMatch(place: place('srv_b'), percent: 64, distanceKm: 0.4, isBestDeal: true),
+        ];
+      });
+      addTearDown(c.dispose);
+      await c.read(devicePositionProvider.future);
+      await c.read(serverVibeMatchesProvider.future);
+      final got = c.read(vibeMatchesProvider);
+      expect(asked, [(occasion: 'occ_drinks', lat: 6.01, lng: 80.25)]);
+      expect(got.matches.map((m) => m.place.id), ['srv_a', 'srv_b']);
+      expect(got.matches.map((m) => m.percent), [86, 64]);
+      expect(got.bestDeal?.place.id, 'srv_a', reason: 'only the first deal is the best one');
+    });
+
+    test('the refine chips still apply to the server results', () async {
+      final c = await containerWith(
+        (q) async => [
+          VibeMatch(place: place('no_deal'), percent: 90, distanceKm: 1),
+          VibeMatch(place: place('deal', deal: true), percent: 70, distanceKm: 1, isBestDeal: true),
+        ],
+        plan: '{"day":"2026-12-11","occasionId":"drinks_friends","refines":["deals"]}',
+      );
+      addTearDown(c.dispose);
+      await c.read(devicePositionProvider.future);
+      await c.read(serverVibeMatchesProvider.future);
+      expect(c.read(vibeMatchesProvider).matches.map((m) => m.place.id), ['deal']);
+    });
+
+    test('offline or on an error the app ranks its own places', () async {
+      final c = await containerWith((q) async => throw Exception('offline'));
+      addTearDown(c.dispose);
+      await c.read(devicePositionProvider.future);
+      expect(await c.read(serverVibeMatchesProvider.future), isNull);
+      expect(c.read(vibeMatchesProvider).matches.map((m) => m.place.id), ['local_bar']);
+    });
+  });
+
+  group('match labels', () {
+    test('labels follow the spec bands', () {
+      expect([100, 85, 84, 70, 69, 55, 54, 0].map(MatchLabel.forPercent), [
+        MatchLabel.great,
+        MatchLabel.great,
+        MatchLabel.good,
+        MatchLabel.good,
+        MatchLabel.worthALook,
+        MatchLabel.worthALook,
+        MatchLabel.closest,
+        MatchLabel.closest,
+      ]);
+      expect(MatchLabel.fromId('closest_option'), MatchLabel.closest);
+      expect(MatchLabel.fromId('nope'), isNull);
+    });
+
+    VibeMatch m(String id, int pct) => VibeMatch(place: place(id), percent: pct, distanceKm: 1);
+
+    test('under 55 is hidden unless fewer than 3 would show, then the best fill in as closest options', () {
+      final enough = shownMatches([m('a', 90), m('b', 72), m('c', 60), m('d', 54), m('e', 40)]);
+      expect(enough.map((x) => x.place.id), ['a', 'b', 'c']);
+      final few = shownMatches([m('a', 88), m('d', 50), m('e', 45), m('f', 41)]);
+      expect(few.map((x) => (x.place.id, x.label)),
+          [('a', MatchLabel.great), ('d', MatchLabel.closest), ('e', MatchLabel.closest)]);
+    });
+
+    test('at most 10 cards, each with reasons from the on-device engine', () {
+      final places = [for (var i = 0; i < 15; i++) place('bar_$i', category: 'bars', dLat: 0.001 * i)];
+      final matches = computeVibeMatches(
+          places: places, center: center, radiusKm: 5, occasion: occasionById('drinks_friends')!, timeSlot: 'evening');
+      expect(matches.length, kVibeMaxMatches);
+      expect(kVibeMaxMatches, 10);
+      expect(matches.every((x) => x.reasons.isNotEmpty && x.reasons.length <= kMaxMatchReasons), isTrue);
     });
   });
 }

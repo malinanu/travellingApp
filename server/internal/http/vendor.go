@@ -964,6 +964,7 @@ func (s *Server) syncVendorPlace(ctx context.Context, v domain.Vendor) error {
 		tags = []string{}
 	}
 	data["tags"] = tags
+	s.setPlaceVerification(ctx, v, tags, data)
 	data["blurb"] = profile.Blurb
 	setStoryField := func(key, val string) {
 		val = strings.TrimSpace(val)
@@ -986,6 +987,9 @@ func (s *Server) syncVendorPlace(ctx context.Context, v domain.Vendor) error {
 	}
 
 	data["hours"], data["openNow"] = todayHoursAndOpenNow(profile, time.Now())
+	// Place-level facts, cuisines, dietary options and values the vendor
+	// set in the modes flow (vendor_modes.go), as taxonomy IDs.
+	data["placeFacts"] = placeFactsFromProfile(v.Profile)
 
 	contact := map[string]any{"phone": "", "website": "", "instagram": "", "facebook": ""}
 	if profile.Contact != nil {

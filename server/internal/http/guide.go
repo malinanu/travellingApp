@@ -230,9 +230,21 @@ func (s *Server) handleGuideChat(w http.ResponseWriter, r *http.Request) {
 	for _, card := range cards {
 		placeIDs = append(placeIDs, card.ID)
 	}
-	var payload json.RawMessage
+	var payload, stored json.RawMessage
 	if res.Payload != nil {
 		payload, _ = json.Marshal(res.Payload)
+	}
+	stored = payload
+	if sp := withWebSources(res.Payload, res.Sources, res.SearchQueries); sp != res.Payload {
+		stored, _ = json.Marshal(sp)
+	}
+	sources := res.Sources
+	if sources == nil {
+		sources = []gemini.WebSource{}
+	}
+	searchQueries := res.SearchQueries
+	if searchQueries == nil {
+		searchQueries = []string{}
 	}
 
 	if err := s.Store.InsertGuideMessage(ctx, domain.GuideMessage{
@@ -241,7 +253,7 @@ func (s *Server) handleGuideChat(w http.ResponseWriter, r *http.Request) {
 		log.Printf("guide: save user message: %v", err)
 	}
 	if err := s.Store.InsertGuideMessage(ctx, domain.GuideMessage{
-		ConversationID: convID, Role: "assistant", Content: reply, PlaceIDs: placeIDs, Payload: payload,
+		ConversationID: convID, Role: "assistant", Content: reply, PlaceIDs: placeIDs, Payload: stored,
 	}); err != nil {
 		log.Printf("guide: save assistant message: %v", err)
 	}
@@ -255,6 +267,9 @@ func (s *Server) handleGuideChat(w http.ResponseWriter, r *http.Request) {
 		"places":         cards,
 		"payload":        payload,
 		"suggestions":    suggestions,
+		// Web pages behind the reply (web_search), shown as links under it.
+		"sources":          sources,
+		"webSearchQueries": searchQueries,
 	})
 }
 
@@ -373,7 +388,7 @@ func (s *Server) handleGuideLatestConversation(w http.ResponseWriter, r *http.Re
 			var p guidePayload
 			var payloadPtr *guidePayload
 			if len(messages[i].Payload) > 0 && json.Unmarshal(messages[i].Payload, &p) == nil {
-				payloadPtr = &p
+				payloadPtr = guideCardPayload(&p)
 			}
 			res := guideChatResult{
 				Reply:    messages[i].Content,
@@ -411,6 +426,9 @@ type guideChatResult struct {
 	Reply    string
 	PlaceIDs []string
 	Payload  *guidePayload
+	// Sources and SearchQueries come from web_search (guide_web_search.go).
+	Sources       []gemini.WebSource
+	SearchQueries []string
 }
 
 // runGuideChat builds the conversation + tools, and runs the tool-calling
@@ -487,6 +505,11 @@ func (s *Server) runGuideChat(ctx context.Context, travellerID string, history [
 		sysPrompt += fmt.Sprintf("\n\nTraveller's preferred language: %s (code: %s). Reply naturally to the traveller in this language while keeping place names and references recognizable.", name, langCode)
 	}
 
+	webSearch := s.guideWebSearchOffered(ctx)
+	if webSearch {
+		sysPrompt += guideWebSearchPrompt
+	}
+
 	messages := []gemini.Message{
 		{Role: "system", Content: sysPrompt},
 	}
@@ -525,7 +548,8 @@ func (s *Server) runGuideChat(ctx context.Context, travellerID string, history [
 	}
 	messages = append(messages, gemini.Message{Role: "user", Content: userMessage})
 
-	tools := guideTools()
+	tools := guideToolsFor(webSearch)
+	var web guideWebSearchRun
 	var placeIDs []string
 	// base is the conversation without any tool turns; toolResults collects
 	// every tool result as text, for the final round below.
@@ -561,10 +585,18 @@ func (s *Server) runGuideChat(ctx context.Context, travellerID string, history [
 			if strings.TrimSpace(resp.Content) == "" {
 				return guideChatResult{}, meta, errors.New("guide: model returned an empty reply")
 			}
-			return guideChatResult{Reply: resp.Content, PlaceIDs: dedupe(placeIDs)}, meta, nil
+			return guideChatResult{Reply: resp.Content, PlaceIDs: dedupe(placeIDs),
+				Sources: web.Sources, SearchQueries: web.Queries}, meta, nil
 		}
 		messages = append(messages, *resp)
 		for _, tc := range resp.ToolCalls {
+			if tc.Function.Name == guideWebSearchTool {
+				result := s.runGuideWebSearch(ctx, tc, &web)
+				meta.ToolsUsed = append(meta.ToolsUsed, tc.Function.Name)
+				messages = append(messages, gemini.Message{Role: "tool", ToolCallID: tc.ID, Content: result})
+				toolResults = append(toolResults, tc.Function.Name+": "+result)
+				continue
+			}
 			if result, ok := s.runPlannerTool(ctx, tc, turn, fullHistory); ok {
 				meta.ToolsUsed = append(meta.ToolsUsed, tc.Function.Name)
 				messages = append(messages, gemini.Message{Role: "tool", ToolCallID: tc.ID, Content: result})
@@ -591,7 +623,8 @@ func (s *Server) runGuideChat(ctx context.Context, travellerID string, history [
 		// A card ends the reply: the card is the answer, with its short
 		// message as the text.
 		if turn.payload != nil {
-			return guideChatResult{Reply: turn.message, PlaceIDs: dedupe(placeIDs), Payload: turn.payload}, meta, nil
+			return guideChatResult{Reply: turn.message, PlaceIDs: dedupe(placeIDs), Payload: turn.payload,
+				Sources: web.Sources, SearchQueries: web.Queries}, meta, nil
 		}
 	}
 	return guideChatResult{}, meta, fmt.Errorf("guide: model kept calling tools after %d rounds", guideMaxToolRounds)

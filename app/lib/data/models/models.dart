@@ -377,6 +377,12 @@ class Place {
   final String hint; // suggested time "HH:mm"
   final bool curated; // true for the 5 original Spotto business places —
   final bool isSponsored; // active vendor sponsorship or promo ad
+  // "Verified by Spotto": the field team checked this business and it is
+  // live (server: setPlaceVerification). Facts staff verified are in
+  // [verifiedFacts]; the amenity tags among them in [verifiedTags].
+  final bool verified;
+  final List<String> verifiedFacts;
+  final List<String> verifiedTags;
   // gates whether the trip planner links a stop to the full business drawer
   // (menu/wifi/deal/reviews); plain points of interest have none of that.
 
@@ -433,6 +439,9 @@ class Place {
     this.hint = '',
     this.curated = false,
     this.isSponsored = false,
+    this.verified = false,
+    this.verifiedFacts = const [],
+    this.verifiedTags = const [],
   });
 
   /// Parses the API shape: place row flattened with its JSONB data document.
@@ -528,6 +537,9 @@ class Place {
               (json['tags'] as List).any((t) =>
                   t.toString().toLowerCase() == 'sponsored' ||
                   t.toString().toLowerCase() == 'promoted')),
+      verified: json['verified'] as bool? ?? false,
+      verifiedFacts: _parseStringList(json['verifiedFacts']),
+      verifiedTags: _parseStringList(json['verifiedTags']),
     );
   }
 }

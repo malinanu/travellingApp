@@ -81,12 +81,23 @@ class CustomStopInfo {
 }
 
 class TripStop {
+  /// [kind] for a stop that plays an audio guide story (see [contentId]).
+  static const kindAudioGuide = 'audio_guide';
+
   final String id;
   final String placeId; // '' for custom stops
   final int time; // minutes since midnight
   final String? by; // collaborator who added it
   final CustomStopInfo? custom;
   final bool skipped;
+
+  /// null for an ordinary place/event stop; [kindAudioGuide] for an audio
+  /// guide story added from its story screen.
+  final String? kind;
+
+  /// The story (content item) an audio guide stop plays.
+  final String? contentId;
+
   const TripStop({
     required this.id,
     required this.placeId,
@@ -94,7 +105,11 @@ class TripStop {
     this.by,
     this.custom,
     this.skipped = false,
+    this.kind,
+    this.contentId,
   });
+
+  bool get isAudioGuide => kind == kindAudioGuide && (contentId ?? '').isNotEmpty;
 
   TripStop copyWith({String? id, String? placeId, int? time, String? by, bool? skipped}) => TripStop(
       id: id ?? this.id,
@@ -102,7 +117,9 @@ class TripStop {
       time: time ?? this.time,
       by: by ?? this.by,
       custom: custom,
-      skipped: skipped ?? this.skipped);
+      skipped: skipped ?? this.skipped,
+      kind: kind,
+      contentId: contentId);
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -111,6 +128,8 @@ class TripStop {
         if (by != null) 'by': by,
         if (custom != null) 'custom': custom!.toJson(),
         if (skipped) 'skipped': true,
+        if (kind != null) 'kind': kind,
+        if (contentId != null) 'contentId': contentId,
       };
   factory TripStop.fromJson(Map<String, dynamic> json) => TripStop(
         id: json['id'] as String,
@@ -121,6 +140,8 @@ class TripStop {
             ? null
             : CustomStopInfo.fromJson(json['custom'] as Map<String, dynamic>),
         skipped: json['skipped'] as bool? ?? false,
+        kind: json['kind'] as String?,
+        contentId: json['contentId'] as String?,
       );
 }
 

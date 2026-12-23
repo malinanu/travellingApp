@@ -460,6 +460,15 @@ class RuStrings implements AppStrings {
   String vibeWithin(int km, String when) => 'В радиусе $km км · $when';
   @override
   String vibeMatchLine(int pct, String km) => 'Совпадение $pct% · $km км';
+  // Match labels on result cards (spec section 8: 85+, 70–84, 55–69, under 55).
+  @override
+  String get matchLabelGreat => 'Отличное совпадение';
+  @override
+  String get matchLabelGood => 'Хорошее совпадение';
+  @override
+  String get matchLabelWorthALook => 'Стоит взглянуть';
+  @override
+  String get matchLabelClosest => 'Ближайший вариант';
   @override
   String vibeTryWider(int km) => 'Попробовать $km км';
   @override
