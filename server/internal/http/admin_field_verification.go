@@ -300,6 +300,7 @@ func (s *Server) handleAdminUpdateFieldCheck(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	s.logAdminAction(r.Context(), "vendor.field_check.update", "vendor", id, meta)
+	s.refreshPlaceVerification(r.Context(), id)
 	view, err := s.fieldCheckView(r.Context(), v)
 	if err != nil {
 		storeErr(w, err)
@@ -337,6 +338,7 @@ func (s *Server) handleAdminCompleteFieldCheck(w http.ResponseWriter, r *http.Re
 	s.logAdminAction(r.Context(), "vendor.field_check.complete", "vendor", id, map[string]any{
 		"method": string(view.Check.Method), "verifiedFacts": len(view.VerifiedFactIDs), "facts": len(view.Facts),
 	})
+	s.refreshPlaceVerification(r.Context(), id)
 	s.fieldCheckRespond(w, r, id)
 }
 
@@ -353,6 +355,7 @@ func (s *Server) handleAdminReopenFieldCheck(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	s.logAdminAction(r.Context(), "vendor.field_check.reopen", "vendor", id, nil)
+	s.refreshPlaceVerification(r.Context(), id)
 	s.fieldCheckRespond(w, r, id)
 }
 
@@ -402,4 +405,38 @@ func (s *Server) VerifiedFactIDsByVendor(ctx context.Context, vendors []domain.V
 		}
 	}
 	return out, nil
+}
+
+// setPlaceVerification writes the "Verified by Spotto" fields into a
+// vendor's traveller-facing Place.Data (called from syncVendorPlace):
+//   - verified: the field check is complete and the vendor is live
+//   - verifiedFacts: fact IDs staff verified that the vendor still lists
+//   - verifiedTags: the amenity tags among those, as shown in the app
+//
+// Best-effort: on a store error the place is left unverified.
+func (s *Server) setPlaceVerification(ctx context.Context, v domain.Vendor, tags []string, data map[string]any) {
+	verified := false
+	facts := []string{}
+	if done, err := s.Store.FieldVerifiedVendorIDs(ctx, []string{v.ID}); err == nil {
+		verified = done[v.ID] && v.Status == domain.VendorApproved
+	}
+	if ids, err := s.VerifiedFactIDs(ctx, v); err == nil {
+		facts = ids
+	}
+	data["verified"] = verified
+	data["verifiedFacts"] = facts
+	data["verifiedTags"] = verification.VerifiedTags(tags, facts)
+}
+
+// refreshPlaceVerification resyncs a vendor's place after its field check
+// or status changes and drops the cached /places list, so the badge and
+// fact ticks show on the next request.
+// A vendor with no place yet is skipped: its place gets these fields when
+// syncVendorPlace first creates it.
+func (s *Server) refreshPlaceVerification(ctx context.Context, vendorID string) {
+	if _, err := s.Store.PlaceByVendorID(ctx, vendorID); err != nil {
+		return
+	}
+	s.resyncVendorPlaceByID(ctx, vendorID)
+	s.invalidatePlaces(ctx)
 }

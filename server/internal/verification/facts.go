@@ -147,3 +147,20 @@ func VerifiedClaimed(claimed []Fact, verified []string) []string {
 	}
 	return out
 }
+
+// VerifiedTags returns the amenity labels in tags whose amenity fact is in
+// verified, keeping the tags' own spelling and order. The app shows a tick
+// next to these.
+func VerifiedTags(tags []string, verified []string) []string {
+	ok := make(map[string]bool, len(verified))
+	for _, id := range verified {
+		ok[id] = true
+	}
+	out := []string{}
+	for _, t := range tags {
+		if strings.TrimSpace(t) != "" && ok[AmenityFactID(t)] {
+			out = append(out, t)
+		}
+	}
+	return out
+}

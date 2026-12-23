@@ -67,3 +67,13 @@ func TestAmenityFactID(t *testing.T) {
 		t.Fatalf("AmenityFactID = %q", got)
 	}
 }
+
+func TestVerifiedTags(t *testing.T) {
+	got := VerifiedTags([]string{"Power outlets", "Live music", "Parking"}, []string{"amenity:parking", "amenity:power outlets", "feat_wifi"})
+	if !reflect.DeepEqual(got, []string{"Power outlets", "Parking"}) {
+		t.Fatalf("VerifiedTags = %v", got)
+	}
+	if got := VerifiedTags(nil, []string{"amenity:parking"}); len(got) != 0 {
+		t.Fatalf("no tags: %v", got)
+	}
+}
