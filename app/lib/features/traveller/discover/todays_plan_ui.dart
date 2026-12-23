@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
 import '../../../core/location/nearby_alerts.dart';
+import '../../../core/l10n/app_language.dart';
 import '../../../core/l10n/app_strings.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/theme/palette.dart';
@@ -14,6 +15,7 @@ import '../../../core/widgets/press_scale.dart';
 import '../../../core/widgets/progressive_image.dart';
 import '../../../core/widgets/sheet_scaffold.dart';
 import '../../../core_engine/moment_override.dart';
+import '../../../core_engine/speech_input.dart';
 import '../../../core_engine/todays_plan.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/nearby_alerts_repository.dart';
@@ -98,9 +100,17 @@ class TodaysPlanSheet extends ConsumerWidget {
       final rootContext = Navigator.of(context, rootNavigator: true).context;
       final time = ref.read(timeFilterProvider);
       final current = ref.read(momentOverrideProvider);
+      final speech = ref.read(speechRecognizerProvider);
+      final sinhala = ref.read(appLanguageProvider) == AppLanguage.si;
       Navigator.of(context).pop();
       if (!rootContext.mounted) return;
-      final result = await showSomethingElseSheet(rootContext, currentOverride: current, timeSlot: time);
+      final result = await showSomethingElseSheet(
+        rootContext,
+        currentOverride: current,
+        timeSlot: time,
+        speechRecognizer: speech,
+        appInSinhala: sinhala,
+      );
       if (result == null || result.isCleared) return;
       container.read(todaysPlanProvider.notifier).chooseCustom(result.query ?? result.moment?.title ?? '');
     }

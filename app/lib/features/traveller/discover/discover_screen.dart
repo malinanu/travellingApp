@@ -19,6 +19,7 @@ import 'todays_plan_ui.dart';
 import 'events_sheet.dart';
 import '../../../core/utils/required_fields.dart';
 import '../../../core/widgets/field_glow.dart';
+import '../../../core/l10n/app_language.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/maps/maps_bundle_check.dart';
 import '../../../core/theme/palette.dart';
@@ -387,7 +388,13 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
 
   /// The moment bar's "Something else": a preset, typed or spoken moment.
   Future<void> _somethingElse(MomentOverrideState overrideState, String time) async {
-    final result = await showSomethingElseSheet(context, currentOverride: overrideState, timeSlot: time);
+    final result = await showSomethingElseSheet(
+      context,
+      currentOverride: overrideState,
+      timeSlot: time,
+      speechRecognizer: ref.read(speechRecognizerProvider),
+      appInSinhala: ref.read(appLanguageProvider) == AppLanguage.si,
+    );
     if (!mounted || result == null) return;
     final notifier = ref.read(momentOverrideProvider.notifier);
     if (result.isCleared) {
