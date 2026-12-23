@@ -814,6 +814,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/phone-codes", s.handleAdminPhoneCodeSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/messaging", s.handleAdminMessagingSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/matching", s.handleAdminMatchSettings)
+		s.registerRankingAdminRoutes(r) // unified ranking switch (ranking_unified.go)
 		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings", s.handleAdminPutSettings)
 		r.With(s.RequireAdminPermission("app_config.view")).Get("/admin/app-config", s.handleAdminGetAppConfig)
 		r.With(s.RequireAdminPermission("app_config.manage")).Put("/admin/app-config", s.handleAdminPutAppConfig)
