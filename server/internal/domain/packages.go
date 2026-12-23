@@ -263,7 +263,7 @@ func DefaultPackagesConfig() PackagesConfig {
 				ID:                 "pkg_starter",
 				Slug:               "starter",
 				Name:               "Free",
-				Tagline:            "For getting verified and visible on the traveller map",
+				Tagline:            "For getting verified and visible on the map",
 				Currency:           PackageCurrency,
 				MonthlyPrice:       0,
 				YearlyPrice:        0,

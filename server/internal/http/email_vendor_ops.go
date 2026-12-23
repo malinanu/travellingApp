@@ -50,9 +50,9 @@ func vendorStatusEmail(v domain.Vendor, prev, next domain.VendorStatus, reason, 
 		return outEmail{Key: emailVendorReinstated,
 			Subject: name + " is back on " + brand.Name,
 			HTML: renderEmail(mail.Email{
-				Preheader: name + " is visible to travellers again.",
+				Preheader: name + " is visible to people again.",
 				Title:     name + " is back on " + brand.Name,
-				Intro:     append([]string{"We've reinstated " + name + ". Your place and offers are visible to travellers again."}, noteLine("")...),
+				Intro:     append([]string{"We've reinstated " + name + ". Your place and offers are visible to people again."}, noteLine("")...),
 				Button:    mail.Button{Label: "Open the vendor portal", URL: portalURL + "/dashboard"},
 				Note:      support,
 				Footer:    footer,
@@ -61,9 +61,9 @@ func vendorStatusEmail(v domain.Vendor, prev, next domain.VendorStatus, reason, 
 		return outEmail{Key: emailVendorApproved,
 			Subject: name + " is approved on " + brand.Name,
 			HTML: renderEmail(mail.Email{
-				Preheader: "Travellers can now find " + name + " on " + brand.Name + ".",
+				Preheader: "People can now find " + name + " on " + brand.Name + ".",
 				Title:     "You're approved!",
-				Intro: append([]string{"Good news: we've approved " + name + ". Travellers can now find you on the " + brand.Name + " map.",
+				Intro: append([]string{"Good news: we've approved " + name + ". People nearby can now find you on the " + brand.Name + " map.",
 					"Add an offer or a bookable service to give them a reason to visit."}, noteLine("")...),
 				Button: mail.Button{Label: "Open the vendor portal", URL: portalURL + "/dashboard"},
 				Note:   support,
@@ -96,9 +96,9 @@ func vendorStatusEmail(v domain.Vendor, prev, next domain.VendorStatus, reason, 
 		return outEmail{Key: emailVendorSuspended,
 			Subject: name + " has been suspended on " + brand.Name,
 			HTML: renderEmail(mail.Email{
-				Preheader: name + " is hidden from travellers for now.",
+				Preheader: name + " is hidden from people for now.",
 				Title:     name + " has been suspended",
-				Intro: append([]string{"We've suspended " + name + " on " + brand.Name + ". While it's suspended, travellers can't see your place or offers."},
+				Intro: append([]string{"We've suspended " + name + " on " + brand.Name + ". While it's suspended, people can't see your place or offers."},
 					noteLine("")...),
 				Note:   support,
 				Footer: footer,
@@ -152,7 +152,7 @@ func vendorNewBookingEmailHTML(b domain.Booking, serviceName, paid, bookingsURL 
 	return renderEmail(mail.Email{
 		Preheader: fmt.Sprintf("%s, party of %d.", inSriLanka(b.StartAt).Format("Jan 2, 3:04 PM"), b.PartySize),
 		Title:     "New booking: " + serviceName,
-		Intro:     []string{"A traveller just booked " + serviceName + ". They'll show this booking code when they arrive."},
+		Intro:     []string{"A guest just booked " + serviceName + ". They'll show this booking code when they arrive."},
 		Details:   details,
 		Button:    mail.Button{Label: "See your bookings", URL: bookingsURL},
 		Footer:    "You're receiving this because you own a business that takes bookings on " + brand.Name + ".",
@@ -167,9 +167,9 @@ func vendorBookingCancelledEmailHTML(b domain.Booking, serviceName, bookingsURL 
 		details = append(details, mail.Detail{Label: "Booking code", Value: b.Code})
 	}
 	return renderEmail(mail.Email{
-		Preheader: "The traveller cancelled " + serviceName + ".",
+		Preheader: "The guest cancelled " + serviceName + ".",
 		Title:     "Booking cancelled: " + serviceName,
-		Intro:     []string{"The traveller cancelled their booking for " + serviceName + ". The place is free again."},
+		Intro:     []string{"The guest cancelled their booking for " + serviceName + ". The place is free again."},
 		Details:   details,
 		Button:    mail.Button{Label: "See your bookings", URL: bookingsURL},
 		Note:      "Any refund follows your cancellation policy; " + brand.Name + " handles it for you.",
@@ -179,7 +179,7 @@ func vendorBookingCancelledEmailHTML(b domain.Booking, serviceName, bookingsURL 
 
 // offerTakenDownEmailHTML tells the vendor an admin ended an offer (V11).
 func offerTakenDownEmailHTML(o domain.Offer, reason, offersURL string) string {
-	intro := []string{"We've taken down your offer \u201c" + o.Title + "\u201d. Travellers can no longer see or claim it."}
+	intro := []string{"We've taken down your offer \u201c" + o.Title + "\u201d. People can no longer see or claim it."}
 	if reason != "" {
 		intro = append(intro, "Note from the "+brand.Name+" team:", reason)
 	}

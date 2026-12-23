@@ -178,7 +178,7 @@ class SiStrings implements AppStrings {
   @override
   String get profile => 'ගිණුම';
   @override
-  String get travelStyle => 'සංචාරක රටාව';
+  String get travelStyle => 'ඔබේ රටාව';
   @override
   String get interests => 'කැමති දේවල්';
   @override
@@ -208,7 +208,7 @@ class SiStrings implements AppStrings {
   @override
   String get welcomeTitle => '$kBrandName වෙත සාදරයෙන් පිළිගනිමු';
   @override
-  String get welcomeSubtitle => 'දේශීයයෙකු මෙන් ශ්‍රී ලංකාව අත්විඳින්න';
+  String get welcomeSubtitle => 'දැන් යන්න හොඳම තැන, ඔබ අසලම';
   @override
   String get signIn => 'ඇතුල් වන්න';
   @override
@@ -341,7 +341,7 @@ class SiStrings implements AppStrings {
   @override
   String get noBookingsYet => 'තවම වෙන්කිරීම් නැත';
   @override
-  String get noBookingsHint => 'ඕනෑම ස්ථානයක පිටුවෙන් මේසයක්, සර්ෆ් පන්තියක්, කාමරයක් හෝ ප්‍රදේශවාසියෙකුගේ චාරිකාවක් වෙන්කරන්න.';
+  String get noBookingsHint => 'ඕනෑම ස්ථානයක පිටුවෙන් මේසයක්, පන්තියක්, රාත්‍රී සාදයක් හෝ අත්දැකීමක් වෙන්කරන්න.';
   @override
   String get completePayment => 'ගෙවීම සම්පූර්ණ කරන්න';
   @override
@@ -383,7 +383,7 @@ class SiStrings implements AppStrings {
   @override
   String get experiencesTitle => 'අත්දැකීම් සහ උත්සව';
   @override
-  String get experiencesSubtitle => 'ප්‍රදේශවාසීන් පවත්වන චාරිකා, පන්ති සහ රාත්‍රී සාද';
+  String get experiencesSubtitle => 'ඔබ අසල පන්ති, රාත්‍රී සාද සහ කරන්න දේවල්';
   @override
   String get experiencesEmpty => 'මෙහි තවම වෙන්කිරීමට කිසිවක් නැත. ඉක්මනින් නැවත බලන්න.';
   @override
@@ -393,7 +393,7 @@ class SiStrings implements AppStrings {
   @override
   String get localHostBadge => 'ප්‍රදේශවාසී සත්කාරක';
   @override
-  String get experiencesEntrySubtitle => 'සර්ෆ්, තල්මසුන් නැරඹීම, ආහාර පිසීම, බාර් චාරිකා…';
+  String get experiencesEntrySubtitle => 'පන්ති, සජීවී සංගීතය, ආහාර චාරිකා, රාත්‍රී සාද…';
   @override
   String get payAtCheckoutTitle => 'ඔබ ගෙවන්නේ වෙන්කරන විටයි';
   @override
@@ -482,7 +482,7 @@ class SiStrings implements AppStrings {
   @override
   String get vibeAroundMap => 'සිතියමේ මැද අවට';
   @override
-  String get vibeTravelAlerts => 'ගමනේදී ගැළපෙන ස්ථාන අසල දැනුම් දෙන්න';
+  String get vibeTravelAlerts => 'එළියට ගිය විට ගැළපෙන ස්ථාන අසල දැනුම් දෙන්න';
   @override
   String get planReminderTitle => 'අද රෑට සැලසුම් තියෙනවද?';
   @override

@@ -178,7 +178,7 @@ class DeStrings implements AppStrings {
   @override
   String get profile => 'Profil';
   @override
-  String get travelStyle => 'Dein Reisestil';
+  String get travelStyle => 'Dein Stil';
   @override
   String get interests => 'Deine Interessen';
   @override
@@ -208,7 +208,7 @@ class DeStrings implements AppStrings {
   @override
   String get welcomeTitle => 'Willkommen bei $kBrandName';
   @override
-  String get welcomeSubtitle => 'Erlebe Sri Lanka wie die Locals';
+  String get welcomeSubtitle => 'Der richtige Ort für jetzt, ganz in deiner Nähe';
   @override
   String get signIn => 'Anmelden';
   @override
@@ -341,7 +341,7 @@ class DeStrings implements AppStrings {
   @override
   String get noBookingsYet => 'Noch keine Buchungen';
   @override
-  String get noBookingsHint => 'Buche einen Tisch, Surfkurs, ein Zimmer oder eine Tour mit Einheimischen auf der Seite eines Ortes.';
+  String get noBookingsHint => 'Buche einen Tisch, einen Kurs, einen Abend oder ein Erlebnis auf der Seite eines Ortes.';
   @override
   String get completePayment => 'Zahlung abschließen';
   @override
@@ -383,7 +383,7 @@ class DeStrings implements AppStrings {
   @override
   String get experiencesTitle => 'Erlebnisse & Events';
   @override
-  String get experiencesSubtitle => 'Touren, Kurse und Abende von Einheimischen';
+  String get experiencesSubtitle => 'Kurse, Abende und Unternehmungen in deiner Nähe';
   @override
   String get experiencesEmpty => 'Hier gibt es noch nichts zu buchen. Schau bald wieder vorbei.';
   @override
@@ -393,7 +393,7 @@ class DeStrings implements AppStrings {
   @override
   String get localHostBadge => 'Einheimischer Gastgeber';
   @override
-  String get experiencesEntrySubtitle => 'Surfen, Wale beobachten, Kochen, Bar-Touren…';
+  String get experiencesEntrySubtitle => 'Kurse, Live-Musik, Food-Walks, Abende…';
   @override
   String get payAtCheckoutTitle => 'Du zahlst beim Bezahlen';
   @override

@@ -73,25 +73,11 @@ const _circleCategories = [
     iconColor: Color(0xFFC2683F),
   ),
   _CategoryCircleItem(
-    key: 'landmark',
-    label: 'Landmarks',
-    icon: Icons.tour_rounded,
-    tintColor: Color(0xFFE2F3F5),
-    iconColor: Color(0xFF0B6F86),
-  ),
-  _CategoryCircleItem(
-    key: 'temple',
-    label: 'Temples & Culture',
-    icon: Icons.temple_buddhist_rounded,
-    tintColor: Color(0xFFFEF5D9),
-    iconColor: Color(0xFFEAA200),
-  ),
-  _CategoryCircleItem(
-    key: 'wildlife',
-    label: 'Wildlife & Nature',
-    icon: Icons.park_rounded,
-    tintColor: Color(0xFFE8F5E9),
-    iconColor: Color(0xFF2E7D32),
+    key: 'cowork',
+    label: 'Work & Study',
+    icon: Icons.laptop_chromebook_rounded,
+    tintColor: Color(0xFFECEFF1),
+    iconColor: Color(0xFF0B4A54),
   ),
   _CategoryCircleItem(
     key: 'beach',
@@ -101,11 +87,25 @@ const _circleCategories = [
     iconColor: Color(0xFF0288D1),
   ),
   _CategoryCircleItem(
-    key: 'cowork',
-    label: 'Nomad & Work',
-    icon: Icons.laptop_chromebook_rounded,
-    tintColor: Color(0xFFECEFF1),
-    iconColor: Color(0xFF0B4A54),
+    key: 'wildlife',
+    label: 'Wildlife & Nature',
+    icon: Icons.park_rounded,
+    tintColor: Color(0xFFE8F5E9),
+    iconColor: Color(0xFF2E7D32),
+  ),
+  _CategoryCircleItem(
+    key: 'temple',
+    label: 'Temples & Culture',
+    icon: Icons.temple_buddhist_rounded,
+    tintColor: Color(0xFFFEF5D9),
+    iconColor: Color(0xFFEAA200),
+  ),
+  _CategoryCircleItem(
+    key: 'landmark',
+    label: 'Landmarks',
+    icon: Icons.tour_rounded,
+    tintColor: Color(0xFFE2F3F5),
+    iconColor: Color(0xFF0B6F86),
   ),
 ];
 
@@ -595,7 +595,7 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const _SpotSectionHeader(
-                title: 'Nomad & Wi-Fi Friendly',
+                title: 'Work-friendly & Wi-Fi',
                 pill: 'High speed',
                 leadIcon: Icons.wifi_rounded,
               ),

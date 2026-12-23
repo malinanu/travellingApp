@@ -941,7 +941,7 @@ class _VibeCheckState extends ConsumerState<_VibeCheck> {
               const Spacer(),
               if (vibe.sampleSize > 0)
                 Text(
-                  '${vibe.sampleSize} traveller${vibe.sampleSize == 1 ? '' : 's'}',
+                  '${vibe.sampleSize} ${vibe.sampleSize == 1 ? 'person' : 'people'}',
                   style: text.labelSmall?.copyWith(color: SpottoColors.muted),
                 ),
             ],
@@ -3345,7 +3345,7 @@ class _ReviewTileState extends State<_ReviewTile> {
   Widget build(BuildContext context) {
     final review = widget.review;
     final text = Theme.of(context).textTheme;
-    final name = (review.travellerName ?? '').trim().isEmpty ? 'Traveller' : review.travellerName!.trim();
+    final name = (review.travellerName ?? '').trim().isEmpty ? 'Guest' : review.travellerName!.trim();
     final age = _timeAgo(review.createdAt);
     final long = review.text.length > 220;
 
@@ -3606,7 +3606,7 @@ class _TravellerPhotosState extends ConsumerState<_TravellerPhotos> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Traveller photos', style: text.titleMedium),
+        Text('Guest photos', style: text.titleMedium),
         const SizedBox(height: 8),
         if (photos.isEmpty)
           Row(

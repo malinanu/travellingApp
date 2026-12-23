@@ -266,7 +266,7 @@ class EventsSheet extends ConsumerWidget {
               Text('No events scheduled for tonight', style: text.titleMedium),
               const SizedBox(height: 4),
               Text(
-                'Check back soon for beach parties and live music!',
+                'Check back soon for live music, pop-ups and nights out.',
                 style: text.bodyMedium?.copyWith(color: SpottoColors.muted),
                 textAlign: TextAlign.center,
               ),

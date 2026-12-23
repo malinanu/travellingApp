@@ -688,7 +688,7 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if place.VendorID != nil {
-		if err := s.TriggerReviewNotification(context.WithoutCancel(r.Context()), *place.VendorID, "Traveller", req.Rating); err != nil {
+		if err := s.TriggerReviewNotification(context.WithoutCancel(r.Context()), *place.VendorID, "A guest", req.Rating); err != nil {
 			log.Printf("review notification vendor=%s: %v", *place.VendorID, err)
 		}
 	}
@@ -892,7 +892,7 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case err == nil && created:
 			if place.VendorID != nil {
-				if err := s.TriggerClaimNotification(context.WithoutCancel(r.Context()), *place.VendorID, "Traveller", req.OfferLabel); err != nil {
+				if err := s.TriggerClaimNotification(context.WithoutCancel(r.Context()), *place.VendorID, "A guest", req.OfferLabel); err != nil {
 					log.Printf("claim notification vendor=%s: %v", *place.VendorID, err)
 				}
 			}
