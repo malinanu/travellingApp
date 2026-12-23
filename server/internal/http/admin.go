@@ -2,6 +2,7 @@
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -546,6 +547,18 @@ func (s *Server) handleAdminNotifications(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		storeErr(w, err)
 		return
+	}
+	// Ops buckets (failed jobs, rejected webhooks, open tickets, ...), each
+	// only for admins who can open the page it links to. A failure here
+	// shouldn't hide the vendor buckets, so it's logged and skipped.
+	if u, err := s.Store.UserByID(r.Context(), c.Subject); err != nil {
+		log.Printf("admin notifications: user %s: %v", c.Subject, err)
+	} else if items, err := s.opsAttentionItems(r.Context(), u.ID, u.Email); err != nil {
+		log.Printf("admin notifications: ops items: %v", err)
+	} else if lastRead, err := s.Store.AdminNotificationsLastRead(r.Context(), c.Subject); err != nil {
+		log.Printf("admin notifications: last read: %v", err)
+	} else {
+		notifs = append(notifs, s.opsNotifications(items, lastRead)...)
 	}
 	writeJSON(w, http.StatusOK, notifs)
 }

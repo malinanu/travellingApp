@@ -1330,6 +1330,27 @@ export interface AdminNotification {
   sub: string;
   time: string;
   unread: boolean;
+  /** The admin page that resolves this bucket, when the server sends one. */
+  href?: string;
+}
+
+/** One tile from GET /admin/ops/attention: something an admin should act
+ * on (failed jobs, rejected webhooks, open tickets, ...). The server only
+ * returns items whose page the caller has permission to open. */
+export interface AdminOpsAttentionItem {
+  id: string;
+  label: string;
+  detail: string;
+  count: number;
+  tone: 'danger' | 'warn' | 'info';
+  href: string;
+  /** Newest row behind the count, or the next scheduled push (RFC 3339). */
+  at?: string;
+}
+
+export interface AdminOpsAttention {
+  items: AdminOpsAttentionItem[];
+  checkedAt: string;
 }
 
 /** A single entry from GET /admin/audit-log — one destructive action a

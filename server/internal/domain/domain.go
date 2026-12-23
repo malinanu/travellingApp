@@ -756,6 +756,9 @@ type AdminNotification struct {
 	Sub    string `json:"sub"`
 	Time   string `json:"time"`
 	Unread bool   `json:"unread"`
+	// Href is the admin page that resolves this bucket, when the server
+	// knows it (the ops buckets do; older buckets map by ID in the UI).
+	Href string `json:"href,omitempty"`
 }
 
 // AdminAuditLog records a single destructive action a platform admin took
