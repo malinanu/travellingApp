@@ -540,6 +540,9 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/me/export", s.handleExportData)
 		r.Put("/me", s.handleUpdateMe)
 		r.Put("/me/privacy", s.handleUpdatePrivacy)
+		// Locals onboarding answers and the matching profile (match_profile.go).
+		r.Get("/me/match-profile", s.handleGetMatchProfile)
+		r.Put("/me/match-profile", s.handlePutMatchProfile)
 		r.Get("/me/sessions", s.handleGetMySessions)
 		r.Delete("/me/sessions/{id}", s.handleDeleteMySession)
 		r.Put("/me/contact", s.handleUpdateMyContact)

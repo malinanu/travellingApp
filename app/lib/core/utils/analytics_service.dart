@@ -14,6 +14,7 @@ enum AnalyticsEvent {
   offlineTilesDownloaded,
   searchPerformed,
   errorOccurred,
+  onboardingStep, // locals onboarding: {step: U0..U8, action: shown/answered/skipped/back}
 }
 
 /// Where crashes go once a reporter (Crashlytics) is attached.
