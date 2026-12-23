@@ -509,6 +509,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Get("/categories", s.handleAdminCategories)
 	// Onboarding travel styles and interests (see signup_options.go).
 	r.With(publicCORS).Get("/signup-options", s.handleSignupOptions)
+	// Trip destinations and trip ideas (see destinations.go).
+	s.registerDestinationRoutes(r)
 	r.Get("/readyz", s.handleReadyz)
 	r.Get("/readyz/jobs", s.handleJobsReady)
 	r.Get("/claims/{code}/status", s.handleClaimStatus)
@@ -810,6 +812,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Use(s.Authenticated, auth.RequireRole(domain.RoleAdmin), s.RequireAdminTwoFactor, s.auditAdminWrites)
 		r.Get("/admin/kpis", s.handleAdminKPIs)
 		r.Get("/admin/analytics", s.handleAdminAnalytics)
+		s.registerAdminDestinationRoutes(r)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings", s.handleAdminGetSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/phone-codes", s.handleAdminPhoneCodeSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/messaging", s.handleAdminMessagingSettings)
