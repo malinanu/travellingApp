@@ -888,6 +888,50 @@ export interface DashboardBlob {
   }[];
 }
 
+/** Map appearances, profile views and direction taps in one time slot. */
+export interface SlotStat {
+  impressions: number;
+  profileViews: number;
+  directions: number;
+}
+
+/** One time block (tb_*) or weekday in GET /vendor/insights/search-trends. */
+export interface TrendSlot {
+  id: string;
+  label: string;
+  hours?: string;
+  you: SlotStat;
+  /** The category's totals (you included); null without a comparison. */
+  category: SlotStat | null;
+  /** Your share of the category's activity in this slot, in %. */
+  sharePct: number | null;
+}
+
+/**
+ * Response of GET /vendor/insights/search-trends ("What people look for"),
+ * read from a nightly rollup of the last 30 days. Searches are only shown
+ * once searched at least `minSearches` times, and the category comparison
+ * only for groups of at least `minBusinesses` businesses.
+ */
+export interface SearchTrends {
+  windowDays: number;
+  minSearches: number;
+  minBusinesses: number;
+  searches: {
+    scope: 'area_category' | 'area' | 'country_category' | 'country' | 'none';
+    areaName: string;
+    terms: { term: string; searches: number }[];
+  };
+  comparison: 'area' | 'country' | 'none';
+  areaName: string;
+  categoryLabel: string;
+  businesses: number;
+  blocks: TrendSlot[];
+  days: TrendSlot[];
+  busiestBlock: string;
+  computedAt: string | null;
+}
+
 /** A traveller finishing one day's quest (GET /admin/quests/completions,
  * GET /vendor/quest/completions — the vendor list has no travellerEmail). */
 export interface QuestCompletion {
