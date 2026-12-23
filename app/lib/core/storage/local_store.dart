@@ -36,6 +36,9 @@ abstract final class StoreKeys {
   static const signupOptions = 'spotto_signup_options'; // last good /signup-options response
   static const signupOptionsAt = 'spotto_signup_options_at'; // when it was last fetched (ms epoch)
   static const signupOptionsEtag = 'spotto_signup_options_etag'; // ETag for conditional GET /signup-options
+  static const taxonomy = 'spotto_taxonomy'; // last good /api/v1/taxonomy response (shared tag list)
+  static const taxonomyAt = 'spotto_taxonomy_at'; // when it was last fetched (ms epoch)
+  static const taxonomyEtag = 'spotto_taxonomy_etag'; // ETag for conditional GET /api/v1/taxonomy
   static const lastPosition = 'spotto_last_pos'; // {lat, lng, at} of the last device fix
   // Last good responses for the rest of the Discover screen, so it opens
   // fully populated instead of on placeholders while the network catches up.

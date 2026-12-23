@@ -8,6 +8,7 @@ export * from './supported-icons';
 export * from './markdown';
 export * from './ui';
 export * from './ads-ui';
+export * from './taxonomy';
 
 export function formatCurrency(amount: number, currency = 'LKR'): string {
   if (currency === 'LKR' || currency === 'Rs' || currency === 'Rs.') {
