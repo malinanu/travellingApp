@@ -16,7 +16,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
 import { formatCurrency, BRAND_NAME } from '@spotto/shared';
-import type { AdminKPIs, AdminNotification, AdminSearchResults, User } from '@spotto/shared';
+import type { AdminKPIs, AdminNotification, AdminOpsAttention, AdminSearchResults, User } from '@spotto/shared';
 import { api } from '../lib/api';
 
 // Grouped by job. forPublishers: also shown to publishers, who see nothing
@@ -122,7 +122,18 @@ export function useReviewCount(enabled: boolean) {
   });
 }
 
-const NOTIF_ICONS: Record<string, LucideIcon> = { UserCheck, ShieldAlert, Smartphone };
+/** Live "Needs attention" counts (dashboard tiles and rail badges). The
+ * server filters items by the caller's permissions. */
+export function useOpsAttention(enabled: boolean) {
+  return useQuery<AdminOpsAttention>({
+    queryKey: ['admin-ops-attention'],
+    queryFn: () => api.get<AdminOpsAttention>('/admin/ops/attention'),
+    refetchInterval: 30000,
+    enabled,
+  });
+}
+
+const NOTIF_ICONS: Record<string, LucideIcon> = { UserCheck, ShieldAlert, Smartphone, Activity, Banknote, Mail, MessageSquare, Flag, Bell };
 // Each bucket id from Store.AdminNotifications routes to the page where an
 // admin actually resolves it.
 const NOTIF_TARGET: Record<string, string> = {
@@ -134,6 +145,7 @@ const NOTIF_TARGET: Record<string, string> = {
 function toneStyle(tone: string) {
   if (tone === 'sun') return { background: 'rgba(246,184,30,0.16)', color: '#c98a00' };
   if (tone === 'muted') return { background: 'rgba(255,255,255,0.06)', color: 'var(--muted)' };
+  if (tone === 'danger') return { background: 'rgba(220,38,38,0.12)', color: '#dc2626' };
   return { background: 'var(--accent-tint)', color: 'var(--accent)' };
 }
 
@@ -190,7 +202,7 @@ function AdminNotificationBell() {
             {notifs.map((n, i) => {
               const NIcon = NOTIF_ICONS[n.icon] ?? Bell;
               return (
-                <button key={n.id} onClick={() => { setOpen(false); router.push(NOTIF_TARGET[n.id] ?? '/queue'); }}
+                <button key={n.id} onClick={() => { setOpen(false); router.push(n.href ?? NOTIF_TARGET[n.id] ?? '/queue'); }}
                   className="w-full flex items-start gap-3 px-4 py-3 text-left transition-colors"
                   style={{ borderTop: i ? '1px solid var(--line)' : 'none' }}>
                   <span className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style={toneStyle(n.tone)}>
@@ -231,8 +243,15 @@ function Rail({ pending, isAdmin }: { pending: number; isAdmin: boolean }) {
   const pathname = usePathname();
   const { data: me } = useMe();
   const { data: review } = useReviewCount(isAdmin);
+  const { data: ops } = useOpsAttention(isAdmin);
   const visibleNav = NAV.filter((n) => (isAdmin ? (!n.superAdminOnly || me?.isSuperAdmin) && (!n.perm || hasAdminPerm(me, n.perm)) : n.forPublishers));
   const badge: Record<string, number> = { '/queue': pending, '/content': review?.count ?? 0 };
+  // Ops items each name the page that resolves them; scheduled pushes are
+  // news, not work, so they don't badge the rail.
+  for (const it of ops?.items ?? []) {
+    if (it.tone === 'info') continue;
+    badge[it.href] = (badge[it.href] ?? 0) + it.count;
+  }
   return (
     <aside className="w-[232px] shrink-0 flex flex-col overflow-y-auto" style={{ background: '#103d3a', borderRight: '1px solid rgba(255,255,255,0.06)' }}>
       <div className="flex items-center gap-2.5 px-5 h-[58px]" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
