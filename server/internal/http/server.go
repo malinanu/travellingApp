@@ -50,6 +50,9 @@ type Server struct {
 	OutboxRelay bool
 	// jobsReady caches GET /readyz/jobs (job_health.go).
 	jobsReady jobsReadyCache
+	// opsAttention caches the counts behind GET /admin/ops/attention and
+	// the bell's ops buckets (ops_attention.go).
+	opsAttention opsAttentionCache
 
 	Mail Mailer
 	// River queues background jobs (emails, pushes, gateway calls) in
@@ -830,6 +833,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("users.view")).Get("/admin/support", s.handleAdminSupportList)
 		r.With(s.RequireAdminPermission(PermSupportReply)).Post("/admin/support/{id}/reply", s.handleAdminSupportReply)
 		r.Get("/admin/growth", s.handleAdminGrowth)
+		// Dashboard "Needs attention" tiles; filtered by the caller's permissions.
+		r.Get("/admin/ops/attention", s.handleAdminOpsAttention)
 		r.Get("/admin/notifications", s.handleAdminNotifications)
 		r.Post("/admin/notifications/read", s.handleAdminNotificationsRead)
 		// Push composer: write, test, send now or schedule (push_campaigns.go).
