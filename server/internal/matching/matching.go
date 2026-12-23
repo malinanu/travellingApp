@@ -135,6 +135,10 @@ type Candidate struct {
 
 	RatingSum   float64 `json:"-"`
 	RatingCount int     `json:"-"`
+
+	// Visit is the place's tourist visit data (places.data "visit"); read
+	// only when the request carries a trip (trip.go).
+	Visit *PlaceVisit `json:"-"`
 }
 
 // MomentInput is one request: what the app sends and what the server knows
@@ -144,6 +148,9 @@ type MomentInput struct {
 	Lat, Lng   float64
 	// Occasion is the chip the user picked; empty = the first predicted.
 	Occasion string
+	// Trip is set for a visitor's trip day (trip.go); nil for locals,
+	// whose scoring it never changes.
+	Trip *TripContext
 	// Company overrides the profile's default company for now.
 	Company string
 	// BudgetTier is a Just-now budget override (0 = none).
@@ -424,6 +431,9 @@ type Result struct {
 	// ReasonTexts are the card's reason chips (up to 3), best first.
 	ReasonTexts []string `json:"reasonTexts"`
 	at          time.Time
+
+	// Visitor is the trip-only scoring (visitor.go); nil for locals.
+	Visitor *VisitorParts `json:"visitor,omitempty"`
 }
 
 // Parts are the Stage 3 parts, each 0–1 except W (points).
@@ -479,6 +489,9 @@ func Run(cands []Candidate, in MomentInput, p Profile, cfg Config) Output {
 	results := make([]Result, 0, len(passed))
 	for _, a := range passed {
 		results = append(results, Score(a, m, p, cfg, radius))
+	}
+	if in.Trip != nil {
+		in.Trip.score(results, passed, m) // visitor.go
 	}
 	sort.SliceStable(results, func(i, j int) bool {
 		if results[i].MatchPercent != results[j].MatchPercent {
