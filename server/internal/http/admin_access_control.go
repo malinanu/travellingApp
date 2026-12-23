@@ -239,6 +239,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "email",
+		Name:        "Email Log & Suppression List",
+		Description: "Every email the platform sends, its delivery status and bounce reasons, plus the addresses we no longer send to.",
+		Category:    "operations",
+		Icon:        "Mail",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermEmailView, FeatureID: "email", Name: "View email log", Description: "Search sent emails, read non-security emails as sent, export the log and see the suppression list", Risk: "medium"},
+			{ID: PermEmailManage, FeatureID: "email", Name: "Resend & manage suppressions", Description: "Resend an email, block an address by hand, or let a bounced or complained address receive email again", Risk: "high"},
+		},
+	},
+	{
 		ID:          "settings",
 		Name:        "Platform Settings & Phone Limits",
 		Description: "Global system thresholds, daily OTP SMS/WhatsApp verification limits, and anti-abuse safeguards.",

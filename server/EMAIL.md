@@ -31,6 +31,24 @@ logged the same way.
 The `email_retention` task (daily) clears bodies after 30 days, since they
 hold reset links and personal details, and deletes log rows after a year.
 
+## Admin page
+
+Command Center > Emails (`/emails`) needs the `email.view` permission
+(feature "Email Log & Suppression List" in Admin access):
+
+- Email log: search by recipient, email type, status and date; open one
+  to see it as sent (shown in a sandboxed frame), its delivery status and
+  bounce reason; export the filtered log as CSV (no bodies).
+- Suppression list: see blocked addresses and why.
+
+`email.manage` adds resending an email and adding or removing addresses on
+the suppression list (removal needs a reason). Opening an email, exports,
+resends and list changes go in the admin audit log.
+
+Security emails (reset and setup links, PINs) are listed but never shown
+or resent, and their bodies are dropped from the log as soon as the send
+finishes, so nobody can read a live link back out of the database.
+
 ## Settings
 
 | Env var                 | What it does |
