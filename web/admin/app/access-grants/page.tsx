@@ -10,7 +10,7 @@ import { MinusCircle, PlusCircle, XCircle } from 'lucide-react';
 import { useState } from 'react';
 
 import type { AdminVendorProfileGrant } from '@spotto/shared';
-import Shell from '../../components/shell';
+import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 
@@ -27,6 +27,8 @@ function expiryLabel(g: AdminVendorProfileGrant) {
 
 export default function AccessGrantsPage() {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canManage = hasAdminPerm(me, 'access_grants.manage');
   const [tab, setTab] = useState<(typeof STATE_TABS)[number]>('all');
   const { data: grants = [], isError } = useQuery<AdminVendorProfileGrant[]>({
     queryKey: ['admin-vendor-grants', tab],
@@ -87,7 +89,7 @@ export default function AccessGrantsPage() {
                   </td>
                   <td className="px-4 py-3 text-muted font-medium">{expiryLabel(g)}</td>
                   <td className="px-4 py-3 text-right">
-                    {actionable && (
+                    {canManage && actionable && (
                       <div className="flex items-center justify-end gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
                         <button className="btn !py-1.5 flex items-center gap-1" title="Extend 15 minutes"
                           onClick={() => extend.mutate({ id: g.id, minutes: 15 })}>

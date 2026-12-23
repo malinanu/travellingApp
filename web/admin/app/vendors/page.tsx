@@ -24,7 +24,7 @@ import {
   type VendorStatus, type VibeAggregate, useConfirm,
 } from '@spotto/shared';
 import { BookingsTable } from '../../components/bookings-table';
-import Shell, { useMe } from '../../components/shell';
+import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 
@@ -307,7 +307,12 @@ function VendorMonitor({
   });
 
   const hasCoords = vendor.lat !== 0 || vendor.lng !== 0;
-  const canTakedown = vendor.status !== 'suspended' && vendor.status !== 'rejected';
+  // Each button below only shows when the admin holds the permission its
+  // route checks (server.go), so nobody clicks into a 403.
+  const mayEdit = hasAdminPerm(me, 'vendors.edit');
+  const mayTakeDown = hasAdminPerm(me, 'vendors.takedown');
+  const maySuspend = hasAdminPerm(me, 'vendors.suspend');
+  const canTakedown = mayTakeDown && vendor.status !== 'suspended' && vendor.status !== 'rejected';
 
   return (
     <div className="panel p-6">
@@ -337,10 +342,12 @@ function VendorMonitor({
 
       {/* Admin controls: edit + emergency takedown, always available. */}
       <div className="flex items-center gap-2 mt-3">
-        <button className="btn !py-1.5 flex items-center gap-1.5 text-[12.5px]"
-          onClick={() => setEditing((e) => !e)}>
-          <Pencil size={13} /> {editing ? 'Close editor' : 'Edit details'}
-        </button>
+        {mayEdit && (
+          <button className="btn !py-1.5 flex items-center gap-1.5 text-[12.5px]"
+            onClick={() => setEditing((e) => !e)}>
+            <Pencil size={13} /> {editing ? 'Close editor' : 'Edit details'}
+          </button>
+        )}
         {canTakedown && (
           <button className="btn btn-danger !py-1.5 flex items-center gap-1.5 text-[12.5px]"
             onClick={() => setTakedownOpen(true)}>
@@ -357,7 +364,7 @@ function VendorMonitor({
         </div>
       )}
 
-      {editing ? (
+      {editing && mayEdit ? (
         <EditForm vendor={vendor} onDone={() => setEditing(false)} onSaved={invalidateVendor} />
       ) : (
         <>
@@ -397,20 +404,26 @@ function VendorMonitor({
         </a>
         {vendor.status === 'pending' || vendor.status === 'edits' ? (
           <>
-            <button className="btn btn-primary flex-1 py-2.5 flex items-center justify-center gap-2"
-              disabled={busy} onClick={() => onAct('approve')}>
-              <CheckCircle2 size={16} /> Approve
-            </button>
-            <button className="btn flex-1 py-2.5 flex items-center justify-center gap-2"
-              disabled={busy} onClick={() => onAct('request-edits')}>
-              <Edit3 size={16} /> Request edits
-            </button>
-            <button className="btn btn-danger flex-1 py-2.5 flex items-center justify-center gap-2"
-              disabled={busy} onClick={() => onAct('reject')}>
-              <XCircle size={16} /> Reject
-            </button>
+            {hasAdminPerm(me, 'queue.approve') && (
+              <button className="btn btn-primary flex-1 py-2.5 flex items-center justify-center gap-2"
+                disabled={busy} onClick={() => onAct('approve')}>
+                <CheckCircle2 size={16} /> Approve
+              </button>
+            )}
+            {hasAdminPerm(me, 'queue.request_edits') && (
+              <button className="btn flex-1 py-2.5 flex items-center justify-center gap-2"
+                disabled={busy} onClick={() => onAct('request-edits')}>
+                <Edit3 size={16} /> Request edits
+              </button>
+            )}
+            {hasAdminPerm(me, 'queue.reject') && (
+              <button className="btn btn-danger flex-1 py-2.5 flex items-center justify-center gap-2"
+                disabled={busy} onClick={() => onAct('reject')}>
+                <XCircle size={16} /> Reject
+              </button>
+            )}
           </>
-        ) : vendor.status === 'suspended' ? (
+        ) : !maySuspend ? null : vendor.status === 'suspended' ? (
           <button className="btn btn-primary flex-1 py-2.5 flex items-center justify-center gap-2"
             disabled={busy} onClick={() => onAct('reinstate')}>
             <CheckCircle2 size={16} /> Reinstate
@@ -556,6 +569,8 @@ function OverviewTab({ vendor, stats }: { vendor: Vendor; stats?: AdminVendorSta
 
 function ReviewsTab({ vendorId }: { vendorId: string }) {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canModerate = hasAdminPerm(me, 'vendors.moderate_reviews');
   const { data: reviews = [], isError, isLoading } = useQuery<Review[]>({
     queryKey: ['admin-vendor-reviews', vendorId],
     queryFn: () => api.get<Review[]>(`/admin/vendors/${vendorId}/reviews?all=1`),
@@ -595,14 +610,14 @@ function ReviewsTab({ vendorId }: { vendorId: string }) {
                   style={{ color: rv.rating <= 2 ? '#e11d48' : '#a97b00' }}>
                   {rv.rating}<Star size={12} />
                 </span>
-                <button
+                {canModerate && <button
                   onClick={() => deleteReview.mutate(rv.id)}
                   disabled={deleteReview.isPending}
                   className="p-1 hover:text-coral transition-colors text-muted"
                   aria-label="Delete review"
                 >
                   <Trash2 size={14} />
-                </button>
+                </button>}
               </div>
             </div>
             {rv.text && <p className="text-[13px] font-medium mt-1 leading-relaxed">{rv.text}</p>}
@@ -653,6 +668,8 @@ function OffersTab({ vendorId }: { vendorId: string }) {
 
 function ActivityTab({ vendorId, stats }: { vendorId: string; stats?: AdminVendorStats }) {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canVoid = hasAdminPerm(me, 'vendors.void_claims');
   const { data: claims = [], isError, isLoading } = useQuery<Claim[]>({
     queryKey: ['admin-vendor-redemptions', vendorId],
     queryFn: () => api.get<Claim[]>(`/admin/vendors/${vendorId}/redemptions`),
@@ -684,13 +701,15 @@ function ActivityTab({ vendorId, stats }: { vendorId: string; stats?: AdminVendo
             </div>
             <div className="flex items-center gap-3">
               <p className="text-[11.5px] text-muted font-semibold">{c.redeemedAt ? timeAgo(c.redeemedAt) : ''}</p>
-              <button
-                onClick={() => voidClaim.mutate(c.id)}
-                disabled={voidClaim.isPending}
-                className="text-[11px] font-extrabold text-coral border border-coral/30 hover:bg-coral/10 rounded-lg px-2 py-1 transition-colors"
-              >
-                Void
-              </button>
+              {canVoid && (
+                <button
+                  onClick={() => voidClaim.mutate(c.id)}
+                  disabled={voidClaim.isPending}
+                  className="text-[11px] font-extrabold text-coral border border-coral/30 hover:bg-coral/10 rounded-lg px-2 py-1 transition-colors"
+                >
+                  Void
+                </button>
+              )}
             </div>
           </div>
         ))}

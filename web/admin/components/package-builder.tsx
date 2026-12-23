@@ -52,6 +52,7 @@ import React, { useMemo, useState } from 'react';
 
 import type { PackageFeature, PackagesConfig, VendorPackage } from '@spotto/shared';
 import { api } from '../lib/api';
+import { hasAdminPerm, useMe } from './shell';
 import { FieldError, fieldErrorId, useRequiredFields } from '@spotto/shared';
 
 const FEATURE_ICONS: Record<string, LucideIcon> = {
@@ -87,6 +88,8 @@ const CATEGORY_COLORS: Record<string, { bg: string; text: string; border: string
 
 export default function PackageBuilder() {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canSave = hasAdminPerm(me, 'packages.manage');
   const [filterCategory, setFilterCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [draggedFeatureId, setDraggedFeatureId] = useState<string | null>(null);
@@ -586,9 +589,10 @@ export default function PackageBuilder() {
             <RotateCcw size={14} /> Reset
           </button>
           <button
-            onClick={() => draftConfig && saveMutation.mutate(draftConfig)}
-            disabled={saveMutation.isPending}
-            className="btn !py-2 !px-4 text-[13px] font-bold text-white flex items-center gap-2"
+            onClick={() => canSave && draftConfig && saveMutation.mutate(draftConfig)}
+            disabled={saveMutation.isPending || !canSave}
+            title={canSave ? undefined : 'You can look at the packages but not publish them. A super-admin can grant this in Admin access.'}
+            className="btn !py-2 !px-4 text-[13px] font-bold text-white flex items-center gap-2 disabled:opacity-50"
             style={{ background: 'var(--accent)', borderColor: 'var(--accent)' }}
           >
             <Save size={14} />

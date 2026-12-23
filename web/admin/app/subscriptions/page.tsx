@@ -11,7 +11,7 @@ import { useState } from 'react';
 
 import { formatCurrency } from '@spotto/shared';
 import type { AdminKPIs, Subscription } from '@spotto/shared';
-import Shell from '../../components/shell';
+import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 import PackageBuilder from '../../components/package-builder';
@@ -25,6 +25,8 @@ const PLAN_NAMES: Record<string, string> = { starter: 'Free', growth: 'Growth', 
 
 export default function SubscriptionsPage() {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canGrant = hasAdminPerm(me, 'subscriptions.upgrade');
   const [viewMode, setViewMode] = useState<'subscribers' | 'builder'>('subscribers');
   const [tab, setTab] = useState<(typeof STATE_TABS)[number]>('all');
   const { data: subs = [], isError, isLoading } = useQuery<Subscription[]>({
@@ -137,7 +139,7 @@ export default function SubscriptionsPage() {
                   <span className="font-bold text-[12px] uppercase" style={{ color: STATE_STYLE[s.state] }}>{s.state}</span>
                 </td>
                 <td className="px-4 py-3 text-right">
-                  {(s.state === 'free' || s.state === 'comp') && (
+                  {canGrant && (s.state === 'free' || s.state === 'comp') && (
                     <button
                       className="btn !py-1.5 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity flex items-center gap-1.5 ml-auto"
                       onClick={() => askGrant(s)}
