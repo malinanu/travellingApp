@@ -337,6 +337,59 @@ export const VENDOR_FACT_VERIFICATION_ITEMS: VendorFactVerificationItem[] = [
   },
 ];
 
+/** Field team check before go-live (spec section 6, V10) —
+ * GET/PATCH /admin/vendors/{id}/field-verification. Staff-only. */
+export type FieldCheckMethod = 'visit' | 'video_call';
+export type FieldCheckFactStatus = 'verified' | 'not_verified' | 'unchecked';
+export type FieldCheckPhotoStatus = 'approved' | 'rejected' | 'unchecked';
+
+export interface VendorFieldCheckFact {
+  /** feat_* taxonomy ID, "amenity:<label>", or a self-check key. */
+  id: string;
+  label: string;
+  group: 'facts' | 'amenities' | 'checklist';
+  status: FieldCheckFactStatus;
+  verifiedBy?: string;
+  verifiedAt?: string;
+}
+
+export interface VendorFieldCheckPhoto extends Media {
+  status: FieldCheckPhotoStatus;
+  checkedBy?: string;
+  checkedAt?: string;
+}
+
+export interface VendorFieldCheck {
+  check: {
+    vendorId: string;
+    method?: FieldCheckMethod;
+    notes: string;
+    confirmedSpendLkr?: number;
+    spendConfirmedBy?: string;
+    spendConfirmedAt?: string;
+    completedBy?: string;
+    completedAt?: string;
+    updatedBy?: string;
+    updatedAt?: string;
+  };
+  facts: VendorFieldCheckFact[];
+  photos: VendorFieldCheckPhoto[];
+  vendorSpend: { priceRange?: string; spendPerPerson?: number };
+  complete: boolean;
+  /** What still has to be done before the check can be marked complete. */
+  missing: string[];
+  verifiedFactIds: string[];
+}
+
+export interface VendorFieldCheckUpdate {
+  method?: FieldCheckMethod | '';
+  notes?: string;
+  /** 0 clears it. */
+  confirmedSpendLkr?: number;
+  facts?: Record<string, boolean>;
+  photos?: Record<string, boolean>;
+}
+
 export interface VendorProfile {
   /** Full ordered list of selected category IDs when a business spans multiple
    * categories; `Vendor.category` remains the primary category. */
