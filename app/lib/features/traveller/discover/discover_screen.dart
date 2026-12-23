@@ -1279,7 +1279,7 @@ class _QuestChip extends ConsumerWidget {
     final questAsync = ref.watch(dailyQuestProvider);
     final quest = questAsync.value ?? ref.watch(cachedQuestProvider) ?? kDefaultQuest;
 
-    final done = quest.progress.clamp(0, quest.goal);
+    final done = quest.progress.clamp(0, quest.goal < 0 ? 0 : quest.goal);
     final complete = quest.isComplete;
     final goal = quest.goal;
 
@@ -1318,7 +1318,7 @@ class _QuestChip extends ConsumerWidget {
                       child: AnimatedFractionallySizedBox(
                         duration: const Duration(milliseconds: 400),
                         alignment: Alignment.centerLeft,
-                        widthFactor: done / goal,
+                        widthFactor: goal > 0 ? done / goal : 0,
                         child: Container(color: SpottoColors.sun),
                       ),
                     ),
