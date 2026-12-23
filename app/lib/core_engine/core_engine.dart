@@ -8,3 +8,4 @@ export 'moment_bar.dart';
 export 'moment_override.dart';
 export 'moment_predictor.dart';
 export 'post_visit_feedback.dart';
+export 'speech_input.dart';

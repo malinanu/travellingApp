@@ -13,6 +13,7 @@ import '../core/widgets/sheet_scaffold.dart';
 import '../data/catalog/tag_taxonomy.dart';
 import '../data/models/core_engine_models.dart';
 import 'moment_predictor.dart';
+import 'speech_input.dart';
 
 /// How a [MomentOverrideState] was initiated.
 enum MomentOverrideSource {
@@ -322,6 +323,21 @@ class SomethingElseResult {
         isCleared = true;
 }
 
+/// Shown when a typed or spoken request parses to nothing usable (spec 9).
+const kSomethingElseNotUnderstood = "Didn't quite get that. Try picking a chip?";
+
+/// Spec 9 copy for the "+ Something else" field.
+const kSomethingElsePlaceholder = "Tell us what you're in the mood for…";
+const kSomethingElseExamples = [
+  'cheap beers and live music, 4 of us',
+  'quiet café to work, AC please',
+  'fancy dinner for our anniversary',
+];
+
+const kSpeechPermissionDeniedMessage =
+    'Microphone access is off, so voice is unavailable. You can still type, or allow it in Settings.';
+const kSpeechUnavailableMessage = "Voice input isn't available on this device. You can still type.";
+
 /// Modal bottom sheet allowing the traveller to override their current Moment
 /// via quick-override chips, free-form text, or voice input.
 class SomethingElseSheet extends StatefulWidget {
@@ -330,10 +346,11 @@ class SomethingElseSheet extends StatefulWidget {
   final String areaId;
   final String? timeSlot;
 
-  /// Optional platform voice capture callback. If provided, tapping the mic
-  /// invokes it and populates the transcript; otherwise toggles an in-sheet
-  /// voice prompt mode so users (and tests) can speak or type a transcript.
-  final Future<String?> Function()? onVoiceCapture;
+  /// Speech-to-text behind the mic button. Null uses the device recogniser.
+  final SpeechRecognizer? speechRecognizer;
+
+  /// The app is in Sinhala: offer Sinhala speech if the device supports it.
+  final bool appInSinhala;
 
   const SomethingElseSheet({
     super.key,
@@ -341,7 +358,8 @@ class SomethingElseSheet extends StatefulWidget {
     this.presets = const [],
     this.areaId = 'island',
     this.timeSlot,
-    this.onVoiceCapture,
+    this.speechRecognizer,
+    this.appInSinhala = false,
   });
 
   @override
@@ -350,9 +368,18 @@ class SomethingElseSheet extends StatefulWidget {
 
 class _SomethingElseSheetState extends State<SomethingElseSheet> {
   late final TextEditingController _controller;
+  SpeechRecognizer? _recognizer;
   bool _isListening = false;
   bool _voiceUsed = false;
   List<String> _detectedTags = const [];
+
+  /// Spec 9: shown when the text parses to nothing usable.
+  bool _notUnderstood = false;
+
+  /// Null until the mic is first tapped.
+  SpeechAvailability? _speechAvailability;
+  List<String> _speechLocales = const [];
+  bool _speakSinhala = false;
 
   @override
   void initState() {
@@ -363,37 +390,99 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
 
   @override
   void dispose() {
+    if (_isListening) _recognizer?.cancel();
     _controller.dispose();
     super.dispose();
   }
 
+  bool get _micDisabled =>
+      _speechAvailability == SpeechAvailability.permissionDenied ||
+      _speechAvailability == SpeechAvailability.unavailable;
+
+  bool get _offerSinhala => widget.appInSinhala && supportsSinhala(_speechLocales);
+
+  void _setText(String value) {
+    _controller.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+  }
+
   Future<void> _handleMicTap() async {
-    if (widget.onVoiceCapture != null) {
-      setState(() => _isListening = true);
-      try {
-        final transcript = await widget.onVoiceCapture!();
-        if (!mounted) return;
-        setState(() => _isListening = false);
-        if (transcript != null && transcript.trim().isNotEmpty) {
-          _controller.text = transcript.trim();
-          _voiceUsed = true;
-          _detectedTags = parseIntentTagsFromText(transcript);
-          setState(() {});
-        }
-      } catch (_) {
-        if (mounted) setState(() => _isListening = false);
-      }
+    final recognizer = _recognizer ??= widget.speechRecognizer ?? SpeechToTextRecognizer();
+    if (_isListening) {
+      await recognizer.stop();
       return;
     }
+    final availability = await recognizer.initialize();
+    if (!mounted) return;
+    if (availability != SpeechAvailability.ready) {
+      setState(() => _speechAvailability = availability);
+      return;
+    }
+    if (_speechAvailability == null) {
+      _speechLocales = await recognizer.localeIds();
+      if (!mounted) return;
+    }
+    final localeId = pickSpeechLocale(_speechLocales, preferSinhala: _speakSinhala && _offerSinhala);
     setState(() {
-      _isListening = !_isListening;
-      if (_isListening) _voiceUsed = true;
+      _speechAvailability = availability;
+      _isListening = true;
+      _notUnderstood = false;
+    });
+    try {
+      await recognizer.listen(
+        localeId: localeId,
+        onResult: (words, isFinal) {
+          if (!mounted) return;
+          // Live partial text in the field while they speak.
+          setState(() => _setText(words));
+        },
+        onError: (failure) {
+          if (!mounted) return;
+          setState(() {
+            if (failure == SpeechFailure.permissionDenied) {
+              _speechAvailability = SpeechAvailability.permissionDenied;
+            }
+          });
+        },
+        onDone: _finishListening,
+      );
+    } catch (_) {
+      if (mounted) setState(() => _isListening = false);
+    }
+  }
+
+  /// Listening stopped: parse the final words exactly like typed text.
+  void _finishListening() {
+    if (!mounted || !_isListening) return;
+    setState(() {
+      _isListening = false;
+      final heard = _controller.text.trim();
+      if (heard.isEmpty) {
+        if (!_micDisabled) _notUnderstood = true;
+        return;
+      }
+      _voiceUsed = true;
+      _detectedTags = parseIntentTagsFromText(heard);
+      _notUnderstood = _detectedTags.isEmpty;
     });
   }
 
   void _submitText() {
     final query = _controller.text.trim();
     if (query.isEmpty) return;
+    if (_isListening) _recognizer?.cancel();
+    final tags = parseIntentTagsFromText(query);
+    if (tags.isEmpty) {
+      // Nothing usable: keep the current results and stay on the sheet.
+      setState(() {
+        _isListening = false;
+        _detectedTags = const [];
+        _notUnderstood = true;
+      });
+      return;
+    }
     final source = _voiceUsed ? MomentOverrideSource.voice : MomentOverrideSource.text;
     final moment = buildCustomMomentFromQuery(
       query,
@@ -411,6 +500,7 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
     final text = Theme.of(context).textTheme;
     final presets = widget.presets.isNotEmpty ? widget.presets : kQuickOverridePresets;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final micHidden = _speechAvailability == SpeechAvailability.unavailable;
 
     return SheetScaffold(
       padding: EdgeInsets.fromLTRB(20, 8, 20, 20 + bottomInset),
@@ -463,27 +553,40 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
                       controller: _controller,
                       textInputAction: TextInputAction.search,
                       onChanged: (val) => setState(() {
+                        _voiceUsed = false;
+                        _notUnderstood = false;
                         _detectedTags = parseIntentTagsFromText(val);
                       }),
                       onSubmitted: (_) => _submitText(),
                       decoration: InputDecoration(
-                        hintText: _isListening
-                            ? 'Listening… speak your vibe'
-                            : 'e.g. quiet coffee to work, sunset drinks…',
+                        hintText: _isListening ? 'Listening…' : kSomethingElsePlaceholder,
                         border: InputBorder.none,
                         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       ),
                     ),
                   ),
-                  IconButton(
-                    key: const Key('something_else_mic_button'),
-                    tooltip: _isListening ? 'Stop listening' : 'Voice input',
-                    onPressed: _handleMicTap,
-                    icon: Icon(
-                      _isListening ? Icons.mic_rounded : Icons.mic_none_rounded,
-                      color: _isListening ? SpottoColors.coral : SpottoColors.accent,
+                  if (!micHidden)
+                    IconButton(
+                      key: const Key('something_else_mic_button'),
+                      tooltip: _micDisabled
+                          ? 'Voice unavailable'
+                          : _isListening
+                              ? 'Stop listening'
+                              : 'Speak your request',
+                      onPressed: _micDisabled ? null : _handleMicTap,
+                      icon: Icon(
+                        _micDisabled
+                            ? Icons.mic_off_rounded
+                            : _isListening
+                                ? Icons.mic_rounded
+                                : Icons.mic_none_rounded,
+                        color: _micDisabled
+                            ? SpottoColors.muted
+                            : _isListening
+                                ? SpottoColors.coral
+                                : SpottoColors.accent,
+                      ),
                     ),
-                  ),
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: FilledButton(
@@ -500,6 +603,54 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
                 ],
               ),
             ),
+            const SizedBox(height: 6),
+            Text(
+              key: const Key('something_else_examples'),
+              kSomethingElseExamples.map((e) => '"$e"').join(' · '),
+              style: text.bodySmall?.copyWith(color: SpottoColors.muted),
+            ),
+            if (!_isListening && _offerSinhala && !_micDisabled)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Wrap(
+                  spacing: 6,
+                  children: [
+                    ChoiceChip(
+                      key: const Key('something_else_speech_en'),
+                      label: const Text('English'),
+                      selected: !_speakSinhala,
+                      onSelected: (_) => setState(() => _speakSinhala = false),
+                    ),
+                    ChoiceChip(
+                      key: const Key('something_else_speech_si'),
+                      label: const Text('සිංහල'),
+                      selected: _speakSinhala,
+                      onSelected: (_) => setState(() => _speakSinhala = true),
+                    ),
+                  ],
+                ),
+              ),
+            if (_micDisabled) ...[
+              const SizedBox(height: 6),
+              Text(
+                key: const Key('something_else_speech_message'),
+                _speechAvailability == SpeechAvailability.permissionDenied
+                    ? kSpeechPermissionDeniedMessage
+                    : kSpeechUnavailableMessage,
+                style: text.bodySmall?.copyWith(color: SpottoColors.muted),
+              ),
+            ],
+            if (_notUnderstood) ...[
+              const SizedBox(height: 6),
+              Text(
+                key: const Key('something_else_not_understood'),
+                kSomethingElseNotUnderstood,
+                style: text.bodySmall?.copyWith(
+                  color: SpottoColors.coral,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
             if (_detectedTags.isNotEmpty) ...[
               const SizedBox(height: 8),
               Wrap(
@@ -587,7 +738,8 @@ Future<SomethingElseResult?> showSomethingElseSheet(
   MomentOverrideState currentOverride = MomentOverrideState.empty,
   String areaId = 'island',
   String? timeSlot,
-  Future<String?> Function()? onVoiceCapture,
+  SpeechRecognizer? speechRecognizer,
+  bool appInSinhala = false,
 }) {
   return showModalBottomSheet<SomethingElseResult>(
     context: context,
@@ -597,7 +749,8 @@ Future<SomethingElseResult?> showSomethingElseSheet(
       currentOverride: currentOverride,
       areaId: areaId,
       timeSlot: timeSlot,
-      onVoiceCapture: onVoiceCapture,
+      speechRecognizer: speechRecognizer,
+      appInSinhala: appInSinhala,
     ),
   );
 }
