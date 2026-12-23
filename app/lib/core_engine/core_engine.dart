@@ -11,3 +11,4 @@ export 'moment_predictor.dart';
 export 'post_visit_feedback.dart';
 export 'post_visit_prompt.dart';
 export 'speech_input.dart';
+export 'voice_search.dart';

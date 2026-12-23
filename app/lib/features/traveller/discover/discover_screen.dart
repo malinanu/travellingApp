@@ -16,6 +16,7 @@ import '../../../core/analytics/place_events.dart';
 import '../../../core_engine/core_engine.dart';
 import '../../../core_engine/todays_plan.dart';
 import 'todays_plan_ui.dart';
+import 'voice_search_sheet.dart';
 import 'events_sheet.dart';
 import '../../../core/utils/required_fields.dart';
 import '../../../core/widgets/field_glow.dart';
@@ -388,15 +389,32 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
 
   /// The moment bar's "Something else": a preset, typed or spoken moment.
   Future<void> _somethingElse(MomentOverrideState overrideState, String time) async {
+    final speech = ref.read(speechRecognizerProvider);
+    final sinhala = ref.read(appLanguageProvider) == AppLanguage.si;
     final result = await showSomethingElseSheet(
       context,
       currentOverride: overrideState,
       timeSlot: time,
-      speechRecognizer: ref.read(speechRecognizerProvider),
-      appInSinhala: ref.read(appLanguageProvider) == AppLanguage.si,
+      speechRecognizer: speech,
+      appInSinhala: sinhala,
+      voiceConversation: ref.read(voiceConversationAvailableProvider),
     );
     if (!mounted || result == null) return;
     final notifier = ref.read(momentOverrideProvider.notifier);
+    if (result.startsConversation) {
+      // Voice search shows its own results; it only hands words back when
+      // it couldn't run, and then the plain voice search takes them.
+      final fallback = await showVoiceSearchSheet(
+        context,
+        firstUtterance: result.query ?? '',
+        recognizer: speech,
+        appInSinhala: sinhala,
+      );
+      if (mounted && fallback != null && fallback.isNotEmpty) {
+        notifier.applyVoiceTranscript(fallback, timeSlot: time);
+      }
+      return;
+    }
     if (result.isCleared) {
       notifier.clear();
       return;

@@ -94,6 +94,10 @@ func (s *Server) optionalAuth(next http.Handler) http.Handler {
 	})
 }
 
+func validMatchEnergy(e string) bool {
+	return e == "" || e == matching.EnergyQuiet || e == matching.EnergyLively
+}
+
 // handleMatch: POST /api/v1/match.
 func (s *Server) handleMatch(w http.ResponseWriter, r *http.Request) {
 	var req matchRequest
@@ -123,7 +127,24 @@ func (s *Server) handleMatch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "lat or lng is out of range.")
 		return
 	}
+	if !validMatchEnergy(req.Energy) {
+		writeErr(w, http.StatusBadRequest, "energy must be quiet, lively or empty.")
+		return
+	}
 
+	resp, err := s.runMatch(ctx, req, target)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// runMatch scores the places around req's location (or the profile's home
+// area) for target and builds the response. req must already be validated.
+// Voice search calls it too.
+func (s *Server) runMatch(ctx context.Context, req matchRequest, target time.Time) (matchResponse, error) {
+	now := time.Now()
 	cfg, err := s.Store.MatchSettings(ctx)
 	if err != nil {
 		log.Printf("match: read settings: %v (using defaults)", err)
@@ -137,8 +158,7 @@ func (s *Server) handleMatch(w http.ResponseWriter, r *http.Request) {
 		case err == nil:
 			profile, used = row.Profile, "match_profile"
 		case !errors.Is(err, postgres.ErrNotFound):
-			storeErr(w, err)
-			return
+			return matchResponse{}, err
 		}
 	}
 
@@ -150,12 +170,8 @@ func (s *Server) handleMatch(w http.ResponseWriter, r *http.Request) {
 		BoostTags:  taxonomy.FilterKnown(req.BoostTags),
 		Dietary:    filterOfKind(req.Dietary, taxonomy.KindDietary),
 	}
-	switch req.Energy {
-	case "", matching.EnergyQuiet, matching.EnergyLively:
+	if validMatchEnergy(req.Energy) {
 		in.Energy = req.Energy
-	default:
-		writeErr(w, http.StatusBadRequest, "energy must be quiet, lively or empty.")
-		return
 	}
 	if req.BudgetTier >= 1 && req.BudgetTier <= 4 {
 		in.BudgetTier = req.BudgetTier
@@ -173,8 +189,7 @@ func (s *Server) handleMatch(w http.ResponseWriter, r *http.Request) {
 
 	cands, maps, err := s.matchCandidates(ctx, in.Lat, in.Lng, cfg.MaxRadiusKm())
 	if err != nil {
-		storeErr(w, err)
-		return
+		return matchResponse{}, err
 	}
 	out := matching.Run(cands, in, matchingProfile(profile), cfg)
 
@@ -190,7 +205,7 @@ func (s *Server) handleMatch(w http.ResponseWriter, r *http.Request) {
 		}
 		resp.Results = append(resp.Results, matchResultJSON{Result: res, Place: place})
 	}
-	writeJSON(w, http.StatusOK, resp)
+	return resp, nil
 }
 
 func knownOfKind(id, kind string) string {
