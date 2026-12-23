@@ -26,6 +26,7 @@ const (
 	aiFeatureBRCert      = "br_cert"
 	aiFeatureInspiration = "inspiration"
 	aiFeatureHealthCheck = "health_check"
+	aiFeatureTranscript  = "transcript"
 )
 
 func aiStatus(err error) string {

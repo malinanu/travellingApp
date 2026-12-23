@@ -64,7 +64,7 @@ class TranscriptLine {
       );
 }
 
-/// What's said in an audio guide, made by the transcriber service and
+/// What's said in an audio guide, transcribed by Gemini on the server and
 /// checked by its publisher. Only finished transcripts reach the app.
 class ContentTranscript {
   /// Language code, e.g. "en".

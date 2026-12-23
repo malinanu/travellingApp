@@ -132,15 +132,15 @@ export default function SystemJobsPage() {
         </table>
       </Section>
 
-      <Section title="Jobs that gave up or are retrying">
+      <Section title="Jobs that gave up, stopped or are retrying">
         <table className="w-full text-[13px]">
           <thead><tr className="text-left border-b border-line"><Th>Job</Th><Th>State</Th><Th>Tries</Th><Th>When</Th><Th>Last error</Th><Th /></tr></thead>
           <tbody>
             {data?.queue.problems.map((j) => (
               <tr key={j.id} className="border-b border-line last:border-0">
                 <td className="px-4 py-2.5 font-bold">{j.kind}{j.task ? ` · ${j.task}` : ''}</td>
-                <td className="px-4 py-2.5 font-bold text-[12px] uppercase" style={{ color: j.state === 'discarded' ? '#e11d48' : '#d97706' }}>
-                  {j.state === 'discarded' ? 'gave up' : 'retrying'}
+                <td className="px-4 py-2.5 font-bold text-[12px] uppercase" style={{ color: j.state === 'retryable' ? '#d97706' : '#e11d48' }}>
+                  {j.state === 'discarded' ? 'gave up' : j.state === 'cancelled' ? 'stopped' : 'retrying'}
                 </td>
                 <td className="px-4 py-2.5 text-muted">{j.attempt}/{j.maxAttempts}</td>
                 <td className="px-4 py-2.5 text-muted">{ago(j.at)}</td>

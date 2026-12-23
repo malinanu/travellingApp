@@ -109,31 +109,42 @@ This pulls the four images GitHub published and starts them.
 
 ### Audio guide transcripts
 
-The `transcriber` service writes a transcript of every audio guide a
-publisher uploads (see `transcriber/README.md`). To turn it on, add to the
-stack environment:
+The `worker` writes a transcript of every audio guide a publisher uploads,
+using Gemini. There is no separate service: it turns on by itself once
+`GEMINI_API_KEY` is set, and with no key nothing is queued and Command
+Center's **Try again** says transcripts aren't set up.
 
-```
-TRANSCRIBER_TOKEN=<output of: openssl rand -hex 32>
-```
+Each upload queues a `transcript.audio` job. The job reads the audio from
+storage, sends it to Gemini and saves the lines for the publisher to check
+in Command Center. MP3 and AAC are sent in pieces of about 10 minutes; M4A
+over 15 minutes goes through Gemini's Files API, read in 10-minute windows.
+Recordings over 8 hours or 256 MB are refused. A failed try is retried up
+to 4 times, 10 minutes apart; failures and refusals show under
+**System → Background jobs**.
 
-and **Pull and redeploy**. The `api` and `transcriber` services both read
-it. Without it, the API queues no transcripts and the transcriber just
-waits. The transcriber idles at a few tens of MB and only loads the Whisper
-model (up to about 1 GB, capped at 1.5 GB) while it is transcribing; a
-10-minute guide takes a few minutes. It runs at a low CPU priority, so the
-API comes first.
+The model is `gemini-3.5-flash-lite` unless `GEMINI_TRANSCRIBE_MODEL` says
+otherwise. Rough cost per hour of audio (Gemini reads 32 tokens a second):
 
-Its image is the biggest in the stack (about 0.6 GB to pull, 1.3 GB on
-disk, since the model is inside). If a redeploy fails, check the host's free
-disk space and clear old images first: `docker image prune -af`.
+| Model | MP3 / AAC | 2-hour M4A |
+|---|---|---|
+| gemini-3.5-flash-lite (default) | about US$0.10–0.15 | about US$0.80 |
+| gemini-3.8-flash (from Jan 1, 2027) | about US$0.40 | about US$3 |
+
+M4A costs more because each window reads the whole file, so ask publishers
+for MP3 for long audiobooks. If Sinhala or Tamil transcripts need many
+corrections, try `GEMINI_TRANSCRIBE_MODEL=gemini-3.8-flash`. Every call is
+counted on the Local Guide usage dashboard under the feature `transcript`.
+
+The old `transcriber` container and `TRANSCRIBER_TOKEN` are gone: remove
+the token from the stack environment. Transcripts it left queued or half
+done are picked up by the worker within about 40 minutes.
 
 ## Images are built by GitHub
 
 Building on the server (two Next.js builds and a Go build on a small arm64
 host) kept failing on disk, memory or time, so `.github/workflows/docker-images.yml`
 builds the images on GitHub instead — natively for amd64 and arm64 — on
-every push to `main` that touches `server/`, `web/`, `transcriber/` or the compose files,
+every push to `main` that touches `server/`, `web/`, `website/` or the compose files,
 and tags each `latest` and `sha-<short commit>`.
 
 One-time setup:
@@ -146,8 +157,7 @@ One-time setup:
    package → Package settings → Change visibility) so Portainer can pull
    without a login. They contain nothing secret — the `NEXT_PUBLIC_*`
    values are public in the browser anyway, and every secret stays a
-   runtime env var in Portainer. `travellingapp-transcriber` is new: if
-   the stack already ran before it, make that one public too.
+   runtime env var in Portainer.
 3. Free the space the old on-server builds used:
    `docker builder prune -af && docker image prune -af`.
 

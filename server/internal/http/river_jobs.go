@@ -258,6 +258,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.Store.RefreshVendorDailyStatsMV},
 		{name: "push_campaigns", every: pushSchedulerTick, timeout: pushStaleAfter,
 			run: s.runPushCampaigns},
+		{name: "transcript_backfill", every: 10 * time.Minute, runOnStart: true, timeout: 2 * time.Minute,
+			run: s.runTranscriptBackfill},
 	}
 }
 
@@ -388,6 +390,9 @@ func WorkerQueues() map[string]river.QueueConfig {
 	return map[string]river.QueueConfig{
 		bgjobs.QueueDefault:   {MaxWorkers: 20},
 		bgjobs.QueueScheduled: {MaxWorkers: 20},
+		// Each transcript holds up to one piece of audio (or a whole M4A)
+		// in memory and makes Gemini calls one after another.
+		bgjobs.QueueTranscripts: {MaxWorkers: 2},
 	}
 }
 
@@ -402,6 +407,7 @@ func (s *Server) NewWorkerClient() (*river.Client[pgx.Tx], error) {
 	river.AddWorker(workers, &userPushWorker{s: s})
 	river.AddWorker(workers, &vendorTeamPushWorker{s: s})
 	river.AddWorker(workers, &payHereCancelWorker{s: s})
+	river.AddWorker(workers, &transcriptWorker{s: s})
 
 	tasks := s.scheduledTasks()
 	byName := make(map[string]scheduledTask, len(tasks))

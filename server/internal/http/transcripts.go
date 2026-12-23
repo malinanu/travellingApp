@@ -1,22 +1,18 @@
 package httpapi
 
-// Audio guide transcripts. Uploading a post's audio queues one; the
-// transcriber service (transcriber/, faster-whisper) claims it through the
-// token-protected /internal/transcripts endpoints, downloads the audio
-// through /media/raw, and posts the transcript back. Publishers and admins
-// review and correct it in the Command Center; travellers see a finished
-// one with the post.
+// Audio guide transcripts. Uploading a post's audio queues one, with a
+// River job that the worker runs (transcript_job.go): it reads the audio
+// from storage, has Gemini transcribe it and stores the timed lines.
+// Publishers and admins review and correct it in the Command Center;
+// travellers see a finished one with the post. Transcripts are off when
+// GEMINI_API_KEY isn't set.
 
 import (
 	"context"
-	"crypto/subtle"
 	"log"
 	"math"
 	"net/http"
 	"strings"
-	"time"
-
-	"github.com/go-chi/chi/v5"
 
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/domain"
@@ -24,97 +20,19 @@ import (
 )
 
 const (
-	// transcriptLease is how long a claimed job may take before another
-	// transcriber may pick it up (the first must have crashed). Generous:
-	// a long audiobook on a small CPU takes a while.
-	transcriptLease = 3 * time.Hour
-	// transcriptMaxAttempts caps tries per recording.
-	transcriptMaxAttempts = 3
-	// transcriptRetryDelay spaces out retries after a transient failure.
-	transcriptRetryDelay = 10 * time.Minute
-
 	maxTranscriptSegments = 20_000
 	maxSegmentChars       = 2_000
 )
 
-// requireTranscriber lets only the transcriber service through. With no
-// token configured the endpoints don't exist (transcripts are off).
-func (s *Server) requireTranscriber(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.TranscriberToken == "" {
-			writeErr(w, http.StatusNotFound, "The requested item could not be found.")
-			return
-		}
-		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(s.TranscriberToken)) != 1 {
-			writeErr(w, http.StatusUnauthorized, "invalid transcriber token")
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
 // queueTranscript asks for a transcript of a post's new audio upload, when
 // transcripts are on (best effort: the upload itself already succeeded).
 func (s *Server) queueTranscript(ctx context.Context, contentID, audioPath string) {
-	if s.TranscriberToken == "" || audioPath == "" {
+	if s.GeminiAPIKey == "" || audioPath == "" {
 		return
 	}
 	if err := s.Store.QueueTranscript(ctx, contentID, audioPath); err != nil {
 		log.Printf("queue transcript content=%s: %v", contentID, err)
 	}
-}
-
-// handleTranscriptClaim gives the transcriber the next recording, or 204.
-func (s *Server) handleTranscriptClaim(w http.ResponseWriter, r *http.Request) {
-	job, ok, err := s.Store.ClaimTranscript(r.Context(), transcriptLease, transcriptMaxAttempts)
-	if err != nil {
-		log.Printf("transcript claim: %v", err)
-		storeErr(w, err)
-		return
-	}
-	if !ok {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	job.AudioURL = s.signMediaPath(job.AudioPath)
-	writeJSON(w, http.StatusOK, job)
-}
-
-// handleTranscriptResult stores a finished transcript.
-func (s *Server) handleTranscriptResult(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		AudioPath   string                     `json:"audioPath"`
-		Language    string                     `json:"language"`
-		DurationSec float64                    `json:"durationSec"`
-		Segments    []domain.TranscriptSegment `json:"segments"`
-	}
-	if !readJSON(w, r, &req) {
-		return
-	}
-	segments, msg := cleanSegments(req.Segments)
-	if msg != "" {
-		writeErr(w, http.StatusBadRequest, msg)
-		return
-	}
-	lang := strings.ToLower(strings.TrimSpace(req.Language))
-	if len(lang) > 8 {
-		lang = ""
-	}
-	if req.DurationSec < 0 || math.IsNaN(req.DurationSec) || math.IsInf(req.DurationSec, 0) {
-		req.DurationSec = 0
-	}
-	id := chi.URLParam(r, "id")
-	stored, err := s.Store.CompleteTranscript(r.Context(), id, req.AudioPath, lang, req.DurationSec, segments)
-	if err != nil {
-		log.Printf("transcript result content=%s: %v", id, err)
-		storeErr(w, err)
-		return
-	}
-	if !stored {
-		log.Printf("transcript result content=%s: ignored (audio replaced or job not claimed)", id)
-	}
-	writeJSON(w, http.StatusOK, map[string]bool{"stored": stored})
 }
 
 // cleanSegments trims lines, drops empty ones and checks the timings, or
@@ -140,31 +58,6 @@ func cleanSegments(in []domain.TranscriptSegment) ([]domain.TranscriptSegment, s
 		out = append(out, sg)
 	}
 	return out, ""
-}
-
-// handleTranscriptFail records a failed attempt.
-func (s *Server) handleTranscriptFail(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		AudioPath string `json:"audioPath"`
-		Error     string `json:"error"`
-		Retryable bool   `json:"retryable"`
-	}
-	if !readJSON(w, r, &req) {
-		return
-	}
-	msg := sanitizeText(req.Error, 500)
-	if msg == "" {
-		msg = "The transcriber couldn't process this recording."
-	}
-	id := chi.URLParam(r, "id")
-	recorded, err := s.Store.FailTranscript(r.Context(), id, req.AudioPath, msg, req.Retryable,
-		transcriptMaxAttempts, transcriptRetryDelay)
-	if err != nil {
-		storeErr(w, err)
-		return
-	}
-	log.Printf("transcript failed content=%s retryable=%v recorded=%v: %s", id, req.Retryable, recorded, msg)
-	writeJSON(w, http.StatusOK, map[string]bool{"recorded": recorded})
 }
 
 // studioResponse is a post as the Command Center editor gets it: signed
@@ -252,7 +145,7 @@ func (s *Server) handleStudioTranscriptRetry(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	if s.TranscriberToken == "" {
+	if s.GeminiAPIKey == "" {
 		writeErr(w, http.StatusServiceUnavailable, "Transcripts aren't set up on this server yet.")
 		return
 	}

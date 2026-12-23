@@ -1174,7 +1174,7 @@ export interface TranscriptSegment {
 
 export type TranscriptStatus = 'queued' | 'working' | 'done' | 'failed';
 
-/** Written by the transcriber service after an audio upload. Travellers only
+/** Written by the worker's Gemini transcript job after an audio upload. Travellers only
  * get a finished one, without status, edited or error. */
 export interface ContentTranscript {
   status?: TranscriptStatus;

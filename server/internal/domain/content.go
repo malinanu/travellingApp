@@ -150,7 +150,8 @@ type AudioVariant struct {
 }
 
 // Transcript states (migration 050). A transcript is queued when audio is
-// uploaded, worked on by the transcriber service, then done or failed.
+// uploaded, worked on by the worker's transcript job (Gemini), then done
+// or failed.
 const (
 	TranscriptQueued  = "queued"
 	TranscriptWorking = "working"
@@ -175,15 +176,4 @@ type ContentTranscript struct {
 	Edited      bool                `json:"edited,omitempty"`
 	Error       string              `json:"error,omitempty"`
 	UpdatedAt   time.Time           `json:"updatedAt"`
-}
-
-// TranscriptJob is a transcript the transcriber service has claimed.
-type TranscriptJob struct {
-	ContentID string `json:"id"`
-	// AudioPath identifies the upload; the service sends it back with the
-	// result so a result for replaced audio is ignored.
-	AudioPath string `json:"audioPath"`
-	// AudioURL is a signed "/media/raw/…" path on this API.
-	AudioURL string `json:"audioUrl"`
-	Attempt  int    `json:"attempt"`
 }

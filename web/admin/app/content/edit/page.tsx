@@ -4,7 +4,7 @@
 // starts a new one, created on its first save. Publishers save drafts and
 // send them for review; admins publish (their own posts straight away), send
 // a publisher's post back with a note, or take a live post down. An audio
-// post's transcript is made after its upload (the transcriber service); its
+// post's transcript is made after its upload (a Gemini job in the worker); its
 // chapters (each with a photo) and corrected lines are edited together on one
 // timeline (components/chapters-timeline.tsx) and saved with the post.
 
@@ -559,7 +559,7 @@ function TranscriptState({ transcript, busy, error, onRedo }: {
         <CheckCircle2 size={13} className="shrink-0" /> Transcript ready · {languageName(transcript!.language)}{transcript!.edited && ' · corrected'}
       </span>
     ) : (
-      <span className="text-muted">The transcriber didn&rsquo;t hear any speech in this recording.</span>
+      <span className="text-muted">No speech was heard in this recording.</span>
     );
   } else if (status === 'failed') {
     line = (
