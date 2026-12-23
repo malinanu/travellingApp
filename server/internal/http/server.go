@@ -682,6 +682,15 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/vendor/ads-regions", s.handleAdRegions)
 		r.Get("/vendor/ads/{id}", s.handleVendorAdCampaign)
 		r.Post("/vendor/support", s.handleVendorSupportCreate)
+		// Vendor modes and place facts (vendor_modes.go). Writes are gated
+		// like Business Profile writes inside the handlers.
+		r.Get("/vendor/modes", s.handleVendorModes)
+		r.Post("/vendor/modes", s.handleCreateVendorMode)
+		r.Put("/vendor/modes/order", s.handleReorderVendorModes)
+		r.Post("/vendor/modes/submit", s.handleSubmitVendorModes)
+		r.Put("/vendor/modes/{id}", s.handleUpdateVendorMode)
+		r.Delete("/vendor/modes/{id}", s.handleDeleteVendorMode)
+		r.Put("/vendor/place-facts", s.handlePutVendorPlaceFacts)
 
 		// Offers/menu mutations, growth, and reports â€” staff has zero
 		// access (scan/validate only per the account page's own copy).
@@ -798,6 +807,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("vendors.void_claims")).Post("/admin/claims/{id}/void", s.handleAdminVoidClaim)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view", "vendor_logins")).Get("/admin/vendors/{id}/team", s.handleAdminVendorTeam)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/audit", s.handleAdminVendorAudit)
+		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/modes", s.handleAdminVendorModes)
+		r.With(s.RequireAdminPermission("vendors.edit")).Put("/admin/vendors/{id}/modes", s.handleAdminPutVendorModes)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/vibe", s.handleAdminVendorVibe)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/media", s.handleVendorMedia)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view", PermFieldVerify)).Get("/admin/vendors/{id}/field-verification", s.handleAdminFieldCheck)
