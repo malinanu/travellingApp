@@ -24,6 +24,7 @@ import {
   type VendorStatus, type VibeAggregate, useConfirm,
 } from '@spotto/shared';
 import { BookingsTable } from '../../components/bookings-table';
+import { FIELD_VERIFY_PERM, FieldCheckPill, FieldVerificationTab, useFieldCheck } from '../../components/field-verification';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
@@ -252,9 +253,10 @@ const VENDOR_ACTION_PROMPT: Record<string, { title: string; label: string; confi
   suspend: { title: 'Suspend this business?', label: 'Why? This note is emailed to the business.', confirm: 'Suspend' },
 };
 
-type DetailTab = 'overview' | 'bookings' | 'reviews' | 'offers' | 'activity' | 'team' | 'history';
+type DetailTab = 'overview' | 'verification' | 'bookings' | 'reviews' | 'offers' | 'activity' | 'team' | 'history';
 const DETAIL_TABS: { id: DetailTab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
+  { id: 'verification', label: 'Field verification' },
   { id: 'bookings', label: 'Bookings' },
   { id: 'reviews', label: 'Reviews' },
   { id: 'offers', label: 'Offers' },
@@ -287,6 +289,7 @@ function VendorMonitor({
     setDeleteOpen(false);
   }, [vendor.id]);
 
+  const { data: fieldCheck } = useFieldCheck(vendor.id);
   const { data: stats } = useQuery<AdminVendorStats>({
     queryKey: ['admin-vendor-stats', vendor.id],
     queryFn: () => api.get<AdminVendorStats>(`/admin/vendors/${vendor.id}/stats`),
@@ -325,6 +328,7 @@ function VendorMonitor({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <StatusBadge status={vendor.status} />
+          <FieldCheckPill vendorId={vendor.id} />
           <span className="text-[10.5px] font-bold uppercase rounded-full px-2 py-0.5"
             style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
             {vendor.tier}
@@ -383,6 +387,7 @@ function VendorMonitor({
 
           <div className="mt-5">
             {tab === 'overview' && <OverviewTab vendor={vendor} stats={stats} />}
+            {tab === 'verification' && <FieldVerificationTab vendorId={vendor.id} canEdit={hasAdminPerm(me, FIELD_VERIFY_PERM)} />}
             {tab === 'bookings' && <BookingsTable vendorId={vendor.id} />}
             {tab === 'reviews' && <ReviewsTab vendorId={vendor.id} />}
             {tab === 'offers' && <OffersTab vendorId={vendor.id} />}
@@ -435,6 +440,11 @@ function VendorMonitor({
           </button>
         )}
       </div>
+      {(vendor.status === 'pending' || vendor.status === 'edits') && fieldCheck && !fieldCheck.complete && (
+        <p className="text-[11.5px] font-semibold mt-2" style={{ color: '#a97b00' }}>
+          The field check isn&apos;t complete yet. Finish it in the Field verification tab before approving.
+        </p>
+      )}
       {vendor.status === 'suspended' && (
         <p className="text-[11.5px] text-muted font-semibold mt-2">
           Suspended vendors can&apos;t log into the vendor portal until reinstated, and their listing is hidden from travellers.
