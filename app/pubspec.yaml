@@ -57,6 +57,10 @@ dependencies:
   flutter_markdown_plus: ^1.0.12
   audio_session: ^0.2.4
   visibility_detector: ^0.4.0+2
+  # Pinned: 6.2.0 needs firebase-ios-sdk >=13.3.0, but firebase_core 5.2.0 and
+  # firebase_messaging 17.1.0 pin 13.2.0 exactly, so the iOS build can't resolve.
+  # Move all three together when upgrading.
+  firebase_crashlytics: 6.1.0
 
 dev_dependencies:
   flutter_test:

@@ -239,6 +239,16 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "system",
+		Name:        "System Health",
+		Description: "API, database and cache status, error rate and latency, recent failed requests, and which outside services are configured.",
+		Category:    "operations",
+		Icon:        "Activity",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: "system.health", FeatureID: "system", Name: "View system health", Description: "See service status, error rates, recent failures and integration setup (no secrets are shown)", Risk: "low"},
+		},
+	},
+	{
 		ID:          "email",
 		Name:        "Email Log & Suppression List",
 		Description: "Every email the platform sends, its delivery status and bounce reasons, plus the addresses we no longer send to.",

@@ -164,6 +164,11 @@ type Config struct {
 	// seeders refuse to run and the API locks the public demo logins at
 	// boot (see seed.LockDemoAccounts).
 	AppEnv string
+
+	// Sentry error and crash reporting for the API. Empty DSN = off.
+	SentryDSN              string
+	SentryEnvironment      string
+	SentryTracesSampleRate float64
 	// AdminEmail/AdminPassword define the deployment's admin account. The
 	// API creates or updates it at every boot (seed.EnsureAdmin), so the env
 	// stays the source of truth and rotating it means changing the env and
@@ -339,6 +344,9 @@ func Load() Config {
 		SuperAdminEmails:     superAdmins,
 		AdminRequire2FA:      getenvBool("ADMIN_REQUIRE_2FA", true),
 		AppEnv:               getenv("APP_ENV", "development"),
+		SentryDSN:            getenv("SENTRY_DSN", ""),
+		SentryEnvironment:    getenv("SENTRY_ENVIRONMENT", getenv("APP_ENV", "development")),
+		SentryTracesSampleRate: getenvRate("SENTRY_TRACES_SAMPLE_RATE", 0),
 		AdminEmail:           adminEmail,
 		AdminPassword:        adminPassword,
 		FirebaseServiceAccount: getenv("FIREBASE_SERVICE_ACCOUNT_JSON", ""),
@@ -576,4 +584,13 @@ func getenvNonNegInt(key string, fallback int) int {
 		return fallback
 	}
 	return n
+}
+
+// getenvRate reads a 0..1 fraction; anything else falls back.
+func getenvRate(key string, fallback float64) float64 {
+	v, err := strconv.ParseFloat(strings.TrimSpace(os.Getenv(key)), 64)
+	if err != nil || v < 0 || v > 1 {
+		return fallback
+	}
+	return v
 }

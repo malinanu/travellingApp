@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/pprof"
 	"os"
+	"sync"
 	"time"
 
 	firebase "firebase.google.com/go/v4"
@@ -108,6 +109,12 @@ type Server struct {
 	// (places_cache.go); nil or a zero TTL means no caching.
 	placesCache *placesCache
 	Cache       cache.Store
+
+	// Request metrics and configured integrations for the admin System
+	// health page (system_health.go).
+	httpMetrics  *httpMetrics
+	metricsOnce  sync.Once
+	integrations []integrationStatus
 	// Inspiration Board extraction (inspiration_worker.go). Places is nil
 	// when no Places key is configured: places then stay unresolved.
 	Places *googleplaces.Client
@@ -315,6 +322,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 			s.FirebaseApp = app
 		}
 	}
+	s.integrations = integrationStatuses(cfg)
 	s.Messages = &messaging.Notifier{Providers: msgProviders, Store: store, Queue: s}
 	return s
 }
@@ -383,7 +391,9 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Use(s.GlobalRateLimitMiddleware)
 	r.Use(middleware.Logger)
 	r.Use(slowRequestLogger(200 * time.Millisecond))
+	r.Use(s.observeRequests)
 	r.Use(middleware.Recoverer)
+	r.Use(sentryPanics)
 	// Gzip JSON and HTML responses when the client accepts it (the app's
 	// http client and every browser do). Media and other binary types are
 	// left alone: they are already compressed.
@@ -837,6 +847,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("local_guide.system_health", "local_guide.view_chats")).Get("/admin/local-guide/errors", s.handleAdminGuideErrors)
 		r.With(s.RequireAdminPermission("local_guide.configure_limits")).Put("/admin/local-guide/quota", s.handleAdminPutAIQuota)
 		r.With(s.RequireAdminPermission("local_guide.system_health")).Post("/admin/local-guide/health", s.handleAdminGuideHealth)
+		r.With(s.RequireAdminPermission("system.health")).Get("/admin/system/health", s.handleAdminSystemHealth)
 		r.With(s.RequireAdminPermission("local_guide.system_health")).Post("/admin/local-guide/reembed", s.handleAdminGuideReembed)
 
 		// Ads

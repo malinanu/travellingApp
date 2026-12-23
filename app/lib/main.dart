@@ -13,6 +13,7 @@ import 'core/theme/theme.dart';
 import 'core/plan/plan_reminder.dart';
 import 'core/remote_config/app_gate.dart';
 import 'core/utils/analytics_service.dart';
+import 'core/utils/crash_reporting.dart';
 import 'data/repositories/inspiration_repository.dart';
 import 'data/repositories/nearby_alerts_repository.dart';
 import 'core/api/api_client.dart';
@@ -53,6 +54,9 @@ Future<void> main() async {
   );
   countStoryListens(audio, container.read(apiProvider));
   runApp(UncontrolledProviderScope(container: container, child: const SpottoApp()));
+  // Crash reporting starts after the first frame too; errors caught before
+  // it's up are held and sent once it is.
+  unawaited(CrashReporting.start());
   // After the first frame is scheduled, never before: push setup can fail or
   // hang on iOS builds without the push entitlement and must not block the UI.
   unawaited(PushNotificationService.instance.initialize(
