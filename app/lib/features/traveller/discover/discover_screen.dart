@@ -946,11 +946,11 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                         children: [
                           Icon(spottoIcon(weather?.now.icon ?? 'Sun'), size: 16, color: SpottoColors.sun),
                           const SizedBox(width: 6),
+                          // Current weather only. It used to add the selected
+                          // Morning/Afternoon/Evening slot, so the chip changed
+                          // when the map filter below was tapped.
                           Text(
-                            [
-                              if (weather != null) '${weather.now.temp.round()}°',
-                              data.timeSlots.firstWhere((t) => t.id == time, orElse: () => data.timeSlots.first).label,
-                            ].join(' · '),
+                            weather != null ? '${weather.now.temp.round()}°' : '--°',
                             style: text.labelMedium?.copyWith(color: SpottoColors.ink, fontWeight: FontWeight.w700),
                           ),
                         ],
