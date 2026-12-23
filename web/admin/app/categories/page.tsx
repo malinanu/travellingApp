@@ -7,12 +7,14 @@ import {
   FieldError, fieldErrorId, requiredRule, useRequiredFields,
   VendorCategory, VENDOR_SEGMENTS, VendorSegment, SUPPORTED_ICON_NAMES, PIN_TONE_COLORS,
 } from '@spotto/shared';
-import Shell from '../../components/shell';
+import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 
 export default function CategoriesPage() {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canManage = hasAdminPerm(me, 'categories.manage');
 
   const { data: categories, error, isLoading } = useQuery<VendorCategory[]>({
     queryKey: ['admin_categories'],
@@ -40,9 +42,11 @@ export default function CategoriesPage() {
 
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-xl font-bold">Vendor Categories</h1>
-        <button className="btn btn-primary text-sm px-4 py-2" onClick={() => setEditingCategory('new')}>
-          + New Category
-        </button>
+        {canManage && (
+          <button className="btn btn-primary text-sm px-4 py-2" onClick={() => setEditingCategory('new')}>
+            + New Category
+          </button>
+        )}
       </div>
 
       {isLoading ? (
@@ -79,6 +83,7 @@ export default function CategoriesPage() {
                           </div>
                         )}
 
+                        {canManage && (
                         <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity flex gap-1">
                           <button
                             className="w-7 h-7 rounded bg-bg hover:bg-accent flex items-center justify-center text-muted hover:text-primary transition-colors border border-line"
@@ -99,6 +104,7 @@ export default function CategoriesPage() {
                             <Icons.Trash2 size={12} />
                           </button>
                         </div>
+                        )}
                       </div>
                     );
                   })}

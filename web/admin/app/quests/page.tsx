@@ -27,13 +27,17 @@ import {
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { timeAgo, type QuestCompletion, type QuestSchedule, type VendorSponsorship, FieldError, fieldErrorId, useRequiredFields } from '@spotto/shared';
-import Shell from '../../components/shell';
+import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 
 type Tab = 'queue' | 'approved' | 'scheduler' | 'completions';
 
 export default function QuestsPage() {
+  const { data: me } = useMe();
+  // Same permissions the sponsorship-status and schedule routes check.
+  const canManage = hasAdminPerm(me, 'quests.manage_sponsorships');
+  const canSchedule = hasAdminPerm(me, 'quests.schedule');
   const [tab, setTab] = useState<Tab>('queue');
   const [prefilledVendor, setPrefilledVendor] = useState<string>('');
   const [prefilledSponsorship, setPrefilledSponsorship] = useState<string>('');
@@ -234,6 +238,7 @@ export default function QuestsPage() {
             onReject={(id) => act.mutate({ id, status: 'rejected' })}
             onResetPending={(id) => act.mutate({ id, status: 'pending' })}
             isPending={act.isPending}
+            canManage={canManage}
           />
         )}
 
@@ -245,6 +250,8 @@ export default function QuestsPage() {
             onSchedule={handleScheduleSponsor}
             onRevoke={(id) => act.mutate({ id, status: 'rejected' })}
             isPending={act.isPending}
+            canManage={canManage}
+            canSchedule={canSchedule}
           />
         )}
 
@@ -258,6 +265,7 @@ export default function QuestsPage() {
               setPrefilledVendor('');
               setPrefilledSponsorship('');
             }}
+            canSchedule={canSchedule}
           />
         )}
 
@@ -280,6 +288,7 @@ function ApprovalQueueTab({
   onReject,
   onResetPending,
   isPending,
+  canManage,
 }: {
   pending: VendorSponsorship[];
   pendingLoading: boolean;
@@ -290,6 +299,7 @@ function ApprovalQueueTab({
   onReject: (id: string) => void;
   onResetPending: (id: string) => void;
   isPending: boolean;
+  canManage: boolean;
 }) {
   const [queueView, setQueueView] = useState<'pending' | 'rejected' | 'all'>('pending');
 
@@ -507,6 +517,7 @@ function ApprovalQueueTab({
                 </div>
 
                 {/* Clear, Prominent Action Strip with Unmistakable Buttons */}
+                {canManage && (
                 <div className="flex items-center justify-end gap-3 pt-2 border-t border-line">
                   {isItemRejected ? (
                     <>
@@ -554,6 +565,7 @@ function ApprovalQueueTab({
                     </>
                   )}
                 </div>
+                )}
               </div>
             );
           })}
@@ -573,6 +585,8 @@ function ApprovedSponsorsTab({
   onSchedule,
   onRevoke,
   isPending,
+  canManage,
+  canSchedule,
 }: {
   items: VendorSponsorship[];
   isLoading: boolean;
@@ -580,6 +594,8 @@ function ApprovedSponsorsTab({
   onSchedule: (vendorId: string, sponsorshipId?: string) => void;
   onRevoke: (id: string) => void;
   isPending: boolean;
+  canManage: boolean;
+  canSchedule: boolean;
 }) {
   const filtered = useMemo(() => {
     if (!filter.trim()) return items;
@@ -674,7 +690,7 @@ function ApprovedSponsorsTab({
             <div className="flex items-center justify-between pt-3 border-t border-line">
               <span className="font-mono text-[11px] text-muted">{s.vendorId}</span>
               <div className="flex items-center gap-2">
-                <button
+                {canManage && <button
                   onClick={() => onRevoke(s.id || s.vendorId)}
                   disabled={isPending}
                   className="btn btn-danger-outline text-[12px] py-1.5 px-3 font-bold"
@@ -682,14 +698,14 @@ function ApprovedSponsorsTab({
                 >
                   <X size={13} />
                   <span>Revoke</span>
-                </button>
-                <button
+                </button>}
+                {canSchedule && <button
                   onClick={() => onSchedule(s.vendorId, s.id)}
                   className="btn btn-primary flex items-center gap-1.5 text-[12.5px] py-1.5 px-3.5 font-bold shadow-xs"
                 >
                   <Calendar size={13} />
                   <span>Schedule Quest</span>
-                </button>
+                </button>}
               </div>
             </div>
           </div>
@@ -708,12 +724,14 @@ function SchedulerTab({
   prefilledVendor,
   prefilledSponsorship,
   onClearPrefilled,
+  canSchedule,
 }: {
   approved: VendorSponsorship[];
   schedules: QuestSchedule[];
   prefilledVendor: string;
   prefilledSponsorship: string;
   onClearPrefilled: () => void;
+  canSchedule: boolean;
 }) {
   const qc = useQueryClient();
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -793,7 +811,7 @@ function SchedulerTab({
   const questChecks = useRequiredFields();
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (scheduleMutation.isPending) return;
+    if (scheduleMutation.isPending || !canSchedule) return;
     if (!questChecks.check({
       questDate: selectedDate ? null : 'Pick the quest date',
       questVendor: selectedVendor ? null : 'Choose the featured vendor',
@@ -958,7 +976,8 @@ function SchedulerTab({
 
           <button
             type="submit"
-            disabled={scheduleMutation.isPending || approved.length === 0}
+            disabled={scheduleMutation.isPending || approved.length === 0 || !canSchedule}
+            title={canSchedule ? undefined : 'You can look at the schedule but not change it. A super-admin can grant this in Admin access.'}
             className="btn btn-primary w-full py-2.5 text-[14px] flex items-center justify-center gap-2 mt-2 shadow-sm font-bold"
           >
             <Calendar size={16} />
@@ -1045,7 +1064,7 @@ function SchedulerTab({
                     <span className="text-ink font-bold">{s.redemptions}</span>
                     <span>claimed</span>
                   </div>
-                  {isUpcoming && (
+                  {isUpcoming && canSchedule && (
                     <button
                       type="button"
                       disabled={deleteScheduleMutation.isPending}

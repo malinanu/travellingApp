@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 import type { AdminOffer, AdminOffersList } from '@spotto/shared';
-import Shell from '../../components/shell';
+import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 
@@ -34,6 +34,8 @@ export default function OffersMonitorPage() {
 
 function OffersMonitor() {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const mayTakeDown = hasAdminPerm(me, 'vendors.takedown');
   const [tab, setTab] = useState<OfferTab>('live');
   const [input, setInput] = useState('');
   const [q, setQ] = useState('');
@@ -147,7 +149,7 @@ function OffersMonitor() {
               <tbody className="divide-y divide-line">
                 {items.map((o) => {
                   const badge = STATUS_BADGE[o.status] ?? STATUS_BADGE.draft;
-                  const canTakedown = o.status === 'live' || o.status === 'ending' || o.status === 'scheduled';
+                  const canTakedown = mayTakeDown && (o.status === 'live' || o.status === 'ending' || o.status === 'scheduled');
                   return (
                     <tr key={o.id} className="hover:bg-surface-2/60">
                       <td className="px-4 py-3">
