@@ -431,10 +431,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     const SizedBox(height: 10),
                     Center(
                       child: TextButton.icon(
-                        onPressed: () => context.push('/t/onboarding'),
-                        icon: const Icon(Icons.refresh_rounded, size: 16, color: SpottoColors.accent),
+                        // Reopens the locals onboarding (U1–U7) with the
+                        // saved answers (spec: Profile → My vibe).
+                        onPressed: () => context.push('/t/vibe'),
+                        icon: const Icon(Icons.auto_awesome_outlined, size: 16, color: SpottoColors.accent),
                         label: const Text(
-                          'Retake onboarding survey',
+                          'Edit your vibe',
                           style: TextStyle(
                             color: SpottoColors.accent,
                             fontWeight: FontWeight.w700,

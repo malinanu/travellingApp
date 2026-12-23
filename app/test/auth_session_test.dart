@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spotto/core/api/api_client.dart';
 import 'package:spotto/core/storage/local_store.dart';
+import 'package:spotto/data/repositories/match_profile_repository.dart';
 import 'package:spotto/data/repositories/repositories.dart';
 
 const _quest = {'goal': 3, 'progress': 1, 'rewardDescription': 'Free coconut', 'isComplete': false};
@@ -38,6 +39,16 @@ Future<(ProviderContainer, List<String>)> _container({String? token, Map<String,
         ));
       case '/me/quest':
         handler.resolve(Response(requestOptions: options, statusCode: 200, data: _quest));
+      case '/me/match-profile':
+        // A new account: no profile until the PUT, which echoes it as saved.
+        requests.add('${options.method} /me/match-profile');
+        handler.resolve(Response(
+          requestOptions: options,
+          statusCode: 200,
+          data: options.method == 'PUT'
+              ? {'exists': true, 'onboarding_completed_at': '2026-12-23T10:00:00Z', 'answers': (options.data as Map)['answers']}
+              : {'exists': false, 'onboarding_completed_at': null},
+        ));
       default:
         handler.reject(DioException(requestOptions: options, message: 'offline (test)'));
     }
@@ -74,18 +85,21 @@ void main() {
   test('a new account gets the onboarding answers given before sign-in', () async {
     final (c, requests) = await _container(prefs: {
       StoreKeys.installed: true,
-      StoreKeys.prefs: jsonEncode({'styles': ['surf'], 'interests': ['coffee']}),
-      StoreKeys.pendingPrivacy: jsonEncode({'shareLocation': true, 'usageAnalytics': false}),
+      StoreKeys.pendingMatchProfile: jsonEncode({
+        'answers': {'home_area': 'area_colombo_07', 'budget_tier': 1},
+        'skipped_questions': ['U2'],
+        'complete': true,
+      }),
     });
+    expect(c.read(onboardingDoneProvider), isTrue); // answered on this device
 
     final error = await c.read(authProvider.notifier).login('new@example.com', 'password-123');
-    await Future<void>.delayed(const Duration(milliseconds: 10));
 
     expect(error, isNull);
-    // The fake server's user has no travel style, i.e. a new account.
-    expect(requests, containsAll(['/me', '/me/privacy']));
-    expect(c.read(prefsProvider)?.styles, ['surf']);
-    expect(c.read(localStoreProvider).getJson(StoreKeys.pendingPrivacy), isNull);
+    expect(requests, containsAll(['GET /me/match-profile', 'PUT /me/match-profile']));
+    expect(c.read(localStoreProvider).getJson(StoreKeys.pendingMatchProfile), isNull);
+    expect(c.read(matchProfileProvider).answers.homeArea, 'area_colombo_07');
+    expect(c.read(onboardingDoneProvider), isTrue);
   });
 
   test('sign-out with the quest providers alive', () async {
