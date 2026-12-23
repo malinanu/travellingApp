@@ -31,6 +31,7 @@ const _iconMap = <String, IconData>{
   'CloudSun': Icons.wb_cloudy,
   'CloudRain': Icons.water_drop,
   'Volume2': Icons.volume_up,
+  'Headphones': Icons.headphones,
   'Wind': Icons.air,
   'BedDouble': Icons.king_bed,
   'Mountain': Icons.landscape,
