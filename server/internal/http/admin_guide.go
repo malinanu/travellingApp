@@ -102,18 +102,6 @@ func (s *Server) handleAdminGuideErrors(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, errs)
 }
 
-// handleAdminGuideConversationDetail returns one conversation's full
-// transcript â€” an admin can inspect any conversation, unlike the
-// traveller-facing endpoint which enforces ownership.
-func (s *Server) handleAdminGuideConversationDetail(w http.ResponseWriter, r *http.Request) {
-	messages, err := s.Store.GuideMessagesByConversation(r.Context(), chi.URLParam(r, "id"))
-	if err != nil {
-		storeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, messages)
-}
-
 // handleAdminGuideUserMessages returns all guide messages for a given traveller
 func (s *Server) handleAdminGuideUserMessages(w http.ResponseWriter, r *http.Request) {
 	messages, err := s.Store.GuideMessagesByTraveller(r.Context(), chi.URLParam(r, "id"))

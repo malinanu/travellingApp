@@ -1030,10 +1030,9 @@ export interface Region {
   y: number;
   lat: number;
   lng: number;
-  /** On GET /admin/regions: traveller check-ins, reviews and saves on
-   * places in this town in the last 30 days. */
+  /** Traveller check-ins, reviews and saves on places in this town. */
   travelers: number;
-  /** On GET /admin/regions: live (approved) businesses in this town. */
+  /** Live (approved) businesses in this town. */
   vendors: number;
 }
 
@@ -1663,7 +1662,7 @@ export interface AdminGuideUserSummary {
 }
 
 /** One turn in a Local Guide conversation — GET
- * /admin/local-guide/conversations/{id} */
+ * /admin/local-guide/users/{id}/messages */
 export interface AdminGuideMessage {
   conversationId: string;
   role: 'user' | 'model';

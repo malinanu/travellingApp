@@ -8,8 +8,8 @@
 // next/dynamic.
 //
 // activity is traveller actions (check-ins, reviews, saves) in a region in
-// the last 30 days and businesses its live businesses (GET /admin/regions),
-// so the score is demand per business.
+// the chosen period and businesses its live businesses (GET /admin/geo/heat
+// towns), so the score is demand per business.
 
 export function regionScore(activity: number, businesses: number): number {
   return activity / Math.max(1, businesses);
