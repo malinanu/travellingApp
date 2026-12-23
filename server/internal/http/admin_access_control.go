@@ -239,6 +239,16 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "system",
+		Name:        "System Health",
+		Description: "API, database and cache status, error rate and latency, recent failed requests, and which outside services are configured.",
+		Category:    "operations",
+		Icon:        "Activity",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: "system.health", FeatureID: "system", Name: "View system health", Description: "See service status, error rates, recent failures and integration setup (no secrets are shown)", Risk: "low"},
+		},
+	},
+	{
 		ID:          "email",
 		Name:        "Email Log & Suppression List",
 		Description: "Every email the platform sends, its delivery status and bounce reasons, plus the addresses we no longer send to.",
@@ -258,6 +268,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: "settings.view", FeatureID: "settings", Name: "View system settings", Description: "Inspect platform configurations and phone-code thresholds", Risk: "low"},
 			{ID: "settings.manage_limits", FeatureID: "settings", Name: "Update verification limits", Description: "Adjust daily SMS/WhatsApp OTP verification budgets", Risk: "high"},
+		},
+	},
+	{
+		ID:          "app_config",
+		Name:        "App Config",
+		Description: "Force app updates, maintenance mode, feature switches, and the support and legal links shown in the app.",
+		Category:    "operations",
+		Icon:        "Smartphone",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: "app_config.view", FeatureID: "app_config", Name: "View app config", Description: "See app versions, maintenance mode, feature switches and links", Risk: "low"},
+			{ID: "app_config.manage", FeatureID: "app_config", Name: "Change app config", Description: "Force updates, turn maintenance mode or features on and off, and change support and legal links", Risk: "critical"},
 		},
 	},
 	{

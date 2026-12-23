@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/pprof"
 	"os"
+	"sync"
 	"time"
 
 	firebase "firebase.google.com/go/v4"
@@ -108,6 +109,12 @@ type Server struct {
 	// (places_cache.go); nil or a zero TTL means no caching.
 	placesCache *placesCache
 	Cache       cache.Store
+
+	// Request metrics and configured integrations for the admin System
+	// health page (system_health.go).
+	httpMetrics  *httpMetrics
+	metricsOnce  sync.Once
+	integrations []integrationStatus
 	// Inspiration Board extraction (inspiration_worker.go). Places is nil
 	// when no Places key is configured: places then stay unresolved.
 	Places *googleplaces.Client
@@ -315,6 +322,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 			s.FirebaseApp = app
 		}
 	}
+	s.integrations = integrationStatuses(cfg)
 	s.Messages = &messaging.Notifier{Providers: msgProviders, Store: store, Queue: s}
 	return s
 }
@@ -383,7 +391,9 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Use(s.GlobalRateLimitMiddleware)
 	r.Use(middleware.Logger)
 	r.Use(slowRequestLogger(200 * time.Millisecond))
+	r.Use(s.observeRequests)
 	r.Use(middleware.Recoverer)
+	r.Use(sentryPanics)
 	// Gzip JSON and HTML responses when the client accepts it (the app's
 	// http client and every browser do). Media and other binary types are
 	// left alone: they are already compressed.
@@ -583,11 +593,11 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/me/quest", s.handleGetQuest)
 		r.Post("/claims", s.handleCreateClaim)
 		r.Get("/me/claims", s.handleMyClaims)
-		r.Post("/bookings", s.handleCreateBooking)
+		r.With(s.requireAppFlag(domain.FlagBookings)).Post("/bookings", s.handleCreateBooking)
 		r.Post("/bookings/{id}/cancel", s.handleCancelMyBooking)
 		r.Get("/bookings/{id}/status", s.handleBookingStatus)
-		r.Post("/bookings/{id}/checkout", s.handleBookingCheckout)
-		r.Post("/bookings/{id}/charge", s.handleBookingCharge)
+		r.With(s.requireAppFlag(domain.FlagBookings)).Post("/bookings/{id}/checkout", s.handleBookingCheckout)
+		r.With(s.requireAppFlag(domain.FlagBookings)).Post("/bookings/{id}/charge", s.handleBookingCharge)
 		r.Get("/bookings/{id}/cancel-preview", s.handleCancelPreview)
 		r.Get("/me/bookings", s.handleMyBookings)
 		r.Get("/me/trip", s.handleGetTrip)
@@ -596,16 +606,16 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Put("/me/group", s.handlePutGroup)
 		r.Put("/me/location", s.handleUpdateMyLocation)
 		r.Get("/travellers/nearby", s.handleNearbyTravellers)
-		r.Post("/guide/chat", s.handleGuideChat)
+		r.With(s.requireAppFlag(domain.FlagLocalGuide)).Post("/guide/chat", s.handleGuideChat)
 		r.Get("/guide/conversations/latest", s.handleGuideLatestConversation)
 		r.Post("/guide/conversations/clear", s.handleGuideClearConversation)
 		r.Post("/guide/conversations/summarize", s.handleGuideSummarizeConversation)
 		r.Post("/trip/inspiration/extract-places", s.handleExtractPlacesFromLink)
 		r.Get("/me/inspirations", s.handleListInspirations)
-		r.Post("/me/inspirations", s.handleAddInspiration)
+		r.With(s.requireAppFlag(domain.FlagInspirationBoard)).Post("/me/inspirations", s.handleAddInspiration)
 		r.Get("/me/inspirations/{id}", s.handleGetInspiration)
 		r.Delete("/me/inspirations/{id}", s.handleDeleteInspiration)
-		r.Post("/me/inspirations/{id}/retry", s.handleRetryInspiration)
+		r.With(s.requireAppFlag(domain.FlagInspirationBoard)).Post("/me/inspirations/{id}/retry", s.handleRetryInspiration)
 		r.Get("/search", s.handleSearch)
 		r.Post("/content/{id}/purchase", s.handleContentPurchase)
 		r.Get("/me/library", s.handleMyLibrary)
@@ -753,6 +763,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/phone-codes", s.handleAdminPhoneCodeSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/messaging", s.handleAdminMessagingSettings)
 		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings", s.handleAdminPutSettings)
+		r.With(s.RequireAdminPermission("app_config.view")).Get("/admin/app-config", s.handleAdminGetAppConfig)
+		r.With(s.RequireAdminPermission("app_config.manage")).Put("/admin/app-config", s.handleAdminPutAppConfig)
 		r.With(s.RequireAdminPermission(PermJobsView)).Get("/admin/system/outbox", s.handleAdminOutbox)
 		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/outbox/requeue", s.handleAdminOutboxRequeue)
 		r.With(s.RequireAdminPermission(PermJobsView)).Get("/admin/system/jobs", s.handleAdminJobs)
@@ -835,6 +847,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("local_guide.system_health", "local_guide.view_chats")).Get("/admin/local-guide/errors", s.handleAdminGuideErrors)
 		r.With(s.RequireAdminPermission("local_guide.configure_limits")).Put("/admin/local-guide/quota", s.handleAdminPutAIQuota)
 		r.With(s.RequireAdminPermission("local_guide.system_health")).Post("/admin/local-guide/health", s.handleAdminGuideHealth)
+		r.With(s.RequireAdminPermission("system.health")).Get("/admin/system/health", s.handleAdminSystemHealth)
 		r.With(s.RequireAdminPermission("local_guide.system_health")).Post("/admin/local-guide/reembed", s.handleAdminGuideReembed)
 
 		// Ads
