@@ -478,6 +478,10 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.With(publicCORS).Get("/packages", s.handlePublicPackages)
 	r.With(publicCORS).Get("/api/v1/packages", s.handlePublicPackages)
 
+	// The shared tag list (taxonomy.go): every tag, occasion, time block,
+	// budget tier and area ID. Public: onboarding reads it before sign-in.
+	r.With(publicCORS).Get("/api/v1/taxonomy", s.handleTaxonomy)
+
 	// Public app configuration (staging defaults, feature switches).
 	r.With(publicCORS).Get("/config", s.handleConfig)
 	r.With(publicCORS).Get("/app-config", s.handleConfig)

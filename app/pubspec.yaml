@@ -73,4 +73,5 @@ flutter:
   assets:
     - assets/illustrations/
     - assets/map/
+    - assets/taxonomy/
     - assets/weather/
