@@ -1297,6 +1297,41 @@ class TripNotifier extends Notifier<Trip> {
     );
   }
 
+  /// Adds an audio guide story to [dayIndex] as an `audio_guide` stop, at
+  /// [lat]/[lng] when the story has a place or region. Returns false (and
+  /// changes nothing) when that story is already on that day.
+  bool addAudioGuideStop(
+    int dayIndex, {
+    required String contentId,
+    required String title,
+    double? lat,
+    double? lng,
+  }) {
+    if (dayIndex < 0 || dayIndex >= state.days.length) return false;
+    final stops = state.days[dayIndex].stops;
+    if (stops.any((s) => s.isAudioGuide && s.contentId == contentId)) return false;
+    final t = stops.isEmpty ? 9 * 60 : (stops.last.time + 90).clamp(0, 23 * 60 + 30);
+    addStop(
+      dayIndex,
+      TripStop(
+        id: tripNewId('ag_'),
+        placeId: '',
+        time: t,
+        by: 'me',
+        kind: TripStop.kindAudioGuide,
+        contentId: contentId,
+        custom: CustomStopInfo(
+          name: title,
+          type: 'Audio guide',
+          icon: 'Headphones',
+          lat: lat ?? 5.9749,
+          lng: lng ?? 80.4293,
+        ),
+      ),
+    );
+    return true;
+  }
+
   void addPlaceStop(int dayIndex, Place place) {
     final stops = state.days[dayIndex].stops;
     final t = stops.isEmpty ? 9 * 60 : (stops.last.time + 90).clamp(0, 23 * 60 + 30);

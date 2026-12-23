@@ -17,6 +17,7 @@ import '../../../data/catalog/trip_catalog.dart';
 import '../../../data/repositories/inspiration_repository.dart';
 import '../../../data/repositories/repositories.dart';
 import '../place_detail/business_drawer.dart';
+import 'trip_calendar_items.dart';
 import 'widgets/add_stop_sheet.dart';
 import 'widgets/calendar_month.dart';
 import 'widgets/confirm_delete_dialog.dart';
@@ -798,11 +799,17 @@ class _TripScreenState extends ConsumerState<TripScreen> {
 
   Widget _calendarBody(Trip trip) {
     final text = Theme.of(context).textTheme;
+    final bookingsByDay = tripBookingsByDay(trip, ref.watch(bookingsProvider));
     final planned = <String, PlannedDay>{};
     for (final (i, d) in trip.days.indexed) {
-      planned[CalendarMonth.keyOf(tripDayDate(trip.startDate, i))] =
-          PlannedDay(index: i, stops: d.stops.length);
+      planned[CalendarMonth.keyOf(tripDayDate(trip.startDate, i))] = PlannedDay(
+        index: i,
+        stops: d.stops.length,
+        bookings: bookingsByDay[i]?.length ?? 0,
+        audioGuides: audioGuideCount(d),
+      );
     }
+    final reservations = tripBookings(trip, ref.read(bookingsProvider));
     final first = tripDayDate(trip.startDate, 0);
     final last = tripDayDate(trip.startDate, trip.days.length - 1);
     final rangeLabel =
@@ -878,10 +885,28 @@ class _TripScreenState extends ConsumerState<TripScreen> {
             ),
           ],
         ),
+        const SizedBox(height: 6),
+        const Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.confirmation_number, size: 12, color: tripBookingColor),
+            SizedBox(width: 4),
+            Text('Reservation', style: TextStyle(fontSize: 11.5, color: SpottoColors.ink, fontWeight: FontWeight.w700)),
+            SizedBox(width: 18),
+            Icon(Icons.headphones, size: 12, color: SpottoColors.accent),
+            SizedBox(width: 4),
+            Text('Audio guide', style: TextStyle(fontSize: 11.5, color: SpottoColors.ink, fontWeight: FontWeight.w700)),
+          ],
+        ),
         const SizedBox(height: 8),
         Text('Tap a highlighted day to open its plan.',
             textAlign: TextAlign.center,
             style: text.bodySmall?.copyWith(color: SpottoColors.muted)),
+        if (reservations.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _reservationsHeader('Reservations during this trip'),
+          for (final b in reservations) _bookingTile(b),
+        ],
         ...[
           const SizedBox(height: 12),
           PressScale(
@@ -948,6 +973,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     });
 
     final hasLocation = currentDay.location != null && currentDay.location!.isNotEmpty;
+    final dayBookings = tripBookingsByDay(trip, ref.watch(bookingsProvider))[_dayIx] ?? const <Booking>[];
 
     return GestureDetector(
       onHorizontalDragEnd: (d) {
@@ -957,6 +983,11 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
         children: [
+          if (dayBookings.isNotEmpty) ...[
+            _reservationsHeader('Reservations'),
+            for (final b in dayBookings) _bookingTile(b),
+            const SizedBox(height: 6),
+          ],
           if (stops.isEmpty) ...[
             if (hasLocation) ...[
               // Destination chosen: show smart suggestions for that town
@@ -1112,7 +1143,9 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                   onMoveToDay: ref.read(tripProvider).days.length > 1
                       ? () => _showMoveToDaySheet(i)
                       : null,
-                  onOpen: place.spottoId == null
+                  onOpen: s.isAudioGuide
+                      ? () => context.push('/story/${Uri.encodeComponent(s.contentId!)}')
+                      : place.spottoId == null
                       ? null
                       : () {
                           final p = ref
@@ -1170,6 +1203,34 @@ class _TripScreenState extends ConsumerState<TripScreen> {
           ],
         ],
       ),
+    );
+  }
+
+  Widget _reservationsHeader(String label) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(
+          children: [
+            const Icon(Icons.confirmation_number_outlined, size: 15, color: tripBookingColor),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: SpottoColors.ink)),
+            ),
+          ],
+        ),
+      );
+
+  Widget _bookingTile(Booking b) {
+    final placeName = b.placeId.isEmpty
+        ? null
+        : ref.read(placesProvider).where((p) => p.id == b.placeId).firstOrNull?.name;
+    return TripBookingTile(
+      key: ValueKey('trip-booking-${b.id}'),
+      booking: b,
+      placeName: placeName,
+      onTap: () => showTripBookingSheet(context, b, placeName: placeName),
     );
   }
 

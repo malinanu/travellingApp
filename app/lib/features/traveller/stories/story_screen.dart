@@ -206,6 +206,21 @@ class _StoryBodyState extends ConsumerState<_StoryBody> {
               const SizedBox(height: 22),
             ],
           ],
+          if (item.kind == ContentKind.audio) ...[
+            OutlinedButton.icon(
+              key: const ValueKey('story-add-to-trip-day'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: SpottoColors.accent,
+                side: const BorderSide(color: SpottoColors.accent),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              onPressed: () => showAddAudioGuideToTripDaySheet(context, ref, item),
+              icon: const Icon(Icons.headphones_rounded, size: 18),
+              label: const Text('Add to trip day'),
+            ),
+            const SizedBox(height: 18),
+          ],
           if (item.kind == ContentKind.itinerary && item.stopCount > 0) ...[
             FilledButton.icon(
               style: FilledButton.styleFrom(
@@ -305,6 +320,76 @@ class _ItineraryDayCard extends ConsumerWidget {
       ]),
     );
   }
+}
+
+/// Where an audio guide stop goes on the trip map: its first linked place,
+/// else its region's centre, else null (CustomStopInfo's default).
+({double lat, double lng})? audioGuideCoords(ContentItem item) {
+  for (final p in item.places) {
+    if (p.lat != 0 || p.lng != 0) return (lat: p.lat, lng: p.lng);
+  }
+  if (item.regionLat != null && item.regionLng != null) {
+    return (lat: item.regionLat!, lng: item.regionLng!);
+  }
+  return tripRegionCoords(item.regionId, item.regionName);
+}
+
+/// Lets the traveller pick a day of their active trip, then adds this audio
+/// guide story to it as an audio guide stop.
+Future<void> showAddAudioGuideToTripDaySheet(BuildContext context, WidgetRef ref, ContentItem item) async {
+  final trip = ref.read(tripProvider);
+  final picked = await showModalBottomSheet<int>(
+    context: context,
+    backgroundColor: Colors.white,
+    isScrollControlled: true,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    builder: (ctx) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.7),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+          children: [
+            Text('Add to a day of ${trip.name}', style: Theme.of(ctx).textTheme.titleLarge),
+            const SizedBox(height: 4),
+            Text('It shows on your trip calendar with a headphones icon.',
+                style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(color: SpottoColors.muted)),
+            const SizedBox(height: 8),
+            for (var i = 0; i < trip.days.length; i++)
+              ListTile(
+                key: ValueKey('audio-day-$i'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.calendar_today_rounded, color: SpottoColors.accent),
+                title: Text('Day ${i + 1} — ${DateFormat('EEE, MMM d').format(tripDayDate(trip.startDate, i))}'),
+                subtitle: (trip.effectiveLocation(i) ?? '').isEmpty ? null : Text(trip.effectiveLocation(i)!),
+                onTap: () => Navigator.of(ctx).pop(i),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (picked == null || !context.mounted) return;
+  final at = audioGuideCoords(item);
+  final added = ref.read(tripProvider.notifier).addAudioGuideStop(
+        picked,
+        contentId: item.id,
+        title: item.title,
+        lat: at?.lat,
+        lng: at?.lng,
+      );
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    content: Text(added ? 'Added to Day ${picked + 1} of your trip.' : 'Already on Day ${picked + 1}.'),
+    persist: false,
+    duration: const Duration(seconds: 5),
+    action: SnackBarAction(
+      label: 'Open',
+      onPressed: () {
+        ref.read(tripFocusDayProvider.notifier).focus(picked);
+        context.go('/t/trip');
+      },
+    ),
+  ));
 }
 
 /// Asks for a name and start date, then makes the itinerary the active trip.

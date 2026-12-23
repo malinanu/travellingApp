@@ -5,11 +5,18 @@ import 'package:intl/intl.dart';
 
 import '../../../../core/theme/palette.dart';
 import '../../../../core/widgets/press_scale.dart';
+import '../trip_calendar_items.dart' show tripBookingColor;
 
 class PlannedDay {
   final int index;
   final int stops;
-  const PlannedDay({required this.index, required this.stops});
+
+  /// Reservations that fall on this day (cancelled ones already left out).
+  final int bookings;
+
+  /// Audio guide stories added to this day (also counted in [stops]).
+  final int audioGuides;
+  const PlannedDay({required this.index, required this.stops, this.bookings = 0, this.audioGuides = 0});
 }
 
 /// A month of days. In trip mode pass [planned] + [onPickDay]; in
@@ -115,8 +122,24 @@ class CalendarMonth extends StatelessWidget {
 
     if (plan != null && onPickDay != null) {
       final hasStops = plan.stops > 0;
-      final bgColor = hasStops ? SpottoColors.accent : const Color(0xFFFF9800);
-      final shadowColor = hasStops ? const Color(0x4D0B6F86) : const Color(0x4DFF9800);
+      final hasBookings = plan.bookings > 0;
+      final planned = hasStops || hasBookings;
+      final bgColor = planned ? SpottoColors.accent : const Color(0xFFFF9800);
+      final shadowColor = planned ? const Color(0x4D0B6F86) : const Color(0x4DFF9800);
+      final label = hasStops
+          ? '${plan.stops} stop${plan.stops > 1 ? 's' : ''}'
+          : hasBookings
+              ? '${plan.bookings} booked'
+              : 'Unplanned';
+
+      Widget marker(Key key, IconData icon, Color color) => Container(
+            key: key,
+            width: 13,
+            height: 13,
+            margin: const EdgeInsets.only(left: 2),
+            decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+            child: Icon(icon, size: 9, color: color),
+          );
 
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -132,19 +155,37 @@ class CalendarMonth extends StatelessWidget {
                 BoxShadow(color: shadowColor, blurRadius: 10, offset: const Offset(0, 4))
               ],
             ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+            child: Stack(
               children: [
-                Text('$day',
-                    style: const TextStyle(
-                        color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800)),
-                Text(
-                  hasStops
-                      ? '${plan.stops} stop${plan.stops > 1 ? 's' : ''}'
-                      : 'Unplanned',
-                  style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.9), fontSize: 8.5, fontWeight: FontWeight.w800),
+                Positioned.fill(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text('$day',
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800)),
+                      Text(
+                        label,
+                        style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.9), fontSize: 8.5, fontWeight: FontWeight.w800),
+                      ),
+                    ],
+                  ),
                 ),
+                if (hasBookings || plan.audioGuides > 0)
+                  Positioned(
+                    top: 2,
+                    right: 2,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (hasBookings)
+                          marker(ValueKey('cal-booking-$key'), Icons.confirmation_number, tripBookingColor),
+                        if (plan.audioGuides > 0)
+                          marker(ValueKey('cal-audio-$key'), Icons.headphones, SpottoColors.accent),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
