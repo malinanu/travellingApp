@@ -91,6 +91,9 @@ type weeklyReport struct {
 	TopOffer   string
 	TopOfferN  int
 	LiveOffers int
+	// Insights is "What people look for" from the nightly rollup; nil
+	// when it couldn't be read (the report still goes out).
+	Insights *searchTrends
 }
 
 func (s *Server) buildWeeklyReport(ctx context.Context, v domain.Vendor, weekStart time.Time) (weeklyReport, error) {
@@ -107,7 +110,15 @@ func (s *Server) buildWeeklyReport(ctx context.Context, v domain.Vendor, weekSta
 		return rep, err
 	}
 	rep.LiveOffers, err = s.Store.ActiveOfferCount(ctx, v.ID)
-	return rep, err
+	if err != nil {
+		return rep, err
+	}
+	if t, ierr := s.vendorSearchTrends(ctx, v); ierr != nil {
+		log.Printf("vendor report scheduler: insights vendor=%s: %v", v.ID, ierr)
+	} else {
+		rep.Insights = &t
+	}
+	return rep, nil
 }
 
 // tip picks one concrete suggestion from the week's numbers.

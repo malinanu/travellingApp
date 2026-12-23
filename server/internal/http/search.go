@@ -101,6 +101,9 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Counted for vendors' "What people look for" insights, without who
+	// searched (see vendor_insights.go).
+	s.logSearch(r.Context(), raw, cs.Lat, cs.Lng, places)
 	if terms == nil {
 		terms = []string{}
 	}

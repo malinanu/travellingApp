@@ -229,6 +229,14 @@ func vendorReportEmailHTML(v domain.Vendor, r weeklyReport, reportsURL string) s
 	if r.TopOffer != "" {
 		details = append(details, mail.Detail{Label: "Top offer", Value: fmt.Sprintf("%s (%d redeemed)", r.TopOffer, r.TopOfferN)})
 	}
+	if top, busiest := insightEmailLines(r.Insights); top != "" || busiest != "" {
+		if top != "" {
+			details = append(details, mail.Detail{Label: "Top searches near you (30 days)", Value: top})
+		}
+		if busiest != "" {
+			details = append(details, mail.Detail{Label: "Busiest time for " + strings.ToLower(r.Insights.CategoryLabel) + " places", Value: busiest})
+		}
+	}
 	return renderEmail(mail.Email{
 		Preheader: fmt.Sprintf("%d travellers saw %s on "+brand.Name+" last week.", r.Cur.Impressions, v.Name),
 		Title:     "Your week on " + brand.Name,

@@ -1,10 +1,12 @@
 'use client';
 import { BRAND_NAME } from '@spotto/shared';
 
-// Reports — weekly traffic, a 6-week trend against the category median, and
-// busiest hours. Every number comes from /vendor/reports, which aggregates
-// real traveller activity; the category line only appears once at least 5
-// approved businesses share the category (see Store.WeeklyProfileViews).
+// Reports — weekly traffic, a 6-week trend against the category median,
+// busiest hours and "What people look for" (top searches near you and busy
+// time slots for your category). The numbers come from /vendor/reports and
+// /vendor/insights/search-trends, which aggregate real traveller activity;
+// category comparisons only appear once at least 5 approved businesses share
+// the category (see Store.WeeklyProfileViews and vendor_insights.go).
 
 import { useQuery } from '@tanstack/react-query';
 import { Award, Clock, Download, Eye, MapPin, Navigation, Sparkles, Ticket, LucideIcon } from 'lucide-react';
@@ -12,6 +14,7 @@ import { Award, Clock, Download, Eye, MapPin, Navigation, Sparkles, Ticket, Luci
 import { PopularTimes, TrafficChart, TrendChart } from '@spotto/charts';
 import type { DashboardBlob } from '@spotto/shared';
 import Shell, { RoleLockedCard, useBusiness, useMe } from '../../components/shell';
+import WhatPeopleLookFor from '../../components/what-people-look-for';
 import { api } from '../../lib/api';
 
 const ACCENT = '#0b6f86';
@@ -157,6 +160,7 @@ export default function ReportsPage() {
             </div>
           )}
         </div>
+        <WhatPeopleLookFor />
         <div className="grid grid-cols-2 gap-4">
           <div className="card p-5">
             <h2 className="font-extrabold text-[15px]">Daily traffic</h2>
