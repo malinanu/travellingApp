@@ -402,6 +402,7 @@ func (s *Server) handleAdminRefundDone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logAdminAction(r.Context(), "refund.manual_done", "refund", rf.ID, map[string]any{"reference": ref, "amountMinor": rf.AmountMinor})
+	s.emailRefundProcessed(r.Context(), rf.ID)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "manual_done"})
 }
 

@@ -67,6 +67,37 @@ the ops alerts:
   notifications off. The remittance PDF comes later.
 - A website contact message goes to the ops inbox.
 
+## Traveller and security emails
+
+`internal/http/email_traveller.go`:
+
+- **Confirm your email.** A password sign-up (any role) and an email
+  change mail a link to the new address. It opens
+  `PUBLIC_API_URL/verify-email?token=...`, a page with a Confirm button;
+  the GET alone confirms nothing, because mail scanners open links by
+  themselves. Apps can also POST the token to `/auth/verify-email`, and
+  ask for a new link with `POST /me/email/verification` (one a minute).
+  Links last 48 hours, only the newest works, and a link only confirms the
+  account while its email is still the address the link went to.
+  Google and Apple sign-ins count as confirmed when the provider vouches
+  for the account's address. `emailVerified` is on the user; nothing is
+  blocked on it yet. Existing accounts start unconfirmed. With
+  `PUBLIC_API_URL` unset no link is sent (logged).
+- **Booking cancelled** goes to the traveller for every cancellation,
+  their own included, and says who cancelled and what happens to the
+  money: refunded, being refunded (gateway can't do it at once), too late
+  for a refund under the policy, or nothing charged.
+- **Refund sent** goes when the gateway pays a refund that wasn't already
+  in a cancellation email (a duplicate payment, a booking that sold out
+  while they paid, a retried or stuck refund), or when finance marks a
+  manual refund done.
+- **Receipt** for paid content, once per purchase.
+- **Account deleted** goes to the address of an account deleted from the
+  app. An admin deleting an account sends nothing.
+
+`@spotto.dev` addresses (seed and demo accounts) and Apple's stand-in
+address get none of these.
+
 ## Settings
 
 | Env var                 | What it does |
@@ -78,6 +109,7 @@ the ops alerts:
 | `EMAIL_FROM`            | `Spotto <no-reply@mail.spotto.app>` once the sending domain is verified. |
 | `EMAIL_REPLY_TO`        | Where replies go, e.g. `support@spotto.app`. |
 | `EMAIL_OPS_INBOX`       | Gets new vendor support tickets (as well as every super-admin), new vendor applications and website contact messages (only the inbox; every super-admin when it isn't set). |
+| `PUBLIC_API_URL`        | This API's public address. The confirm-your-email and traveller password-reset links open pages here. |
 
 With no provider, emails are logged and their rows marked `skipped`.
 

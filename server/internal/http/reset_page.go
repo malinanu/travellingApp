@@ -75,29 +75,7 @@ var resetPageTmpl = template.Must(template.New("reset").Parse(`<!doctype html>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap">
-<style>
-  :root { --sand:#FBF6ED; --card:#FFFFFF; --ink:#103D3A; --ink-soft:#3A5A57; --muted:#6C8582; --line:#E7E1D4; --teal:#0B6F86; --deep:#0B4A54; --tint:#DDEDEF; --sun:#F6B81E; --err:#B2472F; --err-tint:#F8E6E1; --ok:#1B7A5A; }
-  * { box-sizing: border-box; }
-  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px 16px; background:var(--sand); color:var(--ink); font:16px/1.55 "Nunito","Segoe UI",system-ui,sans-serif; }
-  main { width:100%; max-width:420px; border-radius:20px; overflow:hidden; background:var(--card); border:1px solid var(--line); box-shadow:0 18px 40px -18px rgba(16,61,58,.35); }
-  header { background:var(--deep); padding:20px 26px; }
-  .brand { margin:0; font:700 26px/1 "Fredoka","Nunito",sans-serif; letter-spacing:-.01em; color:var(--sand); }
-  .brand span { color:var(--sun); }
-  .body { padding:28px 26px 26px; }
-  h1 { margin:0 0 6px; font:600 24px/1.25 "Fredoka","Nunito",sans-serif; }
-  .lead { margin:0 0 6px; color:var(--ink-soft); }
-  label { display:block; font-weight:700; font-size:14px; margin:18px 0 6px; }
-  input { width:100%; padding:13px 14px; font:inherit; color:var(--ink); background:var(--sand); border:1.5px solid var(--line); border-radius:12px; transition:border-color .15s, box-shadow .15s; }
-  input:focus { outline:none; border-color:var(--teal); box-shadow:0 0 0 4px rgba(11,111,134,.15); background:#fff; }
-  button { width:100%; margin-top:22px; padding:14px; font:800 16px "Nunito",sans-serif; color:var(--ink); background:var(--sun); border:0; border-radius:12px; cursor:pointer; box-shadow:0 6px 16px -6px rgba(246,184,30,.7); transition:transform .1s, filter .15s; }
-  button:hover { filter:brightness(1.04); }
-  button:active { transform:translateY(1px); }
-  .hint { font-size:13px; color:var(--muted); margin:10px 0 0; }
-  .err { margin:14px 0 0; padding:12px 14px; border-radius:12px; background:var(--err-tint); color:var(--err); font-weight:600; font-size:14px; }
-  .done { text-align:center; padding:8px 0 4px; }
-  .badge { width:64px; height:64px; margin:0 auto 16px; border-radius:50%; background:var(--tint); color:var(--teal); display:flex; align-items:center; justify-content:center; font:700 32px/1 "Nunito",sans-serif; }
-  footer { padding:0 26px 22px; font-size:12px; color:var(--muted); text-align:center; }
-</style>
+` + brandPageStyle + `
 </head>
 <body>
 <main>
@@ -131,3 +109,29 @@ var resetPageTmpl = template.Must(template.New("reset").Parse(`<!doctype html>
 </body>
 </html>
 `))
+
+// brandPageStyle is the stylesheet of the API's own browser pages (this
+// one and the email verification page, verify_email_page.go).
+const brandPageStyle = `<style>
+  :root { --sand:#FBF6ED; --card:#FFFFFF; --ink:#103D3A; --ink-soft:#3A5A57; --muted:#6C8582; --line:#E7E1D4; --teal:#0B6F86; --deep:#0B4A54; --tint:#DDEDEF; --sun:#F6B81E; --err:#B2472F; --err-tint:#F8E6E1; --ok:#1B7A5A; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px 16px; background:var(--sand); color:var(--ink); font:16px/1.55 "Nunito","Segoe UI",system-ui,sans-serif; }
+  main { width:100%; max-width:420px; border-radius:20px; overflow:hidden; background:var(--card); border:1px solid var(--line); box-shadow:0 18px 40px -18px rgba(16,61,58,.35); }
+  header { background:var(--deep); padding:20px 26px; }
+  .brand { margin:0; font:700 26px/1 "Fredoka","Nunito",sans-serif; letter-spacing:-.01em; color:var(--sand); }
+  .brand span { color:var(--sun); }
+  .body { padding:28px 26px 26px; }
+  h1 { margin:0 0 6px; font:600 24px/1.25 "Fredoka","Nunito",sans-serif; }
+  .lead { margin:0 0 6px; color:var(--ink-soft); }
+  label { display:block; font-weight:700; font-size:14px; margin:18px 0 6px; }
+  input { width:100%; padding:13px 14px; font:inherit; color:var(--ink); background:var(--sand); border:1.5px solid var(--line); border-radius:12px; transition:border-color .15s, box-shadow .15s; }
+  input:focus { outline:none; border-color:var(--teal); box-shadow:0 0 0 4px rgba(11,111,134,.15); background:#fff; }
+  button { width:100%; margin-top:22px; padding:14px; font:800 16px "Nunito",sans-serif; color:var(--ink); background:var(--sun); border:0; border-radius:12px; cursor:pointer; box-shadow:0 6px 16px -6px rgba(246,184,30,.7); transition:transform .1s, filter .15s; }
+  button:hover { filter:brightness(1.04); }
+  button:active { transform:translateY(1px); }
+  .hint { font-size:13px; color:var(--muted); margin:10px 0 0; }
+  .err { margin:14px 0 0; padding:12px 14px; border-radius:12px; background:var(--err-tint); color:var(--err); font-weight:600; font-size:14px; }
+  .done { text-align:center; padding:8px 0 4px; }
+  .badge { width:64px; height:64px; margin:0 auto 16px; border-radius:50%; background:var(--tint); color:var(--teal); display:flex; align-items:center; justify-content:center; font:700 32px/1 "Nunito",sans-serif; }
+  footer { padding:0 26px 22px; font-size:12px; color:var(--muted); text-align:center; }
+</style>`

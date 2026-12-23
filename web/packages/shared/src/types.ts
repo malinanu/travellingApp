@@ -37,6 +37,8 @@ export interface User {
   phone: string;
   /** Confirmed with a one-time code (WhatsApp or SMS); a new number resets it. */
   phoneVerified: boolean;
+  /** Confirmed through the emailed link, or by Google or Apple at sign-in; a new email resets it. */
+  emailVerified: boolean;
   shareLocation: boolean;
   notifyRedemptions: boolean;
   notifyReviews: boolean;

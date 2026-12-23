@@ -163,7 +163,7 @@ func (s *Server) handlePurchaseNotify(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "try again later")
 		return
 	}
-	out, err := s.Store.ApplyPurchaseEvent(r.Context(), postgres.PurchaseEvent{
+	out, err := s.applyPurchaseEvent(r.Context(), postgres.PurchaseEvent{
 		Gateway: gw.Name(), OrderID: ev.OrderID, GatewayPaymentID: ev.GatewayPaymentID,
 		Status: string(ev.Status), AmountMinor: ev.AmountMinor, Currency: ev.Currency,
 	})

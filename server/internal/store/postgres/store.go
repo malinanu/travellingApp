@@ -240,10 +240,10 @@ func (s *Store) CreateUser(ctx context.Context, u domain.User) error {
 		vendorRole = domain.VendorRoleOwner
 	}
 	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO users (id, email, password_hash, role, name, country, travel_style, interests, vendor_id, extra, created_at, vendor_role, phone, admin_group_id, demo_privilege, demo_location, demo_lat, demo_lng)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+		INSERT INTO users (id, email, password_hash, role, name, country, travel_style, interests, vendor_id, extra, created_at, vendor_role, phone, admin_group_id, demo_privilege, demo_location, demo_lat, demo_lng, email_verified_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, CASE WHEN $19 THEN now() END)`,
 		u.ID, u.Email, u.PasswordHash, u.Role, u.Name, u.Country, jsonb(u.TravelStyle),
-		jsonb(u.Interests), u.VendorID, u.Extra, u.CreatedAt, vendorRole, u.Phone, u.AdminGroupID, u.DemoPrivilege, u.DemoLocation, u.DemoLat, u.DemoLng)
+		jsonb(u.Interests), u.VendorID, u.Extra, u.CreatedAt, vendorRole, u.Phone, u.AdminGroupID, u.DemoPrivilege, u.DemoLocation, u.DemoLat, u.DemoLng, u.EmailVerified)
 	return err
 }
 
@@ -264,7 +264,7 @@ func scanUser(row pgx.Row) (domain.User, error) {
 		&u.Phone, &u.VendorRole, &u.NotifyRedemptions, &u.NotifyReviews, &u.NotifyPayouts, &u.NotifyGrowthTips, &u.NotifyWeeklyReport,
 		&u.GoogleID, &u.AvatarURL, &u.PhoneVerified, &u.UsageAnalytics, &u.Publisher,
 		&u.VisibleToGroup, &u.CountVibeVotes, &u.PersonalisedOffers,
-		&u.DemoPrivilege, &u.DemoLocation, &u.DemoLat, &u.DemoLng, &u.AdminGroupID)
+		&u.DemoPrivilege, &u.DemoLocation, &u.DemoLat, &u.DemoLng, &u.AdminGroupID, &u.EmailVerified)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, ErrNotFound
 	}
@@ -276,7 +276,7 @@ func scanUser(row pgx.Row) (domain.User, error) {
 	return u, nil
 }
 
-const userCols = `id, email, password_hash, role, name, country, travel_style, interests, vendor_id, extra, created_at, totp_secret, totp_pending_secret, totp_enabled, token_version, share_location, lat, lng, location_updated_at, phone, vendor_role, notify_redemptions, notify_reviews, notify_payouts, notify_growth_tips, notify_weekly_report, google_id, avatar_url, phone_verified_at IS NOT NULL, usage_analytics, publisher, visible_to_group, count_vibe_votes, personalised_offers, COALESCE(demo_privilege, false), COALESCE(demo_location, ''), demo_lat, demo_lng, admin_group_id`
+const userCols = `id, email, password_hash, role, name, country, travel_style, interests, vendor_id, extra, created_at, totp_secret, totp_pending_secret, totp_enabled, token_version, share_location, lat, lng, location_updated_at, phone, vendor_role, notify_redemptions, notify_reviews, notify_payouts, notify_growth_tips, notify_weekly_report, google_id, avatar_url, phone_verified_at IS NOT NULL, usage_analytics, publisher, visible_to_group, count_vibe_votes, personalised_offers, COALESCE(demo_privilege, false), COALESCE(demo_location, ''), demo_lat, demo_lng, admin_group_id, email_verified_at IS NOT NULL`
 
 func (s *Store) UserByEmail(ctx context.Context, email string) (domain.User, error) {
 	return scanUser(s.Pool.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE lower(email)=lower($1)`, email))
@@ -387,8 +387,13 @@ func (s *Store) LockUsersByEmail(ctx context.Context, pattern, keepEmail string)
 
 // UpdateUserEmail changes the login email. Callers check uniqueness first;
 // the users.email UNIQUE constraint still guards against a race.
+//
+// A new address is unconfirmed, so email_verified_at is cleared when the
+// email actually changes (not for a change of case only).
 func (s *Store) UpdateUserEmail(ctx context.Context, id, email string) error {
-	_, err := s.Pool.Exec(ctx, `UPDATE users SET email=$2 WHERE id=$1`, id, email)
+	_, err := s.Pool.Exec(ctx, `UPDATE users SET email=$2,
+		email_verified_at = CASE WHEN lower(email) = lower($2) THEN email_verified_at END
+		WHERE id=$1`, id, email)
 	return err
 }
 

@@ -384,11 +384,23 @@ func (s *Server) applyPaymentEvent(ctx context.Context, gateway string, ev payme
 //
 // The refund goes back through the gateway the booking was paid with, in
 // the currency it was charged in.
+//
+// When the gateway pays it, the traveller gets the refund email (T7).
 func (s *Server) processRefund(ctx context.Context, rf postgres.Refund) {
+	if s.refundAtGateway(ctx, rf) == "succeeded" {
+		s.emailRefundProcessed(ctx, rf.ID)
+	}
+}
+
+// refundAtGateway does processRefund's work without the email, and returns
+// the status the refund was left in: succeeded, manual or failed.
+// cancelBooking uses it directly because its cancellation email already
+// says the money is on its way back.
+func (s *Server) refundAtGateway(ctx context.Context, rf postgres.Refund) string {
 	gw, ok := s.Payments.Get(rf.Gateway)
 	if !ok || rf.GatewayPaymentID == "" {
 		s.Store.SetRefundStatus(ctx, rf.ID, "manual", "")
-		return
+		return "manual"
 	}
 	amount, currency := rf.GatewayAmountMinor, rf.GatewayCurrency
 	if currency == "" {
@@ -399,11 +411,14 @@ func (s *Server) processRefund(ctx context.Context, rf postgres.Refund) {
 	switch {
 	case errors.Is(err, payments.ErrRefundUnsupported):
 		s.Store.SetRefundStatus(ctx, rf.ID, "manual", "")
+		return "manual"
 	case err != nil:
 		log.Printf("payments: refund %s failed: %v", rf.ID, err)
 		s.Store.SetRefundStatus(ctx, rf.ID, "failed", "")
+		return "failed"
 	default:
 		s.Store.SetRefundStatus(ctx, rf.ID, "succeeded", res.GatewayRefundID)
+		return "succeeded"
 	}
 }
 
@@ -765,7 +780,7 @@ func (s *Server) handleFakeComplete(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(orderID, "pur_") {
 		// A one-off purchase (ad campaign, paid content), not a booking.
 		if ev, err := g.VerifyNotify(req); err == nil {
-			s.Store.ApplyPurchaseEvent(r.Context(), postgres.PurchaseEvent{Gateway: g.Name(), OrderID: ev.OrderID,
+			s.applyPurchaseEvent(r.Context(), postgres.PurchaseEvent{Gateway: g.Name(), OrderID: ev.OrderID,
 				GatewayPaymentID: ev.GatewayPaymentID, Status: string(ev.Status), AmountMinor: ev.AmountMinor, Currency: ev.Currency})
 		}
 		target := "/purchases/return?purchase=" + url.QueryEscape(orderID)
