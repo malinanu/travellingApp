@@ -36,6 +36,11 @@ Place place(
       'deal': {'active': deal, 'label': deal ? '20% off' : null},
     });
 
+class _LocalPlaces extends PlacesNotifier {
+  @override
+  List<Place> build() => [place('local_bar', category: 'bars')];
+}
+
 void main() {
   group('occasionsForDay', () {
     test('Friday evening puts drinks with friends first', () {
@@ -207,6 +212,74 @@ void main() {
       expect(c.read(vibeRadiusProvider), 10.0);
       c.read(vibeRadiusProvider.notifier).set(7);
       expect(c.read(vibeRadiusProvider), 10.0);
+    });
+  });
+
+  group('server matches', () {
+    Future<ProviderContainer> containerWith(Future<List<VibeMatch>> Function(ServerMatchQuery) fetch,
+        {String plan = '{"day":"2026-12-11","occasionId":"drinks_friends","refines":[]}'}) async {
+      SharedPreferences.setMockInitialValues({kTodaysPlanKey: plan});
+      final store = await LocalStore.init();
+      return ProviderContainer(overrides: [
+        localStoreProvider.overrideWithValue(store),
+        planClockProvider.overrideWithValue(() => DateTime(2026, 12, 11, 19)),
+        devicePositionProvider.overrideWith((ref) async => ((lat: center.lat, lng: center.lng), DeviceLocationResult.granted)),
+        placesProvider.overrideWith(_LocalPlaces.new),
+        matchFetcherProvider.overrideWithValue(fetch),
+      ]);
+    }
+
+    test('parses the server response', () {
+      final got = parseServerMatches({
+        'results': [
+          {'placeId': 'a', 'matchPercent': 86, 'distanceKm': 1.2, 'deal': {'id': 'o1'}, 'place': {'id': 'a', 'name': 'A'}},
+          {'placeId': 'b', 'matchPercent': 64, 'distanceKm': 0.4, 'place': {'id': 'b', 'name': 'B'}},
+        ],
+      });
+      expect(got.map((m) => (m.place.id, m.percent, m.distanceKm, m.isBestDeal)).toList(),
+          [('a', 86, 1.2, true), ('b', 64, 0.4, false)]);
+      expect(() => parseServerMatches({'nope': 1}), throwsA(anything));
+    });
+
+    test('the home results come from the server, asked with the plan occasion and the rounded centre', () async {
+      final asked = <ServerMatchQuery>[];
+      final c = await containerWith((q) async {
+        asked.add(q);
+        return [
+          VibeMatch(place: place('srv_a'), percent: 86, distanceKm: 1.2, isBestDeal: true),
+          VibeMatch(place: place('srv_b'), percent: 64, distanceKm: 0.4, isBestDeal: true),
+        ];
+      });
+      addTearDown(c.dispose);
+      await c.read(devicePositionProvider.future);
+      await c.read(serverVibeMatchesProvider.future);
+      final got = c.read(vibeMatchesProvider);
+      expect(asked, [(occasion: 'occ_drinks', lat: 6.01, lng: 80.25)]);
+      expect(got.matches.map((m) => m.place.id), ['srv_a', 'srv_b']);
+      expect(got.matches.map((m) => m.percent), [86, 64]);
+      expect(got.bestDeal?.place.id, 'srv_a', reason: 'only the first deal is the best one');
+    });
+
+    test('the refine chips still apply to the server results', () async {
+      final c = await containerWith(
+        (q) async => [
+          VibeMatch(place: place('no_deal'), percent: 90, distanceKm: 1),
+          VibeMatch(place: place('deal', deal: true), percent: 70, distanceKm: 1, isBestDeal: true),
+        ],
+        plan: '{"day":"2026-12-11","occasionId":"drinks_friends","refines":["deals"]}',
+      );
+      addTearDown(c.dispose);
+      await c.read(devicePositionProvider.future);
+      await c.read(serverVibeMatchesProvider.future);
+      expect(c.read(vibeMatchesProvider).matches.map((m) => m.place.id), ['deal']);
+    });
+
+    test('offline or on an error the app ranks its own places', () async {
+      final c = await containerWith((q) async => throw Exception('offline'));
+      addTearDown(c.dispose);
+      await c.read(devicePositionProvider.future);
+      expect(await c.read(serverVibeMatchesProvider.future), isNull);
+      expect(c.read(vibeMatchesProvider).matches.map((m) => m.place.id), ['local_bar']);
     });
   });
 }

@@ -391,7 +391,92 @@ List<VibeMatch> computeVibeMatches({
   return top;
 }
 
-/// Today's matches inside the circle, for Discover and the travel alerts.
+/// The server's matching engine (POST /api/v1/match, internal/matching).
+const kMatchPath = '/api/v1/match';
+
+/// The plan's occasions as the server's taxonomy names them.
+const kServerOccasions = {
+  'drinks_friends': 'occ_drinks',
+  'dinner_date': 'occ_date_night',
+  'family_dinner': 'occ_family_meal',
+  'coffee_work': 'occ_work_cafe',
+  'live_music': 'occ_live_music',
+  'explore': 'occ_activity',
+};
+
+/// What to ask the server for. The centre is rounded to about 100 m so a
+/// moving device doesn't send a request on every fix.
+typedef ServerMatchQuery = ({String occasion, double lat, double lng});
+
+final serverMatchQueryProvider = Provider<ServerMatchQuery?>((ref) {
+  final plan = ref.watch(todaysPlanProvider);
+  final occasion = kServerOccasions[plan?.occasion?.id];
+  if (plan == null || !plan.isActive || occasion == null) return null;
+  final device = ref.watch(devicePositionProvider).value;
+  final deviceOk = device != null && device.$2 == DeviceLocationResult.granted;
+  final center = deviceOk ? device.$1 : ref.watch(mapCenterProvider);
+  if (center == null || !center.lat.isFinite || !center.lng.isFinite) return null;
+  double round(double v) => (v * 1000).roundToDouble() / 1000;
+  return (occasion: occasion, lat: round(center.lat), lng: round(center.lng));
+});
+
+/// The server's results as matches; throws on a malformed response.
+List<VibeMatch> parseServerMatches(Object? body) {
+  final results = (body as Map)['results'] as List;
+  return [
+    for (final r in results.cast<Map>())
+      VibeMatch(
+        place: Place.fromJson(Map<String, dynamic>.from(r['place'] as Map)),
+        percent: (r['matchPercent'] as num).toInt(),
+        distanceKm: (r['distanceKm'] as num).toDouble(),
+        isBestDeal: r['deal'] != null,
+      ),
+  ];
+}
+
+/// Calls the server; overridable in tests.
+final matchFetcherProvider = Provider<Future<List<VibeMatch>> Function(ServerMatchQuery)>((ref) {
+  final api = ref.watch(apiProvider);
+  return (q) async {
+    final res = await api.dio.post(kMatchPath, data: {'lat': q.lat, 'lng': q.lng, 'occasion': q.occasion});
+    return parseServerMatches(res.data);
+  };
+});
+
+/// The server's top matches for the plan, or null while loading, offline,
+/// on an error, or for a typed plan (no occasion): the app then ranks the
+/// places it has with [computeVibeMatches].
+final serverVibeMatchesProvider = FutureProvider<List<VibeMatch>?>((ref) async {
+  final q = ref.watch(serverMatchQueryProvider);
+  if (q == null) return null;
+  try {
+    return await ref.watch(matchFetcherProvider)(q);
+  } catch (_) {
+    return null;
+  }
+});
+
+/// The server's matches with the plan's refine chips applied, and only the
+/// first deal marked as the best one.
+List<VibeMatch> refineServerMatches(List<VibeMatch> server, TodaysPlan plan,
+    {MatchingEngine engine = const MatchingEngine()}) {
+  final chips = [
+    for (final c in refineChipsFor(plan))
+      if (plan.refines.contains(c.id)) c,
+  ];
+  final out = <VibeMatch>[];
+  var dealMarked = false;
+  for (final m in server) {
+    if (!chips.every((c) => c.test(m.place, engine.tagsOf(m.place)))) continue;
+    final best = m.isBestDeal && !dealMarked;
+    dealMarked = dealMarked || best;
+    out.add(VibeMatch(place: m.place, percent: m.percent, distanceKm: m.distanceKm, isBestDeal: best));
+  }
+  return out;
+}
+
+/// Today's matches inside the circle, for Discover and the travel alerts:
+/// the server's when it answered, else ranked on the device.
 final vibeMatchesProvider = Provider<VibeMatches>((ref) {
   final radiusKm = ref.watch(vibeRadiusProvider);
   final plan = ref.watch(todaysPlanProvider);
@@ -401,6 +486,12 @@ final vibeMatchesProvider = Provider<VibeMatches>((ref) {
   final deviceOk = device != null && device.$2 == DeviceLocationResult.granted;
   final center = deviceOk ? device.$1 : ref.watch(mapCenterProvider);
   if (center == null) return VibeMatches(radiusKm: radiusKm);
+
+  final server = ref.watch(serverVibeMatchesProvider).value;
+  if (server != null) {
+    return VibeMatches(
+        center: center, centerIsDevice: deviceOk, radiusKm: radiusKm, matches: refineServerMatches(server, plan));
+  }
 
   final timeSlot = ref.watch(timeFilterProvider);
   final override = ref.watch(momentOverrideProvider);

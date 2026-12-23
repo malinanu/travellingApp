@@ -98,6 +98,9 @@ type Server struct {
 	// lat/lng cell (see internal/weather/cache.go) to stay within the free
 	// tier's tight rate limit.
 	WeatherCache *weather.Cache
+	// MatchRain, when set, answers "raining near here?" for matching
+	// instead of the weather cache (tests).
+	MatchRain func(ctx context.Context, lat, lng float64) bool
 	// GooglePlacesAPIKey enables live Places Details enrichment (see
 	// internal/placedetails) for GET /places/{id} â€” sourced from the same
 	// shared Google Maps/Places-enabled key as GoogleCalendarAPIKey (see
@@ -482,6 +485,11 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// budget tier and area ID. Public: onboarding reads it before sign-in.
 	r.With(publicCORS).Get("/api/v1/taxonomy", s.handleTaxonomy)
 
+	// The locals matching engine (match.go): the top places for the moment
+	// with a match %. Signed-in users are matched on their match profile,
+	// signed-out ones on the defaults.
+	r.With(s.optionalAuth).Post("/api/v1/match", s.handleMatch)
+
 	// Public app configuration (staging defaults, feature switches).
 	r.With(publicCORS).Get("/config", s.handleConfig)
 	r.With(publicCORS).Get("/app-config", s.handleConfig)
@@ -783,6 +791,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings", s.handleAdminGetSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/phone-codes", s.handleAdminPhoneCodeSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/messaging", s.handleAdminMessagingSettings)
+		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/matching", s.handleAdminMatchSettings)
 		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings", s.handleAdminPutSettings)
 		r.With(s.RequireAdminPermission("app_config.view")).Get("/admin/app-config", s.handleAdminGetAppConfig)
 		r.With(s.RequireAdminPermission("app_config.manage")).Put("/admin/app-config", s.handleAdminPutAppConfig)
@@ -962,6 +971,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Put("/admin/settings/phone-codes", s.handleAdminPutPhoneCodeLimits)
 			// WhatsApp on/off, which messages go by WhatsApp, and templates.
 			r.Put("/admin/settings/messaging", s.handleAdminPutMessagingSettings)
+			// Matching weights, search radius and the other tuning numbers.
+			r.Put("/admin/settings/matching", s.handleAdminPutMatchSettings)
 		})
 
 		// Bookings and money. Super-admins always pass; other admins need the
