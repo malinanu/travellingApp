@@ -165,6 +165,16 @@ type Config struct {
 	// boot (see seed.LockDemoAccounts).
 	AppEnv string
 
+	// Backup monitor (healthchecks.io or a self-hosted Healthchecks) read by
+	// the admin System health page. HealthchecksAPIKey should be a
+	// READ-ONLY key. The two checks are the backup and restore-test heartbeat
+	// checks from infra/pg-backup: their UUID or their ping URL. Empty key or
+	// no checks = the Backups card says the monitor isn't connected.
+	HealthchecksAPIURL     string
+	HealthchecksAPIKey     string
+	BackupHealthcheck      string
+	RestoreTestHealthcheck string
+
 	// Sentry error and crash reporting for the API. Empty DSN = off.
 	SentryDSN              string
 	SentryEnvironment      string
@@ -344,6 +354,10 @@ func Load() Config {
 		SuperAdminEmails:     superAdmins,
 		AdminRequire2FA:      getenvBool("ADMIN_REQUIRE_2FA", true),
 		AppEnv:               getenv("APP_ENV", "development"),
+		HealthchecksAPIURL:     strings.TrimRight(getenv("HEALTHCHECKS_API_URL", "https://healthchecks.io"), "/"),
+		HealthchecksAPIKey:     strings.TrimSpace(getenv("HEALTHCHECKS_API_KEY", "")),
+		BackupHealthcheck:      strings.TrimSpace(getenv("BACKUP_HEALTHCHECK", "")),
+		RestoreTestHealthcheck: strings.TrimSpace(getenv("RESTORE_TEST_HEALTHCHECK", "")),
 		SentryDSN:            getenv("SENTRY_DSN", ""),
 		SentryEnvironment:    getenv("SENTRY_ENVIRONMENT", getenv("APP_ENV", "development")),
 		SentryTracesSampleRate: getenvRate("SENTRY_TRACES_SAMPLE_RATE", 0),
