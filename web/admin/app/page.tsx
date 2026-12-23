@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Money, type AdminGrowthPoint, type AdminPhoneCodeSettings, type FinanceSummary, type FxRatesResponse, BRAND_NAME } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../components/shell';
 import MessagingChannelsPanel from '../components/messaging-panel';
+import MatchingSettingsPanel from '../components/matching-panel';
 import OpsAttentionPanel from '../components/ops-attention';
 import { api } from '../lib/api';
 import Link from 'next/link';
@@ -260,6 +261,8 @@ export default function DashboardPage() {
             <PhoneCodeLimitsPanel />
 
             <MessagingChannelsPanel />
+
+            <MatchingSettingsPanel />
         </div>
 
       </div>

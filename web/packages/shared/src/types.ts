@@ -1392,6 +1392,31 @@ export interface AdminMessagingKind {
   templateLang: string;
 }
 
+/** Matching engine tuning (spec section 8), at /admin/settings/matching. */
+export interface MatchWeights {
+  occasion: number;
+  vibe: number;
+  distance: number;
+  value: number;
+  quality: number;
+}
+
+export interface MatchConfig {
+  weights: MatchWeights;
+  weatherPoints: number;
+  weatherEnabled: boolean;
+  radiusStepsKm: number[];
+  minCandidates: number;
+  stillOpenMinutes: number;
+  roadFactor: number;
+  maxResults: number;
+}
+
+export interface AdminMatchSettings {
+  config: MatchConfig;
+  defaults: MatchConfig;
+}
+
 export interface AdminMessagingSettings {
   whatsappEnabled: boolean;
   kinds: AdminMessagingKind[];
