@@ -301,13 +301,82 @@ class MapCenterNotifier extends Notifier<LatLngAt?> {
 
 final mapCenterProvider = NotifierProvider<MapCenterNotifier, LatLngAt?>(MapCenterNotifier.new);
 
+/// The match label on a card (spec section 8): 85+ Great match, 70–84
+/// Good match, 55–69 Worth a look. Under 55 only shows as a Closest option
+/// when fewer than [kMinShownMatches] cards would show.
+enum MatchLabel {
+  great('great_match'),
+  good('good_match'),
+  worthALook('worth_a_look'),
+  closest('closest_option');
+
+  const MatchLabel(this.id);
+
+  /// The server's id for it (POST /api/v1/match `label`).
+  final String id;
+
+  static MatchLabel forPercent(int percent) => percent >= 85
+      ? great
+      : percent >= 70
+          ? good
+          : percent >= kWorthALookMin
+              ? worthALook
+              : closest;
+
+  static MatchLabel? fromId(Object? id) => values.where((l) => l.id == id).firstOrNull;
+}
+
+/// Under this % a match only shows as a Closest option.
+const kWorthALookMin = 55;
+
+/// Fewer cards than this and the best under [kWorthALookMin] fill in.
+const kMinShownMatches = 3;
+
+/// At most this many reason chips on a card.
+const kMaxMatchReasons = 3;
+
 /// A spot inside the circle that fits today's plan.
 class VibeMatch {
   final Place place;
   final int percent;
   final double distanceKm;
   final bool isBestDeal;
-  const VibeMatch({required this.place, required this.percent, required this.distanceKm, this.isBestDeal = false});
+  final MatchLabel label;
+
+  /// Why it matches, best first (at most [kMaxMatchReasons]).
+  final List<String> reasons;
+
+  VibeMatch({
+    required this.place,
+    required this.percent,
+    required this.distanceKm,
+    this.isBestDeal = false,
+    MatchLabel? label,
+    this.reasons = const [],
+  }) : label = label ?? MatchLabel.forPercent(percent);
+
+  VibeMatch copyWith({bool? isBestDeal}) => VibeMatch(
+      place: place,
+      percent: percent,
+      distanceKm: distanceKm,
+      isBestDeal: isBestDeal ?? this.isBestDeal,
+      label: label,
+      reasons: reasons);
+}
+
+/// Keeps the matches (sorted best first) worth showing: everything at
+/// [kWorthALookMin] or more, topped up to [kMinShownMatches] with the best
+/// of the rest as Closest options.
+List<VibeMatch> shownMatches(List<VibeMatch> sorted) {
+  final shown = [
+    for (final m in sorted)
+      if (m.percent >= kWorthALookMin) m,
+  ];
+  for (final m in sorted) {
+    if (shown.length >= kMinShownMatches) break;
+    if (m.percent < kWorthALookMin) shown.add(m);
+  }
+  return shown;
 }
 
 class VibeMatches {
@@ -330,8 +399,8 @@ class VibeMatches {
 /// Matches below this are left off the map and list.
 const kVibeMinPercent = 40;
 
-/// At most this many spots in the circle.
-const kVibeMaxMatches = 30;
+/// At most this many spots in the circle: cards, and pins for the same.
+const kVibeMaxMatches = 10;
 
 /// The spots within [radiusKm] of [center] that fit [occasion] (or the
 /// [custom] moment), ranked by match %. A spot fits when its category is
@@ -376,18 +445,16 @@ List<VibeMatch> computeVibeMatches({
     // match the credit a tag match would have earned.
     final percent = (scored.matchPercent + (categoryHit && !tagHit ? 10 : 0)).clamp(0, 99);
     if (percent < kVibeMinPercent) continue;
-    out.add(VibeMatch(place: p, percent: percent, distanceKm: km));
+    out.add(VibeMatch(
+        place: p, percent: percent, distanceKm: km, reasons: scored.reasons.take(kMaxMatchReasons).toList()));
   }
   out.sort((a, b) {
     final byPct = b.percent.compareTo(a.percent);
     return byPct != 0 ? byPct : a.distanceKm.compareTo(b.distanceKm);
   });
-  final top = out.take(kVibeMaxMatches).toList();
+  final top = shownMatches(out).take(kVibeMaxMatches).toList();
   final bestDealIdx = top.indexWhere((m) => m.place.deal.active);
-  if (bestDealIdx >= 0) {
-    final m = top[bestDealIdx];
-    top[bestDealIdx] = VibeMatch(place: m.place, percent: m.percent, distanceKm: m.distanceKm, isBestDeal: true);
-  }
+  if (bestDealIdx >= 0) top[bestDealIdx] = top[bestDealIdx].copyWith(isBestDeal: true);
   return top;
 }
 
@@ -430,6 +497,11 @@ List<VibeMatch> parseServerMatches(Object? body) {
         percent: (r['matchPercent'] as num).toInt(),
         distanceKm: (r['distanceKm'] as num).toDouble(),
         isBestDeal: r['deal'] != null,
+        label: MatchLabel.fromId(r['label']),
+        reasons: [
+          for (final t in (r['reasonTexts'] as List? ?? const []).take(kMaxMatchReasons))
+            if (t is String && t.isNotEmpty) t,
+        ],
       ),
   ];
 }
@@ -470,7 +542,7 @@ List<VibeMatch> refineServerMatches(List<VibeMatch> server, TodaysPlan plan,
     if (!chips.every((c) => c.test(m.place, engine.tagsOf(m.place)))) continue;
     final best = m.isBestDeal && !dealMarked;
     dealMarked = dealMarked || best;
-    out.add(VibeMatch(place: m.place, percent: m.percent, distanceKm: m.distanceKm, isBestDeal: best));
+    out.add(m.copyWith(isBestDeal: best));
   }
   return out;
 }

@@ -179,6 +179,17 @@ func TestMatchEndpoint(t *testing.T) {
 	if pct, _ := a["matchPercent"].(float64); pct < 1 || pct > 100 {
 		t.Errorf("A matchPercent = %v", a["matchPercent"])
 	}
+	// Every card has a label and at least one reason chip.
+	for _, id := range ids {
+		r := resultByID(out, id)
+		texts, _ := r["reasonTexts"].([]any)
+		if r["label"] == "" || r["labelText"] == "" || len(texts) == 0 || len(texts) > 3 {
+			t.Errorf("%s card: %v %v %v", id, r["label"], r["labelText"], r["reasonTexts"])
+		}
+	}
+	if texts, _ := a["reasonTexts"].([]any); len(texts) == 0 || texts[0] != "15% off till 8 pm" {
+		t.Errorf("A first reason = %v", a["reasonTexts"])
+	}
 	c := resultByID(out, "plc_mtest_c")
 	if cm, _ := c["mode"].(map[string]any); cm["fallback"] != true || cm["name"] != "Opening hours" {
 		t.Errorf("C mode = %v", c["mode"])

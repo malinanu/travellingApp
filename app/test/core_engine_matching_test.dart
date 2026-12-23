@@ -231,7 +231,7 @@ void main() {
       expect(ranked.length, 2);
       expect(ranked.first.place.id, 'p_cafe');
       expect(ranked.first.matchPercent, greaterThanOrEqualTo(85));
-      expect(ranked.first.label, 'Top Pick');
+      expect(ranked.first.label, 'Great match');
       expect(ranked.first.reasons, isNotEmpty);
       expect(ranked.first.matchPercent, greaterThan(ranked.last.matchPercent));
     });

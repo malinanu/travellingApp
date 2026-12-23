@@ -232,12 +232,25 @@ void main() {
     test('parses the server response', () {
       final got = parseServerMatches({
         'results': [
-          {'placeId': 'a', 'matchPercent': 86, 'distanceKm': 1.2, 'deal': {'id': 'o1'}, 'place': {'id': 'a', 'name': 'A'}},
+          {
+            'placeId': 'a',
+            'matchPercent': 86,
+            'distanceKm': 1.2,
+            'deal': {'id': 'o1'},
+            'label': 'great_match',
+            'reasonTexts': ['15% off till 7 pm', 'Great for sunset spot', 'Your vibe: easy buzz, mixed crowd', 'extra'],
+            'place': {'id': 'a', 'name': 'A'},
+          },
           {'placeId': 'b', 'matchPercent': 64, 'distanceKm': 0.4, 'place': {'id': 'b', 'name': 'B'}},
         ],
       });
       expect(got.map((m) => (m.place.id, m.percent, m.distanceKm, m.isBestDeal)).toList(),
           [('a', 86, 1.2, true), ('b', 64, 0.4, false)]);
+      expect(got.first.label, MatchLabel.great);
+      expect(got.first.reasons, ['15% off till 7 pm', 'Great for sunset spot', 'Your vibe: easy buzz, mixed crowd']);
+      // No label from the server: worked out from the %.
+      expect(got.last.label, MatchLabel.worthALook);
+      expect(got.last.reasons, isEmpty);
       expect(() => parseServerMatches({'nope': 1}), throwsA(anything));
     });
 
@@ -280,6 +293,42 @@ void main() {
       await c.read(devicePositionProvider.future);
       expect(await c.read(serverVibeMatchesProvider.future), isNull);
       expect(c.read(vibeMatchesProvider).matches.map((m) => m.place.id), ['local_bar']);
+    });
+  });
+
+  group('match labels', () {
+    test('labels follow the spec bands', () {
+      expect([100, 85, 84, 70, 69, 55, 54, 0].map(MatchLabel.forPercent), [
+        MatchLabel.great,
+        MatchLabel.great,
+        MatchLabel.good,
+        MatchLabel.good,
+        MatchLabel.worthALook,
+        MatchLabel.worthALook,
+        MatchLabel.closest,
+        MatchLabel.closest,
+      ]);
+      expect(MatchLabel.fromId('closest_option'), MatchLabel.closest);
+      expect(MatchLabel.fromId('nope'), isNull);
+    });
+
+    VibeMatch m(String id, int pct) => VibeMatch(place: place(id), percent: pct, distanceKm: 1);
+
+    test('under 55 is hidden unless fewer than 3 would show, then the best fill in as closest options', () {
+      final enough = shownMatches([m('a', 90), m('b', 72), m('c', 60), m('d', 54), m('e', 40)]);
+      expect(enough.map((x) => x.place.id), ['a', 'b', 'c']);
+      final few = shownMatches([m('a', 88), m('d', 50), m('e', 45), m('f', 41)]);
+      expect(few.map((x) => (x.place.id, x.label)),
+          [('a', MatchLabel.great), ('d', MatchLabel.closest), ('e', MatchLabel.closest)]);
+    });
+
+    test('at most 10 cards, each with reasons from the on-device engine', () {
+      final places = [for (var i = 0; i < 15; i++) place('bar_$i', category: 'bars', dLat: 0.001 * i)];
+      final matches = computeVibeMatches(
+          places: places, center: center, radiusKm: 5, occasion: occasionById('drinks_friends')!, timeSlot: 'evening');
+      expect(matches.length, kVibeMaxMatches);
+      expect(kVibeMaxMatches, 10);
+      expect(matches.every((x) => x.reasons.isNotEmpty && x.reasons.length <= kMaxMatchReasons), isTrue);
     });
   });
 }
