@@ -543,11 +543,11 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   return (
     // The page scrolls inside <main>, under the command bar, so sticky parts
     // of a page (the content editor's sidebar and audio player) stay in view.
-    <div className="h-screen flex overflow-hidden" style={{ background: 'var(--bg)' }}>
-      <Rail pending={kpis?.pendingVendors ?? 0} isAdmin={isAdmin} />
+    <div className="h-screen flex overflow-hidden print:h-auto print:overflow-visible" style={{ background: 'var(--bg)' }}>
+      <div className="contents print:hidden"><Rail pending={kpis?.pendingVendors ?? 0} isAdmin={isAdmin} /></div>
       <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-        <CommandBar title={title} isAdmin={isAdmin} />
-        <main className="flex-1 min-h-0 overflow-y-auto p-6">{children}</main>
+        <div className="contents print:hidden"><CommandBar title={title} isAdmin={isAdmin} /></div>
+        <main className="flex-1 min-h-0 overflow-y-auto p-6 print:overflow-visible print:p-0">{children}</main>
       </div>
     </div>
   );

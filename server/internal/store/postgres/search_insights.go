@@ -100,7 +100,7 @@ func (s *Store) VendorSlotCountsSince(ctx context.Context, since time.Time) ([]V
 		        + (extract(minute FROM e.created_at AT TIME ZONE 'Asia/Colombo')::int >= 30)::int),
 		       e.kind, count(*)
 		FROM place_events e JOIN vendors v ON v.id = e.vendor_id
-		WHERE e.vendor_id IS NOT NULL AND v.status = 'approved'
+		WHERE e.vendor_id IS NOT NULL AND e.counted AND v.status = 'approved'
 		  AND e.kind IN ('impression', 'profile_view', 'directions')
 		  AND e.created_at >= $1
 		GROUP BY 1, 2, 3, 4`, since)
