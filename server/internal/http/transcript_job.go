@@ -15,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/spotto/server/internal/brand"
 	"io"
 	"log"
 	"math"
@@ -173,7 +174,7 @@ func (s *Server) transcribeAudio(ctx context.Context, audioPath string) (transcr
 	base, _, _ := strings.Cut(audioPath, "?")
 	key, ok := strings.CutPrefix(base, "/media/raw/")
 	if !ok || key == "" {
-		return transcriptResult{}, permanent("This post's audio isn't a Spotto upload.", nil)
+		return transcriptResult{}, permanent("This post's audio isn't a "+brand.Name+" upload.", nil)
 	}
 	body, _, err := s.Media.Get(ctx, key)
 	if err != nil {
