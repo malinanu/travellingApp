@@ -129,7 +129,7 @@ export default function SubscriptionsPage() {
                 <td className="px-4 py-3 text-muted font-medium">{s.town}</td>
                 <td className="px-4 py-3 font-semibold">
                   {PLAN_NAMES[s.tier] ?? s.tier}
-                  {s.interval && s.state !== 'free' && <span className="text-muted font-medium"> · {s.interval}</span>}
+                  {s.interval && s.state !== 'free' && <span className="text-muted font-medium"> · {s.interval === 'six_month' ? '6 months' : s.interval}</span>}
                 </td>
                 <td className="px-4 py-3 font-bold">{s.mrr ? formatCurrency(s.mrr) : '—'}</td>
                 <td className="px-4 py-3 text-muted font-medium">

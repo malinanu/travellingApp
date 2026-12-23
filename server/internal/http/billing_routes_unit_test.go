@@ -185,3 +185,20 @@ func TestPayHereLKRSignAndNotifyUnit(t *testing.T) {
 		t.Fatal("VerifyNotify accepted tampered md5sig")
 	}
 }
+
+func TestPayHereRecurrenceForEachIntervalUnit(t *testing.T) {
+	cases := map[string]string{
+		domain.IntervalMonthly:  "1 Month",
+		domain.IntervalSixMonth: "6 Month",
+		domain.IntervalYearly:   "1 Year",
+		"":                      "1 Month",
+	}
+	for iv, want := range cases {
+		if got := payHereRecurrence(iv); got != want {
+			t.Errorf("payHereRecurrence(%q) = %q, want %q", iv, got, want)
+		}
+	}
+	if got := planItemName("Growth", domain.IntervalSixMonth); !strings.Contains(got, "Growth plan (every 6 months)") {
+		t.Errorf("planItemName = %q", got)
+	}
+}

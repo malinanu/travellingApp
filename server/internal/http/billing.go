@@ -52,6 +52,25 @@ func splitName(name string) (string, string) {
 	return first, strings.TrimSpace(last)
 }
 
+// payHereRecurrence is PayHere's charging frequency for a billing interval.
+// PayHere takes "<number> <Week|Month|Year>" with a singular unit, so the
+// six-month package recurs natively as "6 Month".
+func payHereRecurrence(interval string) string {
+	switch interval {
+	case domain.IntervalYearly:
+		return "1 Year"
+	case domain.IntervalSixMonth:
+		return "6 Month"
+	}
+	return "1 Month"
+}
+
+// planItemName is the line PayHere shows at checkout and we keep on the
+// payment record: "Spotto Growth plan (every 6 months)".
+func planItemName(pkgName, interval string) string {
+	return fmt.Sprintf("%s %s plan (%s)", brand.Name, pkgName, domain.IntervalLabel(interval))
+}
+
 func newOrderID(prefix string) string {
 	return prefix + "_" + strings.TrimPrefix(newID(""), "_")
 }
@@ -113,8 +132,8 @@ func (s *Server) handleVendorCheckout(w http.ResponseWriter, r *http.Request) {
 	if req.Interval == "" {
 		req.Interval = domain.IntervalMonthly
 	}
-	if req.Interval != domain.IntervalMonthly && req.Interval != domain.IntervalYearly {
-		writeErr(w, http.StatusBadRequest, "interval must be monthly or yearly")
+	if !domain.ValidInterval(req.Interval) {
+		writeErr(w, http.StatusBadRequest, "interval must be monthly, six_month or yearly")
 		return
 	}
 	ctx := r.Context()
@@ -141,11 +160,11 @@ func (s *Server) handleVendorCheckout(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "You're already on this plan.")
 		return
 	}
-	price := pkg.Price(req.Interval)
-	if price <= 0 {
+	if !pkg.Offers(req.Interval) {
 		writeErr(w, http.StatusBadRequest, "this package has no price for that interval")
 		return
 	}
+	price := pkg.Price(req.Interval)
 	owner, err := s.Store.UserByID(ctx, c.Subject)
 	if err != nil {
 		storeErr(w, err)
@@ -165,10 +184,6 @@ func (s *Server) handleVendorCheckout(w http.ResponseWriter, r *http.Request) {
 	if phone == "" {
 		phone = "0000000000" // PayHere requires a phone; it isn't used for card payments
 	}
-	recurrence := "1 Month"
-	if req.Interval == domain.IntervalYearly {
-		recurrence = "1 Year"
-	}
 	returnURL := s.VendorAppURL + "/subscription?checkout=" + order.OrderID
 	fields := map[string]string{
 		"merchant_id": s.PayHere.MerchantID(),
@@ -176,10 +191,10 @@ func (s *Server) handleVendorCheckout(w http.ResponseWriter, r *http.Request) {
 		"cancel_url":  returnURL + "&cancelled=1",
 		"notify_url":  s.PublicAPIURL + "/billing/payhere/notify",
 		"order_id":    order.OrderID,
-		"items":       fmt.Sprintf(brand.Name+" %s plan (%s)", pkg.Name, req.Interval),
+		"items":       planItemName(pkg.Name, req.Interval),
 		"currency":    order.Currency,
 		"amount":      payhere.FormatAmount(order.AmountCents),
-		"recurrence":  recurrence,
+		"recurrence":  payHereRecurrence(req.Interval),
 		"duration":    "Forever",
 		"first_name":  first,
 		"last_name":   last,
@@ -305,7 +320,7 @@ func (s *Server) handlePayHereNotify(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) applyVendorPayment(ctx context.Context, w http.ResponseWriter, ev postgres.BillingPaymentEvent) {
-	ev.Description = fmt.Sprintf(brand.Name+" %s plan (%s)", ev.Order.PackageSlug, ev.Order.Interval)
+	ev.Description = planItemName(ev.Order.PackageSlug, ev.Order.Interval)
 	out, err := s.Store.ApplySubscriptionPayment(ctx, ev, time.Now())
 	if err != nil {
 		log.Printf("billing: apply payment order=%s: %v", ev.Order.OrderID, err)
@@ -547,8 +562,8 @@ func billingActiveEmail(ev postgres.BillingPaymentEvent) string {
 	return renderEmail(mailEmail(
 		"Your plan is active",
 		fmt.Sprintf("Thanks! Your "+brand.Name+" %s plan is active and renews %s. You can change or cancel it any time from Plan & billing in your vendor portal.",
-			ev.Order.PackageSlug, ev.Order.Interval),
-		fmt.Sprintf("Charged: Rs. %s", payhere.FormatAmount(ev.AmountCents)),
+			ev.Order.PackageSlug, domain.IntervalLabel(ev.Order.Interval)),
+		fmt.Sprintf("Charged: Rs. %s for %s", payhere.FormatAmount(ev.AmountCents), domain.IntervalNoun(ev.Order.Interval)),
 	))
 }
 
