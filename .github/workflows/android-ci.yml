@@ -63,6 +63,16 @@ jobs:
           free -h
           df -h / | tail -1
 
+      # Flutter's own Gradle build (packages/flutter_tools/gradle) lists plain
+      # mavenCentral(), which app/android can't change, so on busy shared
+      # runners repo.maven.apache.org answers HTTP 429 and assembleRelease
+      # fails. An init script reaches every build in the run, that one too,
+      # and puts Google's Maven Central mirror first.
+      - name: Route Gradle downloads through Google's Maven Central mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp "$GITHUB_WORKSPACE/.github/gradle/mirror.init.gradle.kts" ~/.gradle/init.d/
+
       - name: Run Flutter analyzer & tests
         run: |
           flutter analyze --no-fatal-infos
