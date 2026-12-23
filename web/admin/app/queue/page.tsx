@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 
 import { useConfirm, type Vendor } from '@spotto/shared';
-import Shell from '../../components/shell';
+import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 
@@ -19,6 +19,12 @@ const ACTION_ENDPOINT: Record<Action, string> = {
   approve: 'approve',
   reject: 'reject',
   edits: 'request-edits',
+};
+// The permission each action's route checks (server.go).
+const ACTION_PERM: Record<Action, string> = {
+  approve: 'queue.approve',
+  reject: 'queue.reject',
+  edits: 'queue.request_edits',
 };
 const ACTION_LABEL: Record<Action, string> = {
   approve: 'Approved',
@@ -42,6 +48,8 @@ interface PendingUndo {
 
 export default function QueuePage() {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const can = useCallback((action: Action) => hasAdminPerm(me, ACTION_PERM[action]), [me]);
   const { data: vendors = [], isError } = useQuery<Vendor[]>({
     queryKey: ['admin-vendors', 'pending'],
     queryFn: () => api.get<Vendor[]>('/admin/vendors?status=pending'),
@@ -75,6 +83,7 @@ export default function QueuePage() {
 
   const act = useCallback(
     async (id: string, action: Action) => {
+      if (!can(action)) return;
       let reason: string | undefined;
       const prompt = ACTION_PROMPT[action];
       if (prompt) {
@@ -103,7 +112,7 @@ export default function QueuePage() {
       pendingRef.current = { id, action, reason, timer };
       setToast({ id, action, reason, timer });
     },
-    [visible, runAction, confirm],
+    [visible, runAction, confirm, can],
   );
 
   const undo = () => {
@@ -207,16 +216,25 @@ export default function QueuePage() {
             )}
 
             <div className="flex gap-3">
-              <button className="btn btn-primary flex-1 py-2.5 flex items-center justify-center gap-2" onClick={() => act(selected.id, 'approve')}>
-                <CheckCircle2 size={16} /> Approve <kbd className="opacity-60">A</kbd>
-              </button>
-              <button className="btn flex-1 py-2.5 flex items-center justify-center gap-2" onClick={() => act(selected.id, 'edits')}>
-                <Edit3 size={16} /> Request edits <kbd className="opacity-60">E</kbd>
-              </button>
-              <button className="btn btn-danger flex-1 py-2.5 flex items-center justify-center gap-2" onClick={() => act(selected.id, 'reject')}>
-                <XCircle size={16} /> Reject <kbd className="opacity-60">R</kbd>
-              </button>
+              {can('approve') && (
+                <button className="btn btn-primary flex-1 py-2.5 flex items-center justify-center gap-2" onClick={() => act(selected.id, 'approve')}>
+                  <CheckCircle2 size={16} /> Approve <kbd className="opacity-60">A</kbd>
+                </button>
+              )}
+              {can('edits') && (
+                <button className="btn flex-1 py-2.5 flex items-center justify-center gap-2" onClick={() => act(selected.id, 'edits')}>
+                  <Edit3 size={16} /> Request edits <kbd className="opacity-60">E</kbd>
+                </button>
+              )}
+              {can('reject') && (
+                <button className="btn btn-danger flex-1 py-2.5 flex items-center justify-center gap-2" onClick={() => act(selected.id, 'reject')}>
+                  <XCircle size={16} /> Reject <kbd className="opacity-60">R</kbd>
+                </button>
+              )}
             </div>
+            {me && !can('approve') && !can('edits') && !can('reject') && (
+              <p className="text-[12px] text-muted font-semibold mt-2">You can view the queue but not act on it. A super-admin can grant this in Admin access.</p>
+            )}
           </div>
         ) : (
           <div className="panel p-10 text-center text-muted font-semibold">Nothing selected.</div>

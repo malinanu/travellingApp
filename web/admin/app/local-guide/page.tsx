@@ -17,7 +17,7 @@ import {
   type AdminGuideStatsResponse,
   type AdminGuideErrorEntry, type AdminAIQuota, type AdminAIHealthResponse, type AdminAIUsageRow,
   type AdminAIDailyPoint, FieldError, fieldErrorId, useRequiredFields } from '@spotto/shared';
-import Shell from '../../components/shell';
+import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 
@@ -396,6 +396,8 @@ function QuotaCard({ quota, used }: { quota: AdminAIQuota; used: AdminGuideStats
 }
 
 function HealthCard({ models }: { models: { chat: string; embed: string } }) {
+  const { data: me } = useMe();
+  const canTest = hasAdminPerm(me, 'local_guide.system_health');
   const health = useMutation({
     mutationFn: () => api.post<AdminAIHealthResponse>('/admin/local-guide/health'),
   });
@@ -432,9 +434,11 @@ function HealthCard({ models }: { models: { chat: string; embed: string } }) {
           );
         })}
       </div>
-      <button className="btn btn-primary py-1.5 px-4 text-[12px] mt-4 self-start flex items-center gap-1.5" disabled={health.isPending} onClick={() => health.mutate()}>
-        <Zap size={12} /> {health.isPending ? 'Testing…' : 'Test connection'}
-      </button>
+      {canTest && (
+        <button className="btn btn-primary py-1.5 px-4 text-[12px] mt-4 self-start flex items-center gap-1.5" disabled={health.isPending} onClick={() => health.mutate()}>
+          <Zap size={12} /> {health.isPending ? 'Testing…' : 'Test connection'}
+        </button>
+      )}
       {health.isError && <ErrorDetail message={(health.error as Error).message} />}
     </div>
   );
@@ -447,6 +451,8 @@ function EmbeddingsCard({ embeddings, worker, quota, used }: {
   used: AdminGuideStatsResponse['quotaUsed'];
 }) {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canRebuild = hasAdminPerm(me, 'local_guide.system_health');
   const [confirming, setConfirming] = useState(false);
   const reembed = useMutation({
     mutationFn: () => api.post<{ cleared: number }>('/admin/local-guide/reembed'),
@@ -495,6 +501,7 @@ function EmbeddingsCard({ embeddings, worker, quota, used }: {
       </p>
       <p className="text-[11.5px] font-semibold text-ink-soft mt-1.5 flex-1">{note}</p>
       {worker.lastError && !paused && !shareUsed && <ErrorDetail message={worker.lastError} />}
+      {canRebuild && (
       <div className="flex items-center gap-2 mt-4 pt-3 border-t border-line">
         {confirming ? (
           <>
@@ -510,6 +517,7 @@ function EmbeddingsCard({ embeddings, worker, quota, used }: {
           </button>
         )}
       </div>
+      )}
       {reembed.isError && <p className="text-[11.5px] font-semibold mt-1" style={{ color: RED }}>{(reembed.error as Error).message}</p>}
     </div>
   );
@@ -579,6 +587,8 @@ function TokensCard({ windows, points }: {
 
 function LimitsForm({ quota, rateLimitRPM }: { quota: AdminAIQuota; rateLimitRPM: number }) {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canSave = hasAdminPerm(me, 'local_guide.configure_limits');
   const save = useMutation({
     mutationFn: async (v: { rpm: number; quota: AdminAIQuota }) => {
       await api.put('/admin/local-guide/rate-limit', { rateLimitRPM: v.rpm });
@@ -629,9 +639,13 @@ function LimitsForm({ quota, rateLimitRPM }: { quota: AdminAIQuota; rateLimitRPM
         ))}
       </div>
       <div className="flex items-center gap-3 mt-4">
-        <button type="submit" className="btn btn-primary py-1.5 px-4 text-[12px]" disabled={save.isPending}>
-          {save.isPending ? 'Saving…' : 'Save limits'}
-        </button>
+        {canSave ? (
+          <button type="submit" className="btn btn-primary py-1.5 px-4 text-[12px]" disabled={save.isPending}>
+            {save.isPending ? 'Saving…' : 'Save limits'}
+          </button>
+        ) : (
+          <span className="text-[11.5px] font-semibold text-muted">A super-admin can let you change these in Admin access.</span>
+        )}
         {save.isSuccess && <span className="text-[11.5px] font-semibold flex items-center gap-1" style={{ color: GREEN }}><CheckCircle2 size={12} /> Saved</span>}
         {save.isError && <span className="text-[11.5px] font-semibold" style={{ color: RED }}>{(save.error as Error).message}</span>}
       </div>

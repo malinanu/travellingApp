@@ -5,7 +5,7 @@ import { Flag, CheckCircle2, XCircle, Trash2, UserX } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import type { ContentReport } from '@spotto/shared';
-import Shell from '../../components/shell';
+import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 
 const STATUSES = ['open', 'resolved', 'dismissed'] as const;
@@ -16,6 +16,9 @@ type ReportWithAuthor = ContentReport & { authorId?: string; authorName?: string
 
 export default function ReportsQueuePage() {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  // Same permissions as POST /admin/reports/{id}/action.
+  const canAct = hasAdminPerm(me, ['vendors.moderate_reviews', 'content.unpublish']);
   const [status, setStatus] = useState<string>('open');
   const [notes, setNotes] = useState<Record<string, string>>({});
 
@@ -89,7 +92,7 @@ export default function ReportsQueuePage() {
                   </Link>
                 </p>
               )}
-              {rep.status === 'open' ? (
+              {rep.status === 'open' && canAct ? (
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <input
                     className="input flex-1 min-w-[200px] text-xs"

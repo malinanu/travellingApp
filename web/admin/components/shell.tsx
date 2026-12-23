@@ -24,35 +24,35 @@ import { api } from '../lib/api';
 // mirroring the server's RequireAdminPermission.
 type NavGroup = 'Overview' | 'Vendors & hosts' | 'Bookings & money' | 'Growth & content' | 'People & access' | 'Settings';
 const NAV_GROUPS: NavGroup[] = ['Overview', 'Vendors & hosts', 'Bookings & money', 'Growth & content', 'People & access', 'Settings'];
-type NavItem = { href: string; label: string; icon: LucideIcon; group: NavGroup; superAdminOnly?: boolean; forPublishers?: boolean; perm?: string; exact?: boolean };
+type NavItem = { href: string; label: string; icon: LucideIcon; group: NavGroup; superAdminOnly?: boolean; forPublishers?: boolean; perm?: string | string[]; exact?: boolean };
 const NAV: NavItem[] = [
   { group: 'Overview', href: '/', label: 'Dashboard', icon: LayoutDashboard, exact: true },
-  { group: 'Vendors & hosts', href: '/queue', label: 'Approval queue', icon: UserCheck },
-  { group: 'Vendors & hosts', href: '/vendors', label: 'Vendors & hosts', icon: Store },
-  { group: 'Vendors & hosts', href: '/offers', label: 'Live offers', icon: Tag },
+  { group: 'Vendors & hosts', href: '/queue', label: 'Approval queue', icon: UserCheck, perm: 'queue.view' },
+  { group: 'Vendors & hosts', href: '/vendors', label: 'Vendors & hosts', icon: Store, perm: ['vendors.view', 'queue.view'] },
+  { group: 'Vendors & hosts', href: '/offers', label: 'Live offers', icon: Tag, perm: 'vendors.view' },
   { group: 'Vendors & hosts', href: '/spots', label: 'Spots', icon: MapPin, perm: 'spots.view' },
-  { group: 'Vendors & hosts', href: '/reports', label: 'User reports', icon: Flag },
-  { group: 'Vendors & hosts', href: '/support', label: 'Support inbox', icon: MessageSquare },
+  { group: 'Vendors & hosts', href: '/reports', label: 'User reports', icon: Flag, perm: ['vendors.moderate_reviews', 'content.unpublish'] },
+  { group: 'Vendors & hosts', href: '/support', label: 'Support inbox', icon: MessageSquare, perm: 'users.view' },
   { group: 'Bookings & money', href: '/bookings', label: 'Bookings', icon: CalendarCheck, perm: 'bookings.view' },
   { group: 'Bookings & money', href: '/finance', label: 'Finance', icon: Banknote, perm: 'finance.view' },
   { group: 'Bookings & money', href: '/payouts', label: 'Payouts', icon: Landmark, perm: 'finance.view' },
   { group: 'Bookings & money', href: '/commission-rules', label: 'Commission rules', icon: Percent, perm: 'finance.view' },
   { group: 'Growth & content', href: '/ads', label: 'Ads & brand campaigns', icon: Megaphone, perm: 'ads.view' },
-  { group: 'Growth & content', href: '/quests', label: 'Quests', icon: Activity },
-  { group: 'Growth & content', href: '/events', label: 'Events', icon: CalendarCheck },
+  { group: 'Growth & content', href: '/quests', label: 'Quests', icon: Activity, perm: 'quests' },
+  { group: 'Growth & content', href: '/events', label: 'Events', icon: CalendarCheck, perm: 'content.view' },
   { group: 'Growth & content', href: '/push', label: 'Push notifications', icon: Bell, perm: 'push.view' },
   { group: 'Growth & content', href: '/content', label: 'Content', icon: Newspaper, forPublishers: true },
-  { group: 'Growth & content', href: '/local-guide', label: 'Local Guide', icon: Sparkles },
-  { group: 'Growth & content', href: '/geo', label: 'Geo-analytics', icon: Map },
-  { group: 'People & access', href: '/users', label: 'Users', icon: Users },
-  { group: 'People & access', href: '/access-control', label: 'Admin access', icon: ShieldCheck },
-  { group: 'People & access', href: '/access-grants', label: 'Vendor PIN grants', icon: KeyRound },
+  { group: 'Growth & content', href: '/local-guide', label: 'Local Guide', icon: Sparkles, perm: 'local_guide' },
+  { group: 'Growth & content', href: '/geo', label: 'Geo-analytics', icon: Map, perm: 'geo' },
+  { group: 'People & access', href: '/users', label: 'Users', icon: Users, perm: 'users.view' },
+  { group: 'People & access', href: '/access-control', label: 'Admin access', icon: ShieldCheck, perm: 'access_control.view' },
+  { group: 'People & access', href: '/access-grants', label: 'Vendor PIN grants', icon: KeyRound, perm: 'access_grants.view' },
   { group: 'People & access', href: '/audit-log', label: 'Audit log', icon: History, perm: 'audit_log.view' },
   { group: 'People & access', href: '/emails', label: 'Emails', icon: Mail, perm: 'email.view' },
-  { group: 'Settings', href: '/categories', label: 'Categories', icon: Shapes },
+  { group: 'Settings', href: '/categories', label: 'Categories', icon: Shapes, perm: 'categories' },
   { group: 'Settings', href: '/signup-options', label: 'Sign-up options', icon: ListChecks, perm: 'signup_options.view' },
-  { group: 'Settings', href: '/packages', label: 'Vendor packages', icon: Layers },
-  { group: 'Settings', href: '/subscriptions', label: 'Subscriptions (legacy)', icon: CreditCard },
+  { group: 'Settings', href: '/packages', label: 'Vendor packages', icon: Layers, perm: 'packages.view' },
+  { group: 'Settings', href: '/subscriptions', label: 'Subscriptions (legacy)', icon: CreditCard, perm: 'subscriptions.view' },
   { group: 'Settings', href: '/app-config', label: 'App config', icon: Smartphone, perm: 'app_config.view' },
   { group: 'Settings', href: '/system', label: 'System health', icon: Activity, perm: 'system.health' },
   { group: 'Settings', href: '/system/jobs', label: 'Background jobs', icon: Activity, perm: 'jobs.view' },
@@ -60,11 +60,17 @@ const NAV: NavItem[] = [
 
 /** Whether this admin holds perm: super-admins hold everything; a parent
  * feature ("finance") grants its sub-permissions ("finance.view"). */
-export function hasAdminPerm(me: User | undefined, perm: string): boolean {
+// Mirrors hasAdminPermission in server/internal/http/superadmin.go: a feature
+// ("queue") covers its sub-permissions ("queue.view"), and any sub-permission
+// passes a feature-level check. An array passes when any one of them does,
+// like RequireAdminPermission with several names.
+export function hasAdminPerm(me: User | undefined, perm: string | string[]): boolean {
   if (!me) return false;
   if (me.isSuperAdmin) return true;
+  if (Array.isArray(perm)) return perm.some((p) => hasAdminPerm(me, p));
   const perms = me.adminPermissions ?? [];
-  return perms.includes('*') || perms.includes(perm) || perms.includes(perm.split('.')[0]);
+  if (perms.includes('*') || perms.includes(perm) || perms.includes(perm.split('.')[0])) return true;
+  return perms.some((p) => p.startsWith(`${perm}.`));
 }
 
 function isActive(n: NavItem, pathname: string) {
