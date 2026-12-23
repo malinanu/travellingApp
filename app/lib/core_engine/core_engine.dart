@@ -6,5 +6,6 @@ export '../data/models/core_engine_models.dart';
 export 'matching_engine.dart';
 export 'moment_bar.dart';
 export 'moment_override.dart';
+export 'override_memory.dart';
 export 'moment_predictor.dart';
 export 'post_visit_feedback.dart';

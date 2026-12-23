@@ -543,6 +543,11 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		// Locals onboarding answers and the matching profile (match_profile.go).
 		r.Get("/me/match-profile", s.handleGetMatchProfile)
 		r.Put("/me/match-profile", s.handlePutMatchProfile)
+		// Just-now overrides and the "make it your usual?" banner (override_memory.go).
+		r.Post("/me/override-events", s.handlePostOverrideEvents)
+		r.Get("/me/override-suggestion", s.handleGetOverrideSuggestion)
+		r.Post("/me/override-suggestion/accept", s.handleAcceptOverrideSuggestion)
+		r.Post("/me/override-suggestion/decline", s.handleDeclineOverrideSuggestion)
 		r.Get("/me/sessions", s.handleGetMySessions)
 		r.Delete("/me/sessions/{id}", s.handleDeleteMySession)
 		r.Put("/me/contact", s.handleUpdateMyContact)

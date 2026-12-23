@@ -205,6 +205,10 @@ class MatchProfileNotifier extends Notifier<MatchProfileState> {
     }
   }
 
+  /// Keeps a profile the server returned from another endpoint (e.g.
+  /// accepting a "make it your usual?" suggestion).
+  Future<void> applyServerProfile(Map<String, dynamic> data) => _setProfile(data);
+
   /// Forgets the profile on this device (sign-out).
   Future<void> clear() async {
     final store = ref.read(localStoreProvider);

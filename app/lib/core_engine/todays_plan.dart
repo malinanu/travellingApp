@@ -219,7 +219,7 @@ class TodaysPlanNotifier extends Notifier<TodaysPlan?> {
     final plan = TodaysPlan.fromJson(saved);
     if (plan.day != _today) return null;
     // Bring the Discover moment card back in step after a restart.
-    if (plan.isActive) Future.microtask(() => _applyMoment(plan));
+    if (plan.isActive) Future.microtask(() => _applyMoment(plan, restore: true));
     return plan;
   }
 
@@ -259,14 +259,16 @@ class TodaysPlanNotifier extends Notifier<TodaysPlan?> {
     unawaited(_store.setJson(kTodaysPlanKey, plan.toJson()));
   }
 
-  void _applyMoment(TodaysPlan plan) {
+  // restore: bringing the plan back after a restart, not a new choice, so
+  // it isn't counted as another use of its overrides.
+  void _applyMoment(TodaysPlan plan, {bool restore = false}) {
     if (!ref.mounted) return;
     final o = plan.occasion;
     final overrides = ref.read(momentOverrideProvider.notifier);
     if (o != null) {
-      overrides.applyPreset(o.moment);
+      overrides.applyPreset(o.moment, restore: restore);
     } else if (plan.customQuery != null) {
-      overrides.applyCustomText(plan.customQuery!, timeSlot: ref.read(timeFilterProvider));
+      overrides.applyCustomText(plan.customQuery!, timeSlot: ref.read(timeFilterProvider), restore: restore);
     }
   }
 }
