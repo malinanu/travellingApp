@@ -15,6 +15,7 @@ import '../../../core/widgets/category_icons.dart';
 import '../../../core/widgets/illustration.dart';
 import '../../../core/widgets/press_scale.dart';
 import '../../../core/widgets/progressive_image.dart';
+import '../../../core_engine/sponsored_slots.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/repositories.dart';
 import '../../../data/vendor_categories.dart';
@@ -447,9 +448,13 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
     } else {
       // ── Discovery Mode: Fully Virtualized Multi-Section Feed ───────────────
 
+      // Ranked carousels (nearest, matched, top rated) are organic only;
+      // sponsored places get their own labelled "Featured Partners" slot.
+      final organic = organicOnly(filtered);
+
       // 1. Nearest to you
       final nearPlaces = sorted
-          ? filtered.takeWhile((p) => (p.distanceKm ?? double.infinity) <= _kNearRadiusKm).take(8).toList()
+          ? organic.takeWhile((p) => (p.distanceKm ?? double.infinity) <= _kNearRadiusKm).take(8).toList()
           : <Place>[];
 
       if (nearPlaces.length >= 2) {
@@ -498,9 +503,9 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
         ),
       ));
 
-      // 3. Featured Partners / Sponsored Ads
-      final sponsoredPlaces = filtered.where((p) => p.isSponsored).take(8).toList();
-      if (sponsoredPlaces.length >= 2) {
+      // 3. Featured Partners / Sponsored Ads: the labelled sponsored slot.
+      final sponsoredPlaces = sponsoredSlot(filtered);
+      if (sponsoredPlaces.isNotEmpty) {
         slivers.add(SliverToBoxAdapter(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -539,7 +544,7 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
       }
 
       // 5. Matched to Your Travel Style
-      final matchedPlaces = _matchedPlacesForUser(filtered, userPrefs);
+      final matchedPlaces = _matchedPlacesForUser(organic, userPrefs);
       if (matchedPlaces.length >= 2) {
         slivers.add(SliverToBoxAdapter(
           child: Column(
@@ -559,7 +564,7 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
       }
 
       // 6. Top Rated Gems
-      final topRatedPlaces = (List<Place>.from(filtered)..sort((a, b) => b.rating.compareTo(a.rating)))
+      final topRatedPlaces = (List<Place>.from(organic)..sort((a, b) => b.rating.compareTo(a.rating)))
           .where((p) => p.rating >= 4.0)
           .take(8)
           .toList();

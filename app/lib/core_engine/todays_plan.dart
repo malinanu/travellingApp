@@ -318,9 +318,21 @@ class VibeMatches {
   final bool centerIsDevice;
 
   final double radiusKm;
+
+  /// The ranked list: organic matches only, by match % then distance.
   final List<VibeMatch> matches;
 
-  const VibeMatches({this.center, this.centerIsDevice = false, required this.radiusKm, this.matches = const []});
+  /// The plan's one sponsored slot, kept out of [matches] and always shown
+  /// with a "Sponsored" label (build spec section 8, product scope 19.4).
+  final VibeMatch? sponsored;
+
+  const VibeMatches({
+    this.center,
+    this.centerIsDevice = false,
+    required this.radiusKm,
+    this.matches = const [],
+    this.sponsored,
+  });
 
   static const none = VibeMatches(radiusKm: 5);
 
@@ -333,11 +345,57 @@ const kVibeMinPercent = 40;
 /// At most this many spots in the circle.
 const kVibeMaxMatches = 30;
 
+/// The ranked matches and the separate sponsored slot for a plan.
+typedef VibeMatchSlots = ({List<VibeMatch> ranked, VibeMatch? sponsored});
+
+/// Splits scored matches (already sorted by match %, then distance) into
+/// the organic ranked list and one sponsored slot. Sponsorship never
+/// changes a score or an organic position: sponsored spots are taken out
+/// of the ranking, and the best-scoring one that still fits the plan
+/// fills the labelled slot. The best deal is picked from the ranked list.
+VibeMatchSlots splitSponsoredMatches(List<VibeMatch> sorted, {int maxRanked = kVibeMaxMatches}) {
+  final ranked = [for (final m in sorted) if (!m.place.isSponsored) m].take(maxRanked).toList();
+  final sponsored = sorted.where((m) => m.place.isSponsored).firstOrNull;
+  final bestDealIdx = ranked.indexWhere((m) => m.place.deal.active);
+  if (bestDealIdx >= 0) {
+    final m = ranked[bestDealIdx];
+    ranked[bestDealIdx] = VibeMatch(place: m.place, percent: m.percent, distanceKm: m.distanceKm, isBestDeal: true);
+  }
+  return (ranked: ranked, sponsored: sponsored);
+}
+
 /// The spots within [radiusKm] of [center] that fit [occasion] (or the
-/// [custom] moment), ranked by match %. A spot fits when its category is
-/// one of the occasion's, or it shares a tag with it; every refine chip in
-/// [refines] must also hold.
+/// [custom] moment), ranked by match % — organic spots only; see
+/// [computeVibeMatchSlots] for the sponsored slot.
 List<VibeMatch> computeVibeMatches({
+  required Iterable<Place> places,
+  required LatLngAt center,
+  required double radiusKm,
+  Occasion? occasion,
+  Moment? custom,
+  Set<String> refines = const {},
+  String? timeSlot,
+  UserProfile? profile,
+  MatchingEngine engine = const MatchingEngine(),
+}) =>
+    computeVibeMatchSlots(
+      places: places,
+      center: center,
+      radiusKm: radiusKm,
+      occasion: occasion,
+      custom: custom,
+      refines: refines,
+      timeSlot: timeSlot,
+      profile: profile,
+      engine: engine,
+    ).ranked;
+
+/// The spots within [radiusKm] of [center] that fit [occasion] (or the
+/// [custom] moment), ranked by match %, plus the one sponsored spot that
+/// fits, in its own slot. A spot fits when its category is one of the
+/// occasion's, or it shares a tag with it; every refine chip in [refines]
+/// must also hold. Scoring never looks at sponsorship.
+VibeMatchSlots computeVibeMatchSlots({
   required Iterable<Place> places,
   required LatLngAt center,
   required double radiusKm,
@@ -349,7 +407,7 @@ List<VibeMatch> computeVibeMatches({
   MatchingEngine engine = const MatchingEngine(),
 }) {
   final moment = occasion?.moment ?? custom;
-  if (moment == null || !center.lat.isFinite || !center.lng.isFinite) return const [];
+  if (moment == null || !center.lat.isFinite || !center.lng.isFinite) return (ranked: const <VibeMatch>[], sponsored: null);
   final momentTags = TagTaxonomyConfig.normalizeAll(moment.tags).toSet();
   final chips = [
     for (final c in occasion?.refines ?? const <RefineChip>[_openNow, _deals])
@@ -382,13 +440,7 @@ List<VibeMatch> computeVibeMatches({
     final byPct = b.percent.compareTo(a.percent);
     return byPct != 0 ? byPct : a.distanceKm.compareTo(b.distanceKm);
   });
-  final top = out.take(kVibeMaxMatches).toList();
-  final bestDealIdx = top.indexWhere((m) => m.place.deal.active);
-  if (bestDealIdx >= 0) {
-    final m = top[bestDealIdx];
-    top[bestDealIdx] = VibeMatch(place: m.place, percent: m.percent, distanceKm: m.distanceKm, isBestDeal: true);
-  }
-  return top;
+  return splitSponsoredMatches(out);
 }
 
 /// Today's matches inside the circle, for Discover and the travel alerts.
@@ -404,7 +456,7 @@ final vibeMatchesProvider = Provider<VibeMatches>((ref) {
 
   final timeSlot = ref.watch(timeFilterProvider);
   final override = ref.watch(momentOverrideProvider);
-  final matches = computeVibeMatches(
+  final slots = computeVibeMatchSlots(
     places: ref.watch(placesProvider),
     center: center,
     radiusKm: radiusKm,
@@ -414,7 +466,13 @@ final vibeMatchesProvider = Provider<VibeMatches>((ref) {
     timeSlot: timeSlot,
     profile: userProfileFromPrefs(ref.watch(prefsProvider), me: ref.watch(meProvider)),
   );
-  return VibeMatches(center: center, centerIsDevice: deviceOk, radiusKm: radiusKm, matches: matches);
+  return VibeMatches(
+    center: center,
+    centerIsDevice: deviceOk,
+    radiusKm: radiusKm,
+    matches: slots.ranked,
+    sponsored: slots.sponsored,
+  );
 });
 
 /// The refine chips Discover offers for a plan (a typed plan gets the

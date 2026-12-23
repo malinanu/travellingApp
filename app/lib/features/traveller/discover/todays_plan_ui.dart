@@ -18,6 +18,7 @@ import '../../../core_engine/todays_plan.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/nearby_alerts_repository.dart';
 import '../../../data/repositories/repositories.dart';
+import '../ads/ad_tile.dart' show SponsoredLabel;
 import '../inspiration/nearby_alerts_ui.dart';
 import 'for_you_card.dart';
 
@@ -426,6 +427,11 @@ class VibeMatchesCard extends ConsumerWidget {
                 itemBuilder: (_, i) => _MatchRow(match: matches[i], onTap: () => onOpenPlace(matches[i].place)),
               ),
             ),
+          // The sponsored slot sits apart from the ranked list, labelled.
+          if (vibe.sponsored case final s?) ...[
+            const SizedBox(height: 10),
+            _MatchRow(match: s, sponsored: true, onTap: () => onOpenPlace(s.place)),
+          ],
         ],
       ),
     );
@@ -433,9 +439,12 @@ class VibeMatchesCard extends ConsumerWidget {
 }
 
 class _MatchRow extends ConsumerWidget {
-  const _MatchRow({required this.match, required this.onTap});
+  const _MatchRow({required this.match, required this.onTap, this.sponsored = false});
   final VibeMatch match;
   final VoidCallback onTap;
+
+  /// The plan's sponsored slot: labelled, outside the ranked list.
+  final bool sponsored;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -446,12 +455,15 @@ class _MatchRow extends ConsumerWidget {
       scale: 0.98,
       onTap: onTap,
       child: Container(
-        key: Key('vibe_match_${p.id}'),
+        key: Key(sponsored ? 'vibe_sponsored_${p.id}' : 'vibe_match_${p.id}'),
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: best ? const Color(0xFFFFF8E5) : SpottoColors.sand,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: best ? SpottoColors.sun : Colors.transparent, width: 2),
+          border: Border.all(
+            color: sponsored ? const Color(0xFFFFB300) : (best ? SpottoColors.sun : Colors.transparent),
+            width: sponsored ? 1.5 : 2,
+          ),
         ),
         child: Row(
           children: [
@@ -475,11 +487,21 @@ class _MatchRow extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    p.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: SpottoColors.ink),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          p.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: SpottoColors.ink),
+                        ),
+                      ),
+                      if (sponsored) ...[
+                        const SizedBox(width: 6),
+                        const SponsoredLabel(onLight: true),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(
