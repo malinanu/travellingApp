@@ -7,6 +7,7 @@
 // "Your Spotto card" with Submit for review. Deals (V8) and events (V9)
 // keep their own pages. Every label comes from the shared taxonomy.
 
+import { BRAND_NAME } from '@spotto/shared/brand';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, Moon, Plus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
@@ -165,7 +166,7 @@ function ModesFlow() {
       <div>
         <h1 className="text-2xl font-black tracking-tight">Modes</h1>
         <p className="text-sm text-muted">
-          How your place changes through the day. About 10 minutes, ideally with your Spotto field rep. You can save and come back later.
+          How your place changes through the day. About 10 minutes, ideally with your {BRAND_NAME} field rep. You can save and come back later.
         </p>
       </div>
 
@@ -848,7 +849,7 @@ function ReviewStep({
 
   return (
     <div>
-      <StepTitle code="V10 · Review and submit" title="Your Spotto card" subtitle="This is how your place appears in the app, mode by mode." />
+      <StepTitle code="V10 · Review and submit" title={`Your ${BRAND_NAME} card`} subtitle="This is how your place appears in the app, mode by mode." />
       <div className="grid gap-3 md:grid-cols-2">
         {payload.modes.map((m) => (
           <div key={m.id}>
@@ -863,7 +864,7 @@ function ReviewStep({
         </ul>
       )}
       <div className="mt-4 rounded-xl border border-dashed border-line p-3 text-sm text-muted">
-        Optional, any time: <Link href="/offers" className="font-bold text-accent hover:underline">add a Spotto deal</Link> or{' '}
+        Optional, any time: <Link href="/offers" className="font-bold text-accent hover:underline">add a {BRAND_NAME} deal</Link> or{' '}
         <Link href="/events" className="font-bold text-accent hover:underline">add an event</Link>.
       </div>
       {err && <div className="mt-4 rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-700">{err}</div>}
