@@ -460,6 +460,15 @@ class DeStrings implements AppStrings {
   String vibeWithin(int km, String when) => 'Im Umkreis von $km km · $when';
   @override
   String vibeMatchLine(int pct, String km) => '$pct % Vibe-Match · $km km';
+  // Match labels on result cards (spec section 8: 85+, 70–84, 55–69, under 55).
+  @override
+  String get matchLabelGreat => 'Sehr gute Übereinstimmung';
+  @override
+  String get matchLabelGood => 'Gute Übereinstimmung';
+  @override
+  String get matchLabelWorthALook => 'Einen Blick wert';
+  @override
+  String get matchLabelClosest => 'Nächstbeste Option';
   @override
   String vibeTryWider(int km) => '$km km versuchen';
   @override

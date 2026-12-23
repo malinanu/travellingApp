@@ -385,6 +385,15 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 	if subs, err := s.Store.PlaceSubRatings(r.Context(), p.ID); err == nil && len(subs) > 0 {
 		m["subRatings"] = subs
 	}
+	// A vendor's complete modes (vendor_modes.go), with activeNow in Sri
+	// Lanka time. Places without a vendor, or vendors who haven't set
+	// modes up yet, get an empty list.
+	m["vendorModes"] = []vendorModeView{}
+	if p.VendorID != nil {
+		if modes, err := s.placeModesJSON(r.Context(), *p.VendorID, time.Now()); err == nil {
+			m["vendorModes"] = modes
+		}
+	}
 	// Only the single-place fetch enriches with live Places details, not
 	// the bulk handlePlaces list above â€” Google bills per Details call, so
 	// this only runs for the one place a traveller actually opened.

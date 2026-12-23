@@ -100,6 +100,18 @@ func sanitizeVendorProfileWrite(raw json.RawMessage, stored json.RawMessage) (js
 		// A write that leaves the checklist out keeps the stored one.
 		doc["factVerification"] = oldFV
 	}
+	// The place facts the modes flow saves (PUT /vendor/place-facts) are
+	// not part of the Business Profile form: a profile save that leaves
+	// them out keeps the stored ones.
+	for _, k := range placeFactProfileKeys {
+		if _, present := doc[k]; !present {
+			if old != nil {
+				if keep, ok := old[k]; ok {
+					doc[k] = keep
+				}
+			}
+		}
+	}
 	if modesRaw, present := doc["modes"]; present {
 		var modes []string
 		if list, ok := modesRaw.([]any); ok {
@@ -119,3 +131,7 @@ type notObjectError struct{}
 func (notObjectError) Error() string { return "profile is not a JSON object" }
 
 var errNotObject error = notObjectError{}
+
+// placeFactProfileKeys are the vendor profile keys domain.VendorPlaceFacts
+// is stored under.
+var placeFactProfileKeys = []string{"facts", "cuisines", "dietaryOptions", "values"}

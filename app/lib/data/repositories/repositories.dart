@@ -23,6 +23,7 @@ import '../catalog/trip_catalog.dart';
 import '../models/models.dart';
 import '../vendor_categories.dart';
 import 'inspiration_repository.dart';
+import 'match_profile_repository.dart';
 import 'nearby_alerts_repository.dart';
 import 'package:spotto/core/brand.g.dart';
 
@@ -424,7 +425,6 @@ class AuthNotifier extends Notifier<bool> {
     final user = data['user'] as Map<String, dynamic>? ?? const {};
     await store.setJson(StoreKeys.me, user);
     final styles = parseStringList(user['travelStyle']);
-    final pendingPrivacy = store.getJson(StoreKeys.pendingPrivacy);
     if (styles.isNotEmpty) {
       ref
           .read(prefsProvider.notifier)
@@ -439,13 +439,7 @@ class AuthNotifier extends Notifier<bool> {
       // in. Best effort; the answers stay on the device either way.
       final local = ref.read(prefsProvider);
       if (local != null) ref.read(prefsProvider.notifier).save(local);
-      if (pendingPrivacy != null) {
-        ref.read(apiProvider).dio.put('/me/privacy', data: pendingPrivacy).ignore();
-      }
     }
-    // A returning account keeps the privacy settings it already has, so the
-    // onboarding defaults never overwrite them.
-    if (pendingPrivacy != null) await store.remove(StoreKeys.pendingPrivacy);
     final demoOverride = resolveDemoLocation(user);
     setServerDefaultLocation(demoOverride);
     ref.invalidate(devicePositionProvider);
@@ -453,6 +447,11 @@ class AuthNotifier extends Notifier<bool> {
     ref.invalidate(weatherLocationProvider);
     ref.invalidate(currentWeatherProvider);
     state = true;
+    // Locals onboarding: keep a returning account's profile, or send the
+    // answers given before this sign-in (bounded; never fails sign-in).
+    // Awaited so the router knows straight away whether to ask the
+    // questions.
+    await ref.read(matchProfileProvider.notifier).syncAfterSignIn();
     ref.invalidate(claimsProvider);
     ref.invalidate(tripProvider);
     ref.invalidate(groupProvider);
@@ -477,6 +476,7 @@ class AuthNotifier extends Notifier<bool> {
     store.clearToken();
     store.setBool(StoreKeys.auth, false);
     store.remove(StoreKeys.prefs);
+    ref.read(matchProfileProvider.notifier).clear();
     store.remove(StoreKeys.claims);
     store.remove(StoreKeys.redeemedDeals);
     store.remove(StoreKeys.trip);
@@ -1295,6 +1295,41 @@ class TripNotifier extends Notifier<Trip> {
         custom: CustomStopInfo(name: name, type: type, icon: icon, lat: lat, lng: lng),
       ),
     );
+  }
+
+  /// Adds an audio guide story to [dayIndex] as an `audio_guide` stop, at
+  /// [lat]/[lng] when the story has a place or region. Returns false (and
+  /// changes nothing) when that story is already on that day.
+  bool addAudioGuideStop(
+    int dayIndex, {
+    required String contentId,
+    required String title,
+    double? lat,
+    double? lng,
+  }) {
+    if (dayIndex < 0 || dayIndex >= state.days.length) return false;
+    final stops = state.days[dayIndex].stops;
+    if (stops.any((s) => s.isAudioGuide && s.contentId == contentId)) return false;
+    final t = stops.isEmpty ? 9 * 60 : (stops.last.time + 90).clamp(0, 23 * 60 + 30);
+    addStop(
+      dayIndex,
+      TripStop(
+        id: tripNewId('ag_'),
+        placeId: '',
+        time: t,
+        by: 'me',
+        kind: TripStop.kindAudioGuide,
+        contentId: contentId,
+        custom: CustomStopInfo(
+          name: title,
+          type: 'Audio guide',
+          icon: 'Headphones',
+          lat: lat ?? 5.9749,
+          lng: lng ?? 80.4293,
+        ),
+      ),
+    );
+    return true;
   }
 
   void addPlaceStop(int dayIndex, Place place) {

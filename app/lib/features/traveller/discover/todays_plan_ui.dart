@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
 import '../../../core/location/nearby_alerts.dart';
+import '../../../core/l10n/app_language.dart';
 import '../../../core/l10n/app_strings.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/theme/palette.dart';
@@ -14,6 +15,7 @@ import '../../../core/widgets/press_scale.dart';
 import '../../../core/widgets/progressive_image.dart';
 import '../../../core/widgets/sheet_scaffold.dart';
 import '../../../core_engine/moment_override.dart';
+import '../../../core_engine/speech_input.dart';
 import '../../../core_engine/todays_plan.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/nearby_alerts_repository.dart';
@@ -57,6 +59,14 @@ String refineLabel(AppStrings l, String id) => switch (id) {
       _ => id,
     };
 
+/// A match card's label (spec section 8).
+String matchLabelText(AppStrings l, MatchLabel label) => switch (label) {
+      MatchLabel.great => l.matchLabelGreat,
+      MatchLabel.good => l.matchLabelGood,
+      MatchLabel.worthALook => l.matchLabelWorthALook,
+      MatchLabel.closest => l.matchLabelClosest,
+    };
+
 /// The plan's name as the traveller sees it.
 String planLabel(AppStrings l, TodaysPlan plan) =>
     plan.occasionId != null ? occasionLabel(l, plan.occasionId!) : (plan.customQuery ?? '');
@@ -91,9 +101,17 @@ class TodaysPlanSheet extends ConsumerWidget {
       final rootContext = Navigator.of(context, rootNavigator: true).context;
       final time = ref.read(timeFilterProvider);
       final current = ref.read(momentOverrideProvider);
+      final speech = ref.read(speechRecognizerProvider);
+      final sinhala = ref.read(appLanguageProvider) == AppLanguage.si;
       Navigator.of(context).pop();
       if (!rootContext.mounted) return;
-      final result = await showSomethingElseSheet(rootContext, currentOverride: current, timeSlot: time);
+      final result = await showSomethingElseSheet(
+        rootContext,
+        currentOverride: current,
+        timeSlot: time,
+        speechRecognizer: speech,
+        appInSinhala: sinhala,
+      );
       if (result == null || result.isCleared) return;
       container.read(todaysPlanProvider.notifier).chooseCustom(result.query ?? result.moment?.title ?? '');
     }
@@ -505,9 +523,22 @@ class _MatchRow extends ConsumerWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    l.vibeMatchLine(match.percent, match.distanceKm.toStringAsFixed(1)),
+                    '${l.vibeMatchLine(match.percent, match.distanceKm.toStringAsFixed(1))} · ${matchLabelText(l, match.label)}',
+                    key: Key('vibe_match_label_${p.id}'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: SpottoColors.accent),
                   ),
+                  if (match.reasons.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      match.reasons.take(kMaxMatchReasons).join(' · '),
+                      key: Key('vibe_match_reasons_${p.id}'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: SpottoColors.muted),
+                    ),
+                  ],
                   if (p.deal.active && (p.deal.label?.isNotEmpty ?? false)) ...[
                     const SizedBox(height: 4),
                     Container(

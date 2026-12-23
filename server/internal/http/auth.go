@@ -1078,6 +1078,10 @@ func (s *Server) handleExportData(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		userSessions = []domain.Session{}
 	}
+	var matchProfile any
+	if mp, err := s.Store.MatchProfile(ctx, c.Subject); err == nil {
+		matchProfile = newMatchProfileResponse(mp.Profile, true, mp.OnboardingCompletedAt, &mp.UpdatedAt)
+	}
 
 	now := time.Now().UTC()
 	export := map[string]any{
@@ -1101,6 +1105,8 @@ func (s *Server) handleExportData(w http.ResponseWriter, r *http.Request) {
 		"guideConversations":  guideConversations,
 		"user_sessions":       userSessions,
 		"userSessions":        userSessions,
+		"match_profile":       matchProfile,
+		"matchProfile":        matchProfile,
 	}
 	writeJSON(w, http.StatusOK, export)
 }

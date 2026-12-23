@@ -460,6 +460,15 @@ class FrStrings implements AppStrings {
   String vibeWithin(int km, String when) => 'Dans un rayon de $km km · $when';
   @override
   String vibeMatchLine(int pct, String km) => '$pct % de correspondance · $km km';
+  // Match labels on result cards (spec section 8: 85+, 70–84, 55–69, under 55).
+  @override
+  String get matchLabelGreat => 'Excellente correspondance';
+  @override
+  String get matchLabelGood => 'Bonne correspondance';
+  @override
+  String get matchLabelWorthALook => 'À découvrir';
+  @override
+  String get matchLabelClosest => 'Option la plus proche';
   @override
   String vibeTryWider(int km) => 'Essayer $km km';
   @override

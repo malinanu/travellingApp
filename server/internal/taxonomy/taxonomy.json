@@ -1,0 +1,1027 @@
+{
+  "version": "2026-12-23.1",
+  "timezone": "Asia/Colombo",
+  "currency": "LKR",
+  "time_block_fallback": "tb_late",
+  "time_blocks": [
+    {
+      "id": "tb_early",
+      "label": "Early morning",
+      "start": "05:00",
+      "end": "08:00"
+    },
+    {
+      "id": "tb_morning",
+      "label": "Morning",
+      "start": "08:00",
+      "end": "11:30"
+    },
+    {
+      "id": "tb_midday",
+      "label": "Midday",
+      "start": "11:30",
+      "end": "14:30"
+    },
+    {
+      "id": "tb_afternoon",
+      "label": "Afternoon",
+      "start": "14:30",
+      "end": "17:00"
+    },
+    {
+      "id": "tb_sunset",
+      "label": "Sunset",
+      "start": "17:00",
+      "end": "19:00"
+    },
+    {
+      "id": "tb_evening",
+      "label": "Evening",
+      "start": "19:00",
+      "end": "22:30"
+    },
+    {
+      "id": "tb_late",
+      "label": "Late night",
+      "start": "22:30",
+      "end": "03:00"
+    }
+  ],
+  "occasions": [
+    {
+      "id": "occ_coffee",
+      "label": "Coffee",
+      "allowed_time_blocks": ["tb_early", "tb_morning", "tb_midday", "tb_afternoon", "tb_sunset"],
+      "adjacent": ["occ_work_cafe", "occ_breakfast", "occ_dessert"]
+    },
+    {
+      "id": "occ_breakfast",
+      "label": "Breakfast",
+      "allowed_time_blocks": ["tb_early", "tb_morning"],
+      "adjacent": ["occ_brunch", "occ_coffee"]
+    },
+    {
+      "id": "occ_brunch",
+      "label": "Brunch",
+      "allowed_time_blocks": ["tb_morning", "tb_midday"],
+      "adjacent": ["occ_breakfast", "occ_lunch_long"]
+    },
+    {
+      "id": "occ_work_cafe",
+      "label": "Work café",
+      "allowed_time_blocks": ["tb_morning", "tb_midday", "tb_afternoon"],
+      "adjacent": ["occ_coffee"]
+    },
+    {
+      "id": "occ_lunch_quick",
+      "label": "Quick lunch",
+      "allowed_time_blocks": ["tb_midday"],
+      "adjacent": ["occ_lunch_long"]
+    },
+    {
+      "id": "occ_lunch_long",
+      "label": "Long lunch",
+      "allowed_time_blocks": ["tb_midday", "tb_afternoon"],
+      "adjacent": ["occ_brunch", "occ_lunch_quick", "occ_family_meal"]
+    },
+    {
+      "id": "occ_hangout",
+      "label": "Chill hangout",
+      "allowed_time_blocks": ["tb_afternoon", "tb_sunset"],
+      "adjacent": ["occ_sunset", "occ_drinks", "occ_coffee"]
+    },
+    {
+      "id": "occ_dessert",
+      "label": "Something sweet",
+      "allowed_time_blocks": ["tb_midday", "tb_afternoon", "tb_sunset", "tb_evening", "tb_late"],
+      "adjacent": ["occ_coffee"]
+    },
+    {
+      "id": "occ_activity",
+      "label": "Activity",
+      "allowed_time_blocks": ["tb_early", "tb_morning", "tb_afternoon", "tb_sunset"],
+      "adjacent": []
+    },
+    {
+      "id": "occ_sunset",
+      "label": "Sunset spot",
+      "allowed_time_blocks": ["tb_sunset"],
+      "adjacent": ["occ_hangout", "occ_drinks", "occ_after_work"]
+    },
+    {
+      "id": "occ_after_work",
+      "label": "After-work drinks",
+      "allowed_time_blocks": ["tb_sunset", "tb_evening"],
+      "adjacent": ["occ_drinks", "occ_sunset"]
+    },
+    {
+      "id": "occ_dinner",
+      "label": "Dinner",
+      "allowed_time_blocks": ["tb_evening"],
+      "adjacent": ["occ_date_night", "occ_group_dinner", "occ_family_meal"]
+    },
+    {
+      "id": "occ_date_night",
+      "label": "Date night",
+      "allowed_time_blocks": ["tb_sunset", "tb_evening"],
+      "adjacent": ["occ_dinner", "occ_drinks"]
+    },
+    {
+      "id": "occ_group_dinner",
+      "label": "Group dinner",
+      "allowed_time_blocks": ["tb_evening"],
+      "adjacent": ["occ_dinner", "occ_family_meal"]
+    },
+    {
+      "id": "occ_family_meal",
+      "label": "Family meal",
+      "allowed_time_blocks": ["tb_midday", "tb_afternoon", "tb_evening"],
+      "adjacent": ["occ_dinner", "occ_lunch_long", "occ_group_dinner"]
+    },
+    {
+      "id": "occ_drinks",
+      "label": "Drinks",
+      "allowed_time_blocks": ["tb_sunset", "tb_evening", "tb_late"],
+      "adjacent": ["occ_after_work", "occ_sunset", "occ_live_music"]
+    },
+    {
+      "id": "occ_live_music",
+      "label": "Live music",
+      "allowed_time_blocks": ["tb_evening", "tb_late"],
+      "adjacent": ["occ_drinks", "occ_party"]
+    },
+    {
+      "id": "occ_party",
+      "label": "Party / dancing",
+      "allowed_time_blocks": ["tb_late"],
+      "adjacent": ["occ_live_music", "occ_drinks"]
+    },
+    {
+      "id": "occ_late_bite",
+      "label": "Late-night bite",
+      "allowed_time_blocks": ["tb_late"],
+      "adjacent": ["occ_dinner"]
+    }
+  ],
+  "company": [
+    {
+      "id": "comp_solo",
+      "label": "Just me",
+      "vendor_label": "Just me"
+    },
+    {
+      "id": "comp_couple",
+      "label": "Partner / date",
+      "vendor_label": "Couples / dates"
+    },
+    {
+      "id": "comp_friends",
+      "label": "Friends",
+      "vendor_label": "Friends"
+    },
+    {
+      "id": "comp_family_kids",
+      "label": "Family with kids",
+      "vendor_label": "Families with kids"
+    },
+    {
+      "id": "comp_colleagues",
+      "label": "Colleagues",
+      "vendor_label": "Colleagues"
+    },
+    {
+      "id": "comp_large_group",
+      "label": "Big group (8+)",
+      "vendor_label": "Big groups"
+    }
+  ],
+  "sliders": [
+    {
+      "id": "energy",
+      "min": 1,
+      "max": 5,
+      "default": 3.0,
+      "labels": {
+        "1": "Quiet, calm",
+        "3": "Easy buzz",
+        "5": "Loud, packed, dancing"
+      },
+      "vendor_question": "How lively?",
+      "vendor_labels": {
+        "1": "Quiet, calm",
+        "3": "Easy buzz",
+        "5": "Loud, packed, dancing"
+      },
+      "summary": [
+        {
+          "min": 1.0,
+          "max": 2.0,
+          "word": "Calm"
+        },
+        {
+          "min": 2.1,
+          "max": 3.5,
+          "word": "Easy buzz"
+        },
+        {
+          "min": 3.6,
+          "max": 5.0,
+          "word": "Lively"
+        }
+      ]
+    },
+    {
+      "id": "style",
+      "min": 1,
+      "max": 5,
+      "default": 3.0,
+      "labels": {
+        "1": "Simple, casual",
+        "3": "Smart casual",
+        "5": "Upscale, dress up"
+      },
+      "vendor_question": "How dressy?",
+      "vendor_labels": {
+        "1": "Simple, casual",
+        "3": "Smart casual",
+        "5": "Upscale, dress up"
+      },
+      "summary": [
+        {
+          "min": 1.0,
+          "max": 2.0,
+          "word": "Casual"
+        },
+        {
+          "min": 2.1,
+          "max": 3.5,
+          "word": "Smart casual"
+        },
+        {
+          "min": 3.6,
+          "max": 5.0,
+          "word": "Upscale"
+        }
+      ]
+    },
+    {
+      "id": "crowd",
+      "min": 1,
+      "max": 5,
+      "default": 3.0,
+      "labels": {
+        "1": "Local favourite",
+        "3": "Mixed",
+        "5": "International / expat"
+      },
+      "vendor_question": "Who comes?",
+      "vendor_labels": {
+        "1": "Mostly locals",
+        "3": "Mixed",
+        "5": "Mostly international"
+      },
+      "summary": [
+        {
+          "min": 1.0,
+          "max": 2.0,
+          "word": "Local favourites"
+        },
+        {
+          "min": 2.1,
+          "max": 3.5,
+          "word": "Mixed crowd"
+        },
+        {
+          "min": 3.6,
+          "max": 5.0,
+          "word": "International"
+        }
+      ]
+    }
+  ],
+  "vibe_tags": [
+    {
+      "id": "vibe_chill",
+      "label": "Chilled"
+    },
+    {
+      "id": "vibe_romantic",
+      "label": "Romantic"
+    },
+    {
+      "id": "vibe_social",
+      "label": "Social"
+    },
+    {
+      "id": "vibe_trendy",
+      "label": "Trendy"
+    },
+    {
+      "id": "vibe_traditional",
+      "label": "Traditional"
+    },
+    {
+      "id": "vibe_nature",
+      "label": "Close to nature"
+    }
+  ],
+  "facts": [
+    {
+      "id": "feat_live_music",
+      "label": "Live music",
+      "level": "mode",
+      "event_tag": true
+    },
+    {
+      "id": "feat_dj",
+      "label": "DJ",
+      "level": "mode",
+      "event_tag": true
+    },
+    {
+      "id": "feat_sports_screening",
+      "label": "Sports screening",
+      "level": "mode",
+      "event_tag": true
+    },
+    {
+      "id": "feat_alcohol",
+      "label": "Serves alcohol",
+      "level": "mode"
+    },
+    {
+      "id": "feat_byob",
+      "label": "BYOB allowed",
+      "level": "mode"
+    },
+    {
+      "id": "feat_happy_hour",
+      "label": "Happy hour",
+      "level": "mode",
+      "auto": true
+    },
+    {
+      "id": "feat_wifi",
+      "label": "Free wifi",
+      "level": "place"
+    },
+    {
+      "id": "feat_power",
+      "label": "Power sockets at tables",
+      "level": "place"
+    },
+    {
+      "id": "feat_laptop_ok",
+      "label": "Laptop-friendly (OK to stay 2+ hours)",
+      "level": "mode"
+    },
+    {
+      "id": "feat_ac",
+      "label": "Air-conditioned",
+      "level": "place"
+    },
+    {
+      "id": "feat_outdoor",
+      "label": "Outdoor seating",
+      "level": "place"
+    },
+    {
+      "id": "feat_sea_view",
+      "label": "Sea / lake view",
+      "level": "place"
+    },
+    {
+      "id": "feat_rooftop",
+      "label": "Rooftop",
+      "level": "place"
+    },
+    {
+      "id": "feat_garden",
+      "label": "Garden",
+      "level": "place"
+    },
+    {
+      "id": "feat_kids_area",
+      "label": "Kids play area",
+      "level": "place"
+    },
+    {
+      "id": "feat_adults_only",
+      "label": "Adults only (18+)",
+      "level": "mode"
+    },
+    {
+      "id": "feat_pet_friendly",
+      "label": "Pet-friendly",
+      "level": "place"
+    },
+    {
+      "id": "feat_parking",
+      "label": "Parking",
+      "level": "place"
+    },
+    {
+      "id": "feat_card_payment",
+      "label": "Card payment",
+      "level": "place"
+    },
+    {
+      "id": "feat_reservations",
+      "label": "Takes reservations",
+      "level": "place"
+    },
+    {
+      "id": "feat_private_room",
+      "label": "Private room / area",
+      "level": "place"
+    },
+    {
+      "id": "feat_wheelchair",
+      "label": "Wheelchair accessible",
+      "level": "place"
+    }
+  ],
+  "cuisines": [
+    {
+      "id": "cui_sri_lankan",
+      "label": "Sri Lankan"
+    },
+    {
+      "id": "cui_street_food",
+      "label": "Street food"
+    },
+    {
+      "id": "cui_indian",
+      "label": "Indian"
+    },
+    {
+      "id": "cui_chinese",
+      "label": "Chinese"
+    },
+    {
+      "id": "cui_asian_fusion",
+      "label": "Asian fusion"
+    },
+    {
+      "id": "cui_seafood",
+      "label": "Seafood"
+    },
+    {
+      "id": "cui_italian_pizza",
+      "label": "Italian / pizza"
+    },
+    {
+      "id": "cui_western",
+      "label": "Western"
+    },
+    {
+      "id": "cui_bbq_grill",
+      "label": "BBQ / grill"
+    },
+    {
+      "id": "cui_cafe_bakery",
+      "label": "Café / bakery"
+    },
+    {
+      "id": "cui_healthy",
+      "label": "Healthy"
+    },
+    {
+      "id": "cui_dessert",
+      "label": "Desserts"
+    }
+  ],
+  "dietary": [
+    {
+      "id": "diet_vegetarian",
+      "label": "Vegetarian",
+      "vendor_label": "Vegetarian dishes"
+    },
+    {
+      "id": "diet_vegan",
+      "label": "Vegan",
+      "vendor_label": "Vegan dishes"
+    },
+    {
+      "id": "diet_halal",
+      "label": "Halal",
+      "vendor_label": "Halal"
+    },
+    {
+      "id": "diet_no_beef",
+      "label": "Beef-free kitchen only",
+      "vendor_label": "No beef on the menu"
+    },
+    {
+      "id": "diet_no_pork",
+      "label": "Pork-free kitchen only",
+      "vendor_label": "No pork on the menu"
+    },
+    {
+      "id": "diet_gluten_free",
+      "label": "Gluten-free",
+      "vendor_label": "Gluten-free options"
+    }
+  ],
+  "values": [
+    {
+      "id": "val_organic",
+      "label": "Organic"
+    },
+    {
+      "id": "val_eco",
+      "label": "Eco-friendly"
+    },
+    {
+      "id": "val_local_owned",
+      "label": "Local-owned"
+    },
+    {
+      "id": "val_healthy",
+      "label": "Healthy"
+    }
+  ],
+  "trip_focus_boost_min": 0.7,
+  "trip_focus": [
+    {
+      "id": "trip_party",
+      "label": "Party",
+      "phase": 2,
+      "boosted_tags": ["occ_party", "occ_drinks", "feat_dj", "feat_live_music"]
+    },
+    {
+      "id": "trip_relax",
+      "label": "Relax",
+      "phase": 2,
+      "boosted_tags": ["vibe_chill", "occ_hangout", "occ_sunset", "feat_sea_view"]
+    },
+    {
+      "id": "trip_adventure",
+      "label": "Adventure",
+      "phase": 2,
+      "boosted_tags": ["occ_activity"]
+    },
+    {
+      "id": "trip_culture",
+      "label": "Culture",
+      "phase": 2,
+      "boosted_tags": ["vibe_traditional", "cui_sri_lankan"]
+    },
+    {
+      "id": "trip_food",
+      "label": "Food",
+      "phase": 2,
+      "boosted_tags": ["cui_sri_lankan", "cui_street_food", "cui_seafood"]
+    },
+    {
+      "id": "trip_wellness",
+      "label": "Wellness",
+      "phase": 2,
+      "boosted_tags": ["cui_healthy", "val_healthy", "occ_activity"]
+    },
+    {
+      "id": "trip_nature",
+      "label": "Nature",
+      "phase": 2,
+      "boosted_tags": ["feat_garden", "vibe_nature"]
+    },
+    {
+      "id": "trip_romance",
+      "label": "Romance",
+      "phase": 2,
+      "boosted_tags": ["occ_date_night", "vibe_romantic"]
+    }
+  ],
+  "budget_tiers": [
+    {
+      "tier": 1,
+      "label": "Budget",
+      "range_label": "Under Rs 1,500",
+      "min_lkr": 0,
+      "max_lkr": 1500
+    },
+    {
+      "tier": 2,
+      "label": "Mid-range",
+      "range_label": "Rs 1,500–4,000",
+      "min_lkr": 1500,
+      "max_lkr": 4000
+    },
+    {
+      "tier": 3,
+      "label": "Premium",
+      "range_label": "Rs 4,000–9,000",
+      "min_lkr": 4000,
+      "max_lkr": 9000
+    },
+    {
+      "tier": 4,
+      "label": "Luxury",
+      "range_label": "Over Rs 9,000",
+      "min_lkr": 9000,
+      "max_lkr": null
+    }
+  ],
+  "areas": [
+    {
+      "id": "area_colombo_01",
+      "name": "Colombo 1 (Fort)",
+      "lat": 6.9344,
+      "lng": 79.8428,
+      "radius_km": 1.5
+    },
+    {
+      "id": "area_colombo_02",
+      "name": "Colombo 2 (Slave Island)",
+      "lat": 6.9177,
+      "lng": 79.8525,
+      "radius_km": 1.5
+    },
+    {
+      "id": "area_colombo_03",
+      "name": "Colombo 3 (Kollupitiya)",
+      "lat": 6.904,
+      "lng": 79.853,
+      "radius_km": 1.5
+    },
+    {
+      "id": "area_colombo_04",
+      "name": "Colombo 4 (Bambalapitiya)",
+      "lat": 6.8885,
+      "lng": 79.856,
+      "radius_km": 1.5
+    },
+    {
+      "id": "area_colombo_05",
+      "name": "Colombo 5 (Havelock Town)",
+      "lat": 6.88,
+      "lng": 79.869,
+      "radius_km": 1.5
+    },
+    {
+      "id": "area_colombo_06",
+      "name": "Colombo 6 (Wellawatte)",
+      "lat": 6.8745,
+      "lng": 79.8605,
+      "radius_km": 1.5
+    },
+    {
+      "id": "area_colombo_07",
+      "name": "Colombo 7 (Cinnamon Gardens)",
+      "lat": 6.9105,
+      "lng": 79.865,
+      "radius_km": 1.8
+    },
+    {
+      "id": "area_colombo_08",
+      "name": "Colombo 8 (Borella)",
+      "lat": 6.9145,
+      "lng": 79.878,
+      "radius_km": 1.5
+    },
+    {
+      "id": "area_colombo_09",
+      "name": "Colombo 9 (Dematagoda)",
+      "lat": 6.9335,
+      "lng": 79.8775,
+      "radius_km": 1.5
+    },
+    {
+      "id": "area_colombo_10",
+      "name": "Colombo 10 (Maradana)",
+      "lat": 6.9285,
+      "lng": 79.865,
+      "radius_km": 1.2
+    },
+    {
+      "id": "area_colombo_11",
+      "name": "Colombo 11 (Pettah)",
+      "lat": 6.9365,
+      "lng": 79.852,
+      "radius_km": 1.0
+    },
+    {
+      "id": "area_colombo_12",
+      "name": "Colombo 12 (Hulftsdorp)",
+      "lat": 6.942,
+      "lng": 79.86,
+      "radius_km": 1.0
+    },
+    {
+      "id": "area_colombo_13",
+      "name": "Colombo 13 (Kotahena)",
+      "lat": 6.9485,
+      "lng": 79.861,
+      "radius_km": 1.2
+    },
+    {
+      "id": "area_colombo_14",
+      "name": "Colombo 14 (Grandpass)",
+      "lat": 6.95,
+      "lng": 79.8745,
+      "radius_km": 1.5
+    },
+    {
+      "id": "area_colombo_15",
+      "name": "Colombo 15 (Mattakkuliya / Modara)",
+      "lat": 6.9655,
+      "lng": 79.872,
+      "radius_km": 2.0
+    },
+    {
+      "id": "area_dehiwala",
+      "name": "Dehiwala",
+      "lat": 6.851,
+      "lng": 79.8655,
+      "radius_km": 2.5
+    },
+    {
+      "id": "area_mount_lavinia",
+      "name": "Mount Lavinia",
+      "lat": 6.8345,
+      "lng": 79.8655,
+      "radius_km": 2.5
+    },
+    {
+      "id": "area_nugegoda",
+      "name": "Nugegoda",
+      "lat": 6.872,
+      "lng": 79.889,
+      "radius_km": 2.5
+    },
+    {
+      "id": "area_rajagiriya",
+      "name": "Rajagiriya",
+      "lat": 6.9095,
+      "lng": 79.896,
+      "radius_km": 2.0
+    },
+    {
+      "id": "area_battaramulla",
+      "name": "Battaramulla",
+      "lat": 6.899,
+      "lng": 79.918,
+      "radius_km": 2.5
+    },
+    {
+      "id": "area_kotte",
+      "name": "Kotte",
+      "lat": 6.888,
+      "lng": 79.903,
+      "radius_km": 2.5
+    },
+    {
+      "id": "area_negombo",
+      "name": "Negombo",
+      "lat": 7.2085,
+      "lng": 79.838,
+      "radius_km": 5.0
+    },
+    {
+      "id": "area_kandy",
+      "name": "Kandy",
+      "lat": 7.2906,
+      "lng": 80.6337,
+      "radius_km": 5.0
+    },
+    {
+      "id": "area_galle",
+      "name": "Galle",
+      "lat": 6.0329,
+      "lng": 80.2168,
+      "radius_km": 4.0
+    },
+    {
+      "id": "area_unawatuna",
+      "name": "Unawatuna",
+      "lat": 6.0098,
+      "lng": 80.249,
+      "radius_km": 2.5
+    },
+    {
+      "id": "area_weligama",
+      "name": "Weligama",
+      "lat": 5.9744,
+      "lng": 80.4296,
+      "radius_km": 3.0
+    },
+    {
+      "id": "area_mirissa",
+      "name": "Mirissa",
+      "lat": 5.9483,
+      "lng": 80.4589,
+      "radius_km": 2.5
+    },
+    {
+      "id": "area_ella",
+      "name": "Ella",
+      "lat": 6.8667,
+      "lng": 81.0466,
+      "radius_km": 3.0
+    },
+    {
+      "id": "area_arugam_bay",
+      "name": "Arugam Bay",
+      "lat": 6.84,
+      "lng": 81.836,
+      "radius_km": 3.0
+    }
+  ],
+  "photo_tiles": [
+    {
+      "id": "T1",
+      "shows": "Beach bar at sunset, people with drinks",
+      "image": null,
+      "energy": 3,
+      "style": 2,
+      "crowd": 4,
+      "tags": ["occ_sunset", "feat_sea_view", "vibe_chill"]
+    },
+    {
+      "id": "T2",
+      "shows": "Rooftop cocktail bar at night",
+      "image": null,
+      "energy": 4,
+      "style": 4,
+      "crowd": 4,
+      "tags": ["occ_drinks", "feat_rooftop", "vibe_trendy"]
+    },
+    {
+      "id": "T3",
+      "shows": "Busy local rice & curry place",
+      "image": null,
+      "energy": 2,
+      "style": 1,
+      "crowd": 1,
+      "tags": ["cui_sri_lankan", "occ_lunch_quick", "vibe_traditional"]
+    },
+    {
+      "id": "T4",
+      "shows": "Kottu / street food stall at night",
+      "image": null,
+      "energy": 4,
+      "style": 1,
+      "crowd": 1,
+      "tags": ["cui_street_food", "occ_late_bite"]
+    },
+    {
+      "id": "T5",
+      "shows": "Specialty coffee café, laptop on table",
+      "image": null,
+      "energy": 2,
+      "style": 3,
+      "crowd": 3,
+      "tags": ["occ_coffee", "occ_work_cafe", "feat_wifi"]
+    },
+    {
+      "id": "T6",
+      "shows": "Candlelit fine-dining table for two",
+      "image": null,
+      "energy": 2,
+      "style": 5,
+      "crowd": 3,
+      "tags": ["occ_date_night", "vibe_romantic"]
+    },
+    {
+      "id": "T7",
+      "shows": "Live band playing in a pub",
+      "image": null,
+      "energy": 4,
+      "style": 2,
+      "crowd": 2,
+      "tags": ["feat_live_music", "occ_live_music"]
+    },
+    {
+      "id": "T8",
+      "shows": "Packed dance floor with DJ",
+      "image": null,
+      "energy": 5,
+      "style": 3,
+      "crowd": 3,
+      "tags": ["occ_party", "feat_dj"]
+    },
+    {
+      "id": "T9",
+      "shows": "Garden café brunch spread",
+      "image": null,
+      "energy": 2,
+      "style": 3,
+      "crowd": 3,
+      "tags": ["occ_brunch", "feat_garden", "vibe_chill"]
+    },
+    {
+      "id": "T10",
+      "shows": "Family restaurant with play area",
+      "image": null,
+      "energy": 3,
+      "style": 2,
+      "crowd": 1,
+      "tags": ["occ_family_meal", "feat_kids_area"]
+    },
+    {
+      "id": "T11",
+      "shows": "Sports bar showing cricket",
+      "image": null,
+      "energy": 4,
+      "style": 2,
+      "crowd": 2,
+      "tags": ["feat_sports_screening", "vibe_social"]
+    },
+    {
+      "id": "T12",
+      "shows": "Healthy bowl café, plants and light",
+      "image": null,
+      "energy": 2,
+      "style": 3,
+      "crowd": 3,
+      "tags": ["cui_healthy", "val_healthy"]
+    }
+  ],
+  "interest_chips": [
+    {
+      "id": "int_live_music",
+      "label": "Live music",
+      "tags": ["feat_live_music", "occ_live_music"]
+    },
+    {
+      "id": "int_dj_dancing",
+      "label": "DJ & dancing",
+      "tags": ["feat_dj", "occ_party"]
+    },
+    {
+      "id": "int_sports_screenings",
+      "label": "Sports screenings",
+      "tags": ["feat_sports_screening"]
+    },
+    {
+      "id": "int_working_from_cafes",
+      "label": "Working from cafés",
+      "tags": ["occ_work_cafe", "feat_wifi", "feat_power", "feat_laptop_ok"]
+    },
+    {
+      "id": "int_brunch",
+      "label": "Brunch",
+      "tags": ["occ_brunch"]
+    },
+    {
+      "id": "int_coffee",
+      "label": "Coffee",
+      "tags": ["occ_coffee", "cui_cafe_bakery"]
+    },
+    {
+      "id": "int_sunset_spots",
+      "label": "Sunset spots",
+      "tags": ["occ_sunset", "feat_sea_view"]
+    },
+    {
+      "id": "int_rooftops",
+      "label": "Rooftops",
+      "tags": ["feat_rooftop"]
+    },
+    {
+      "id": "int_street_food",
+      "label": "Street food",
+      "tags": ["cui_street_food", "occ_late_bite"]
+    },
+    {
+      "id": "int_desserts",
+      "label": "Desserts",
+      "tags": ["occ_dessert", "cui_dessert"]
+    },
+    {
+      "id": "int_healthy_food",
+      "label": "Healthy food",
+      "tags": ["cui_healthy", "val_healthy"]
+    },
+    {
+      "id": "int_gardens_nature",
+      "label": "Gardens & nature",
+      "tags": ["feat_garden", "vibe_nature"]
+    },
+    {
+      "id": "int_byob",
+      "label": "BYOB",
+      "tags": ["feat_byob"]
+    },
+    {
+      "id": "int_pet_friendly",
+      "label": "Pet-friendly",
+      "tags": ["feat_pet_friendly"]
+    },
+    {
+      "id": "int_activities_classes",
+      "label": "Activities & classes",
+      "tags": ["occ_activity"]
+    },
+    {
+      "id": "int_organic_eco",
+      "label": "Organic & eco",
+      "tags": ["val_organic", "val_eco"]
+    },
+    {
+      "id": "int_local_owned",
+      "label": "Local-owned",
+      "tags": ["val_local_owned"]
+    }
+  ]
+}

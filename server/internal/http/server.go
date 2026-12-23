@@ -98,6 +98,13 @@ type Server struct {
 	// lat/lng cell (see internal/weather/cache.go) to stay within the free
 	// tier's tight rate limit.
 	WeatherCache *weather.Cache
+	// MatchRain, when set, answers "raining near here?" for matching
+	// instead of the weather cache (tests).
+	MatchRain func(ctx context.Context, lat, lng float64) bool
+	// MatchVerifiedFacts, when set, answers which feat_* the field team
+	// verified per vendor for matching (tests). Unset, the store's
+	// VerifiedFactIDsByVendor is used when it has one (field verification).
+	MatchVerifiedFacts func(ctx context.Context, vendorIDs []string) (map[string][]string, error)
 	// GooglePlacesAPIKey enables live Places Details enrichment (see
 	// internal/placedetails) for GET /places/{id} â€” sourced from the same
 	// shared Google Maps/Places-enabled key as GoogleCalendarAPIKey (see
@@ -478,6 +485,15 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.With(publicCORS).Get("/packages", s.handlePublicPackages)
 	r.With(publicCORS).Get("/api/v1/packages", s.handlePublicPackages)
 
+	// The shared tag list (taxonomy.go): every tag, occasion, time block,
+	// budget tier and area ID. Public: onboarding reads it before sign-in.
+	r.With(publicCORS).Get("/api/v1/taxonomy", s.handleTaxonomy)
+
+	// The locals matching engine (match.go): the top places for the moment
+	// with a match %. Signed-in users are matched on their match profile,
+	// signed-out ones on the defaults.
+	r.With(s.optionalAuth).Post("/api/v1/match", s.handleMatch)
+
 	// Public app configuration (staging defaults, feature switches).
 	r.With(publicCORS).Get("/config", s.handleConfig)
 	r.With(publicCORS).Get("/app-config", s.handleConfig)
@@ -536,6 +552,14 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/me/export", s.handleExportData)
 		r.Put("/me", s.handleUpdateMe)
 		r.Put("/me/privacy", s.handleUpdatePrivacy)
+		// Locals onboarding answers and the matching profile (match_profile.go).
+		r.Get("/me/match-profile", s.handleGetMatchProfile)
+		r.Put("/me/match-profile", s.handlePutMatchProfile)
+		// Just-now overrides and the "make it your usual?" banner (override_memory.go).
+		r.Post("/me/override-events", s.handlePostOverrideEvents)
+		r.Get("/me/override-suggestion", s.handleGetOverrideSuggestion)
+		r.Post("/me/override-suggestion/accept", s.handleAcceptOverrideSuggestion)
+		r.Post("/me/override-suggestion/decline", s.handleDeclineOverrideSuggestion)
 		r.Get("/me/sessions", s.handleGetMySessions)
 		r.Delete("/me/sessions/{id}", s.handleDeleteMySession)
 		r.Put("/me/contact", s.handleUpdateMyContact)
@@ -678,6 +702,15 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/vendor/ads-regions", s.handleAdRegions)
 		r.Get("/vendor/ads/{id}", s.handleVendorAdCampaign)
 		r.Post("/vendor/support", s.handleVendorSupportCreate)
+		// Vendor modes and place facts (vendor_modes.go). Writes are gated
+		// like Business Profile writes inside the handlers.
+		r.Get("/vendor/modes", s.handleVendorModes)
+		r.Post("/vendor/modes", s.handleCreateVendorMode)
+		r.Put("/vendor/modes/order", s.handleReorderVendorModes)
+		r.Post("/vendor/modes/submit", s.handleSubmitVendorModes)
+		r.Put("/vendor/modes/{id}", s.handleUpdateVendorMode)
+		r.Delete("/vendor/modes/{id}", s.handleDeleteVendorMode)
+		r.Put("/vendor/place-facts", s.handlePutVendorPlaceFacts)
 
 		// Offers/menu mutations, growth, and reports â€” staff has zero
 		// access (scan/validate only per the account page's own copy).
@@ -767,6 +800,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings", s.handleAdminGetSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/phone-codes", s.handleAdminPhoneCodeSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/messaging", s.handleAdminMessagingSettings)
+		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/matching", s.handleAdminMatchSettings)
 		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings", s.handleAdminPutSettings)
 		r.With(s.RequireAdminPermission("app_config.view")).Get("/admin/app-config", s.handleAdminGetAppConfig)
 		r.With(s.RequireAdminPermission("app_config.manage")).Put("/admin/app-config", s.handleAdminPutAppConfig)
@@ -794,8 +828,14 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("vendors.void_claims")).Post("/admin/claims/{id}/void", s.handleAdminVoidClaim)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view", "vendor_logins")).Get("/admin/vendors/{id}/team", s.handleAdminVendorTeam)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/audit", s.handleAdminVendorAudit)
+		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/modes", s.handleAdminVendorModes)
+		r.With(s.RequireAdminPermission("vendors.edit")).Put("/admin/vendors/{id}/modes", s.handleAdminPutVendorModes)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/vibe", s.handleAdminVendorVibe)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/media", s.handleVendorMedia)
+		r.With(s.RequireAdminPermission("vendors.view", "queue.view", PermFieldVerify)).Get("/admin/vendors/{id}/field-verification", s.handleAdminFieldCheck)
+		r.With(s.RequireAdminPermission(PermFieldVerify)).Patch("/admin/vendors/{id}/field-verification", s.handleAdminUpdateFieldCheck)
+		r.With(s.RequireAdminPermission(PermFieldVerify)).Post("/admin/vendors/{id}/field-verification/complete", s.handleAdminCompleteFieldCheck)
+		r.With(s.RequireAdminPermission(PermFieldVerify)).Post("/admin/vendors/{id}/field-verification/reopen", s.handleAdminReopenFieldCheck)
 		r.With(s.RequireAdminPermission("vendors.edit")).Patch("/admin/vendors/{id}", s.handleAdminVendorEdit)
 		r.With(s.RequireAdminPermission("vendors.takedown")).Post("/admin/vendors/{id}/takedown", s.handleAdminVendorTakedown)
 		r.With(s.RequireAdminPermission("spots.view")).Get("/admin/places", s.handleAdminPlaces)
@@ -940,6 +980,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Put("/admin/settings/phone-codes", s.handleAdminPutPhoneCodeLimits)
 			// WhatsApp on/off, which messages go by WhatsApp, and templates.
 			r.Put("/admin/settings/messaging", s.handleAdminPutMessagingSettings)
+			// Matching weights, search radius and the other tuning numbers.
+			r.Put("/admin/settings/matching", s.handleAdminPutMatchSettings)
 		})
 
 		// Bookings and money. Super-admins always pass; other admins need the

@@ -4,6 +4,8 @@ import 'package:spotto/core/analytics/place_events.dart';
 import 'package:spotto/core_engine/core_engine.dart';
 import 'package:spotto/data/models/models.dart';
 
+import 'support/fake_speech_recognizer.dart';
+
 Place _makePlace({
   required String id,
   required String name,
@@ -231,7 +233,7 @@ void main() {
       expect(ranked.length, 2);
       expect(ranked.first.place.id, 'p_cafe');
       expect(ranked.first.matchPercent, greaterThanOrEqualTo(85));
-      expect(ranked.first.label, 'Top Pick');
+      expect(ranked.first.label, 'Great match');
       expect(ranked.first.reasons, isNotEmpty);
       expect(ranked.first.matchPercent, greaterThan(ranked.last.matchPercent));
     });
@@ -294,7 +296,7 @@ void main() {
                 onPressed: () async {
                   result = await showSomethingElseSheet(
                     context,
-                    onVoiceCapture: () async => 'authentic local curry',
+                    speechRecognizer: FakeSpeechRecognizer(finalText: 'authentic local curry'),
                   );
                 },
                 child: const Text('Open'),
