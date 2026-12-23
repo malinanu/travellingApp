@@ -4,6 +4,7 @@
 // per-traveller transcript viewer lives at /local-guide/conversations
 // (linked from the Conversations tile).
 
+import { BRAND_NAME } from '@spotto/shared/brand';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, CheckCircle2, ChevronRight, Clock, Database, Gauge, MessageCircle, RefreshCw, SlidersHorizontal,
@@ -688,7 +689,7 @@ function WebSearchForm({ webSearch }: { webSearch: AdminGuideWebSearch }) {
         Web search
       </CardTitle>
       <p className="text-[11.5px] font-semibold text-muted leading-relaxed mb-3">
-        Lets the guide search Google for news, festivals, closures and transport. Spotto&apos;s own places, deals and
+        Lets the guide search Google for news, festivals, closures and transport. {BRAND_NAME}&apos;s own places, deals and
         events still come first. Sources show under the reply. Each search is one extra Gemini request.
       </p>
       <label className="flex items-center gap-2 mb-3 cursor-pointer">
