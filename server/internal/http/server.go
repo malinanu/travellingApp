@@ -101,6 +101,10 @@ type Server struct {
 	// MatchRain, when set, answers "raining near here?" for matching
 	// instead of the weather cache (tests).
 	MatchRain func(ctx context.Context, lat, lng float64) bool
+	// MatchVerifiedFacts, when set, answers which feat_* the field team
+	// verified per vendor for matching (tests). Unset, the store's
+	// VerifiedFactIDsByVendor is used when it has one (field verification).
+	MatchVerifiedFacts func(ctx context.Context, vendorIDs []string) (map[string][]string, error)
 	// GooglePlacesAPIKey enables live Places Details enrichment (see
 	// internal/placedetails) for GET /places/{id} â€” sourced from the same
 	// shared Google Maps/Places-enabled key as GoogleCalendarAPIKey (see

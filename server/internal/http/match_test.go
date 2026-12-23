@@ -9,12 +9,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/config"
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/holidays"
 	httpapi "github.com/spotto/server/internal/http"
 	"github.com/spotto/server/internal/taxonomy"
 )
@@ -97,6 +99,10 @@ func TestMatchEndpoint(t *testing.T) {
 	// no weather lookup), and inside the week the endpoint allows.
 	lt := now.In(taxonomy.Colombo()).AddDate(0, 0, 1)
 	at := time.Date(lt.Year(), lt.Month(), lt.Day(), 19, 0, 0, 0, taxonomy.Colombo())
+	// Not a Poya day, when the drinks-first bar below is filtered out.
+	for holidays.IsPoyaDay(at) {
+		at = at.AddDate(0, 0, 1)
+	}
 
 	// A: a vendor bar with a mode on every evening, 1 km north.
 	ven := domain.Vendor{ID: "ven_mtest_a", Name: "Match Test Bar", Category: "bars", Status: domain.VendorApproved,
@@ -189,6 +195,35 @@ func TestMatchEndpoint(t *testing.T) {
 	if code, _ := matchCall(t, srv, "", http.MethodPost, "/api/v1/match", map[string]any{"at": "2020-01-01T10:00:00Z"}); code != http.StatusBadRequest {
 		t.Errorf("time in the past: %d", code)
 	}
+	// Must-haves pass only on facts the field team verified. A claims
+	// feat_ac but nothing is verified yet; the imported pub can't be.
+	mustReq := map[string]any{"lat": mtLat, "lng": mtLng, "at": at.Format(time.RFC3339), "occasion": "occ_drinks",
+		"mustHave": []string{"feat_ac"}}
+	if code, out := matchCall(t, srv, "", http.MethodPost, "/api/v1/match", mustReq); code != http.StatusOK || len(resultIDs(out)) != 0 {
+		t.Errorf("unverified must-have: %d %v", code, resultIDs(out))
+	}
+	var askedVendors []string
+	api.MatchVerifiedFacts = func(_ context.Context, ids []string) (map[string][]string, error) {
+		askedVendors = ids
+		return map[string][]string{"ven_mtest_a": {"feat_ac", "feat_parking"}}, nil
+	}
+	code, out = matchCall(t, srv, "", http.MethodPost, "/api/v1/match", mustReq)
+	if ids := resultIDs(out); code != http.StatusOK || len(ids) != 1 || ids[0] != "plc_mtest_a" {
+		t.Errorf("verified must-have: %d %v", code, ids)
+	}
+	if !slices.Contains(askedVendors, "ven_mtest_a") {
+		t.Errorf("verified facts asked for %v", askedVendors)
+	}
+	if r, _ := resultByID(out, "plc_mtest_a")["reasons"].([]any); len(r) == 0 || r[0].(map[string]any)["kind"] != "must_have" {
+		t.Errorf("must-have reason first: %v", r)
+	}
+	// feat_parking is verified but the vendor no longer claims it.
+	mustReq["mustHave"] = []string{"feat_parking"}
+	if code, out := matchCall(t, srv, "", http.MethodPost, "/api/v1/match", mustReq); code != http.StatusOK || len(resultIDs(out)) != 0 {
+		t.Errorf("verified, not claimed: %d %v", code, resultIDs(out))
+	}
+	api.MatchVerifiedFacts = nil
+
 	// Now: weather is looked up.
 	if code, _ := matchCall(t, srv, "", http.MethodPost, "/api/v1/match", map[string]any{"lat": mtLat, "lng": mtLng}); code != http.StatusOK || !rained {
 		t.Errorf("match now: %d, rain looked up %v", code, rained)

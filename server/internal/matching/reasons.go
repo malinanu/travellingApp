@@ -41,6 +41,9 @@ func TravelMinutes(km float64) (int, bool) {
 
 func reasonsFor(r Result, m Moment) []Reason {
 	out := []Reason{}
+	for _, f := range m.MustHave {
+		out = append(out, Reason{Kind: ReasonMustHave, Tag: f})
+	}
 	if r.Deal != nil {
 		out = append(out, Reason{Kind: ReasonDeal})
 	}
