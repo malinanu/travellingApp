@@ -565,25 +565,67 @@ List<VibeMatch> parseServerMatches(Object? body) {
   ];
 }
 
-/// Calls the server; overridable in tests.
+/// Saved server answers are used offline for this long.
+const kServerMatchesMaxAge = Duration(days: 3);
+const _kMaxCachedMatchQueries = 12;
+
+String _matchCacheKey(ServerMatchQuery q) => '${q.occasion}|${q.lat}|${q.lng}';
+
+/// Keeps the server's answer to [q], so it can stand in offline.
+Future<void> cacheServerMatches(LocalStore store, ServerMatchQuery q, Object? body, {DateTime? now}) async {
+  if (body is! Map) return;
+  final all = Map<String, dynamic>.from(store.getJson(StoreKeys.serverMatches) ?? const {});
+  all[_matchCacheKey(q)] = {'at': (now ?? DateTime.now()).millisecondsSinceEpoch, 'body': body};
+  if (all.length > _kMaxCachedMatchQueries) {
+    int at(Object? v) => v is Map && v['at'] is num ? (v['at'] as num).toInt() : 0;
+    final keys = all.keys.toList()..sort((a, b) => at(all[a]).compareTo(at(all[b])));
+    for (final k in keys.take(all.length - _kMaxCachedMatchQueries)) {
+      all.remove(k);
+    }
+  }
+  try {
+    await store.setJson(StoreKeys.serverMatches, all);
+  } catch (_) {}
+}
+
+/// The saved server answer to [q] (no older than [kServerMatchesMaxAge]),
+/// or null.
+List<VibeMatch>? cachedServerMatches(LocalStore store, ServerMatchQuery q, {DateTime? now}) {
+  final entry = store.getJson(StoreKeys.serverMatches)?[_matchCacheKey(q)];
+  if (entry is! Map || entry['at'] is! num) return null;
+  final age = (now ?? DateTime.now()).difference(DateTime.fromMillisecondsSinceEpoch((entry['at'] as num).toInt()));
+  if (age > kServerMatchesMaxAge) return null;
+  try {
+    return parseServerMatches(entry['body']);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Calls the server (and saves its answer for offline); overridable in
+/// tests.
 final matchFetcherProvider = Provider<Future<List<VibeMatch>> Function(ServerMatchQuery)>((ref) {
   final api = ref.watch(apiProvider);
+  final store = ref.watch(localStoreProvider);
   return (q) async {
     final res = await api.dio.post(kMatchPath, data: {'lat': q.lat, 'lng': q.lng, 'occasion': q.occasion});
-    return parseServerMatches(res.data);
+    final matches = parseServerMatches(res.data);
+    unawaited(cacheServerMatches(store, q, res.data));
+    return matches;
   };
 });
 
-/// The server's top matches for the plan, or null while loading, offline,
-/// on an error, or for a typed plan (no occasion): the app then ranks the
-/// places it has with [computeVibeMatches].
+/// The server's top matches for the plan; offline or on an error, its last
+/// saved answer for the same plan and place. Null while loading, for a
+/// typed plan (no occasion), or offline with nothing saved: only then does
+/// the app rank the places it has with [computeVibeMatches].
 final serverVibeMatchesProvider = FutureProvider<List<VibeMatch>?>((ref) async {
   final q = ref.watch(serverMatchQueryProvider);
   if (q == null) return null;
   try {
     return await ref.watch(matchFetcherProvider)(q);
   } catch (_) {
-    return null;
+    return cachedServerMatches(ref.read(localStoreProvider), q);
   }
 });
 
@@ -618,7 +660,12 @@ final vibeMatchesProvider = Provider<VibeMatches>((ref) {
   final center = deviceOk ? device.$1 : ref.watch(mapCenterProvider);
   if (center == null) return VibeMatches(radiusKm: radiusKm);
 
-  final server = ref.watch(serverVibeMatchesProvider).value;
+  final serverAsync = ref.watch(serverVibeMatchesProvider);
+  // While the server is asked, its saved answer (if any) stands in, so the
+  // device's own ranking only shows when there's nothing from the server.
+  final pendingQuery = serverAsync.isLoading ? ref.watch(serverMatchQueryProvider) : null;
+  final server = serverAsync.value ??
+      (pendingQuery == null ? null : cachedServerMatches(ref.read(localStoreProvider), pendingQuery));
   if (server != null) {
     // The server ranks; sponsored spots still leave the ranked list for
     // their own labelled slot.
