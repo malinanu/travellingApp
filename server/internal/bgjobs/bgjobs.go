@@ -56,6 +56,22 @@ type TxInserter interface {
 
 // ---- request-triggered jobs ----
 
+// Message sends one business-initiated WhatsApp or SMS message through
+// messaging.Notifier, which picks the channel from the admin settings.
+// The fields mirror messaging.Message (this package can't import it).
+type Message struct {
+	MessageKind    string   `json:"kind"`
+	Phone          string   `json:"phone"`
+	SMSText        string   `json:"sms_text,omitempty"`
+	TemplateParams []string `json:"template_params,omitempty"`
+}
+
+func (Message) Kind() string { return "message.send" }
+
+func (Message) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: QueueDefault, MaxAttempts: 5}
+}
+
 // EmailMessage sends one email from the email log (email_messages). The
 // row holds the address, subject and body; the job only carries its id,
 // so no email content sits in the jobs table. It is inserted in the same

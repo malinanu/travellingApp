@@ -32,6 +32,7 @@ import (
 	"github.com/spotto/server/internal/placedetails"
 	"github.com/spotto/server/internal/reelextract"
 	"github.com/spotto/server/internal/store/postgres"
+	"github.com/spotto/server/internal/messaging"
 	"github.com/spotto/server/internal/verifymsg"
 	"github.com/spotto/server/internal/weather"
 	"github.com/spotto/server/internal/youtube"
@@ -148,6 +149,14 @@ type Server struct {
 	// Verify delivers phone-verification codes (WhatsApp, text.lk, Twilio)
 	// — see internal/verifymsg; tests swap in a fake.
 	Verify verifymsg.Sender
+	// Messages sends business-initiated WhatsApp/SMS messages by the admin
+	// dashboard's routing (internal/messaging); msgProviders is the real
+	// provider set behind both, for the dashboard's status panel.
+	Messages     *messaging.Notifier
+	msgProviders *verifymsg.Providers
+	// WhatsApp webhook secrets (see handleWhatsAppWebhook).
+	whatsAppAppSecret   string
+	whatsAppVerifyToken string
 	analyticsLimit *rateLimiter // guards /analytics/events (key: userID)
 	guideLimit    *dynamicRateLimiter // guards /guide/chat (key: userID or clientIP)
 	globalLimit   *dynamicRateLimiter
@@ -178,6 +187,13 @@ type Mailer interface {
 }
 
 func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server {
+	msgProviders := verifymsg.New(verifymsg.Config{
+		Production:     cfg.AppEnv == "production",
+		TextLKAPIToken: cfg.TextLKAPIToken, TextLKSenderID: cfg.TextLKSenderID,
+		TwilioAccountSID: cfg.TwilioAccountSID, TwilioAuthToken: cfg.TwilioAuthToken, TwilioFromNumber: cfg.TwilioFromNumber,
+		WhatsAppPhoneNumberID: cfg.WhatsAppPhoneNumberID, WhatsAppAccessToken: cfg.WhatsAppAccessToken,
+		WhatsAppTemplate: cfg.WhatsAppOTPTemplate, WhatsAppTemplateLang: cfg.WhatsAppTemplateLang, WhatsAppAPIVersion: cfg.WhatsAppAPIVersion,
+	})
 	initialLimit, err := store.GetRateLimitRPM(context.Background())
 	if err != nil {
 		initialLimit = 60
@@ -245,13 +261,10 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		phoneCheckLimit:    newLoginLimiter(30, time.Hour).shared("phonecheck", sharedCache, limiterDB(store)),
 		// The app flushes about every 30s; 20/min allows bursts on resume.
 		analyticsLimit:     newRateLimiterWithCache(20, time.Minute, "analytics", sharedCache),
-		Verify: verifymsg.New(verifymsg.Config{
-			Production:     cfg.AppEnv == "production",
-			TextLKAPIToken: cfg.TextLKAPIToken, TextLKSenderID: cfg.TextLKSenderID,
-			TwilioAccountSID: cfg.TwilioAccountSID, TwilioAuthToken: cfg.TwilioAuthToken, TwilioFromNumber: cfg.TwilioFromNumber,
-			WhatsAppPhoneNumberID: cfg.WhatsAppPhoneNumberID, WhatsAppAccessToken: cfg.WhatsAppAccessToken,
-			WhatsAppTemplate: cfg.WhatsAppOTPTemplate, WhatsAppTemplateLang: cfg.WhatsAppTemplateLang, WhatsAppAPIVersion: cfg.WhatsAppAPIVersion,
-		}),
+		msgProviders:        msgProviders,
+		Verify:              msgProviders,
+		whatsAppAppSecret:   cfg.WhatsAppAppSecret,
+		whatsAppVerifyToken: cfg.WhatsAppWebhookVerifyToken,
 		guideLimit:         newDynamicRateLimiter(initialGuideLimit, 1*time.Minute).shared("guide", sharedCache),
 		globalLimit:        newDynamicRateLimiter(initialLimit, 1*time.Minute).shared("global", sharedCache),
 		oauthCodes:         newAuthCodeStore(authCodeBackend(store)),
@@ -299,6 +312,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 			s.FirebaseApp = app
 		}
 	}
+	s.Messages = &messaging.Notifier{Providers: msgProviders, Store: store, Queue: s}
 	return s
 }
 
@@ -417,6 +431,11 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// it's authenticated by the md5sig signed with our merchant secret.
 	// Kept separate from /payments/{gateway}/notify (used by booking payments).
 	r.Post("/billing/payhere/notify", s.handlePayHereNotify)
+	// Meta's WhatsApp Cloud API webhook: GET answers the subscription
+	// check, POST carries delivery statuses and replies (STOP/START). No
+	// session: POSTs are authenticated by their X-Hub-Signature-256.
+	r.Get("/webhooks/whatsapp", s.handleWhatsAppWebhookVerify)
+	r.Post("/webhooks/whatsapp", s.handleWhatsAppWebhook)
 	// Resend delivery events (signed); 404 until RESEND_WEBHOOK_SECRET is set.
 	r.Post("/webhooks/resend", s.handleResendWebhook)
 	// Public for the same reason: place photos load through plain image
@@ -507,7 +526,11 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		// Only the vendor portal verifies numbers; keeping travellers (open
 		// sign-up) out also keeps them off a paid SMS endpoint.
 		r.With(auth.RequireRole(domain.RoleVendor)).Get("/me/phone/check", s.handleMyPhoneCheck)
+		r.With(auth.RequireRole(domain.RoleVendor)).Get("/me/phone/verify/channels", s.handlePhoneVerifyChannels)
 		r.With(auth.RequireRole(domain.RoleVendor)).Post("/me/phone/verify", s.handlePhoneVerifyStart)
+		// Standing WhatsApp opt-in for notifications (codes need none).
+		r.Get("/me/whatsapp-consent", s.handleGetWhatsAppConsent)
+		r.Put("/me/whatsapp-consent", s.handlePutWhatsAppConsent)
 		r.With(auth.RequireRole(domain.RoleVendor)).Post("/me/phone/verify/confirm", s.handlePhoneVerifyConfirm)
 		r.Put("/me/notification-prefs", s.handleUpdateNotificationPrefs)
 		r.Post("/me/push-token", s.handleRegisterPushToken)
@@ -725,6 +748,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/admin/analytics", s.handleAdminAnalytics)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings", s.handleAdminGetSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/phone-codes", s.handleAdminPhoneCodeSettings)
+		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/messaging", s.handleAdminMessagingSettings)
 		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings", s.handleAdminPutSettings)
 		r.With(s.RequireAdminPermission(PermJobsView)).Get("/admin/system/outbox", s.handleAdminOutbox)
 		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/outbox/requeue", s.handleAdminOutboxRequeue)
@@ -875,6 +899,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Post("/admin/vendors/{id}/delete", s.handleAdminDeleteVendor)
 			// Daily limits on paid phone-verification codes.
 			r.Put("/admin/settings/phone-codes", s.handleAdminPutPhoneCodeLimits)
+			// WhatsApp on/off, which messages go by WhatsApp, and templates.
+			r.Put("/admin/settings/messaging", s.handleAdminPutMessagingSettings)
 		})
 
 		// Bookings and money. Super-admins always pass; other admins need the
