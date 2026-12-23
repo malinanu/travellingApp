@@ -1688,6 +1688,17 @@ export interface AdminGuideStatsResponse {
   embeddings: AdminEmbeddingStats;
   /** In-memory snapshot of the embedding worker's last sweep (resets on deploy). */
   embedWorker: { lastRunAt?: string; lastError: string; lastEmbedded: number; pausedUntil?: string };
+  /** Local Guide web search switch and daily cap; absent on older servers. */
+  webSearch?: AdminGuideWebSearch;
+}
+
+/** Local Guide web search (Google Search grounding): PUT /admin/local-guide/web-search. */
+export interface AdminGuideWebSearch {
+  enabled: boolean;
+  /** Most web searches the guide may run per Sri Lanka day. */
+  dailyCap: number;
+  /** Searches so far today (GET only). */
+  usedToday?: number;
 }
 
 /** One feature+model's Gemini calls over today (Pacific) / 7d / 30d. */
