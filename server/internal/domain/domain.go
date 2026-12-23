@@ -663,6 +663,14 @@ type AIQuota struct {
 	EmbedRequestsPerDay int `json:"embedRequestsPerDay"`
 }
 
+// GuideWebSearchSettings is the admin switch and daily cap for the Local
+// Guide's public web search (Google Search grounding). Stored in
+// platform_settings under "guide_web_search".
+type GuideWebSearchSettings struct {
+	Enabled  bool `json:"enabled"`
+	DailyCap int  `json:"dailyCap"`
+}
+
 // AIQuotaUsage is today's (Pacific-time) consumption against AIQuota.
 // Embedding requests count each embedded item, as Google does for batches.
 type AIQuotaUsage struct {

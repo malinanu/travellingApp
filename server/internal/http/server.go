@@ -132,6 +132,13 @@ type Server struct {
 	TranscribeModel string
 	// audioTranscriber replaces Gemini in the transcript job's tests.
 	audioTranscriber audioTranscriber
+	// guideWebSearch caches the Local Guide web search setting and holds its
+	// fallback daily counter; webSearcher replaces Gemini in its tests
+	// (guide_web_search.go).
+	guideWebSearch guideWebSearchState
+	webSearcher    guideWebSearcher
+	// chatCompleter replaces Gemini chat in the guide's tests (ai_usage.go).
+	chatCompleter chatCompleter
 	// GoogleOAuth is nil when GOOGLE_CLIENT_ID/SECRET aren't configured â€”
 	// handleGoogleLogin/handleGoogleCallback report 501 in that case rather
 	// than panicking on a nil config.
@@ -851,6 +858,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("local_guide.view_chats")).Get("/admin/local-guide/users/{id}/messages", s.handleAdminGuideUserMessages)
 		r.With(s.RequireAdminPermission("local_guide.system_health", "local_guide.view_chats")).Get("/admin/local-guide/errors", s.handleAdminGuideErrors)
 		r.With(s.RequireAdminPermission("local_guide.configure_limits")).Put("/admin/local-guide/quota", s.handleAdminPutAIQuota)
+		r.With(s.RequireAdminPermission("local_guide.configure_limits")).Put("/admin/local-guide/web-search", s.handleAdminPutGuideWebSearch)
 		r.With(s.RequireAdminPermission("local_guide.system_health")).Post("/admin/local-guide/health", s.handleAdminGuideHealth)
 		r.With(s.RequireAdminPermission("system.health")).Get("/admin/system/health", s.handleAdminSystemHealth)
 		r.With(s.RequireAdminPermission("local_guide.system_health")).Post("/admin/local-guide/reembed", s.handleAdminGuideReembed)

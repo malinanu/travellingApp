@@ -23,6 +23,7 @@ import '../../../data/repositories/repositories.dart';
 import 'guide_cards.dart';
 import 'guide_payload.dart';
 import 'guide_place.dart';
+import 'guide_sources.dart';
 import 'package:spotto/core/brand.g.dart';
 
 const _guideSuggestions = [
@@ -55,6 +56,8 @@ class _Msg {
   final List<GuidePlace> cards;
   final GuidePayload? payload;
   final List<String> suggestions;
+  // Web pages behind the reply, when the guide searched the web.
+  final GuideWebSources sources;
   const _Msg(
     this.mine,
     this.content, {
@@ -62,6 +65,7 @@ class _Msg {
     this.cards = const [],
     this.payload,
     this.suggestions = const [],
+    this.sources = GuideWebSources.empty,
   });
 
   String get text => content;
@@ -160,6 +164,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
                     if (saved[id] != null) saved[id]!,
                 ],
                 payload: GuidePayload.tryParse(m['payload']),
+                sources: GuideWebSources.fromPayload(m['payload']),
               ),
           ]);
         });
@@ -286,6 +291,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
           cards: cards,
           payload: payload,
           suggestions: suggestions,
+          sources: GuideWebSources.parse(body['sources'], body['webSearchQueries']),
         ));
         _activeSuggestions = suggestions;
         _busy = false;
@@ -875,6 +881,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
                               padding: const EdgeInsets.only(top: 8),
                               child: _buildBubble(context, turn.outro, isMine: false),
                             ),
+                          GuideSourceLinks(sources: m.sources),
                           if (card != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 8),
@@ -892,6 +899,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         _buildBubble(context, m.content, isMine: false),
+                        GuideSourceLinks(sources: m.sources),
                         if (card != null)
                           Padding(
                             padding: const EdgeInsets.only(top: 8),

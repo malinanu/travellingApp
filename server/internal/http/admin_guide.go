@@ -72,6 +72,7 @@ func (s *Server) handleAdminGuideStats(w http.ResponseWriter, r *http.Request) {
 		"quotaUsed":    used,
 		"embeddings":   embeddings,
 		"embedWorker":  s.embedStatus.snapshot(),
+		"webSearch":    s.guideWebSearchAdminView(r.Context()),
 	})
 }
 
