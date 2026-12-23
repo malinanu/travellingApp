@@ -4,6 +4,42 @@
 import 'package:flutter/material.dart';
 import '../theme/palette.dart';
 
+/// The words drawn into a sponsored map pin. They match the "Sponsored"
+/// label on the ad tile (features/traveller/ads/ad_tile.dart); the compact
+/// round pin only has room for "Ad". A paid pin is never shown unlabelled
+/// (product scope 19.4, build spec section 8).
+const kSponsoredPinLabel = 'Sponsored';
+const kSponsoredPinShortLabel = 'Ad';
+
+/// The small gold "Ad" / "Sponsored" pill drawn on sponsored pins.
+class SponsoredPinBadge extends StatelessWidget {
+  const SponsoredPinBadge({super.key, this.label = kSponsoredPinShortLabel});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('sponsored_pin_label'),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: BoxDecoration(
+        color: const Color(0xFF103D3A),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: const Color(0xFFFFB300), width: 1.2),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 8.5,
+          height: 1.1,
+          fontWeight: FontWeight.w800,
+          color: Colors.white,
+          letterSpacing: 0.2,
+        ),
+      ),
+    );
+  }
+}
+
 /// Spot Popup Banner Callout — renders spots as a sleek small banner
 /// (icon/logo circle on the left + spot name text) with indicators for
 /// deals, user favorites, and trip calendar stops.
@@ -131,7 +167,8 @@ class SpotBannerMarker extends StatelessWidget {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: const Text(
-                  'FOR YOU',
+                  kSponsoredPinLabel,
+                  key: Key('sponsored_pin_label'),
                   style: TextStyle(
                     fontSize: 8.5,
                     fontWeight: FontWeight.w800,
@@ -165,7 +202,9 @@ class PlacePinMarker extends StatelessWidget {
   // null when there's no real sample yet so an unrated place shows no
   // badge rather than implying data that doesn't exist.
   final IconData? vibeIcon;
-  final bool isSponsoredMatch;
+
+  /// A paid pin: gets the "Ad" badge drawn into the bitmap.
+  final bool isSponsored;
 
   /// Spotlights: a pulsing halo behind the pin for a place with a live
   /// offer ([hasDeal]) or music on tonight ([music]). The map swaps
@@ -180,7 +219,7 @@ class PlacePinMarker extends StatelessWidget {
     required this.hasDeal,
     required this.emphasized,
     this.vibeIcon,
-    this.isSponsoredMatch = false,
+    this.isSponsored = false,
     this.music = false,
     this.frame = 1,
   });
@@ -280,6 +319,12 @@ class PlacePinMarker extends StatelessWidget {
                 ),
                 child: Icon(vibeIcon, size: 9, color: color),
               ),
+            ),
+          if (isSponsored)
+            const Positioned(
+              bottom: -4,
+              left: -6,
+              child: SponsoredPinBadge(),
             ),
         ],
       ),
@@ -432,25 +477,45 @@ class VibePinMarker extends StatelessWidget {
   /// "Best deal", in the app's language.
   final String bestDealLabel;
 
-  const VibePinMarker({super.key, required this.percent, this.bestDeal = false, this.bestDealLabel = 'Best deal'});
+  /// The plan's separate sponsored slot: a gold-edged pill with the
+  /// "Sponsored" label next to the %, never the plain ranked look.
+  final bool sponsored;
+
+  const VibePinMarker({
+    super.key,
+    required this.percent,
+    this.bestDeal = false,
+    this.bestDealLabel = 'Best deal',
+    this.sponsored = false,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final bg = bestDeal ? SpottoColors.sun : Colors.white;
+    final bg = bestDeal && !sponsored ? SpottoColors.sun : Colors.white;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: EdgeInsets.fromLTRB(12, 6, sponsored ? 6 : 12, 6),
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(999),
+            border: sponsored ? Border.all(color: const Color(0xFFFFB300), width: 2) : null,
             boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 6, offset: Offset(0, 2))],
           ),
-          child: Text(
-            bestDeal ? '$percent% · $bestDealLabel' : '$percent%',
-            maxLines: 1,
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: SpottoColors.ink),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                bestDeal && !sponsored ? '$percent% · $bestDealLabel' : '$percent%',
+                maxLines: 1,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: SpottoColors.ink),
+              ),
+              if (sponsored) ...[
+                const SizedBox(width: 6),
+                const SponsoredPinBadge(label: kSponsoredPinLabel),
+              ],
+            ],
           ),
         ),
         CustomPaint(size: const Size(12, 7), painter: _PinTailPainter(bg)),

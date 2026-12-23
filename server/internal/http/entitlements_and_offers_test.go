@@ -43,24 +43,29 @@ func TestEntitlementsResolutionUnit(t *testing.T) {
 	}
 }
 
-func TestEntitlementsPromoteSponsoredSlotUnit(t *testing.T) {
+func TestEntitlementsMarkSponsoredSlotKeepsOrganicOrderUnit(t *testing.T) {
 	places := []map[string]any{
 		{"id": "p1", "name": "Organic First"},
 		{"id": "p2", "name": "Organic Second"},
 		{"id": "p3", "name": "Sponsored Spot", "isSponsored": true},
 		{"id": "p4", "name": "Organic Third"},
+		{"id": "p5", "name": "Second Sponsor", "sponsored": true},
 	}
 
-	httpapi.PromoteSponsoredSlot(places)
+	httpapi.MarkSponsoredSlot(places)
 
-	if places[0]["id"] != "p3" {
-		t.Fatalf("expected sponsored place p3 at index 0, got %v", places[0]["id"])
+	for i, want := range []string{"p1", "p2", "p3", "p4", "p5"} {
+		if places[i]["id"] != want {
+			t.Fatalf("order changed at %d: want %s, got %v", i, want, places[i]["id"])
+		}
 	}
-	if places[0]["sponsoredSlot"] != true {
-		t.Fatalf("expected sponsoredSlot=true on promoted place")
+	if places[2]["sponsoredSlot"] != true {
+		t.Fatalf("expected sponsoredSlot=true on the first sponsored place")
 	}
-	if places[1]["id"] != "p1" || places[2]["id"] != "p2" || places[3]["id"] != "p4" {
-		t.Fatalf("organic order not preserved: %v, %v, %v", places[1]["id"], places[2]["id"], places[3]["id"])
+	for _, i := range []int{0, 1, 3, 4} {
+		if _, ok := places[i]["sponsoredSlot"]; ok {
+			t.Fatalf("only one place gets the sponsored slot; %v has it too", places[i]["id"])
+		}
 	}
 }
 
