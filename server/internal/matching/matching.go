@@ -124,10 +124,14 @@ type Candidate struct {
 	OpenAt func(t time.Time) (open, known bool) `json:"-"`
 
 	PlaceFacts []string `json:"-"` // feat_* at place level, as claimed
-	Cuisines   []string `json:"-"`
-	Dietary    []string `json:"-"`
-	Values     []string `json:"-"`
-	Deals      []Deal   `json:"-"`
+	// VerifiedFacts are the feat_* the field team checked on this vendor,
+	// place or mode level. Only these satisfy a must-have, and only while
+	// the place or the active mode still claims them.
+	VerifiedFacts []string `json:"-"`
+	Cuisines      []string `json:"-"`
+	Dietary       []string `json:"-"`
+	Values        []string `json:"-"`
+	Deals         []Deal   `json:"-"`
 
 	RatingSum   float64 `json:"-"`
 	RatingCount int     `json:"-"`
@@ -178,7 +182,10 @@ type Moment struct {
 	Company    string    `json:"company"`
 	BudgetTier int       `json:"budgetTier"`
 	MustHave   []string  `json:"mustHave"`
-	affinity   map[string]float64
+	// Dietary comes from the profile only; nothing in the moment changes
+	// it (spec section 1).
+	Dietary  []string `json:"dietary"`
+	affinity map[string]float64
 }
 
 // Effective affinity: onboarding plus learned (capped at 1), then this
@@ -229,6 +236,7 @@ func ResolveMoment(in MomentInput, p Profile, cfg Config) Moment {
 		m.BudgetTier = 2
 	}
 	m.MustHave = mustHaves(p.MustHaves, in.MustHave)
+	m.Dietary = dietary(p.Dietary)
 	m.Predicted = Predict(PredictInput{
 		TimeBlock: m.TimeBlock, DayType: m.DayType, Company: m.Company,
 		Affinity: m.affinity, Alcohol: p.Alcohol, Poya: m.Poya, Rain: m.Rain,
@@ -250,6 +258,16 @@ func mustHaves(lists ...[]string) []string {
 			if taxonomy.Kind(id) == taxonomy.KindFact && !slices.Contains(out, id) {
 				out = append(out, id)
 			}
+		}
+	}
+	return out
+}
+
+func dietary(ids []string) []string {
+	out := []string{}
+	for _, id := range ids {
+		if taxonomy.Kind(id) == taxonomy.KindDietary && !slices.Contains(out, id) {
+			out = append(out, id)
 		}
 	}
 	return out
@@ -311,10 +329,23 @@ func activeMode(c *Candidate, now, later time.Time) (Mode, bool) {
 	return *c.Fallback, true
 }
 
-// Stage 2 rules.
+// Stage 2 rules, in the order they are checked (spec section 8, Stage 2).
 const (
 	RuleDistance = "distance"
+	RuleDietary  = "dietary"
+	RuleMustHave = "must_have"
+	RuleKids     = "kids"
+	RulePoya     = "poya"
+	RuleBudget   = "budget"
+	RuleOccasion = "occasion"
 )
+
+// BudgetCeilingTiers: a mode this many tiers or more above the active tier
+// is removed.
+const BudgetCeilingTiers = 2
+
+// poyaRemoved are the rank-1 occasions that take a mode out on Poya days.
+var poyaRemoved = []string{"occ_drinks", "occ_after_work", "occ_party"}
 
 // HardFilter is Stage 2 for one place at radius R: "" when the place
 // passes, else the rule it breaks. Hard rules remove places; they never
@@ -323,7 +354,51 @@ func HardFilter(a Active, m Moment, radiusKm float64) string {
 	if a.DistanceKm > radiusKm {
 		return RuleDistance
 	}
+	// 1. Every dietary need must be one the place says it can always serve.
+	for _, d := range m.Dietary {
+		if !slices.Contains(a.Dietary, d) {
+			return RuleDietary
+		}
+	}
+	// 2. Every must-have must be a verified fact on the place or the mode.
+	for _, f := range m.MustHave {
+		if !HasVerifiedFact(a, m, f) {
+			return RuleMustHave
+		}
+	}
+	// 3. No adults-only modes for families with kids.
+	if m.Company == "comp_family_kids" && slices.Contains(factsAt(a, m), "feat_adults_only") {
+		return RuleKids
+	}
+	// 4. Poya: no modes whose main occasion is drinking.
+	if m.Poya && len(a.Mode.Occasions) > 0 && slices.Contains(poyaRemoved, a.Mode.Occasions[0]) {
+		return RulePoya
+	}
+	// 5. Budget ceiling. A place with no spend (tier 0) is kept.
+	if a.Mode.BudgetTier > 0 && a.Mode.BudgetTier >= m.BudgetTier+BudgetCeilingTiers {
+		return RuleBudget
+	}
+	// 6. The mode must offer the selected occasion or one next to it.
+	if m.Selected != "" && occasionMatch(a.Mode.Occasions, m.Selected) == 0 {
+		return RuleOccasion
+	}
 	return ""
+}
+
+// HasVerifiedFact reports whether a must-have holds for the place now: the
+// field team verified it and the place or its active mode still claims it.
+// feat_happy_hour is set by the app itself, so it holds whenever a
+// time-limited deal is running. On Poya days feat_alcohol is false for
+// everyone.
+func HasVerifiedFact(a Active, m Moment, id string) bool {
+	if id == "feat_happy_hour" && happyHourAt(a.Deals, m.TargetTime) {
+		return true
+	}
+	return slices.Contains(a.VerifiedFacts, id) && slices.Contains(factsAt(a, m), id)
+}
+
+func happyHourAt(deals []Deal, t time.Time) bool {
+	return slices.ContainsFunc(deals, func(d Deal) bool { return d.RunningAt(t) && d.TimeLimited() })
 }
 
 // Result is one scored place.
@@ -415,7 +490,7 @@ func Score(a Active, m Moment, p Profile, cfg Config, radiusKm float64) Result {
 
 	// V · vibe fit.
 	parts.S = 1 - (math.Abs(p.Energy-mode.Energy)+math.Abs(p.Style-mode.Style)+math.Abs(p.Crowd-mode.Crowd))/12
-	parts.T = taste(m.affinity, tagsOf(a))
+	parts.T = taste(m.affinity, tagsOf(a, m))
 	parts.V = 0.6*parts.S + 0.4*parts.T
 
 	// D · distance.
@@ -434,7 +509,7 @@ func Score(a Active, m Moment, p Profile, cfg Config, radiusKm float64) Result {
 
 	// W · weather.
 	if m.Rain {
-		facts := allFacts(a)
+		facts := factsAt(a, m)
 		switch {
 		case slices.Contains(facts, "feat_ac"):
 			parts.W = cfg.WeatherPoints
@@ -529,7 +604,7 @@ func Quality(sum float64, count int) float64 {
 
 // tagsOf lists every tag on the place and its active mode that taste reads:
 // occasions, vibe tags, facts, cuisines and values.
-func tagsOf(a Active) []string {
+func tagsOf(a Active, m Moment) []string {
 	var out []string
 	add := func(ids []string) {
 		for _, id := range ids {
@@ -540,15 +615,20 @@ func tagsOf(a Active) []string {
 	}
 	add(a.Mode.Occasions)
 	add(a.Mode.VibeTags)
-	add(a.Mode.ModeFacts)
-	add(a.PlaceFacts)
+	add(factsAt(a, m))
 	add(a.Cuisines)
 	add(a.Values)
 	return out
 }
 
-func allFacts(a Active) []string {
-	return append(slices.Clone(a.PlaceFacts), a.Mode.ModeFacts...)
+// factsAt is every fact the place and its active mode claim at the moment:
+// on Poya days feat_alcohol counts as false for every place.
+func factsAt(a Active, m Moment) []string {
+	out := append(slices.Clone(a.PlaceFacts), a.Mode.ModeFacts...)
+	if m.Poya {
+		out = slices.DeleteFunc(out, func(id string) bool { return id == "feat_alcohol" })
+	}
+	return out
 }
 
 // taste is T: the average of the user's 3 highest affinities among the

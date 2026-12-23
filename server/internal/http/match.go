@@ -303,6 +303,10 @@ func (s *Server) matchCandidates(ctx context.Context, lat, lng, maxKm float64) (
 	if err != nil {
 		return nil, nil, err
 	}
+	verified, err := s.verifiedFacts(ctx, vendorIDs)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	out := make([]matching.Candidate, 0, len(nearby))
 	for _, n := range nearby {
@@ -326,6 +330,7 @@ func (s *Server) matchCandidates(ctx context.Context, lat, lng, maxKm float64) (
 			c.Dietary = taxonomy.FilterKnown(prof.DietaryOptions)
 			c.Values = taxonomy.FilterKnown(prof.Values)
 			c.Modes = modes[v.ID]
+			c.VerifiedFacts = filterOfKind(verified[v.ID], taxonomy.KindFact)
 			c.Deals = matchDeals(offers[v.ID])
 			if prof.SpendPerPerson != nil && *prof.SpendPerPerson > 0 {
 				spend = *prof.SpendPerPerson
@@ -351,6 +356,25 @@ func (s *Server) matchCandidates(ctx context.Context, lat, lng, maxKm float64) (
 		out = append(out, c)
 	}
 	return out, byID, nil
+}
+
+// verifiedFactStore is the field-verification read (vendor_fact_checks).
+// It is looked up on the store rather than called directly so matching
+// builds before field verification is merged; until then no fact is
+// verified and every must-have removes every place.
+type verifiedFactStore interface {
+	VerifiedFactIDsByVendor(ctx context.Context, vendorIDs []string) (map[string][]string, error)
+}
+
+// verifiedFacts: the feat_* the field team verified, by vendor ID.
+func (s *Server) verifiedFacts(ctx context.Context, vendorIDs []string) (map[string][]string, error) {
+	if s.MatchVerifiedFacts != nil {
+		return s.MatchVerifiedFacts(ctx, vendorIDs)
+	}
+	if vs, ok := any(s.Store).(verifiedFactStore); ok && len(vendorIDs) > 0 {
+		return vs.VerifiedFactIDsByVendor(ctx, vendorIDs)
+	}
+	return nil, nil
 }
 
 func hasOpeningHours(doc vendorProfileDoc) bool {
