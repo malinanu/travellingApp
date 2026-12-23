@@ -717,7 +717,7 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
         spacing: 8,
         runSpacing: 10,
         children: [
-          for (final chip in tx.interestChips)
+          for (final chip in tx.interestChips.where((c) => !c.isForVisitors))
             Pill(
               label: chip.label,
               selected: _interests.contains(chip.id),

@@ -410,6 +410,7 @@ func (s *Server) NewWorkerClient() (*river.Client[pgx.Tx], error) {
 	river.AddWorker(workers, &vendorTeamPushWorker{s: s})
 	river.AddWorker(workers, &payHereCancelWorker{s: s})
 	river.AddWorker(workers, &transcriptWorker{s: s})
+	river.AddWorker(workers, &attractionImportWorker{s: s})
 
 	tasks := s.scheduledTasks()
 	byName := make(map[string]scheduledTask, len(tasks))

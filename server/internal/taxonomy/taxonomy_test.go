@@ -87,7 +87,10 @@ func TestListsMatchSpec(t *testing.T) {
 		"occ_coffee", "occ_breakfast", "occ_brunch", "occ_work_cafe", "occ_lunch_quick", "occ_lunch_long",
 		"occ_hangout", "occ_dessert", "occ_activity", "occ_sunset", "occ_after_work", "occ_dinner",
 		"occ_date_night", "occ_group_dinner", "occ_family_meal", "occ_drinks", "occ_live_music",
-		"occ_party", "occ_late_bite"})
+		"occ_party", "occ_late_bite",
+		// Visitor occasions (trip layer).
+		"occ_sightseeing", "occ_heritage", "occ_nature_hike", "occ_beach_day", "occ_wildlife",
+		"occ_surf", "occ_tea_country", "occ_viewpoint", "occ_market", "occ_culture_show", "occ_wellness"})
 	check("company", items(tx.Company), []string{"comp_solo", "comp_couple", "comp_friends",
 		"comp_family_kids", "comp_colleagues", "comp_large_group"})
 	check("vibe_tags", items(tx.VibeTags), []string{"vibe_chill", "vibe_romantic", "vibe_social",
@@ -107,8 +110,8 @@ func TestListsMatchSpec(t *testing.T) {
 	if len(tx.PhotoTiles) != 12 {
 		t.Errorf("photo tiles: %d, want 12", len(tx.PhotoTiles))
 	}
-	if len(tx.InterestChips) != 17 {
-		t.Errorf("interest chips: %d, want 17", len(tx.InterestChips))
+	if len(tx.InterestChips) != 28 {
+		t.Errorf("interest chips: %d, want 28 (17 local + 11 visitor)", len(tx.InterestChips))
 	}
 	// 15 Colombo areas + 14 named places.
 	if len(tx.Areas) != 29 {
@@ -124,6 +127,62 @@ func TestListsMatchSpec(t *testing.T) {
 	}
 	if tx.TripFocusBoostMin != 0.7 {
 		t.Errorf("trip_focus_boost_min = %v", tx.TripFocusBoostMin)
+	}
+}
+
+// The trip layer's visitor occasions and interests: every one is marked
+// for visitors, and the time blocks follow the shared spec.
+func TestVisitorEntries(t *testing.T) {
+	tx := Get()
+	visitorOcc := []string{"occ_sightseeing", "occ_heritage", "occ_nature_hike", "occ_beach_day",
+		"occ_wildlife", "occ_surf", "occ_tea_country", "occ_viewpoint", "occ_market",
+		"occ_culture_show", "occ_wellness"}
+	for _, id := range visitorOcc {
+		o, ok := OccasionByID(id)
+		if !ok {
+			t.Errorf("%s missing", id)
+			continue
+		}
+		if o.Audience != AudienceVisitor || o.Label == "" {
+			t.Errorf("%s = %+v, want a labelled visitor occasion", id, o)
+		}
+	}
+	for id, want := range map[string][]string{
+		"occ_wildlife":     {"tb_early", "tb_morning", "tb_afternoon"},
+		"occ_culture_show": {"tb_sunset", "tb_evening"},
+	} {
+		o, _ := OccasionByID(id)
+		if !slices.Equal(o.AllowedTimeBlocks, want) {
+			t.Errorf("%s allowed = %v, want %v", id, o.AllowedTimeBlocks, want)
+		}
+	}
+	if o, _ := OccasionByID("occ_viewpoint"); !slices.Contains(o.AllowedTimeBlocks, "tb_sunset") || !slices.Contains(o.AllowedTimeBlocks, "tb_early") {
+		t.Errorf("viewpoint allowed = %v", o.AllowedTimeBlocks)
+	}
+	// The locals' occasions keep no audience.
+	if o, _ := OccasionByID("occ_coffee"); o.Audience != "" {
+		t.Errorf("coffee audience = %q", o.Audience)
+	}
+	visitorChips := map[string]bool{}
+	for _, c := range tx.InterestChips {
+		if c.Audience == AudienceVisitor {
+			visitorChips[c.ID] = true
+			if len(c.Tags) == 0 {
+				t.Errorf("%s sets no tags", c.ID)
+			}
+		} else if c.Audience != "" {
+			t.Errorf("%s audience %q", c.ID, c.Audience)
+		}
+	}
+	for _, id := range []string{"int_heritage_temples", "int_wildlife", "int_beaches", "int_hiking",
+		"int_surfing", "int_tea_country", "int_viewpoints", "int_markets", "int_culture_shows",
+		"int_wellness_ayurveda", "int_food_trails"} {
+		if !visitorChips[id] {
+			t.Errorf("%s missing or not a visitor chip", id)
+		}
+	}
+	if len(visitorChips) != 11 {
+		t.Errorf("visitor chips = %d, want 11", len(visitorChips))
 	}
 }
 

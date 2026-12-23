@@ -86,7 +86,7 @@ void main() {
       expect(tx.version, isNotEmpty);
       expect(tx.timeBlocks.map((b) => b.id),
           ['tb_early', 'tb_morning', 'tb_midday', 'tb_afternoon', 'tb_sunset', 'tb_evening', 'tb_late']);
-      expect(tx.occasions, hasLength(19));
+      expect(tx.occasions, hasLength(30)); // 19 local + 11 visitor
       expect(tx.company.map((c) => c.id), [
         'comp_solo', 'comp_couple', 'comp_friends', 'comp_family_kids', 'comp_colleagues', 'comp_large_group', //
       ]);
@@ -99,7 +99,8 @@ void main() {
       expect(tx.budgetTiers.map((t) => t.label), ['Budget', 'Mid-range', 'Premium', 'Luxury']);
       expect(tx.areas, hasLength(29));
       expect(tx.photoTiles, hasLength(12));
-      expect(tx.interestChips, hasLength(17));
+      expect(tx.interestChips, hasLength(28)); // 17 local + 11 visitor
+      expect(tx.interestChips.where((c) => c.isForVisitors), hasLength(11));
       expect(tx.sliders.map((s) => s.id), ['energy', 'style', 'crowd']);
     });
 
