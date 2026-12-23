@@ -14,6 +14,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 
+import { BRAND_NAME } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../../components/shell';
 import { InlineErrorBanner } from '../../../components/route-status';
 import { api } from '../../../lib/api';
@@ -91,8 +92,8 @@ function Report() {
   const p = data.previousTotals;
   const taps = t.calls + t.directions + t.websites + t.socials;
   const headline = data.registered
-    ? `${data.place.name} was opened ${fmt(t.profileViews)} times by ${fmt(t.uniqueVisitors)} people on Spotto in the last ${data.period.days} days.`
-    : `${data.place.name} isn't on Spotto as a business yet, and people still opened it ${fmt(t.profileViews)} times in the last ${data.period.days} days.`;
+    ? `${data.place.name} was opened ${fmt(t.profileViews)} times by ${fmt(t.uniqueVisitors)} people on ${BRAND_NAME} in the last ${data.period.days} days.`
+    : `${data.place.name} isn't on ${BRAND_NAME} as a business yet, and people still opened it ${fmt(t.profileViews)} times in the last ${data.period.days} days.`;
 
   return (
     <div className="max-w-4xl mx-auto space-y-4 print:max-w-none print:space-y-3">
@@ -113,7 +114,7 @@ function Report() {
       </div>
 
       <div className="panel p-6">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-muted">Spotto business performance</p>
+        <p className="text-[11px] font-bold uppercase tracking-wide text-muted">{BRAND_NAME} business performance</p>
         <h1 className="text-2xl font-bold mt-1">{data.place.name}</h1>
         <p className="text-[13px] text-muted font-semibold">
           {[data.place.category, data.place.town].filter(Boolean).join(' · ')}
@@ -144,17 +145,17 @@ function Report() {
 
       <div className="grid md:grid-cols-2 gap-3 print:grid-cols-2">
         <div className="panel p-5">
-          <h2 className="text-[14px] font-bold">Spotto users nearby</h2>
+          <h2 className="text-[14px] font-bold">{BRAND_NAME} users nearby</h2>
           {data.area.hidden ? (
             <p className="text-[13px] mt-2">
-              Fewer than {data.area.minShown} Spotto users were within about {data.area.radiusKm} km in this period, so we don&rsquo;t show a number yet.
+              Fewer than {data.area.minShown} {BRAND_NAME} users were within about {data.area.radiusKm} km in this period, so we don&rsquo;t show a number yet.
             </p>
           ) : (
             <>
               <p className="text-3xl font-bold mt-2">{fmt(data.area.people)}</p>
               <p className="text-[13px] mt-1">
-                Spotto users opened the app within about {data.area.radiusKm} km of this spot in these {data.period.days} days
-                ({fmt(data.area.personDays)} person-days). These are people you could reach with an offer on Spotto.
+                {BRAND_NAME} users opened the app within about {data.area.radiusKm} km of this spot in these {data.period.days} days
+                ({fmt(data.area.personDays)} person-days). These are people you could reach with an offer on {BRAND_NAME}.
               </p>
             </>
           )}
@@ -174,7 +175,7 @@ function Report() {
       </div>
 
       <div className="panel p-5 print:hidden">
-        <h2 className="text-[14px] font-bold">{data.registered ? 'Business on Spotto' : 'Not on Spotto as a business yet'}</h2>
+        <h2 className="text-[14px] font-bold">{data.registered ? `Business on ${BRAND_NAME}` : `Not on ${BRAND_NAME} as a business yet`}</h2>
         <p className="text-[13px] mt-1">
           {data.vendor
             ? <>Linked business: <span className="font-semibold">{data.vendor.name}</span>{data.vendor.status && ` · ${data.vendor.status}`}{data.vendor.tier && ` · ${data.vendor.tier} plan`}</>
