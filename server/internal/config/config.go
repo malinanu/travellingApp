@@ -90,10 +90,11 @@ type Config struct {
 	// PlacesCacheTTL keeps the built /places list in memory this long
 	// (PLACES_CACHE_SECONDS, default 30). Zero disables it.
 	PlacesCacheTTL time.Duration
-	// TranscriberToken is shared with the transcriber service (transcriber/),
-	// which claims audio guides to transcribe through /internal/transcripts.
-	// Empty turns transcripts off.
-	TranscriberToken string
+	// GeminiTranscribeModel listens to audio guides and writes their
+	// transcripts (a River job in the worker, internal/http/transcript_job.go).
+	// Defaults to gemini.DefaultTranscribeModel. Transcripts are off without
+	// GeminiAPIKey.
+	GeminiTranscribeModel string
 	// VendorAppURL is the base URL of the vendor Next.js app, used to build
 	// links embedded in emails (invite accept, password reset). Set via
 	// NEXT_PUBLIC_VENDOR_URL (preferred) or VENDOR_APP_URL.
@@ -347,7 +348,7 @@ func Load() Config {
 		YtdlpCookiesFile:      getenv("YTDLP_COOKIES_FILE", ""),
 		InspirationDailyLimit: getenvInt("INSPIRATION_DAILY_LIMIT", 20),
 		PlacesCacheTTL:        time.Duration(getenvNonNegInt("PLACES_CACHE_SECONDS", 30)) * time.Second,
-		TranscriberToken:         strings.TrimSpace(getenv("TRANSCRIBER_TOKEN", "")),
+		GeminiTranscribeModel:    strings.TrimSpace(getenv("GEMINI_TRANSCRIBE_MODEL", "")),
 		PayHereAppMerchantSecret: strings.TrimSpace(getenv("PAYHERE_APP_MERCHANT_SECRET", "")),
 		PayHereAppID:             strings.TrimSpace(getenv("PAYHERE_APP_ID", "")),
 		PayHereAppSecret:         strings.TrimSpace(getenv("PAYHERE_APP_SECRET", "")),

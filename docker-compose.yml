@@ -62,6 +62,8 @@ x-spotto-env: &spotto-env
   GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-}
   GEMINI_EMBED_MODEL: ${GEMINI_EMBED_MODEL:-}
   GEMINI_VIDEO_MODEL: ${GEMINI_VIDEO_MODEL:-}
+  # Audio guide transcripts run as a job in the worker (needs GEMINI_API_KEY).
+  GEMINI_TRANSCRIBE_MODEL: ${GEMINI_TRANSCRIBE_MODEL:-}
   GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY:-}
   YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
   YTDLP_COOKIES_FILE: ${YTDLP_COOKIES_FILE:-}
@@ -106,9 +108,6 @@ x-spotto-env: &spotto-env
   WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-}
   WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: ${WHATSAPP_WEBHOOK_VERIFY_TOKEN:-}
-  # Audio guide transcripts: shared with the transcriber service below.
-  # Unset, the API queues no transcripts.
-  TRANSCRIBER_TOKEN: ${TRANSCRIBER_TOKEN:-}
   PAYHERE_APP_MERCHANT_SECRET: ${PAYHERE_APP_MERCHANT_SECRET:-}
   PAYHERE_APP_ID: ${PAYHERE_APP_ID:-}
   PAYHERE_APP_SECRET: ${PAYHERE_APP_SECRET:-}
@@ -196,26 +195,6 @@ services:
       CMS_ALLOWED_ORIGINS: ${CMS_ALLOWED_ORIGINS:-}
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${CMS_PORT:-3003}:3000"
-    depends_on: [ api ]
-    networks: [ spotto ]
-
-  # Writes transcripts of audio guides (transcriber/README.md). It idles at
-  # a few tens of MB and asks the api for work every minute; the Whisper
-  # model is only loaded, in a short-lived child process, while a recording
-  # is being transcribed. A low CPU priority (cpu_shares, so the api wins
-  # whenever it's busy; a hard cpus cap would fail on a smaller host), two
-  # threads and a memory cap keep a long audiobook from starving the api.
-  # Without TRANSCRIBER_TOKEN it just waits.
-  transcriber:
-    image: ghcr.io/malinanu/travellingapp-transcriber:${SPOTTO_IMAGE_TAG:-latest}
-    pull_policy: always
-    restart: unless-stopped
-    environment:
-      API_URL: http://api:8881
-      TRANSCRIBER_TOKEN: ${TRANSCRIBER_TOKEN:-}
-      CPU_THREADS: 2
-    mem_limit: 1536m
-    cpu_shares: 256
     depends_on: [ api ]
     networks: [ spotto ]
 

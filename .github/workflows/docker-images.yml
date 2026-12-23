@@ -1,6 +1,6 @@
 name: Docker images
 
-# Builds the api, vendor, admin, transcriber and pg-backup images and publishes them to GitHub
+# Builds the api, vendor, admin, website, cms and pg-backup images and publishes them to GitHub
 # Container Registry, so the server only pulls them (docker-compose.yml)
 # instead of building on a small host — those builds kept running out of
 # disk, memory or time. Each image is built natively for amd64 and arm64
@@ -14,7 +14,6 @@ on:
       - 'server/**'
       - 'web/**'
       - 'website/**'
-      - 'transcriber/**'
       - 'infra/pg-backup/**'
       - 'docker-compose*.yml'
       - '.github/workflows/docker-images.yml'
@@ -38,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [api, vendor, admin, website, cms, transcriber, pg-backup]
+        image: [api, vendor, admin, website, cms, pg-backup]
         arch: [amd64, arm64]
         include:
           - arch: amd64
@@ -60,10 +59,6 @@ jobs:
           - image: cms
             context: website/cms
             dockerfile: website/cms/Dockerfile
-          # Includes the Whisper model, downloaded from Hugging Face here.
-          - image: transcriber
-            context: transcriber
-            dockerfile: transcriber/Dockerfile
           # Nightly database backups to R2 (infra/pg-backup/README.md).
           - image: pg-backup
             context: infra/pg-backup
@@ -125,7 +120,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        image: [api, vendor, admin, website, cms, transcriber, pg-backup]
+        image: [api, vendor, admin, website, cms, pg-backup]
     steps:
       - uses: actions/download-artifact@v4
         with:

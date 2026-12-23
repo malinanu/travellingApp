@@ -127,8 +127,11 @@ type Server struct {
 	// today; an HTTP client for a separate extraction service can replace it.
 	Reels                 reelextract.Interface
 	InspirationDailyLimit int
-	// TranscriberToken authorises the transcriber service; empty = off.
-	TranscriberToken string
+	// TranscribeModel writes audio guide transcripts (transcript_job.go);
+	// transcripts are off without GeminiAPIKey.
+	TranscribeModel string
+	// audioTranscriber replaces Gemini in the transcript job's tests.
+	audioTranscriber audioTranscriber
 	// GoogleOAuth is nil when GOOGLE_CLIENT_ID/SECRET aren't configured â€”
 	// handleGoogleLogin/handleGoogleCallback report 501 in that case rather
 	// than panicking on a nil config.
@@ -263,7 +266,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		placesCache:        &placesCache{ttl: cfg.PlacesCacheTTL},
 		Cache:              sharedCache,
 		InspirationDailyLimit: cfg.InspirationDailyLimit,
-		TranscriberToken:      cfg.TranscriberToken,
+		TranscribeModel:      cfg.GeminiTranscribeModel,
 		PayHere: payhere.New(payhere.Config{
 			MerchantID: cfg.PayHereMerchantID, MerchantSecret: cfg.PayHereMerchantSecret,
 			AppMerchantSecret: cfg.PayHereAppMerchantSecret, Sandbox: cfg.PayHereSandbox,
@@ -478,16 +481,6 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// Public app configuration (staging defaults, feature switches).
 	r.With(publicCORS).Get("/config", s.handleConfig)
 	r.With(publicCORS).Get("/app-config", s.handleConfig)
-
-	// The transcriber service (transcriber/) claims audio guides to
-	// transcribe and posts the transcripts back — token-protected, and
-	// absent when TRANSCRIBER_TOKEN isn't set. See transcripts.go.
-	r.Group(func(r chi.Router) {
-		r.Use(s.requireTranscriber)
-		r.Post("/internal/transcripts/claim", s.handleTranscriptClaim)
-		r.Post("/internal/transcripts/{id}/result", s.handleTranscriptResult)
-		r.Post("/internal/transcripts/{id}/fail", s.handleTranscriptFail)
-	})
 
 	r.Get("/healthz", s.handleHealthz)
 	r.Get("/categories", s.handleAdminCategories)

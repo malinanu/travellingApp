@@ -1,10 +1,11 @@
 package httpapi_test
 
-// Audio guide transcripts: uploading audio queues one, the transcriber
-// service claims it with its token, posts it back (or reports a failure),
-// and publishers/admins review and correct it; travellers get the finished
-// transcript, and search matches its words. Real Postgres like
-// content_test.go, with the stub R2 from media_test.go.
+// Audio guide transcripts: uploading audio queues one with its River job,
+// the job's store steps move it through working to done (or failed; the
+// job itself is tested in transcript_job_test.go), and publishers/admins
+// review and correct it; travellers get the finished transcript, and
+// search matches its words. Real Postgres like content_test.go, with the
+// stub R2 from media_test.go.
 
 import (
 	"context"
@@ -21,19 +22,19 @@ import (
 	"github.com/spotto/server/internal/store/postgres"
 )
 
-const testTranscriberToken = "transcriber-test-token-0123456789"
-
 func purgeTranscriptTestData(store *postgres.Store) {
 	ctx := context.Background()
+	store.Pool.Exec(ctx, `DELETE FROM river_job WHERE kind='transcript.audio' AND args->>'content_id' IN
+		(SELECT id FROM content_items WHERE author_id LIKE 'usr_trn_%')`)
 	store.Pool.Exec(ctx, `DELETE FROM content_items WHERE author_id LIKE 'usr_trn_%'`)
 	store.Pool.Exec(ctx, `DELETE FROM media WHERE owner_type='content' AND uploaded_by LIKE 'usr_trn_%'`)
 	store.Pool.Exec(ctx, `DELETE FROM admin_audit_log WHERE actor_id LIKE 'usr_trn_%'`)
 	store.Pool.Exec(ctx, `DELETE FROM users WHERE id LIKE 'usr_trn_%'`)
 }
 
-func transcriptTestServer(t *testing.T, store *postgres.Store, token string) *httptest.Server {
+func transcriptTestServer(t *testing.T, store *postgres.Store, geminiKey string) *httptest.Server {
 	t.Helper()
-	cfg := config.Config{CORSOrigins: []string{"http://localhost:3000"}, TOTPEncryptionKey: make([]byte, 32), TranscriberToken: token}
+	cfg := config.Config{CORSOrigins: []string{"http://localhost:3000"}, TOTPEncryptionKey: make([]byte, 32), GeminiAPIKey: geminiKey}
 	s := httpapi.New(store, auth.NewTokens("test-secret-"+t.Name()), cfg)
 	s.Media = &stubUploader{}
 	srv := httptest.NewServer(s.Router(cfg))
@@ -57,10 +58,7 @@ func TestContentTranscripts(t *testing.T) {
 		must(t, store.CreateUser(ctx, u))
 	}
 	execSQL(t, store, `UPDATE users SET publisher=true WHERE id='usr_trn_pub'`)
-	// Leftover jobs from other runs would be claimed first.
-	execSQL(t, store, `DELETE FROM content_transcripts`)
-
-	srv := transcriptTestServer(t, store, testTranscriberToken)
+	srv := transcriptTestServer(t, store, "test-gemini-key")
 	grantAllAdmin(t, store, "usr_trn_admin")
 	admin := loginAs(t, srv, "admin@trntest.dev", "testpass123")
 	pub := loginAs(t, srv, "pub@trntest.dev", "testpass123")
@@ -108,85 +106,84 @@ func TestContentTranscripts(t *testing.T) {
 	if tr := transcript(id); tr == nil || tr["status"] != "queued" {
 		t.Fatalf("after upload: %v", tr)
 	}
-
-	// The internal endpoints want the service's token.
-	worker := func(tok, method, path string, body any) (int, map[string]any) {
+	jobs := func() []string {
 		t.Helper()
-		var out map[string]any
-		return doReqJSON(t, srv, method, path, tok, body, &out), out
+		var paths []string
+		rows, err := store.Pool.Query(ctx, `SELECT args->>'audio_path' FROM river_job
+			WHERE kind='transcript.audio' AND args->>'content_id'=$1 ORDER BY id`, id)
+		must(t, err)
+		defer rows.Close()
+		for rows.Next() {
+			var p string
+			must(t, rows.Scan(&p))
+			paths = append(paths, p)
+		}
+		return paths
 	}
-	code, out := worker("", http.MethodPost, "/internal/transcripts/claim", nil)
-	want(code, http.StatusUnauthorized, "claim without token", out)
-	code, out = worker(admin, http.MethodPost, "/internal/transcripts/claim", nil)
-	want(code, http.StatusUnauthorized, "claim with a user token", out)
+	queued := jobs()
+	if len(queued) != 1 || !strings.HasPrefix(queued[0], "/media/raw/content/"+id+"/") {
+		t.Fatalf("queued jobs: %v", queued)
+	}
+	audioPath := queued[0]
 
-	claim := func() (int, map[string]any) {
+	// What the job does with the row (transcript_job.go).
+	start := func(path string) bool {
 		t.Helper()
-		return worker(testTranscriberToken, http.MethodPost, "/internal/transcripts/claim", nil)
+		ok, err := store.StartTranscript(ctx, id, path)
+		must(t, err)
+		return ok
 	}
-	code, job := claim()
-	want(code, http.StatusOK, "claim", job)
-	audioPath := job["audioPath"].(string)
-	if job["id"] != id || !strings.HasPrefix(audioPath, "/media/raw/content/"+id+"/") ||
-		!strings.Contains(job["audioUrl"].(string), "?token=") || job["attempt"] != float64(1) {
-		t.Fatalf("job: %v", job)
-	}
-	if code, out = claim(); code != http.StatusNoContent {
-		t.Fatalf("second claim: %d %v", code, out)
+	if !start(audioPath) {
+		t.Fatal("start: nothing to do")
 	}
 	if tr := transcript(id); tr["status"] != "working" {
 		t.Fatalf("while working: %v", tr["status"])
 	}
-
-	// A transient failure is retried after a delay.
-	code, out = worker(testTranscriberToken, http.MethodPost, "/internal/transcripts/"+id+"/fail",
-		map[string]any{"audioPath": audioPath, "error": "connection reset", "retryable": true})
-	want(code, http.StatusOK, "fail", out)
-	if tr := transcript(id); tr["status"] != "queued" {
-		t.Fatalf("after a retryable failure: %v", tr)
-	}
-	if code, _ = claim(); code != http.StatusNoContent {
-		t.Fatalf("claimed during the retry delay: %d", code)
-	}
-	execSQL(t, store, `UPDATE content_transcripts SET lease_until = now() - interval '1 second' WHERE content_id=$1`, id)
-	code, job = claim()
-	want(code, http.StatusOK, "claim after the delay", job)
-	if job["attempt"] != float64(2) {
-		t.Errorf("attempt = %v, want 2", job["attempt"])
+	if start("/media/raw/content/" + id + "/other.mp3") {
+		t.Error("started a job for audio the post doesn't have")
 	}
 
-	// Results with impossible timings are refused; a good one is stored once.
-	code, out = worker(testTranscriberToken, http.MethodPost, "/internal/transcripts/"+id+"/result", map[string]any{
-		"audioPath": audioPath, "segments": []map[string]any{{"start": 9, "end": 12, "text": "b"}, {"start": 1, "end": 3, "text": "a"}},
-	})
-	want(code, http.StatusBadRequest, "out-of-order segments", out)
-	result := map[string]any{
-		"audioPath": audioPath, "language": "en", "durationSec": 200.5,
-		"segments": []map[string]any{
-			{"start": 0, "end": 4.2, "text": " Welcome to Galle Fort. "},
-			{"start": 4.2, "end": 9.8, "text": "Walk towards the old lighthouse."},
-			{"start": 9.8, "end": 10, "text": "   "},
-		},
+	// A failed try that will be retried goes back to queued with its
+	// message; the next try starts it again.
+	recorded, err := store.FailTranscript(ctx, id, audioPath, "Gemini is busy.", false)
+	must(t, err)
+	if tr := transcript(id); !recorded || tr["status"] != "queued" || tr["error"] != "Gemini is busy." {
+		t.Fatalf("after a failed try: %v %v", recorded, tr)
 	}
-	code, out = worker(testTranscriberToken, http.MethodPost, "/internal/transcripts/"+id+"/result", result)
-	want(code, http.StatusOK, "result", out)
-	if out["stored"] != true {
-		t.Fatalf("result not stored: %v", out)
+	if !start(audioPath) {
+		t.Fatal("second try: nothing to do")
+	}
+	var attempts int
+	must(t, store.Pool.QueryRow(ctx, `SELECT attempts FROM content_transcripts WHERE content_id=$1`, id).Scan(&attempts))
+	if attempts != 2 {
+		t.Errorf("attempts = %d, want 2", attempts)
+	}
+
+	segments := []domain.TranscriptSegment{
+		{Start: 0, End: 4.2, Text: "Welcome to Galle Fort."},
+		{Start: 4.2, End: 9.8, Text: "Walk towards the old lighthouse."},
+	}
+	stored, err := store.CompleteTranscript(ctx, id, audioPath, "en", 200.5, segments)
+	must(t, err)
+	if !stored {
+		t.Fatal("result not stored")
 	}
 	tr := transcript(id)
 	segs := tr["segments"].([]any)
-	if tr["status"] != "done" || tr["language"] != "en" || len(segs) != 2 ||
+	if tr["status"] != "done" || tr["language"] != "en" || tr["error"] != nil || len(segs) != 2 ||
 		segs[0].(map[string]any)["text"] != "Welcome to Galle Fort." {
 		t.Fatalf("done transcript: %v", tr)
 	}
-	code, out = worker(testTranscriberToken, http.MethodPost, "/internal/transcripts/"+id+"/result", result)
-	if code != http.StatusOK || out["stored"] != false {
-		t.Errorf("repeated result: %d %v", code, out)
+	if stored, _ = store.CompleteTranscript(ctx, id, audioPath, "en", 200.5, segments); stored {
+		t.Error("stored a repeated result")
+	}
+	if start(audioPath) {
+		t.Error("a duplicate job restarted a finished transcript")
 	}
 
 	// Live: travellers get the transcript (without review details) and
 	// search finds the spoken words.
-	code, out = call(pub, http.MethodPost, "/studio/content/"+id+"/submit", nil)
+	code, out := call(pub, http.MethodPost, "/studio/content/"+id+"/submit", nil)
 	want(code, http.StatusOK, "submit", out)
 	code, out = call(admin, http.MethodPost, "/admin/content/"+id+"/publish", nil)
 	want(code, http.StatusOK, "publish", out)
@@ -222,38 +219,63 @@ func TestContentTranscripts(t *testing.T) {
 		t.Errorf("search still matches the old words: %v", found.Items)
 	}
 
-	// Run again: back in the queue, corrections gone.
+	// Run again: back in the queue with a new job, corrections gone.
+	execSQL(t, store, `DELETE FROM river_job WHERE kind='transcript.audio' AND args->>'content_id'=$1`, id)
 	code, out = call(admin, http.MethodPost, "/studio/content/"+id+"/transcript/retry", nil)
 	want(code, http.StatusOK, "retry", out)
 	if rtr := out["transcript"].(map[string]any); rtr["status"] != "queued" || len(rtr["segments"].([]any)) != 0 {
 		t.Fatalf("after retry: %v", rtr)
 	}
+	if j := jobs(); len(j) != 1 || j[0] != audioPath {
+		t.Errorf("jobs after retry: %v", j)
+	}
 
-	// New audio while a job runs: the old job's result is ignored.
-	code, job = claim()
-	want(code, http.StatusOK, "claim for the retry", job)
-	oldPath := job["audioPath"].(string)
+	// New audio while a job runs: the old job's result is ignored and the
+	// new audio gets a job of its own.
+	if !start(audioPath) {
+		t.Fatal("start for the retry")
+	}
 	code, out = call(admin, http.MethodPost, "/admin/content/"+id+"/unpublish", nil)
 	want(code, http.StatusOK, "unpublish", out)
 	newMedia := uploadAudio(id)
-	code, out = worker(testTranscriberToken, http.MethodPost, "/internal/transcripts/"+id+"/result",
-		map[string]any{"audioPath": oldPath, "segments": []map[string]any{{"start": 0, "end": 1, "text": "stale"}}})
-	if code != http.StatusOK || out["stored"] != false {
-		t.Errorf("stale result: %d %v", code, out)
+	if stored, _ = store.CompleteTranscript(ctx, id, audioPath, "en", 1, []domain.TranscriptSegment{{Start: 0, End: 1, Text: "stale"}}); stored {
+		t.Error("stored a result for replaced audio")
 	}
 	if tr := transcript(id); tr["status"] != "queued" {
 		t.Errorf("after new audio: %v", tr)
 	}
+	j := jobs()
+	if len(j) != 2 || j[1] == audioPath {
+		t.Fatalf("jobs after new audio: %v", j)
+	}
+	newPath := j[1]
 
-	// A recording that keeps killing the transcriber ends up failed.
-	code, job = claim()
-	want(code, http.StatusOK, "claim new audio", job)
-	execSQL(t, store, `UPDATE content_transcripts SET attempts=3, lease_until = now() - interval '1 second' WHERE content_id=$1`, id)
-	if code, _ = claim(); code != http.StatusNoContent {
-		t.Errorf("claimed a recording past its attempts: %d", code)
+	// A final failure marks it failed; a stale job can't record one.
+	if recorded, _ = store.FailTranscript(ctx, id, newPath, "x", true); recorded {
+		t.Error("recorded a failure for a transcript nobody is working on")
+	}
+	start(newPath)
+	if recorded, _ = store.FailTranscript(ctx, id, newPath, "This recording isn't an MP3, AAC or M4A file.", true); !recorded {
+		t.Error("final failure not recorded")
 	}
 	if tr := transcript(id); tr["status"] != "failed" || tr["error"] == "" {
-		t.Errorf("after too many crashes: %v", tr)
+		t.Errorf("after a final failure: %v", tr)
+	}
+
+	// The backfill finds rows left waiting (a lost job, or one the old
+	// transcriber service left behind) and gives up on rows tried too often.
+	execSQL(t, store, `UPDATE content_transcripts SET status='working', attempts=1, updated_at=now()-interval '2 hours' WHERE content_id=$1`, id)
+	waiting, err := store.WaitingTranscripts(ctx, time.Now().Add(-time.Hour), 8, 100)
+	must(t, err)
+	if len(waiting) != 1 || waiting[0].ContentID != id || waiting[0].AudioPath != newPath {
+		t.Errorf("waiting: %v", waiting)
+	}
+	execSQL(t, store, `UPDATE content_transcripts SET attempts=8, updated_at=now()-interval '2 hours' WHERE content_id=$1`, id)
+	if waiting, _ = store.WaitingTranscripts(ctx, time.Now().Add(-time.Hour), 8, 100); len(waiting) != 0 {
+		t.Errorf("waiting after too many tries: %v", waiting)
+	}
+	if tr := transcript(id); tr["status"] != "failed" {
+		t.Errorf("after too many tries: %v", tr)
 	}
 
 	// Removing the audio removes its transcript.
@@ -263,8 +285,7 @@ func TestContentTranscripts(t *testing.T) {
 		t.Errorf("transcript after the audio was deleted: %v", tr)
 	}
 
-	// Without a token, transcripts are off: nothing is queued and the
-	// internal endpoints don't exist.
+	// Without a Gemini key, transcripts are off: nothing is queued.
 	off := transcriptTestServer(t, store, "")
 	pubOff := loginAs(t, off, "pub@trntest.dev", "testpass123")
 	var offPost map[string]any
@@ -281,8 +302,8 @@ func TestContentTranscripts(t *testing.T) {
 	if n != 0 {
 		t.Errorf("queued with transcripts off: %d", n)
 	}
-	if code := doReqJSON(t, off, http.MethodPost, "/internal/transcripts/claim", testTranscriberToken, nil, nil); code != http.StatusNotFound {
-		t.Errorf("claim with transcripts off: %d", code)
+	if code := doReqJSON(t, off, http.MethodPost, "/internal/transcripts/claim", "", nil, nil); code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
+		t.Errorf("the old transcriber endpoint still answers: %d", code)
 	}
 	if code := doReqJSON(t, off, http.MethodPost, "/studio/content/"+offPost["id"].(string)+"/transcript/retry", pubOff, nil, nil); code != http.StatusServiceUnavailable {
 		t.Errorf("retry with transcripts off: %d", code)
