@@ -1,11 +1,22 @@
 name: iOS Build (unsigned, for sideload & simulator testing)
 
+# Only changes to the Flutter app (or this file) can change the iOS build, so
+# server-only and web-only changes skip it. GitHub's macOS runners are scarce:
+# on Dec 21, 15 iOS jobs sat queued for up to 110 minutes and were then dropped
+# with "not acquired by Runner of type hosted". timeout-minutes can't help with
+# that, because it only counts once a runner has picked the job up.
 on:
   push:
     branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/workflows/ios-build.yml'
   workflow_dispatch:
   pull_request:
     branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/workflows/ios-build.yml'
 
 permissions:
   contents: write
