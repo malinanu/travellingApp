@@ -1101,6 +1101,8 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                   // always come first (spec principle 1).
                   if (ref.watch(finishVibeCardVisibleProvider)) const FinishVibeSlide(key: Key('discover_finish_vibe')),
                   if (discoverAd != null) AdTile(key: ValueKey('discover_ad_${discoverAd.campaignId}'), ad: discoverAd, compact: true),
+                  // Hidden until a real event exists nearby; no placeholder.
+                  if (ref.watch(nearbyEventsAvailableProvider))
                   ForYouSlide(
                     key: const Key('discover_events_entry'),
                     icon: Icons.celebration_outlined,
