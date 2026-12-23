@@ -1559,6 +1559,44 @@ export interface AdminMatchSettings {
   defaults: MatchConfig;
 }
 
+/** Extra scoring for visitors on a trip (platform_settings "matching_visitor"). */
+export interface VisitorMatchWeights {
+  highlight: number;
+  bestTime: number;
+  noRepeat: number;
+  distanceFromBase: number;
+}
+
+/** One slot of a trip day: e.g. slot_morning at "09:00" for occ_sightseeing, occ_heritage. */
+export interface VisitorSlotTemplate {
+  slot: string;
+  time: string;
+  occasions: string[];
+}
+
+export interface VisitorMatchConfig {
+  enabled: boolean;
+  weights: VisitorMatchWeights;
+  slots: VisitorSlotTemplate[];
+}
+
+/** GET/PUT /admin/settings/matching-visitor. */
+export interface AdminVisitorMatchSettings {
+  config: VisitorMatchConfig;
+  defaults?: VisitorMatchConfig;
+}
+
+/** GET /admin/trips/analytics. available is false until the trip tables exist. */
+export interface AdminTripAnalytics {
+  available: boolean;
+  tripsCreated7d: number;
+  tripsCreated30d: number;
+  activeTripsToday: number;
+  topDestinations: { destinationId: string; stops: number }[];
+  /** Picks and skips per day-planner slot, last 30 days. */
+  slotFeedback: { slot: string; picks: number; skips: number }[];
+}
+
 export interface AdminMessagingSettings {
   whatsappEnabled: boolean;
   kinds: AdminMessagingKind[];
