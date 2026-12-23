@@ -129,6 +129,12 @@ services:
     environment:
       <<: *spotto-env
       PORT: 8881
+      # Admin backup monitor (System health > Backups). It reads the
+      # Healthchecks.io API with a read-only key; empty = "not connected".
+      HEALTHCHECKS_API_KEY: ${HEALTHCHECKS_API_KEY:-}
+      HEALTHCHECKS_API_URL: ${HEALTHCHECKS_API_URL:-https://healthchecks.io}
+      BACKUP_HEALTHCHECK: ${BACKUP_HEALTHCHECK:-}
+      RESTORE_TEST_HEALTHCHECK: ${RESTORE_TEST_HEALTHCHECK:-}
     # Instagram rate-limits anonymous yt-dlp requests from server IPs almost
     # immediately, so reel extraction needs a logged-in session. Drop a
     # Netscape cookies.txt (from a throwaway Instagram account) into
@@ -137,7 +143,10 @@ services:
     # yt-dlp saves refreshed cookies back into the file.
     volumes:
       - /opt/spotto/ytdlp:/app/ytdlp
-    networks: [ spotto ]
+    # internal-services reaches the shared redis-central container
+    # (REDIS_HOST=redis-central); spotto keeps the internet and the
+    # published port.
+    networks: [ spotto, internal-services ]
 
   # Runs every background job (schedulers, emails, pushes, PayHere cancels)
   # and the Kafka outbox relay; the API only queues jobs. Same image as the
@@ -155,7 +164,7 @@ services:
     volumes:
       - /opt/spotto/ytdlp:/app/ytdlp
     depends_on: [ api ]
-    networks: [ spotto ]
+    networks: [ spotto, internal-services ]
 
   vendor:
     image: ghcr.io/malinanu/travellingapp-vendor:${SPOTTO_IMAGE_TAG:-latest}
@@ -206,3 +215,7 @@ services:
 networks:
   spotto:
     driver: bridge
+  # Created by the redis-central stack (infra/redis-central). On a machine
+  # without it, run once: docker network create internal-services
+  internal-services:
+    external: true
