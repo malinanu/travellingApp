@@ -11,46 +11,66 @@ import (
 )
 
 // InsertPlaceEvents stores a batch of traveller interactions in one round
-// trip. Only places that belong to a vendor are kept: the join drops unknown
-// IDs (the app can't invent places) and the many imported spots nobody has
-// claimed, which no one would read numbers for. vendor_id is copied from the
-// place, and user_id is kept only when that user has usage analytics on.
-// Returns how many rows were written.
+// trip. The join drops unknown place IDs (the app can't invent places);
+// spots no business has claimed are kept, with vendor_id NULL, so staff can
+// show an unregistered business its numbers (see PlacePerformance).
+// vendor_id is copied from the place, and user_id is kept only when that
+// user has usage analytics on. Repeat taps by one person are written with
+// counted = false (see markCountedEvents). Returns how many rows were
+// written.
 func (s *Store) InsertPlaceEvents(ctx context.Context, events []domain.PlaceEvent) (int64, error) {
+	return s.insertPlaceEvents(ctx, events, true)
+}
+
+func (s *Store) insertPlaceEvents(ctx context.Context, events []domain.PlaceEvent, emitOutbox bool) (int64, error) {
 	if len(events) == 0 {
 		return 0, nil
-	}
-	placeIDs := make([]string, len(events))
-	kinds := make([]string, len(events))
-	sources := make([]string, len(events))
-	userIDs := make([]*string, len(events))
-	ats := make([]time.Time, len(events))
-	for i, e := range events {
-		placeIDs[i], kinds[i], sources[i], ats[i] = e.PlaceID, e.Kind, e.Source, e.At
-		if e.UserID != "" {
-			u := e.UserID
-			userIDs[i] = &u
-		}
 	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback(ctx)
+
+	actorKeys, err := placeEventActorKeys(ctx, tx, events)
+	if err != nil {
+		return 0, err
+	}
+	counted, err := markCountedTx(ctx, tx, events, actorKeys)
+	if err != nil {
+		return 0, err
+	}
+
+	placeIDs := make([]string, len(events))
+	kinds := make([]string, len(events))
+	sources := make([]string, len(events))
+	userIDs := make([]*string, len(events))
+	keys := make([]*string, len(events))
+	ats := make([]time.Time, len(events))
+	for i, e := range events {
+		placeIDs[i], kinds[i], sources[i], ats[i] = e.PlaceID, e.Kind, e.Source, e.At
+		if e.UserID != "" {
+			u := e.UserID
+			userIDs[i] = &u
+			if k := actorKeys[e.UserID]; k != "" {
+				keys[i] = &k
+			}
+		}
+	}
 	tag, err := tx.Exec(ctx, `
-		INSERT INTO place_events (place_id, vendor_id, kind, source, user_id, created_at)
+		INSERT INTO place_events (place_id, vendor_id, kind, source, user_id, created_at, actor_key, counted)
 		SELECT e.place_id, p.vendor_id, e.kind, e.source,
-		       CASE WHEN u.usage_analytics THEN u.id END, e.at
-		FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::timestamptz[])
-		     AS e(place_id, kind, source, user_id, at)
-		JOIN places p ON p.id = e.place_id AND p.vendor_id IS NOT NULL
+		       CASE WHEN u.usage_analytics THEN u.id END, e.at, e.actor_key, e.counted
+		FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::timestamptz[], $6::text[], $7::boolean[])
+		     AS e(place_id, kind, source, user_id, at, actor_key, counted)
+		JOIN places p ON p.id = e.place_id
 		LEFT JOIN users u ON u.id = e.user_id`,
-		placeIDs, kinds, sources, userIDs, ats)
+		placeIDs, kinds, sources, userIDs, ats, keys, counted)
 	if err != nil {
 		return 0, err
 	}
 	n := tag.RowsAffected()
-	if n > 0 {
+	if n > 0 && emitOutbox {
 		if _, err := insertOutboxEvent(ctx, tx, domain.TopicAnalytics, events[0].PlaceID, "analytics.place_events_ingested", map[string]any{
 			"accepted":      n,
 			"submitted":     len(events),
@@ -66,14 +86,24 @@ func (s *Store) InsertPlaceEvents(ctx context.Context, events []domain.PlaceEven
 }
 
 // RecordOfferView writes an offer_view event for the offer's vendor place, so
-// offer views get a date (offers.views is only an all-time counter).
+// offer views get a date (offers.views is only an all-time counter). Repeat
+// views by the same person merge like any other event.
 func (s *Store) RecordOfferView(ctx context.Context, offerID, userID string) error {
-	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO place_events (place_id, vendor_id, kind, source, user_id)
-		SELECT p.id, o.vendor_id, 'offer_view', 'drawer',
-		       (SELECT u.id FROM users u WHERE u.id = $2 AND u.usage_analytics)
-		FROM offers o JOIN places p ON p.vendor_id = o.vendor_id
-		WHERE o.id = $1`, offerID, userID)
+	rows, err := s.Pool.Query(ctx, `
+		SELECT p.id FROM offers o JOIN places p ON p.vendor_id = o.vendor_id WHERE o.id = $1`, offerID)
+	if err != nil {
+		return err
+	}
+	placeIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	events := make([]domain.PlaceEvent, 0, len(placeIDs))
+	for _, id := range placeIDs {
+		events = append(events, domain.PlaceEvent{PlaceID: id, Kind: domain.PlaceEventOfferView, Source: "drawer", UserID: userID, At: now})
+	}
+	_, err = s.insertPlaceEvents(ctx, events, false)
 	return err
 }
 
@@ -107,7 +137,7 @@ func (s *Store) VendorDailySeries(ctx context.Context, vendorID string, from, to
 			       count(*) FILTER (WHERE kind = 'social')       AS socials,
 			       count(*) FILTER (WHERE kind = 'offer_view')   AS offer_views
 			FROM place_events
-			WHERE vendor_id = $1 AND created_at >= $2 AND created_at < $3
+			WHERE vendor_id = $1 AND counted AND created_at >= $2 AND created_at < $3
 			GROUP BY 1
 		),
 		cl AS (
@@ -171,7 +201,7 @@ func (s *Store) VendorHourly(ctx context.Context, vendorID string, since time.Ti
 	rows, err := s.Pool.Query(ctx, `
 		SELECT h, count(*) FROM (
 			SELECT extract(hour FROM created_at AT TIME ZONE 'Asia/Colombo')::int AS h
-			FROM place_events WHERE vendor_id = $1 AND kind = 'profile_view' AND created_at >= $2
+			FROM place_events WHERE vendor_id = $1 AND kind = 'profile_view' AND counted AND created_at >= $2
 			UNION ALL
 			SELECT extract(hour FROM redeemed_at AT TIME ZONE 'Asia/Colombo')::int
 			FROM claims WHERE vendor_id = $1 AND redeemed_at >= $2 AND status <> 'void'
@@ -211,7 +241,7 @@ func (s *Store) WeeklyProfileViews(ctx context.Context, vendorID, category strin
 	rows, err := s.Pool.Query(ctx, `
 		SELECT floor(extract(epoch FROM ($3::timestamptz - created_at)) / 604800)::int AS w, count(*)
 		FROM place_events
-		WHERE vendor_id = $1 AND kind = 'profile_view'
+		WHERE vendor_id = $1 AND kind = 'profile_view' AND counted
 		  AND created_at < $3 AND created_at >= $3::timestamptz - make_interval(days => 7 * $2)
 		GROUP BY w`, vendorID, weeks, end)
 	if err != nil {
@@ -249,7 +279,7 @@ func (s *Store) WeeklyProfileViews(ctx context.Context, vendorID, category strin
 			       floor(extract(epoch FROM ($3::timestamptz - e.created_at)) / 604800)::int AS w,
 			       count(*) AS n
 			FROM place_events e JOIN v ON v.id = e.vendor_id
-			WHERE e.kind = 'profile_view' AND e.created_at < $3
+			WHERE e.kind = 'profile_view' AND e.counted AND e.created_at < $3
 			  AND e.created_at >= $3::timestamptz - make_interval(days => 7 * $2)
 			GROUP BY 1, 2
 		     )
