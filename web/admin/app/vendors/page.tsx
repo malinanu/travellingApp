@@ -26,6 +26,7 @@ import {
 import { BookingsTable } from '../../components/bookings-table';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
+import { VendorModesPanel } from '../../components/vendor-modes-panel';
 import { api } from '../../lib/api';
 
 const STATUS_ORDER: VendorStatus[] = ['pending', 'approved', 'edits', 'suspended', 'rejected'];
@@ -252,9 +253,10 @@ const VENDOR_ACTION_PROMPT: Record<string, { title: string; label: string; confi
   suspend: { title: 'Suspend this business?', label: 'Why? This note is emailed to the business.', confirm: 'Suspend' },
 };
 
-type DetailTab = 'overview' | 'bookings' | 'reviews' | 'offers' | 'activity' | 'team' | 'history';
+type DetailTab = 'overview' | 'modes' | 'bookings' | 'reviews' | 'offers' | 'activity' | 'team' | 'history';
 const DETAIL_TABS: { id: DetailTab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
+  { id: 'modes', label: 'Modes' },
   { id: 'bookings', label: 'Bookings' },
   { id: 'reviews', label: 'Reviews' },
   { id: 'offers', label: 'Offers' },
@@ -383,6 +385,7 @@ function VendorMonitor({
 
           <div className="mt-5">
             {tab === 'overview' && <OverviewTab vendor={vendor} stats={stats} />}
+            {tab === 'modes' && <VendorModesPanel vendorId={vendor.id} canEdit={hasAdminPerm(me, 'vendors.edit')} />}
             {tab === 'bookings' && <BookingsTable vendorId={vendor.id} />}
             {tab === 'reviews' && <ReviewsTab vendorId={vendor.id} />}
             {tab === 'offers' && <OffersTab vendorId={vendor.id} />}
@@ -910,6 +913,7 @@ function HandoverResult({ result }: { result: VendorLoginHandoverResult }) {
 
 const AUDIT_ACTION_LABEL: Record<string, string> = {
   'vendor.login_change': 'Login handed over',
+  'vendor.modes_edit': 'Modes edited',
 };
 
 function HistoryTab({ vendorId }: { vendorId: string }) {
