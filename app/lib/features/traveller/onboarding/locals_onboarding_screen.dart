@@ -8,7 +8,9 @@
 // The answers are saved with PUT /me/match-profile (matchProfileProvider),
 // which computes the profile; the slider words on U8 use the same formula
 // (match_profile_math.dart). With [editing] the same screens reopen from
-// Profile → "Edit your vibe", filled with the user's answers.
+// Profile → "Edit your vibe", filled with the user's answers. With
+// [onlySteps] only those screens open (Home → "Finish your vibe", or a
+// skipped question asked later), also filled with the user's answers.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -86,7 +88,12 @@ class LocalsOnboardingScreen extends ConsumerStatefulWidget {
   /// keeps an answer as it is, and U8 saves and closes.
   final bool editing;
 
-  const LocalsOnboardingScreen({super.key, this.editing = false});
+  /// Finish your vibe: just these question screens (1–7), in order, then
+  /// the U8 summary, which saves and closes. Answers are kept like
+  /// [editing].
+  final List<int>? onlySteps;
+
+  const LocalsOnboardingScreen({super.key, this.editing = false, this.onlySteps});
 
   @override
   ConsumerState<LocalsOnboardingScreen> createState() => _LocalsOnboardingScreenState();
@@ -124,8 +131,8 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
   @override
   void initState() {
     super.initState();
-    _step = widget.editing ? 1 : 0;
-    if (widget.editing) _prefill(ref.read(matchProfileProvider).answers);
+    _step = _editing ? _sequence.first : 0;
+    if (_editing) _prefill(ref.read(matchProfileProvider).answers);
     WidgetsBinding.instance.addPostFrameCallback((_) => _log('shown'));
   }
 
@@ -145,9 +152,38 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
 
   String get _stepId => 'U$_step';
 
+  /// Reopened with the saved answers (Edit your vibe, or Finish your vibe).
+  bool get _editing => widget.editing || widget.onlySteps != null;
+
+  /// The question screens this run shows, in order (U8 follows the last).
+  late final List<int> _sequence = () {
+    final only = [
+      for (final s in {...?widget.onlySteps})
+        if (s >= 1 && s <= _lastQuestion) s,
+    ]..sort();
+    return only.isEmpty ? [for (var i = 1; i <= _lastQuestion; i++) i] : only;
+  }();
+
+  bool get _atFirstEditStep => _editing && _step == _sequence.first;
+
+  int get _nextStep {
+    final i = _sequence.indexOf(_step);
+    return i < 0 || i == _sequence.length - 1 ? _lastQuestion + 1 : _sequence[i + 1];
+  }
+
+  int get _prevStep {
+    if (_step > _lastQuestion) return _sequence.last;
+    final i = _sequence.indexOf(_step);
+    return i <= 0 ? _step - 1 : _sequence[i - 1];
+  }
+
   void _log(String action) => AnalyticsService.instance.logEvent(
     AnalyticsEvent.onboardingStep,
-    properties: {'step': _stepId, 'action': action, 'mode': widget.editing ? 'edit' : 'first_run'},
+    properties: {
+      'step': _stepId,
+      'action': action,
+      'mode': widget.onlySteps != null ? 'finish' : (widget.editing ? 'edit' : 'first_run'),
+    },
   );
 
   void _goTo(int step) {
@@ -180,12 +216,12 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
       _finish();
       return;
     }
-    _goTo(_step + 1);
+    _goTo(_nextStep);
   }
 
   void _skip() {
     _log('skipped');
-    if (!widget.editing) {
+    if (!_editing) {
       setState(() {
         _skipped.add(_stepId);
         switch (_step) {
@@ -206,23 +242,23 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
         }
       });
     }
-    _goTo(_step + 1);
+    _goTo(_nextStep);
   }
 
   void _back() {
     _log('back');
-    if (_step == 0 || (widget.editing && _step == 1)) {
+    if (_step == 0 || _atFirstEditStep) {
       if (context.canPop()) context.pop();
       return;
     }
     // From the U8 summary after "Skip for now" there is nothing in between.
-    _goTo(_step - 1);
+    _goTo(_prevStep);
   }
 
   MatchAnswers _answers() {
     // A skipped question sends nothing (the server applies its default);
     // when editing, Skip keeps the answer, so everything is sent.
-    List<String>? list(String q, List<String> v) => !widget.editing && _skipped.contains(q) ? null : List.of(v);
+    List<String>? list(String q, List<String> v) => !_editing && _skipped.contains(q) ? null : List.of(v);
     return MatchAnswers(
       homeArea: _homeArea,
       workArea: _worksFromHome ? '' : _workArea,
@@ -252,7 +288,7 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
     final notifier = ref.read(matchProfileProvider.notifier);
     final error = await notifier.save(
       answers: _answers(),
-      skipped: widget.editing ? const [] : _skipped.toList(),
+      skipped: _editing ? const [] : _skipped.toList(),
       location: _location,
     );
     if (!mounted) return;
@@ -264,11 +300,11 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
       return;
     }
     _log('finished');
-    if (widget.editing) {
+    if (_editing) {
       if (context.canPop()) {
         context.pop();
       } else {
-        context.go('/t/profile');
+        context.go(widget.onlySteps != null ? '/t' : '/t/profile');
       }
       return;
     }
@@ -323,7 +359,7 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
   Widget build(BuildContext context) {
     final tx = ref.watch(spottoTaxonomyProvider).value;
     return PopScope(
-      canPop: _step == 0 || (widget.editing && _step == 1),
+      canPop: _step == 0 || _atFirstEditStep,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
@@ -399,9 +435,9 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
           child: ClipRRect(
             borderRadius: BorderRadius.circular(999),
             child: LinearProgressIndicator(
-              value: _step / _lastQuestion,
+              value: (_sequence.indexOf(_step) + 1) / _sequence.length,
               minHeight: 6,
-              semanticsLabel: 'Question $_step of $_lastQuestion',
+              semanticsLabel: 'Question ${_sequence.indexOf(_step) + 1} of ${_sequence.length}',
               backgroundColor: SpottoColors.line,
               valueColor: const AlwaysStoppedAnimation<Color>(SpottoColors.accent),
             ),
@@ -747,10 +783,13 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
                   height: 18,
                   child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                 )
-              : Text(widget.editing ? 'Save my vibe' : 'Show me places'),
+              : Text(_editing ? 'Save my vibe' : 'Show me places'),
         ),
         const SizedBox(height: 8),
-        TextButton(onPressed: _saving ? null : () => _goTo(3), child: const Text('Edit my vibe')),
+        TextButton(
+          onPressed: _saving ? null : () => _goTo(widget.onlySteps != null ? _sequence.first : 3),
+          child: const Text('Edit my vibe'),
+        ),
       ],
     );
   }

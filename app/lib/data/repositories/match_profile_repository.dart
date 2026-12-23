@@ -91,6 +91,26 @@ class MatchAnswers {
     );
   }
 
+  /// These answers with some replaced (a later answer to a skipped
+  /// question; Finish your vibe).
+  MatchAnswers copyWith({
+    List<String>? company,
+    int? budgetTier,
+    List<String>? dietary,
+    String? alcohol,
+    List<String>? interests,
+  }) => MatchAnswers(
+    homeArea: homeArea,
+    workArea: workArea,
+    company: company ?? this.company,
+    photoTiles: photoTiles,
+    thisOrThat: thisOrThat,
+    budgetTier: budgetTier ?? this.budgetTier,
+    dietary: dietary ?? this.dietary,
+    alcohol: alcohol ?? this.alcohol,
+    interests: interests ?? this.interests,
+  );
+
   Map<String, dynamic> toJson() => {
     'home_area': ?homeArea,
     'work_area': ?workArea,
@@ -117,6 +137,22 @@ class MatchProfileState {
   /// Onboarding finished (on the server, or on this device and waiting to
   /// be sent).
   bool get completed => pending != null || profile?['onboarding_completed_at'] != null;
+
+  /// Questions (or parts, e.g. U4.style) the server lists as unanswered,
+  /// from the last GET/PUT. Empty while only a pending body exists.
+  List<String> get skippedQuestions {
+    final v = profile?['skipped_questions'];
+    return v is List
+        ? [
+            for (final e in v)
+              if (e is String) e,
+          ]
+        : const [];
+  }
+
+  /// The server's profile_completion (0–100), or null before the first
+  /// server response.
+  int? get completion => (profile?['profile_completion'] as num?)?.toInt();
 
   /// The user's own answers, for reopening the questions.
   MatchAnswers get answers {

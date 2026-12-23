@@ -42,6 +42,7 @@ import '../../../data/repositories/repositories.dart';
 import '../stories/story_paywall.dart' show StoryResultRow;
 import '../../../data/vendor_categories.dart';
 import '../bookings/booking_payment.dart';
+import '../vibe/finish_vibe.dart';
 
 /// Shared cap for both the review-photo picker and the traveller-photo
 /// picker (see _ReviewComposerPageState._pickPhoto and
@@ -240,6 +241,9 @@ class BusinessDrawerBody extends ConsumerWidget {
             ),
           ),
         ),
+        // A skipped onboarding question, asked here when it fits (at most
+        // one per session and per day; usually nothing).
+        VibeQuestionPrompt(key: ValueKey('vibe_prompt_${place.id}'), place: place),
         // Uploaded gallery photos + a tappable promo-video thumbnail.
         if (place.gallery.isNotEmpty || place.promoVideo.isNotEmpty)
           SizedBox(
