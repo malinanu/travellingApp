@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../brand.g.dart';
 import '../theme/palette.dart';
 import 'pill.dart';
 
 /// Shown when someone taps the "Verified by Spotto" badge.
-const kVerifiedBadgeLabel = 'Verified by Spotto';
-const kVerifiedExplanation = "Spotto's team checked this place's details.";
+const kVerifiedBadgeLabel = 'Verified by $kBrandName';
+const kVerifiedExplanation = "$kBrandName's team checked this place's details.";
 const kVerifiedFactsNote = 'Details with a tick were confirmed by our team.';
 
 /// Explains the badge in a small dialog.
@@ -98,7 +99,7 @@ class FactTagPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: verified ? '$label, checked by Spotto' : label,
+      label: verified ? '$label, checked by $kBrandName' : label,
       excludeSemantics: true,
       child: Pill(label: label, icon: verified ? Icons.check_circle_rounded : null),
     );
