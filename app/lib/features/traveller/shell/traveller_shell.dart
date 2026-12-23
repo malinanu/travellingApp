@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/audio/guide_proximity.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/theme/palette.dart';
+import '../../../core_engine/post_visit_prompt.dart';
 import '../stories/story_player.dart';
 
 class TravellerShell extends ConsumerStatefulWidget {
@@ -43,7 +44,8 @@ class _TravellerShellState extends ConsumerState<TravellerShell> {
       child: Scaffold(
         body: Stack(
           children: [
-            widget.shell,
+            // Asks "How was …?" on app open after a redeem or reservation.
+            PostVisitFeedbackPrompt(child: widget.shell),
             if (!hideNearbyPrompt)
               Positioned(
                 top: MediaQuery.of(context).padding.top + 8,

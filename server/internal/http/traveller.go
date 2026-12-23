@@ -387,6 +387,11 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 	if subs, err := s.Store.PlaceSubRatings(r.Context(), p.ID); err == nil && len(subs) > 0 {
 		m["subRatings"] = subs
 	}
+	if g, err := s.Store.GuestRatings(r.Context(), []string{p.ID}); err == nil {
+		if gr, ok := g[p.ID]; ok {
+			m["guestRating"] = gr
+		}
+	}
 	// Only the single-place fetch enriches with live Places details, not
 	// the bulk handlePlaces list above â€” Google bills per Details call, so
 	// this only runs for the one place a traveller actually opened.

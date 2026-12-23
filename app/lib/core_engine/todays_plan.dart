@@ -19,6 +19,7 @@ import '../data/repositories/repositories.dart';
 import 'matching_engine.dart';
 import 'moment_override.dart';
 import 'moment_predictor.dart';
+import 'post_visit_feedback.dart';
 
 /// A way to narrow today's matches ("Strong Wi-Fi", "Deals"...).
 enum RefineKind { tag, seaView, strongWifi, openNow, deals }
@@ -412,7 +413,11 @@ final vibeMatchesProvider = Provider<VibeMatches>((ref) {
     custom: plan.occasion == null ? override.activeMoment : null,
     refines: plan.refines,
     timeSlot: timeSlot,
-    profile: userProfileFromPrefs(ref.watch(prefsProvider), me: ref.watch(meProvider)),
+    profile: userProfileFromPrefs(
+      ref.watch(prefsProvider),
+      me: ref.watch(meProvider),
+      tagWeights: ref.watch(learnedTagWeightsProvider),
+    ),
   );
   return VibeMatches(center: center, centerIsDevice: deviceOk, radiusKm: radiusKm, matches: matches);
 });

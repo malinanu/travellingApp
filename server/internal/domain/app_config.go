@@ -55,6 +55,8 @@ const (
 	FlagLocalGuide       = "local_guide"
 	FlagInspirationBoard = "inspiration_board"
 	FlagBookings         = "bookings"
+	// FlagPostVisitFeedback is the "How was …?" card after a visit.
+	FlagPostVisitFeedback = "post_visit_feedback"
 )
 
 // AppFeatureFlags is the catalog of flags. Only these keys can be saved.
@@ -62,6 +64,7 @@ var AppFeatureFlags = []AppFeatureFlag{
 	{Key: FlagLocalGuide, Label: "Local Guide chat", Description: "The AI Local Guide. When off, travellers can't start or continue a chat.", Default: true},
 	{Key: FlagInspirationBoard, Label: "Spots from shared links", Description: "Turning shared reels and links into saved spots. When off, no new links are processed; saved ones stay.", Default: true},
 	{Key: FlagBookings, Label: "New bookings", Description: "Booking experiences in the app. When off, no new bookings or payments start; existing bookings can still be viewed and cancelled.", Default: true},
+	{Key: FlagPostVisitFeedback, Label: "Post-visit feedback", Description: "The \"How was …?\" card an hour after a deal is redeemed or a reservation starts. When off, the app stops asking; answers already given still count.", Default: true},
 }
 
 // FlagOn reports whether a flag is on, falling back to its catalog default.

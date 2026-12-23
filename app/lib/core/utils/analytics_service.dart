@@ -14,6 +14,8 @@ enum AnalyticsEvent {
   offlineTilesDownloaded,
   searchPerformed,
   errorOccurred,
+  // Post-visit "How was …?" card answered (spec event feedback_submitted).
+  feedbackSubmitted,
 }
 
 /// Where crashes go once a reporter (Crashlytics) is attached.
