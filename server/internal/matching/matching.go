@@ -351,6 +351,11 @@ var poyaRemoved = []string{"occ_drinks", "occ_after_work", "occ_party"}
 // passes, else the rule it breaks. Hard rules remove places; they never
 // just lower the score.
 func HardFilter(a Active, m Moment, radiusKm float64) string {
+	return hardFilter(a, m, radiusKm, 0)
+}
+
+// hardFilter with the budget ceiling raised by budgetSlack tiers.
+func hardFilter(a Active, m Moment, radiusKm float64, budgetSlack int) string {
 	if a.DistanceKm > radiusKm {
 		return RuleDistance
 	}
@@ -375,7 +380,7 @@ func HardFilter(a Active, m Moment, radiusKm float64) string {
 		return RulePoya
 	}
 	// 5. Budget ceiling. A place with no spend (tier 0) is kept.
-	if a.Mode.BudgetTier > 0 && a.Mode.BudgetTier >= m.BudgetTier+BudgetCeilingTiers {
+	if a.Mode.BudgetTier > 0 && a.Mode.BudgetTier >= m.BudgetTier+BudgetCeilingTiers+budgetSlack {
 		return RuleBudget
 	}
 	// 6. The mode must offer the selected occasion or one next to it.
@@ -412,6 +417,13 @@ type Result struct {
 	Deal         *Deal    `json:"deal,omitempty"`
 	Parts        Parts    `json:"parts"`
 	Reasons      []Reason `json:"reasons"`
+	// Label is great_match, good_match, worth_a_look or closest_option;
+	// LabelText is its wording ("Great match").
+	Label     string `json:"label"`
+	LabelText string `json:"labelText"`
+	// ReasonTexts are the card's reason chips (up to 3), best first.
+	ReasonTexts []string `json:"reasonTexts"`
+	at          time.Time
 }
 
 // Parts are the Stage 3 parts, each 0–1 except W (points).
@@ -431,6 +443,10 @@ type Output struct {
 	// Considered counts the places that passed Stage 2 before the cut to
 	// MaxResults.
 	Considered int `json:"considered"`
+	// BudgetRelaxed: fewer than 3 places passed at the widest radius, so
+	// the budget ceiling was relaxed by one tier; the places that only
+	// passed that way are labelled Closest option.
+	BudgetRelaxed bool `json:"budgetRelaxed"`
 }
 
 // Run is the whole of section 8 for one moment.
@@ -443,14 +459,20 @@ func Run(cands []Candidate, in MomentInput, p Profile, cfg Config) Output {
 	radius := cfg.MaxRadiusKm()
 	for _, r := range cfg.RadiusStepsKm {
 		radius = r
-		passed = passed[:0]
-		for _, a := range active {
-			if HardFilter(a, m, r) == "" {
-				passed = append(passed, a)
-			}
-		}
+		passed = filterAt(active, m, r, 0)
 		if len(passed) >= cfg.MinCandidates {
 			break
+		}
+	}
+	// Very few places even at the widest radius: relax the budget ceiling
+	// by one tier (never filters 1–4).
+	relaxed := map[string]bool{}
+	if radius == cfg.MaxRadiusKm() && len(passed) < MinShown {
+		for _, a := range filterAt(active, m, radius, 1) {
+			if hardFilter(a, m, radius, 0) != "" {
+				relaxed[a.PlaceID] = true
+				passed = append(passed, a)
+			}
 		}
 	}
 
@@ -467,11 +489,22 @@ func Run(cands []Candidate, in MomentInput, p Profile, cfg Config) Output {
 		}
 		return results[i].PlaceID < results[j].PlaceID
 	})
-	out := Output{Moment: m, RadiusKm: radius, Considered: len(results)}
+	out := Output{Moment: m, RadiusKm: radius, Considered: len(results), BudgetRelaxed: len(relaxed) > 0}
+	results = applyLabels(results, relaxed)
 	if len(results) > cfg.MaxResults {
 		results = results[:cfg.MaxResults]
 	}
 	out.Results = results
+	return out
+}
+
+func filterAt(active []Active, m Moment, radiusKm float64, budgetSlack int) []Active {
+	out := []Active{}
+	for _, a := range active {
+		if hardFilter(a, m, radiusKm, budgetSlack) == "" {
+			out = append(out, a)
+		}
+	}
 	return out
 }
 
@@ -529,6 +562,7 @@ func Score(a Active, m Moment, p Profile, cfg Config, radiusKm float64) Result {
 		Deal: deal, Parts: parts,
 	}
 	r.Reasons = reasonsFor(r, m)
+	r.at = m.TargetTime
 	return r
 }
 

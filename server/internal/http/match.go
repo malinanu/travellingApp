@@ -51,6 +51,9 @@ type matchResponse struct {
 	Results          []matchResultJSON `json:"results"`
 	ProfileUsed      string            `json:"profileUsed"` // "match_profile" | "defaults"
 	FallbackModeName string            `json:"fallbackModeName"`
+	// BudgetRelaxed: too few places, so the budget filter was relaxed by a
+	// tier; those places are labelled Closest option.
+	BudgetRelaxed bool `json:"budgetRelaxed"`
 }
 
 // Planning ahead is allowed up to a week; the past only by a few minutes
@@ -166,7 +169,7 @@ func (s *Server) handleMatch(w http.ResponseWriter, r *http.Request) {
 	resp := matchResponse{
 		Moment: out.Moment, RadiusKm: out.RadiusKm, Considered: out.Considered,
 		Results: make([]matchResultJSON, 0, len(out.Results)), ProfileUsed: used,
-		FallbackModeName: matching.FallbackModeName,
+		FallbackModeName: matching.FallbackModeName, BudgetRelaxed: out.BudgetRelaxed,
 	}
 	for _, res := range out.Results {
 		place := maps[res.PlaceID]
