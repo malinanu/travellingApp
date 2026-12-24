@@ -170,6 +170,11 @@ type Config struct {
 	PayHereAppMerchantSecret string
 	PayHereAppID             string
 	PayHereAppSecret         string
+	// PayHereChargingEnabled turns on charging a traveller's saved card for
+	// a booking (PayHere's Charging API). Off by default until the flow has
+	// been checked end to end in PayHere's sandbox. It also needs
+	// PAYHERE_APP_ID/PAYHERE_APP_SECRET with the Charging API enabled.
+	PayHereChargingEnabled bool
 
 	// AppEnv is "production" on the live deployment and anything else
 	// (default "development") on local and staging. In production the demo
@@ -369,6 +374,7 @@ func Load() Config {
 		PayHereAppMerchantSecret:      strings.TrimSpace(getenv("PAYHERE_APP_MERCHANT_SECRET", "")),
 		PayHereAppID:                  strings.TrimSpace(getenv("PAYHERE_APP_ID", "")),
 		PayHereAppSecret:              strings.TrimSpace(getenv("PAYHERE_APP_SECRET", "")),
+		PayHereChargingEnabled:        getenvBool("PAYHERE_CHARGING_ENABLED", false),
 		SuperAdminEmails:              superAdmins,
 		AdminRequire2FA:               getenvBool("ADMIN_REQUIRE_2FA", true),
 		AppEnv:                        getenv("APP_ENV", "development"),

@@ -123,6 +123,7 @@ x-spotto-env: &spotto-env
   PAYHERE_APP_MERCHANT_SECRET: ${PAYHERE_APP_MERCHANT_SECRET:-}
   PAYHERE_APP_ID: ${PAYHERE_APP_ID:-}
   PAYHERE_APP_SECRET: ${PAYHERE_APP_SECRET:-}
+  PAYHERE_CHARGING_ENABLED: ${PAYHERE_CHARGING_ENABLED:-false}
   # Event streaming (Kafka / Redpanda). Unset = outbox relay disabled.
   # No broker ships in this file; see docs/event-streaming.md.
   KAFKA_BROKERS: ${KAFKA_BROKERS:-}
