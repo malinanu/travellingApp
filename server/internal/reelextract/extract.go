@@ -42,6 +42,9 @@ type Result struct {
 	// PartialReason is set when the video itself couldn't be watched and
 	// places come from the caption only; it is shown to the traveller.
 	PartialReason string
+	// Detail is the technical reason behind PartialReason (the video
+	// download's error), for admins only; never shown to travellers.
+	Detail string
 
 	// What the job cost, recorded so moving extraction to its own server
 	// is a measured decision.
@@ -150,6 +153,9 @@ func (x *Extractor) Extract(ctx context.Context, link, platform string) (Result,
 		res.PartialReason = MsgCaptionOnly
 		if photoPost {
 			res.PartialReason = MsgPhotoPost
+		}
+		if downloadErr != nil {
+			res.Detail = downloadErr.Error()
 		}
 	}
 	return res, nil

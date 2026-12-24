@@ -1,8 +1,8 @@
 'use client';
 
 // Background jobs — health of the River worker: problems found, scheduled
-// task runs, jobs that gave up, saved-link (reel) extraction failures and
-// the event outbox. Reads GET /admin/system/jobs and /admin/system/outbox.
+// task runs, jobs that gave up, the saved-link (reel) queue (reel-queue.tsx)
+// and the event outbox. Reads GET /admin/system/jobs and /admin/system/outbox.
 // Managers can pause/resume a scheduled task and edit its interval inline
 // (within the task's safe range; empty or the default clears the override).
 // Data retention lists how long each table keeps rows (GET
@@ -16,6 +16,7 @@ import { AlertTriangle, CheckCircle2, Pause, Play, RotateCcw } from 'lucide-reac
 import Shell, { hasAdminPerm, useMe } from '../../../components/shell';
 import { InlineErrorBanner } from '../../../components/route-status';
 import { api } from '../../../lib/api';
+import ReelQueueSection from './reel-queue';
 
 type Problem = { code: string; detail: string };
 type JobProblem = {
@@ -281,23 +282,7 @@ export default function SystemJobsPage() {
         </table>
       </Section>
 
-      <Section title={`Saved-link extraction failures${ex?.stuck ? ` · ${ex.stuck} stuck` : ''}`}>
-        <table className="w-full text-[13px]">
-          <thead><tr className="text-left border-b border-line"><Th>Link</Th><Th>Status</Th><Th>Saved by</Th><Th>When</Th><Th>Error</Th></tr></thead>
-          <tbody>
-            {ex?.recentFailed.map((f) => (
-              <tr key={f.url} className="border-b border-line last:border-0">
-                <td className="px-4 py-2.5 font-medium max-w-[320px] truncate" title={f.url}>{f.platform} · {f.url}</td>
-                <td className="px-4 py-2.5 font-bold text-[12px] uppercase" style={{ color: f.status === 'failed' ? '#e11d48' : '#d97706' }}>{f.status}</td>
-                <td className="px-4 py-2.5 text-muted">{f.savers}</td>
-                <td className="px-4 py-2.5 text-muted">{ago(f.updatedAt)}</td>
-                <td className="px-4 py-2.5 text-muted">{f.error}</td>
-              </tr>
-            ))}
-            {ex && ex.recentFailed.length === 0 && <Empty cols={5} text="No failed extractions." />}
-          </tbody>
-        </table>
-      </Section>
+      <ReelQueueSection canManage={canManage} />
 
       <Section title={`Event outbox · relay ${outbox?.relayEnabled ? 'on' : 'off'}`}
         action={canManage && outbox?.relayEnabled && outbox.failed.length > 0 ? (

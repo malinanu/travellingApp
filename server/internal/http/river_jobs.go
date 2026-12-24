@@ -271,6 +271,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: func(ctx context.Context) error { return s.RunDataRetention(ctx, time.Now()) }},
 		{name: r2OrphanTask, schedule: r2OrphanSchedule{}, timeout: 90 * time.Minute, // r2_orphans.go
 			run: func(ctx context.Context) error { return s.RunR2OrphanReport(ctx, time.Now()) }},
+		{name: reelCookieTask, every: reelCookieCheckInterval, runOnStart: true, timeout: 2 * time.Minute,
+			run: s.runReelCookieCheck}, // reel_queue.go
 	}
 }
 
