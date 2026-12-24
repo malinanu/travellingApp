@@ -50,7 +50,7 @@ const NAV: NavItem[] = [
   { group: 'People & access', href: '/access-control', label: 'Admin access', icon: ShieldCheck, perm: 'access_control.view' },
   { group: 'People & access', href: '/access-grants', label: 'Vendor PIN grants', icon: KeyRound, perm: 'access_grants.view' },
   { group: 'People & access', href: '/audit-log', label: 'Audit log', icon: History, perm: 'audit_log.view' },
-  { group: 'People & access', href: '/emails', label: 'Emails', icon: Mail, perm: 'email.view' },
+  { group: 'People & access', href: '/emails', label: 'Emails', icon: Mail, perm: ['email.view', 'email.templates'] },
   { group: 'People & access', href: '/email-automations', label: 'Email automations', icon: Mail, perm: ['email_automation.view', 'email_automation.manage'] },
   { group: 'Settings', href: '/categories', label: 'Categories', icon: Shapes, perm: 'categories' },
   { group: 'Settings', href: '/signup-options', label: 'Sign-up options', icon: ListChecks, perm: 'signup_options.view' },

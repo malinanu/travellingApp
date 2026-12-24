@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/mail"
 	"github.com/spotto/server/internal/store/postgres"
@@ -34,128 +33,171 @@ func renderEmail(e mail.Email) string {
 	return b.String()
 }
 
-// mailEmail is a plain titled email with paragraphs.
-func mailEmail(title string, paragraphs ...string) mail.Email {
+// mailEmail is a plain titled email with paragraphs, from copy c: a
+// heading, an inbox preview, paragraphs and a footer.
+func mailEmail(c emailCopy) mail.Email {
 	return mail.Email{
-		Preheader: title,
-		Title:     title,
-		Intro:     paragraphs,
-		Footer:    "You're receiving this because you manage billing for a " + brand.Name + " business.",
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
+		Footer:    c.T("footer"),
 	}
 }
 
-func resetEmailHTML(link string) string {
-	return renderEmail(mail.Email{
-		Preheader: "Use this link within the next hour to choose a new password.",
-		Title:     "Reset your password",
-		Intro:     []string{"We got a request to reset the password for your " + brand.Name + " account. Tap the button below to choose a new one."},
-		Button:    mail.Button{Label: "Set a new password", URL: link},
-		Note:      "This link expires in 1 hour and can only be used once. If you didn't ask for a reset, you can safely ignore this email; your password won't change.",
-		Footer:    "You're receiving this because a password reset was requested for your account.",
-	})
+// Each email below comes in two parts: xxxMail builds it from a copy
+// source (the live copy, or a draft in the template manager), and
+// xxxEmailHTML renders it with the live copy.
+
+func resetEmailHTML(link string) string { return renderEmail(resetMail(liveEmailCopy, link)) }
+
+func resetMail(src copySource, link string) mail.Email {
+	c := copyOf(src, emailPasswordReset, nil)
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
+		Button:    mail.Button{Label: c.T("button"), URL: link},
+		Note:      c.T("note"),
+		Footer:    c.T("footer"),
+	}
 }
 
 // accountSetupEmailHTML goes to a vendor account's new owner after an admin
 // moves the login to their email: they choose their own password.
 func accountSetupEmailHTML(vendorName, link string) string {
-	return renderEmail(mail.Email{
-		Preheader: "Choose a password to start managing " + vendorName + " on " + brand.Name + ".",
-		Title:     "Your " + vendorName + " account is ready",
-		Intro:     []string{brand.Name + " support has moved the " + vendorName + " business account to this email address. Choose a password to sign in to the vendor portal."},
-		Button:    mail.Button{Label: "Choose a password", URL: link},
-		Note:      "This link expires in 24 hours and can only be used once. If you weren't expecting this, contact " + brand.Name + " support.",
-		Footer:    "You're receiving this because " + brand.Name + " support set this address as the login for a business account.",
-	})
+	return renderEmail(accountSetupMail(liveEmailCopy, vendorName, link))
+}
+
+func accountSetupMail(src copySource, vendorName, link string) mail.Email {
+	c := copyOf(src, emailVendorAccountSetup, copyVars{"business": vendorName})
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
+		Button:    mail.Button{Label: c.T("button"), URL: link},
+		Note:      c.T("note"),
+		Footer:    c.T("footer"),
+	}
 }
 
 // ownEmailChangedEmailHTML tells the previous address that the account
 // owner moved their login to another email.
 func ownEmailChangedEmailHTML(newEmail string) string {
-	return renderEmail(mail.Email{
-		Preheader: "This address no longer signs in to your " + brand.Name + " account.",
-		Title:     "Your " + brand.Name + " login email was changed",
-		Intro:     []string{"The login email for your " + brand.Name + " account was changed to " + newEmail + ", and every other device was signed out."},
-		Note:      "If you didn't do this, contact " + brand.Name + " support straight away.",
-		Footer:    "You're receiving this because this address used to sign in to a " + brand.Name + " account.",
-	})
+	return renderEmail(ownEmailChangedMail(liveEmailCopy, newEmail))
+}
+
+func ownEmailChangedMail(src copySource, newEmail string) mail.Email {
+	c := copyOf(src, emailLoginEmailChanged, copyVars{"new_email": newEmail})
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
+		Note:      c.T("note"),
+		Footer:    c.T("footer"),
+	}
 }
 
 // operatorSetupEmailHTML invites a new Command Center operator to choose a
 // password.
 func operatorSetupEmailHTML(link string) string {
-	return renderEmail(mail.Email{
-		Preheader: "Choose a password to sign in to the " + brand.Name + " Command Center.",
-		Title:     "You've been given Command Center access",
-		Intro:     []string{"A " + brand.Name + " super-admin added this address as a Command Center operator. Choose a password to sign in, then turn on two-factor authentication."},
-		Button:    mail.Button{Label: "Choose a password", URL: link},
-		Note:      "This link expires in 24 hours and can only be used once. If you weren't expecting this, ignore this email and tell " + brand.Name + " support.",
-		Footer:    "You're receiving this because a " + brand.Name + " super-admin added this address as an operator.",
-	})
+	return renderEmail(operatorSetupMail(liveEmailCopy, link))
+}
+
+func operatorSetupMail(src copySource, link string) mail.Email {
+	c := copyOf(src, emailOperatorSetup, nil)
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
+		Button:    mail.Button{Label: c.T("button"), URL: link},
+		Note:      c.T("note"),
+		Footer:    c.T("footer"),
+	}
 }
 
 // loginEmailChangedEmailHTML tells the previous address that it no longer
 // signs in to the account, so a hand-over is never silent.
 func loginEmailChangedEmailHTML(vendorName string) string {
-	return renderEmail(mail.Email{
-		Preheader: "This address no longer signs in to " + vendorName + " on " + brand.Name + ".",
-		Title:     "Your " + brand.Name + " login was changed",
-		Intro:     []string{brand.Name + " support moved the login for the " + vendorName + " business account to a different email address, and signed it out on every device. This address can no longer sign in to it."},
-		Note:      "If you think this was a mistake, reply to this email or contact " + brand.Name + " support.",
-		Footer:    "You're receiving this because this address used to sign in to a " + brand.Name + " business account.",
-	})
+	return renderEmail(loginEmailChangedMail(liveEmailCopy, vendorName))
+}
+
+func loginEmailChangedMail(src copySource, vendorName string) mail.Email {
+	c := copyOf(src, emailVendorLoginChanged, copyVars{"business": vendorName})
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
+		Note:      c.T("note"),
+		Footer:    c.T("footer"),
+	}
 }
 
 // paid is what the traveller paid, as paidLabel renders it ("" if free).
 func bookingConfirmedEmailHTML(b domain.Booking, serviceName, paid string) string {
-	return renderEmail(mail.Email{
-		Preheader: "Your booking code for " + serviceName + " is inside.",
-		Title:     "You're booked in!",
-		Intro:     []string{"Your booking for " + serviceName + " is confirmed. Show this code when you arrive:"},
+	return renderEmail(bookingConfirmedMail(liveEmailCopy, b, serviceName, paid))
+}
+
+func bookingConfirmedMail(src copySource, b domain.Booking, serviceName, paid string) mail.Email {
+	c := copyOf(src, emailBookingConfirmed, copyVars{"service": serviceName})
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
 		Code:      b.Code,
 		Details:   bookingDetails(b, serviceName, paid),
-		Note:      "You can see and manage this booking any time in the " + brand.Name + " app.",
-		Footer:    "You're receiving this because you made a booking on " + brand.Name + ".",
-	})
+		Note:      c.T("note"),
+		Footer:    c.T("footer"),
+	}
 }
 
 // bookingCancelledEmailHTML tells the traveller who cancelled their
 // booking and what happens to the money (cancelMoneyLine).
 func bookingCancelledEmailHTML(b domain.Booking, serviceName, by string, refund postgres.Refund, refundStatus string) string {
+	return renderEmail(bookingCancelledMail(liveEmailCopy, b, serviceName, by, refund, refundStatus))
+}
+
+func bookingCancelledMail(src copySource, b domain.Booking, serviceName, by string, refund postgres.Refund, refundStatus string) mail.Email {
+	c := copyOf(src, emailBookingCancelled, copyVars{"service": serviceName})
 	var intro []string
 	switch by {
 	case cancelByTraveller:
-		intro = []string{"You cancelled your booking for " + serviceName + "."}
+		intro = c.P("intro_traveller")
 	case cancelByAdmin:
-		intro = []string{"Sorry: " + brand.Name + " had to cancel your booking for " + serviceName + "."}
+		intro = c.P("intro_admin")
 	default:
-		intro = []string{"Sorry: " + serviceName + " had to cancel your booking."}
+		intro = c.P("intro_vendor")
 	}
 	if line := cancelMoneyLine(b, refund, refundStatus); line != "" {
 		intro = append(intro, line)
 	}
-	note := "Open the " + brand.Name + " app to find another spot nearby."
+	note := c.T("note")
 	if by == cancelByTraveller {
-		note = "If you didn't cancel this booking, reply to this email straight away."
+		note = c.T("note_traveller")
 	}
-	return renderEmail(mail.Email{
-		Preheader: "Your booking for " + serviceName + " was cancelled.",
-		Title:     "Your booking was cancelled",
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
 		Intro:     intro,
 		Details:   bookingDetails(b, serviceName, ""),
 		Note:      note,
-		Footer:    "You're receiving this because you made a booking on " + brand.Name + ".",
-	})
+		Footer:    c.T("footer"),
+	}
 }
 
 func bookingReminderEmailHTML(b domain.Booking, paid string) string {
-	return renderEmail(mail.Email{
-		Preheader: b.ServiceName + " is coming up on " + inSriLanka(b.StartAt).Format("Jan 2, 3:04 PM") + ".",
-		Title:     "Your booking is coming up",
-		Intro:     []string{"Just a reminder: " + b.ServiceName + " is coming up soon. Show this code when you arrive:"},
+	return renderEmail(bookingReminderMail(liveEmailCopy, b, paid))
+}
+
+func bookingReminderMail(src copySource, b domain.Booking, paid string) mail.Email {
+	c := copyOf(src, emailBookingReminder, copyVars{"service": b.ServiceName, "when": inSriLanka(b.StartAt).Format("Jan 2, 3:04 PM")})
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
 		Code:      b.Code,
 		Details:   bookingDetails(b, b.ServiceName, paid),
-		Footer:    "You're receiving this because you have an upcoming booking on " + brand.Name + ".",
-	})
+		Footer:    c.T("footer"),
+	}
 }
 
 func bookingDetails(b domain.Booking, serviceName, paid string) []mail.Detail {
@@ -173,30 +215,40 @@ func bookingDetails(b domain.Booking, serviceName, paid string) []mail.Detail {
 }
 
 func inviteEmailHTML(vendorName, role, code, link string) string {
-	return renderEmail(mail.Email{
-		Preheader: "Join " + vendorName + " on " + brand.Name + ".",
-		Title:     "You're invited to join " + vendorName,
-		Intro:     []string{"You've been invited to join " + vendorName + " on " + brand.Name + " as a " + role + "."},
-		Button:    mail.Button{Label: "Accept invite", URL: link},
+	return renderEmail(inviteMail(liveEmailCopy, vendorName, role, code, link))
+}
+
+func inviteMail(src copySource, vendorName, role, code, link string) mail.Email {
+	c := copyOf(src, emailTeamInvite, copyVars{"business": vendorName, "role": role})
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
+		Button:    mail.Button{Label: c.T("button"), URL: link},
 		Details:   []mail.Detail{{Label: "Business", Value: vendorName}, {Label: "Role", Value: role}, {Label: "Invite code", Value: code}},
-		Note:      "This invite expires in 7 days. If you weren't expecting it, you can ignore this email.",
-		Footer:    "You're receiving this because a " + brand.Name + " business owner invited this address to their team.",
-	})
+		Note:      c.T("note"),
+		Footer:    c.T("footer"),
+	}
 }
 
 func profileGrantEmailHTML(vendorName, pin string, durationMins int) string {
-	return renderEmail(mail.Email{
-		Preheader: "Your PIN to edit " + vendorName + "'s Business Profile.",
-		Title:     "Your Business Profile access PIN",
-		Intro:     []string{"You've been given temporary edit access to " + vendorName + "'s Business Profile. Enter this PIN on the Business Profile page:"},
+	return renderEmail(profileGrantMail(liveEmailCopy, vendorName, pin, durationMins))
+}
+
+func profileGrantMail(src copySource, vendorName, pin string, durationMins int) mail.Email {
+	c := copyOf(src, emailProfilePin, copyVars{"business": vendorName})
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
 		Code:      pin,
 		Details: []mail.Detail{
 			{Label: "Enter the PIN within", Value: fmt.Sprintf("%d minutes", int(profilePinTTL/time.Minute))},
 			{Label: "Edit access lasts", Value: fmt.Sprintf("%d minutes", durationMins)},
 		},
-		Note:   "Don't share this PIN. If you weren't expecting it, let the business owner know.",
-		Footer: "You're receiving this because a " + brand.Name + " business owner granted you profile access.",
-	})
+		Note:   c.T("note"),
+		Footer: c.T("footer"),
+	}
 }
 
 // reportLine formats "123 (+12% vs last week)" for the weekly email.
@@ -215,6 +267,10 @@ func reportLine(cur, prev int) string {
 }
 
 func vendorReportEmailHTML(v domain.Vendor, r weeklyReport, reportsURL string) string {
+	return renderEmail(vendorReportMail(liveEmailCopy, v, r, reportsURL))
+}
+
+func vendorReportMail(src copySource, v domain.Vendor, r weeklyReport, reportsURL string) mail.Email {
 	weekLabel := r.WeekStart.Format("2 Jan") + " – " + r.WeekStart.AddDate(0, 0, 6).Format("2 Jan")
 	details := []mail.Detail{
 		{Label: "Map appearances", Value: reportLine(r.Cur.Impressions, r.Prev.Impressions)},
@@ -237,37 +293,48 @@ func vendorReportEmailHTML(v domain.Vendor, r weeklyReport, reportsURL string) s
 			details = append(details, mail.Detail{Label: "Busiest time for " + strings.ToLower(r.Insights.CategoryLabel) + " places", Value: busiest})
 		}
 	}
-	return renderEmail(mail.Email{
-		Preheader: fmt.Sprintf("%d people saw %s on "+brand.Name+" last week.", r.Cur.Impressions, v.Name),
-		Title:     "Your week on " + brand.Name,
-		Intro:     []string{"Here's how " + v.Name + " did on " + brand.Name + ", " + weekLabel + "."},
+	c := copyOf(src, emailVendorWeeklyReport, copyVars{"business": v.Name, "week": weekLabel, "impressions": fmt.Sprint(r.Cur.Impressions)})
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
 		Details:   details,
 		Note:      "Tip: " + r.tip(),
-		Button:    mail.Button{Label: "See full report", URL: reportsURL},
-		Footer:    "You're receiving this weekly report as the owner of a " + brand.Name + " business. Turn it off under Account > Notifications > Growth tips.",
-	})
+		Button:    mail.Button{Label: c.T("button"), URL: reportsURL},
+		Footer:    c.T("footer"),
+	}
 }
 
 // supportTicketEmailHTML tells the ops team about a new vendor question.
 func supportTicketEmailHTML(vendorName, subject, message, inboxURL string) string {
-	return renderEmail(mail.Email{
-		Preheader: vendorName + ": " + subject,
-		Title:     "New question from " + vendorName,
+	return renderEmail(supportTicketMail(liveEmailCopy, vendorName, subject, message, inboxURL))
+}
+
+func supportTicketMail(src copySource, vendorName, subject, message, inboxURL string) mail.Email {
+	c := copyOf(src, emailSupportTicketNew, copyVars{"business": vendorName, "question": subject})
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
 		Intro:     []string{message},
 		Details:   []mail.Detail{{Label: "Business", Value: vendorName}, {Label: "Subject", Value: subject}},
-		Button:    mail.Button{Label: "Open the support inbox", URL: inboxURL},
-		Footer:    "You're receiving this because you look after " + brand.Name + " support.",
-	})
+		Button:    mail.Button{Label: c.T("button"), URL: inboxURL},
+		Footer:    c.T("footer"),
+	}
 }
 
 // supportReplyEmailHTML sends a support reply to the vendor who asked.
 func supportReplyEmailHTML(subject, reply, supportURL string) string {
-	return renderEmail(mail.Email{
-		Preheader: "We've replied to your question: " + subject,
-		Title:     brand.Name + " Support replied",
+	return renderEmail(supportReplyMail(liveEmailCopy, subject, reply, supportURL))
+}
+
+func supportReplyMail(src copySource, subject, reply, supportURL string) mail.Email {
+	c := copyOf(src, emailSupportReply, copyVars{"question": subject})
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
 		Intro:     []string{reply},
 		Details:   []mail.Detail{{Label: "Your question", Value: subject}},
-		Button:    mail.Button{Label: "View the conversation", URL: supportURL},
-		Footer:    "You're receiving this because you asked " + brand.Name + " support a question.",
-	})
+		Button:    mail.Button{Label: c.T("button"), URL: supportURL},
+		Footer:    c.T("footer"),
+	}
 }

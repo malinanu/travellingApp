@@ -24,6 +24,7 @@ import (
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/mail"
 	"github.com/spotto/server/internal/payhere"
 	"github.com/spotto/server/internal/store/postgres"
 )
@@ -563,18 +564,29 @@ func (s *Server) handleAdminGrantPlan(w http.ResponseWriter, r *http.Request) {
 // ---- emails ----
 
 func billingActiveEmail(ev postgres.BillingPaymentEvent) string {
-	return renderEmail(mailEmail(
-		"Your plan is active",
-		fmt.Sprintf("Thanks! Your "+brand.Name+" %s plan is active and renews %s. You can change or cancel it any time from Plan & billing in your vendor portal.",
-			ev.Order.PackageSlug, domain.IntervalLabel(ev.Order.Interval)),
-		fmt.Sprintf("Charged: Rs. %s for %s", payhere.FormatAmount(ev.AmountCents), domain.IntervalNoun(ev.Order.Interval)),
-	))
+	return renderEmail(billingActiveMail(liveEmailCopy, ev))
+}
+
+func billingActiveMail(src copySource, ev postgres.BillingPaymentEvent) mail.Email {
+	return mailEmail(copyOf(src, emailBillingPlanActive, copyVars{
+		"plan": ev.Order.PackageSlug, "renews": domain.IntervalLabel(ev.Order.Interval),
+		"amount": payhere.FormatAmount(ev.AmountCents), "period": domain.IntervalNoun(ev.Order.Interval),
+	}))
 }
 
 func billingFailedEmail(billingURL string) string {
-	return renderEmail(mailEmail(
-		"Your payment didn't go through",
-		"PayHere couldn't charge your card for your "+brand.Name+" plan. Your plan stays active for 7 days; please update your card at PayHere or choose your plan again to keep your features.",
-		"Plan & billing: "+billingURL,
-	))
+	return renderEmail(billingFailedMail(liveEmailCopy, billingURL))
+}
+
+func billingFailedMail(src copySource, billingURL string) mail.Email {
+	return mailEmail(copyOf(src, emailBillingFailed, copyVars{"billing_url": billingURL}))
+}
+
+// billingPlanEndedEmail tells the owner a paid plan ended and they're on Free.
+func billingPlanEndedEmail(plansURL string) string {
+	return renderEmail(billingPlanEndedMail(liveEmailCopy, plansURL))
+}
+
+func billingPlanEndedMail(src copySource, plansURL string) mail.Email {
+	return mailEmail(copyOf(src, emailBillingPlanEnded, copyVars{"plans_url": plansURL}))
 }
