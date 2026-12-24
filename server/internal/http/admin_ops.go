@@ -58,6 +58,7 @@ func (s *Server) handleCreateReport(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
+	s.emailContentReport(r.Context(), rep) // email_lifecycle_send.go: tells the ops inbox
 	writeJSON(w, http.StatusCreated, rep)
 }
 
@@ -223,7 +224,9 @@ func (s *Server) handleAdminSupportReply(w http.ResponseWriter, r *http.Request)
 		storeErr(w, err)
 		return
 	}
-	if tkt.UserEmail != "" {
+	if tkt.VendorID == nil {
+		s.emailTravellerTicketReply(r.Context(), tkt, reply) // email_lifecycle_send.go: a traveller's ticket
+	} else if tkt.UserEmail != "" {
 		_ = s.queueEmail(r.Context(), outEmail{Key: emailSupportReply, To: tkt.UserEmail, ToUserID: tkt.UserID,
 			Subject: "Re: " + tkt.Subject, HTML: supportReplyEmailHTML(tkt.Subject, reply, s.VendorAppURL+"/support")})
 	}

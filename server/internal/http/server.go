@@ -546,6 +546,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Post("/verify-email", s.handleVerifyEmailPage)
 	s.registerUnsubscribeRoutes(r) // email_unsubscribe.go: one-click List-Unsubscribe
 	s.registerEmailPreferenceRoutes(r) // email_preferences.go: footer "Email preferences" page
+	s.registerNewsletterRoutes(r)      // newsletter_confirm.go: newsletter confirm link page
 	// Browser reset page for travellers (no web app) — see reset_page.go.
 	// Payments: the gateway's signed notifications, the page that forwards
 	// a traveller to the hosted checkout, and where they come back to.

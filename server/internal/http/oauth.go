@@ -190,6 +190,7 @@ func (s *Server) handleGoogleMobileAuth(w http.ResponseWriter, r *http.Request) 
 				return
 			}
 			status = http.StatusCreated
+			s.emailWelcome(r.Context(), u) // email_lifecycle_send.go
 		}
 	}
 	if u.Role != domain.RoleTraveller {

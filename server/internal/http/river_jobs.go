@@ -278,6 +278,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: func(ctx context.Context) error { return s.RunR2OrphanReport(ctx, time.Now()) }},
 		{name: reelCookieTask, every: reelCookieCheckInterval, runOnStart: true, timeout: 2 * time.Minute,
 			run: s.runReelCookieCheck}, // reel_queue.go
+		{name: "lifecycle_emails", every: lifecycleEmailsInterval, runOnStart: true, timeout: 15 * time.Minute,
+			run: func(ctx context.Context) error { return s.RunLifecycleEmails(ctx, time.Now()) }}, // email_lifecycle_send.go
 	}
 }
 

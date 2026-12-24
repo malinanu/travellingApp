@@ -998,6 +998,7 @@ func (s *Server) handleAdminApproveAdCampaign(w http.ResponseWriter, r *http.Req
 		ID: "notif_ad_ok_" + camp.ID, Icon: "Megaphone", Tone: "teal",
 		Title: "Ad approved: " + camp.Name, Sub: sub, Time: "just now", Unread: true,
 	})
+	s.emailAdDecision(r.Context(), camp, status, "") // email_lifecycle_send.go
 	s.handleAdminAdCampaign(w, r)
 }
 
@@ -1027,6 +1028,7 @@ func (s *Server) handleAdminRejectAdCampaign(w http.ResponseWriter, r *http.Requ
 		ID: "notif_ad_rej_" + camp.ID, Icon: "Megaphone", Tone: "red",
 		Title: "Ad needs changes: " + camp.Name, Sub: req.Reason, Time: "just now", Unread: true,
 	})
+	s.emailAdDecision(r.Context(), camp, domain.AdRejected, req.Reason) // email_lifecycle_send.go
 	s.handleAdminAdCampaign(w, r)
 }
 
