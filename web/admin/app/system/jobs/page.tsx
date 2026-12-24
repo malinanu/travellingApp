@@ -5,6 +5,9 @@
 // and the event outbox. Reads GET /admin/system/jobs and /admin/system/outbox.
 // Managers can pause/resume a scheduled task and edit its interval inline
 // (within the task's safe range; empty or the default clears the override).
+// Data retention lists how long each table keeps rows (GET
+// /admin/system/retention) and the weekly storage orphan report; both are
+// read-only here (periods are RETENTION_<NAME>_DAYS on the server).
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -40,6 +43,23 @@ type JobHealth = {
   outbox: { status: string; count: number; oldest?: string }[];
   checkedAt: string;
 };
+type RetentionPolicy = {
+  name: string; table: string; what: string; keepDays: number; forever: boolean; defaultDays: number;
+  minDays: number; envVar: string; fromEnv: boolean; rollupTable?: string; rowsEstimate?: number;
+  lastRunAt?: string; lastDeleted: number; totalDeleted: number; lastError?: string;
+};
+type OrphanReport = {
+  startedAt: string; status: 'ok' | 'error' | 'skipped'; error?: string; objects: number; bytes: number;
+  referenced: number; tooNew: number; orphans: number; orphanBytes: number;
+  byPrefix: { prefix: string; count: number; bytes: number }[];
+  sample: { key: string; bytes: number; modified: string }[];
+};
+type RetentionView = {
+  nextRunAt: string;
+  policies: RetentionPolicy[];
+  elsewhere: { table: string; what: string; keep: string; job: string }[];
+  storage: { configured: boolean; graceDays: number; nextRunAt: string; latest: OrphanReport | null };
+};
 type OutboxView = {
   relayEnabled: boolean;
   failed: { id: string; topic: string; attempts: number; createdAt: string; lastError?: string }[];
@@ -52,6 +72,18 @@ function ago(iso?: string) {
   if (secs < 5400) return `${Math.round(secs / 60)}m ago`;
   if (secs < 172800) return `${Math.round(secs / 3600)}h ago`;
   return `${Math.round(secs / 86400)}d ago`;
+}
+
+function bytes(n: number) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
+  return `${(n / 1024 ** 3).toFixed(2)} GB`;
+}
+
+function keep(p: RetentionPolicy) {
+  if (p.forever) return 'forever';
+  return `${p.keepDays} day${p.keepDays === 1 ? '' : 's'}`;
 }
 
 function every(secs?: number, off?: boolean) {
@@ -138,9 +170,14 @@ export default function SystemJobsPage() {
     queryKey: ['admin-outbox'],
     queryFn: () => api.get<OutboxView>('/admin/system/outbox'),
   });
+  const { data: retention } = useQuery<RetentionView>({
+    queryKey: ['admin-retention'],
+    queryFn: () => api.get<RetentionView>('/admin/system/retention'),
+  });
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['admin-jobs'] });
     qc.invalidateQueries({ queryKey: ['admin-outbox'] });
+    qc.invalidateQueries({ queryKey: ['admin-retention'] });
   };
   const retry = useMutation({ mutationFn: (id: number) => api.post(`/admin/system/jobs/${id}/retry`, {}), onSuccess: refresh });
   const runTask = useMutation({ mutationFn: (task: string) => api.post(`/admin/system/scheduled/${task}/run`, {}), onSuccess: refresh });
@@ -270,7 +307,88 @@ export default function SystemJobsPage() {
           </tbody>
         </table>
       </Section>
+
+      <Section title={`Data retention${retention ? ` · next pass ${new Date(retention.nextRunAt).toLocaleString()}` : ''}`}>
+        <p className="px-4 pt-3 text-[12.5px] text-muted">
+          Pruned daily by data_retention (Run now is in Scheduled tasks). Change a period with the env var shown on the server.
+        </p>
+        <table className="w-full text-[13px]">
+          <thead><tr className="text-left border-b border-line"><Th>Table</Th><Th>Deletes</Th><Th>Keeps</Th><Th>Rows</Th><Th>Last pass</Th></tr></thead>
+          <tbody>
+            {retention?.policies.map((p) => (
+              <tr key={p.name} className="border-b border-line last:border-0">
+                <td className="px-4 py-2.5 font-bold">{p.table}</td>
+                <td className="px-4 py-2.5 text-muted">{p.what}{p.rollupTable ? ` (into ${p.rollupTable})` : ''}</td>
+                <td className="px-4 py-2.5" title={`${p.envVar}; default ${p.defaultDays} days, at least ${p.minDays}`}>
+                  <span className="font-semibold">{keep(p)}</span>
+                  {p.fromEnv && <span className="text-[11px] text-muted ml-1">(env)</span>}
+                </td>
+                <td className="px-4 py-2.5 text-muted">{p.rowsEstimate !== undefined ? `~${p.rowsEstimate.toLocaleString()}` : '—'}</td>
+                <td className="px-4 py-2.5" style={{ color: p.lastError ? '#e11d48' : undefined }}>
+                  {p.lastRunAt ? `${ago(p.lastRunAt)} · ${p.lastDeleted.toLocaleString()} deleted` : 'not run yet'}
+                  {p.lastError && <span className="block text-[11.5px]">{p.lastError}</span>}
+                </td>
+              </tr>
+            ))}
+            {retention?.elsewhere.map((e) => (
+              <tr key={e.table} className="border-b border-line last:border-0">
+                <td className="px-4 py-2.5 font-bold">{e.table}</td>
+                <td className="px-4 py-2.5 text-muted">{e.what}</td>
+                <td className="px-4 py-2.5 font-semibold">{e.keep}</td>
+                <td className="px-4 py-2.5 text-muted">—</td>
+                <td className="px-4 py-2.5 text-muted">by {e.job}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+
+      <Section title="Storage objects nothing uses (report only)">
+        {retention && <OrphanReportView storage={retention.storage} />}
+      </Section>
     </Shell>
+  );
+}
+
+function OrphanReportView({ storage }: { storage: RetentionView['storage'] }) {
+  const r = storage.latest;
+  const next = new Date(storage.nextRunAt).toLocaleString();
+  if (!storage.configured) return <p className="px-4 py-3 text-[13px] text-muted">Storage (R2) isn't configured on the worker.</p>;
+  if (!r) return <p className="px-4 py-3 text-[13px] text-muted">No report yet. The first runs {next} (or use Run now on r2_orphan_report).</p>;
+  if (r.status !== 'ok') {
+    return <p className="px-4 py-3 text-[13px]" style={{ color: r.status === 'error' ? '#e11d48' : undefined }}>
+      Last report {ago(r.startedAt)}: {r.error || r.status}. Next {next}.
+    </p>;
+  }
+  return (
+    <>
+      <p className="px-4 pt-3 text-[13px]">
+        <span className="font-bold">{r.orphans.toLocaleString()} of {r.objects.toLocaleString()} objects</span>
+        <span className="text-muted"> ({bytes(r.orphanBytes)} of {bytes(r.bytes)}) aren't referenced anywhere. </span>
+        <span className="text-muted">{r.tooNew.toLocaleString()} newer than {storage.graceDays} days weren't judged. Checked {ago(r.startedAt)}; next {next}. Nothing is deleted.</span>
+      </p>
+      <table className="w-full text-[13px] mt-2">
+        <thead><tr className="text-left border-b border-line"><Th>Folder</Th><Th>Objects</Th><Th>Size</Th></tr></thead>
+        <tbody>
+          {r.byPrefix.map((p) => (
+            <tr key={p.prefix} className="border-b border-line last:border-0">
+              <td className="px-4 py-2 font-bold">{p.prefix}</td>
+              <td className="px-4 py-2 text-muted">{p.count.toLocaleString()}</td>
+              <td className="px-4 py-2 text-muted">{bytes(p.bytes)}</td>
+            </tr>
+          ))}
+          {r.byPrefix.length === 0 && <Empty cols={3} text="Every object is in use." />}
+        </tbody>
+      </table>
+      {r.sample.length > 0 && (
+        <details className="px-4 py-3">
+          <summary className="text-[12.5px] font-semibold cursor-pointer">Largest {r.sample.length} unreferenced objects</summary>
+          <ul className="mt-2 text-[12px] text-muted space-y-0.5">
+            {r.sample.map((o) => <li key={o.key}>{o.key} · {bytes(o.bytes)} · {ago(o.modified)}</li>)}
+          </ul>
+        </details>
+      )}
+    </>
   );
 }
 

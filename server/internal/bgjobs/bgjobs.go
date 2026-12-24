@@ -112,17 +112,41 @@ func (EmailMessage) InsertOpts() river.InsertOpts {
 // UserPush sends a push notification to every device of one user.
 // Push delivery isn't idempotent on the device, so it isn't retried after
 // a send: MaxAttempts only covers a crash or timeout before sending.
+// Category, when set, is a traveller push category (domain.PushCategory*):
+// the push goes out only if the user has that switch on.
 type UserPush struct {
-	UserID string            `json:"user_id"`
-	Title  string            `json:"title"`
-	Body   string            `json:"body"`
-	Data   map[string]string `json:"data,omitempty"`
+	UserID   string            `json:"user_id"`
+	Category string            `json:"category,omitempty"`
+	Title    string            `json:"title"`
+	Body     string            `json:"body"`
+	Data     map[string]string `json:"data,omitempty"`
 }
 
 func (UserPush) Kind() string { return "push.user" }
 
 func (UserPush) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{Queue: QueueDefault, MaxAttempts: 2}
+}
+
+// FlashSalePush sends one vendor's flash sale to every device of the
+// travellers seen near (Lat, Lng) on Day (YYYY-MM-DD, Sri Lanka) who have
+// flash sale pushes on, in FCM batches. Not retried: a second run could
+// notify people twice.
+type FlashSalePush struct {
+	VendorID string            `json:"vendor_id"`
+	Lat      float64           `json:"lat"`
+	Lng      float64           `json:"lng"`
+	RadiusKm float64           `json:"radius_km"`
+	Day      string            `json:"day"`
+	Title    string            `json:"title"`
+	Body     string            `json:"body"`
+	Data     map[string]string `json:"data,omitempty"`
+}
+
+func (FlashSalePush) Kind() string { return "push.flash_sale" }
+
+func (FlashSalePush) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: QueueDefault, MaxAttempts: 1}
 }
 
 // Vendor team members' push preferences (users.notify_*). A VendorTeamPush

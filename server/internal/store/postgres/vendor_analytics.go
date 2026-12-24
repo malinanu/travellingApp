@@ -431,40 +431,18 @@ const nearbyTravellersCTE = `
 	)`
 
 // FlashReach counts travellers seen near the point today, how many are
-// nomads or surfers, and how many opted in to offer notifications
-// (users.personalised_offers) and so would actually get a flash sale push.
+// nomads or surfers, and how many have the "nearby flash sales" push
+// switch on and so would actually get a flash sale push.
 func (s *Store) FlashReach(ctx context.Context, lat, lng, radiusKm float64, day time.Time) (domain.FlashReach, error) {
 	var r domain.FlashReach
 	err := s.Pool.QueryRow(ctx, nearbyTravellersCTE+`
 		SELECT count(*),
 		       count(*) FILTER (WHERE u.travel_style ? 'nomad'),
 		       count(*) FILTER (WHERE u.travel_style ? 'surf'),
-		       count(*) FILTER (WHERE u.personalised_offers)
+		       count(*) FILTER (WHERE `+flashSaleAudienceSQL+`)
 		FROM near JOIN users u ON u.id = near.user_id`,
 		lat, lng, radiusKm, day.Format("2006-01-02")).Scan(&r.InRange, &r.Nomads, &r.Surfers, &r.Reachable)
 	return r, err
-}
-
-// FlashAudience lists the nearby travellers who opted in to offer
-// notifications, i.e. who a flash sale push may be sent to.
-func (s *Store) FlashAudience(ctx context.Context, lat, lng, radiusKm float64, day time.Time) ([]string, error) {
-	rows, err := s.Pool.Query(ctx, nearbyTravellersCTE+`
-		SELECT u.id FROM near JOIN users u ON u.id = near.user_id
-		WHERE u.personalised_offers AND u.role = 'traveller'`,
-		lat, lng, radiusKm, day.Format("2006-01-02"))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
 }
 
 // ClaimVendorReportWeek records that this week's report is being sent.
