@@ -49,10 +49,13 @@ type ExtractedPlace struct {
 
 // LinkExtraction is the shared result for one canonical link.
 type LinkExtraction struct {
-	CanonicalURL string           `json:"canonicalUrl"`
-	Platform     string           `json:"platform"`
-	Status       string           `json:"status"`
-	Error        string           `json:"error,omitempty"`
+	CanonicalURL string `json:"canonicalUrl"`
+	Platform     string `json:"platform"`
+	Status       string `json:"status"`
+	Error        string `json:"error,omitempty"`
+	// ErrorDetail is the technical reason (yt-dlp's or Gemini's error),
+	// for the admin queue only.
+	ErrorDetail  string           `json:"-"`
 	Caption      string           `json:"caption,omitempty"`
 	Author       string           `json:"author,omitempty"`
 	ThumbnailURL string           `json:"thumbnailUrl,omitempty"`

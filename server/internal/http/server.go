@@ -854,6 +854,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/scheduled/{task}/run", s.handleAdminRunTask)
 		s.registerJobSettingsAdminRoutes(r) // job_settings.go: pause/resume, interval
 		s.registerProcessingQueueRoutes(r)  // processing_queues.go: thumbnails, BR cert, transcripts
+		s.registerReelQueueAdminRoutes(r)   // reel_queue.go: reel extraction queue, cookie check, daily limit
 		r.Get("/admin/search", s.handleAdminSearch)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors", s.handleAdminVendors)
 		r.With(s.RequireAdminPermission("queue.approve")).Post("/admin/vendors/{id}/approve", s.vendorStatusHandler(domain.VendorApproved, "vendor.approve"))
