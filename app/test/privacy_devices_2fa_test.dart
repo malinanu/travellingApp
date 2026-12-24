@@ -147,8 +147,10 @@ void main() {
     expect(find.text('Personalised offers'), findsOneWidget);
     expect(find.text('Download my data'), findsOneWidget);
 
-    // Push switches load from /me/push-settings.
-    await tester.pump(const Duration(milliseconds: 100));
+    // Push switches load from /me/push-settings. Dio's request completes on
+    // real async work, so let it run outside the fake clock, then rebuild.
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pump();
     expect(find.text('Push notifications'), findsOneWidget);
     for (final title in ['Bookings', 'Nearby flash sales', 'Inspiration ready', 'News']) {
       expect(find.text(title), findsOneWidget);
