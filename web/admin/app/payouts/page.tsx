@@ -4,6 +4,8 @@
 // balance reaches the minimum and whose bank details are verified. Finance
 // approves them, exports the bank file, transfers, then marks each paid
 // with its reference. A failed payout releases its lines for next time.
+// The Run history tab lists every run: Monday's, the catch-up the worker
+// does when Monday's was missed, and Run now.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Play, ShieldCheck } from 'lucide-react';
@@ -18,21 +20,36 @@ import { PageHeader, Tabs } from '../../lib/money-ui';
 
 type RunResult = { created: Payout[]; noAccount: string[]; belowMinimum: string[] };
 
+type PayoutRun = {
+  id: string; trigger: 'scheduled' | 'catch_up' | 'manual'; periodStart?: string; status: 'running' | 'succeeded' | 'failed';
+  attempt: number; startedAt: string; finishedAt?: string; draftedCount: number; draftedTotalMinor: number;
+  noAccountCount: number; belowMinimumCount: number; error: string; triggeredBy: string;
+};
+type PayoutRunsResponse = { runs: PayoutRun[]; nextRunAt: string; catchUpGrace: string; maxAttempts: number; catchUpActive: boolean };
+
+const TRIGGER_LABEL: Record<PayoutRun['trigger'], string> = { scheduled: 'Monday run', catch_up: 'Catch-up (Monday missed)', manual: 'Run now' };
+const RUN_STATUS: Record<PayoutRun['status'], { label: string; cls: string }> = {
+  running: { label: 'Running', cls: 'bg-sky-500/15 text-sky-700' },
+  succeeded: { label: 'Done', cls: 'bg-emerald-500/15 text-emerald-700' },
+  failed: { label: 'Failed', cls: 'bg-rose-500/15 text-rose-700' },
+};
+
 export default function PayoutsPage() {
   const qc = useQueryClient();
   const { data: me } = useMe();
   const canPay = hasAdminPerm(me, 'finance.payouts');
-  const [status, setStatus] = useState<PayoutStatus | ''>('draft');
+  const [status, setStatus] = useState<PayoutStatus | '' | 'runs'>('draft');
   const [selected, setSelected] = useState<Payout | null>(null);
   const [lastRun, setLastRun] = useState<RunResult | null>(null);
   const [confirm, dialog] = useConfirm();
   const { data = [], isLoading } = useQuery<Payout[]>({
     queryKey: ['admin-payouts', status],
     queryFn: () => api.get<Payout[]>(`/admin/payouts${status ? `?status=${status}` : ''}`),
+    enabled: status !== 'runs',
   });
   const run = useMutation({
     mutationFn: () => api.post<RunResult>('/admin/payouts/run'),
-    onSuccess: (r) => { setLastRun(r); qc.invalidateQueries({ queryKey: ['admin-payouts'] }); },
+    onSuccess: (r) => { setLastRun(r); qc.invalidateQueries({ queryKey: ['admin-payouts'] }); qc.invalidateQueries({ queryKey: ['admin-payout-runs'] }); },
   });
 
   return (
@@ -64,9 +81,10 @@ export default function PayoutsPage() {
       <div className="mb-3">
         <Tabs value={status} onChange={setStatus} options={[
           { id: 'draft', label: 'Draft' }, { id: 'approved', label: 'Approved' }, { id: 'paid', label: 'Paid' },
-          { id: 'failed', label: 'Failed' }, { id: '', label: 'All' },
+          { id: 'failed', label: 'Failed' }, { id: '', label: 'All' }, { id: 'runs', label: 'Run history' },
         ]} />
       </div>
+      {status === 'runs' ? <RunHistory /> : (
       <div className="panel overflow-hidden">
         <DataTable
           loading={isLoading}
@@ -84,8 +102,49 @@ export default function PayoutsPage() {
           ]}
         />
       </div>
+      )}
       {selected && <PayoutDrawer payout={selected} canPay={canPay} onClose={() => setSelected(null)} />}
     </Shell>
+  );
+}
+
+function RunHistory() {
+  const { data, isLoading } = useQuery<PayoutRunsResponse>({
+    queryKey: ['admin-payout-runs'],
+    queryFn: () => api.get<PayoutRunsResponse>('/admin/payout-runs'),
+  });
+  return (
+    <>
+      {data && (
+        <p className="mb-3 text-[13px] font-semibold text-muted">
+          Next Monday run {formatLocalDateTime(data.nextRunAt)}.{' '}
+          {data.catchUpActive
+            ? `If it is missed, the worker catches it up once, ${data.catchUpGrace} after the slot, and stops after ${data.maxAttempts} failed attempts. Finance admins are emailed when drafts are ready or a run fails.`
+            : 'Catch-up of missed Monday runs is switched off.'}
+        </p>
+      )}
+      <div className="panel overflow-hidden">
+        <DataTable
+          loading={isLoading}
+          rows={data?.runs ?? []}
+          rowKey={(r) => r.id}
+          empty={<EmptyState title="No payout runs yet" />}
+          columns={[
+            { key: 'started', header: 'Started', sortValue: (r) => r.startedAt, render: (r) => formatLocalDateTime(r.startedAt) },
+            { key: 'trigger', header: 'Run', render: (r) => (
+              <span>{TRIGGER_LABEL[r.trigger] ?? r.trigger}{r.attempt > 1 ? ` · attempt ${r.attempt}` : ''}{r.periodStart ? <span className="text-muted"> · week of {formatLocalDate(r.periodStart)}</span> : null}</span>
+            ) },
+            { key: 'status', header: 'Status', render: (r) => (
+              <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-extrabold whitespace-nowrap ${RUN_STATUS[r.status]?.cls ?? ''}`}>{RUN_STATUS[r.status]?.label ?? r.status}</span>
+            ) },
+            { key: 'drafted', header: 'Drafts', align: 'right', render: (r) => r.draftedCount },
+            { key: 'total', header: 'Total', align: 'right', render: (r) => <Money minor={r.draftedTotalMinor} /> },
+            { key: 'noacct', header: 'No bank details', align: 'right', render: (r) => r.noAccountCount },
+            { key: 'error', header: 'Error', render: (r) => (r.error ? <span className="text-[12.5px] text-rose-600" title={r.error}>{r.error.length > 80 ? `${r.error.slice(0, 80)}…` : r.error}</span> : '—') },
+          ]}
+        />
+      </div>
+    </>
   );
 }
 
