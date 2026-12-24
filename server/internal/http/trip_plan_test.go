@@ -40,7 +40,7 @@ func tripSlots(t *testing.T, out map[string]any) map[string][]string {
 
 func TestTripPlanDayEndpoint(t *testing.T) {
 	store := mustConnect(t)
-	defer store.Close()
+	t.Cleanup(store.Close) // registered first so it runs after purge
 	ctx := context.Background()
 
 	cfg := config.Config{
