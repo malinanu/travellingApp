@@ -236,26 +236,32 @@ func (s *Store) FinishExtraction(ctx context.Context, e domain.LinkExtraction) e
 	}
 	_, err := s.Pool.Exec(ctx, `
 		UPDATE link_extractions SET status=$2, error=$3, caption=$4, author=$5, thumbnail_url=$6,
-			results=$7, model=$8, video_bytes=$9, video_secs=$10, processing_ms=$11, updated_at=now()
+			results=$7, model=$8, video_bytes=$9, video_secs=$10, processing_ms=$11, error_detail=$12, updated_at=now()
 		WHERE canonical_url=$1`,
 		e.CanonicalURL, e.Status, e.Error, e.Caption, e.Author, e.ThumbnailURL, results, e.Model,
-		e.VideoBytes, e.VideoSecs, e.ProcessingMs)
+		e.VideoBytes, e.VideoSecs, e.ProcessingMs, clipDetail(e.ErrorDetail))
 	return err
 }
 
 // RetryExtractionLater puts a failed attempt back in the queue after delay.
 func (s *Store) RetryExtractionLater(ctx context.Context, canonicalURL, errMsg string, delay time.Duration) error {
+	return s.RetryExtractionLaterDetail(ctx, canonicalURL, errMsg, "", delay)
+}
+
+// RetryExtractionLaterDetail is RetryExtractionLater that also keeps the
+// technical reason for the admin queue.
+func (s *Store) RetryExtractionLaterDetail(ctx context.Context, canonicalURL, errMsg, detail string, delay time.Duration) error {
 	_, err := s.Pool.Exec(ctx, `
-		UPDATE link_extractions SET status='pending', error=$2,
+		UPDATE link_extractions SET status='pending', error=$2, error_detail=$4,
 			next_attempt_at=now() + make_interval(secs => $3), updated_at=now()
-		WHERE canonical_url=$1`, canonicalURL, errMsg, delay.Seconds())
+		WHERE canonical_url=$1`, canonicalURL, errMsg, delay.Seconds(), clipDetail(detail))
 	return err
 }
 
 // RequeueExtraction starts a link over (a traveller's "Retry").
 func (s *Store) RequeueExtraction(ctx context.Context, canonicalURL string) error {
 	_, err := s.Pool.Exec(ctx, `
-		UPDATE link_extractions SET status='pending', error='', attempts=0, next_attempt_at=now(), updated_at=now()
+		UPDATE link_extractions SET status='pending', error='', error_detail='', attempts=0, next_attempt_at=now(), updated_at=now()
 		WHERE canonical_url=$1 AND status IN ('failed','partial')`, canonicalURL)
 	return err
 }
