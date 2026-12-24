@@ -287,6 +287,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "leads",
+		Name:        "Website Leads",
+		Description: "Contact form messages and newsletter sign-ups from the marketing website.",
+		Category:    "operations",
+		Icon:        "Mail",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermLeadsView, FeatureID: "leads", Name: "View website leads", Description: "Read contact messages and the newsletter list, and export them as CSV", Risk: "medium"},
+			{ID: PermLeadsManage, FeatureID: "leads", Name: "Manage website leads", Description: "Mark contact messages new, replied or closed, and unsubscribe a newsletter subscriber", Risk: "medium"},
+		},
+	},
+	{
 		ID:          "app_config",
 		Name:        "App Config",
 		Description: "Force app updates, maintenance mode, feature switches, and the support and legal links shown in the app.",

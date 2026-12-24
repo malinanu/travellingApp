@@ -62,14 +62,9 @@ func (s *Server) handlePublicNewsletter(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, "valid email is required")
 		return
 	}
-	_, err := s.Store.Pool.Exec(r.Context(), `
-		INSERT INTO public_leads (id, kind, email, source)
-		VALUES ($1, 'newsletter', $2, $3)`,
-		newID("lead_"),
-		email,
-		sanitizeText(req.Source, 120),
-	)
-	if err != nil {
+	// One row per address: a repeat sign-up adds nothing, and one after an
+	// unsubscribe subscribes again (admin Website leads page, E13).
+	if err := s.Store.AddNewsletterLead(r.Context(), newID("lead_"), email, sanitizeText(req.Source, 120)); err != nil {
 		storeErr(w, err)
 		return
 	}
