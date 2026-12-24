@@ -23,7 +23,7 @@ class _QuestSheet extends ConsumerWidget {
     final questAsync = ref.watch(dailyQuestProvider);
     final quest = questAsync.value ?? ref.watch(cachedQuestProvider) ?? kDefaultQuest;
 
-    final done = quest.progress.clamp(0, quest.goal);
+    final done = quest.progress.clamp(0, quest.goal < 0 ? 0 : quest.goal);
     final isComplete = quest.isComplete;
     final sponsor = quest.sponsorName ?? '$kBrandName App';
     final me = ref.watch(meProvider);
@@ -128,28 +128,38 @@ class _QuestSheet extends ConsumerWidget {
     );
   }
 
+  /// One stamp per spot. Stamps shrink to fit the card's width (72 at most,
+  /// 36 at least) and wrap onto a second line if the goal is large, so a
+  /// 5-spot quest no longer overflows narrow phones.
   Widget _buildStampCard(int done, int goal) {
+    const gap = 8.0;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
       decoration: BoxDecoration(
         color: SpottoColors.ink,
         borderRadius: BorderRadius.circular(20),
         boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 16, offset: Offset(0, 8))],
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: List.generate(goal, (index) {
-          final isStamped = index < done;
-          return _buildStampNode(isStamped, index + 1);
-        }),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final count = goal < 1 ? 1 : goal;
+          final size = ((constraints.maxWidth - gap * (count - 1)) / count).clamp(36.0, 72.0);
+          return Wrap(
+            alignment: WrapAlignment.center,
+            spacing: gap,
+            runSpacing: gap,
+            children: List.generate(goal, (index) => _buildStampNode(index < done, index + 1, size)),
+          );
+        },
       ),
     );
   }
 
-  Widget _buildStampNode(bool isStamped, int number) {
+  Widget _buildStampNode(bool isStamped, int number, double size) {
     return Container(
-      width: 72,
-      height: 72,
+      width: size,
+      height: size,
       decoration: BoxDecoration(
         color: isStamped ? SpottoColors.sun : Colors.transparent,
         shape: BoxShape.circle,
@@ -157,10 +167,10 @@ class _QuestSheet extends ConsumerWidget {
       ),
       child: Center(
         child: isStamped
-            ? const Icon(Icons.check_rounded, color: SpottoColors.ink, size: 40)
+            ? Icon(Icons.check_rounded, color: SpottoColors.ink, size: size * 0.55)
             : Text(
                 '$number',
-                style: TextStyle(color: Colors.white.withValues(alpha: 0.3), fontSize: 24, fontWeight: FontWeight.w800),
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.3), fontSize: size / 3, fontWeight: FontWeight.w800),
               ),
       ),
     );
