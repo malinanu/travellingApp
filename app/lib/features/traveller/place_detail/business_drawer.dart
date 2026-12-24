@@ -1123,11 +1123,22 @@ class _CheckInButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final didCheckIn = ref.watch(checkInsProvider).contains(place.id);
+    final didCheckIn = ref.watch(checkInsProvider).contains(CheckInsNotifier.entry(place.id));
 
     return PressScale(
       scale: 0.98,
-      onTap: didCheckIn ? null : () => ref.read(checkInsProvider.notifier).checkIn(place.id),
+      onTap: didCheckIn
+          ? null
+          : () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final result = await ref.read(checkInsProvider.notifier).checkIn(place.id);
+              final msg = switch (result) {
+                CheckInResult.needsSignIn => 'Sign in to save Daily Quest progress.',
+                CheckInResult.failed => "Couldn't check in. Please try again.",
+                _ => null,
+              };
+              if (msg != null) messenger.showSnackBar(SnackBar(content: Text(msg)));
+            },
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(vertical: 12),

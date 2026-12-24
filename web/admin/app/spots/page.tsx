@@ -6,10 +6,12 @@
 // a spot from the app (nothing is deleted), and merge a duplicate into the
 // spot that stays. A spot that belongs to a business is edited through
 // that business, so the change sticks when the business saves later.
-// ?spot=<id> opens a spot directly.
+// ?spot=<id> opens a spot directly. Business performance opens the spot's
+// sales report (/spots/performance).
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, EyeOff, GitMerge, MapPin, Pencil, Plus, Search, Store } from 'lucide-react';
+import { BarChart3, CheckCircle2, EyeOff, GitMerge, MapPin, Pencil, Plus, Search, Store } from 'lucide-react';
+import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 
@@ -236,10 +238,17 @@ function SpotDetail({ id, onOpen }: { id: string; onOpen: (id: string) => void }
             This spot belongs to a business. Edits here change the business too, so they stay when the business saves its profile.
           </p>
         )}
-        {!p.mergedInto && hasAdminPerm(me, 'spots.edit') && (
-          <button className="btn py-1.5 px-3 text-[12px] flex items-center gap-1.5 mt-4" onClick={() => setEditing(true)}>
-            <Pencil size={12} /> Edit spot
-          </button>
+        {!p.mergedInto && (
+          <div className="flex flex-wrap items-center gap-2 mt-4">
+            {hasAdminPerm(me, 'spots.edit') && (
+              <button className="btn py-1.5 px-3 text-[12px] flex items-center gap-1.5" onClick={() => setEditing(true)}>
+                <Pencil size={12} /> Edit spot
+              </button>
+            )}
+            <Link href={`/spots/performance?spot=${encodeURIComponent(p.id)}`} className="btn py-1.5 px-3 text-[12px] flex items-center gap-1.5">
+              <BarChart3 size={12} /> Business performance
+            </Link>
+          </div>
         )}
       </div>
 

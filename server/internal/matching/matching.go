@@ -135,6 +135,10 @@ type Candidate struct {
 
 	RatingSum   float64 `json:"-"`
 	RatingCount int     `json:"-"`
+
+	// Visit is the place's tourist visit data (places.data "visit"); read
+	// only when the request carries a trip (trip.go).
+	Visit *PlaceVisit `json:"-"`
 }
 
 // MomentInput is one request: what the app sends and what the server knows
@@ -144,6 +148,9 @@ type MomentInput struct {
 	Lat, Lng   float64
 	// Occasion is the chip the user picked; empty = the first predicted.
 	Occasion string
+	// Trip is set for a visitor's trip day (trip.go); nil for locals,
+	// whose scoring it never changes.
+	Trip *TripContext
 	// Company overrides the profile's default company for now.
 	Company string
 	// BudgetTier is a Just-now budget override (0 = none).
@@ -151,6 +158,12 @@ type MomentInput struct {
 	MustHave   []string
 	// BoostTags get affinity at least 0.8 for this session only.
 	BoostTags []string
+	// Dietary is a Just-now dietary need ("vegan tonight"), added to the
+	// profile's for this request only.
+	Dietary []string
+	// Energy is a Just-now energy override: EnergyQuiet, EnergyLively or
+	// empty for the profile's own.
+	Energy string
 	// Rain: raining now or forecast within the hour at the user's location.
 	Rain bool
 }
@@ -182,8 +195,9 @@ type Moment struct {
 	Company    string    `json:"company"`
 	BudgetTier int       `json:"budgetTier"`
 	MustHave   []string  `json:"mustHave"`
-	// Dietary comes from the profile only; nothing in the moment changes
-	// it (spec section 1).
+	// Dietary is the profile's needs plus any Just-now ones from the
+	// request ("vegan tonight"); a Just-now need can only add a filter,
+	// never lift one the profile has.
 	Dietary  []string `json:"dietary"`
 	affinity map[string]float64
 }
@@ -236,7 +250,7 @@ func ResolveMoment(in MomentInput, p Profile, cfg Config) Moment {
 		m.BudgetTier = 2
 	}
 	m.MustHave = mustHaves(p.MustHaves, in.MustHave)
-	m.Dietary = dietary(p.Dietary)
+	m.Dietary = dietary(p.Dietary, in.Dietary)
 	m.Predicted = Predict(PredictInput{
 		TimeBlock: m.TimeBlock, DayType: m.DayType, Company: m.Company,
 		Affinity: m.affinity, Alcohol: p.Alcohol, Poya: m.Poya, Rain: m.Rain,
@@ -263,14 +277,40 @@ func mustHaves(lists ...[]string) []string {
 	return out
 }
 
-func dietary(ids []string) []string {
+func dietary(lists ...[]string) []string {
 	out := []string{}
-	for _, id := range ids {
-		if taxonomy.Kind(id) == taxonomy.KindDietary && !slices.Contains(out, id) {
-			out = append(out, id)
+	for _, ids := range lists {
+		for _, id := range ids {
+			if taxonomy.Kind(id) == taxonomy.KindDietary && !slices.Contains(out, id) {
+				out = append(out, id)
+			}
 		}
 	}
 	return out
+}
+
+// Just-now energy overrides ("somewhere quiet", "somewhere lively") and the
+// energy (1-5 scale) they stand in for this request. They sit inside the
+// bands the "make it your usual?" check treats as quiet (<= 2) and lively
+// (>= 3.6).
+const (
+	EnergyQuiet  = "quiet"
+	EnergyLively = "lively"
+
+	energyQuietValue  = 1.5
+	energyLivelyValue = 4.5
+)
+
+// withJustNowEnergy is p with its energy replaced for this request when the
+// moment asks for quiet or lively.
+func withJustNowEnergy(p Profile, energy string) Profile {
+	switch energy {
+	case EnergyQuiet:
+		p.Energy = energyQuietValue
+	case EnergyLively:
+		p.Energy = energyLivelyValue
+	}
+	return p
 }
 
 // Active is a candidate whose mode is on at the target time (Stage 1).
@@ -424,6 +464,9 @@ type Result struct {
 	// ReasonTexts are the card's reason chips (up to 3), best first.
 	ReasonTexts []string `json:"reasonTexts"`
 	at          time.Time
+
+	// Visitor is the trip-only scoring (visitor.go); nil for locals.
+	Visitor *VisitorParts `json:"visitor,omitempty"`
 }
 
 // Parts are the Stage 3 parts, each 0–1 except W (points).
@@ -452,6 +495,7 @@ type Output struct {
 // Run is the whole of section 8 for one moment.
 func Run(cands []Candidate, in MomentInput, p Profile, cfg Config) Output {
 	cfg = cfg.Normalize()
+	p = withJustNowEnergy(p, in.Energy)
 	m := ResolveMoment(in, p, cfg)
 	active := StageOne(cands, m, cfg)
 
@@ -479,6 +523,9 @@ func Run(cands []Candidate, in MomentInput, p Profile, cfg Config) Output {
 	results := make([]Result, 0, len(passed))
 	for _, a := range passed {
 		results = append(results, Score(a, m, p, cfg, radius))
+	}
+	if in.Trip != nil {
+		in.Trip.score(results, passed, m) // visitor.go
 	}
 	sort.SliceStable(results, func(i, j int) bool {
 		if results[i].MatchPercent != results[j].MatchPercent {
