@@ -26,6 +26,49 @@ logged the same way.
 | `manual`      | every email                                  |
 | `complaint`   | everything except security email (password reset, sign-in changes, setup links) |
 
+## One-click unsubscribe
+
+Notification and marketing email to a known user carries RFC 8058 headers:
+
+    List-Unsubscribe: <https://PUBLIC_API_URL/unsubscribe/one-click?token=...>
+    List-Unsubscribe-Post: List-Unsubscribe=One-Click
+
+The token is the user id and category, signed with a key derived from
+`JWT_SECRET`, so it needs no database lookup and can't be moved to another
+user or category. Gmail's and Apple Mail's unsubscribe button POSTs to the
+link; opening it in a browser (GET) only shows a page with an Unsubscribe
+button, so link scanners can't unsubscribe anyone. The opt-out goes in
+`email_unsubscribes`, and the worker then marks that user's mail of that
+category `suppressed` ("recipient unsubscribed") instead of sending it.
+Security and transactional email never carries the headers and is never
+skipped. The headers need an `https://` `PUBLIC_API_URL`; without one they
+are left off.
+
+## Email preferences
+
+Each optional email belongs to one topic, and one switch turns it off
+(`email_preferences.go`):
+
+| Topic | Who | Emails | Stored in |
+|---|---|---|---|
+| `notification` | traveller ("Updates by email"), vendor ("Booking emails") | optional mail without its own toggle, e.g. vendor new / cancelled booking | `email_unsubscribes` |
+| `marketing` | traveller ("News and offers") | marketing mail to travellers | `email_unsubscribes` |
+| `payouts`, `weekly_report` | vendor | `vendor.payout_paid`, `vendor.weekly_report` | `users.notify_*` (the portal's toggles) |
+| `growth_tips` | vendor | marketing mail to vendors | `users.notify_growth_tips` |
+| `redemptions`, `reviews` | vendor | none yet; map them in `emailKindTopic` when those emails exist | `users.notify_*` |
+
+The List-Unsubscribe token names the topic, so a weekly report's link turns
+off only the weekly report (and the portal shows it off). The worker checks
+the topic at send time. The unsubscribe confirmation page has an **Undo**
+button (POST `action=resubscribe`).
+
+Optional email also gets visible footer links, added when the email is
+queued: "Unsubscribe from these emails" (the one-click page) and "Email
+preferences" (`GET/POST /email-preferences?token=...`, a page of switches
+that needs no sign-in, only the token from any of the user's optional
+emails). The app (Privacy page) and the vendor portal (account page) use
+`GET /me/email-prefs` and `PUT /me/email-prefs {"key": "...", "on": bool}`.
+
 ## Retention
 
 The `email_retention` task (daily) clears bodies after 30 days, since they
@@ -48,6 +91,32 @@ resends and list changes go in the admin audit log.
 Security emails (reset and setup links, PINs) are listed but never shown
 or resent, and their bodies are dropped from the log as soon as the send
 finishes, so nobody can read a live link back out of the database.
+
+## Templates (editable wording)
+
+The Templates tab on the Emails page changes the wording of the emails in
+`internal/http/email_templates.go` without a deploy. Each email's layout,
+links, codes and tables stay in code; the text around them is a set of
+named blocks (subject, inbox preview, heading, main text, button label,
+small print, footer, and per-case blocks such as "main text when the
+business cancelled"). Blocks may use the email's placeholders
+(`{brand}`, `{business}`, `{service}`, ...); typed links and unknown
+placeholders are refused, and a subject can only use the placeholders its
+default has.
+
+- `email.view` (or `email.templates`) can look and preview with made-up data.
+- `email.templates` can save, send a test to their own address (capped per
+  hour), reset to the default wording and restore an older version.
+
+Every save, reset and restore adds a row to `email_template_versions`
+(only blocks that differ from the default are stored, so an untouched
+block follows the code). Saves, resets, restores and test sends go in the
+admin audit log with the text before and after. Two admins saving at once
+can't overwrite each other: the second gets "reload to see their version".
+The API and the worker re-read the wording every `EMAIL_COPY_CACHE_SECONDS`.
+
+To make another email editable: add a definition to `email_templates.go`
+and build its body with `copyOf(...).T/P` instead of literal text.
 
 ## Vendor and ops emails
 
@@ -109,7 +178,10 @@ address get none of these.
 | `EMAIL_FROM`            | `Spotto <no-reply@mail.spotto.app>` once the sending domain is verified. |
 | `EMAIL_REPLY_TO`        | Where replies go, e.g. `support@spotto.app`. |
 | `EMAIL_OPS_INBOX`       | Gets new vendor support tickets (as well as every super-admin), new vendor applications and website contact messages (only the inbox; every super-admin when it isn't set). |
-| `PUBLIC_API_URL`        | This API's public address. The confirm-your-email and traveller password-reset links open pages here. |
+| `EMAIL_COPY_CACHE_SECONDS` | How long each process keeps the edited email wording before reading it again. Default 60. |
+| `EMAIL_TEMPLATE_TEST_SENDS_PER_HOUR` | Template test emails each admin may send per hour. Default 10. |
+| `PUBLIC_API_URL`        | This API's public address. The confirm-your-email and traveller password-reset links open pages here, and so does the one-click unsubscribe link (needs `https://`). |
+| `EMAIL_UNSUBSCRIBE_MAILTO` | Optional. Adds `<mailto:ADDRESS?subject=unsubscribe>` to `List-Unsubscribe`. Leave empty unless someone handles that inbox; the https link works alone. |
 
 With no provider, emails are logged and their rows marked `skipped`.
 

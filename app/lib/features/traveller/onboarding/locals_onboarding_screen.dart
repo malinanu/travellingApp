@@ -5,6 +5,12 @@
 // server's defaults. All options come from the shared taxonomy
 // (spottoTaxonomyProvider), never hard-coded labels.
 //
+// Before U1 one question asks "Are you living in Sri Lanka or visiting?"
+// (two choices, a tap moves on). Living here keeps the flow above.
+// Visiting skips the home area: it asks the last day of the trip (optional)
+// and trip interests (the visitor chips when the taxonomy has them), then
+// the summary, and saves user_kind = visitor.
+//
 // The answers are saved with PUT /me/match-profile (matchProfileProvider),
 // which computes the profile; the slider words on U8 use the same formula
 // (match_profile_math.dart). With [editing] the same screens reopen from
@@ -60,6 +66,32 @@ const _companyIcons = {
   'comp_large_group': Icons.celebration_outlined,
 };
 
+/// Visitor interest chips (trip layer spec). U7 shows the ones the loaded
+/// taxonomy has to a visitor; without any, the usual chips.
+const kVisitorInterestChipIds = [
+  'int_heritage_temples',
+  'int_wildlife',
+  'int_beaches',
+  'int_hiking',
+  'int_surfing',
+  'int_tea_country',
+  'int_viewpoints',
+  'int_markets',
+  'int_culture_shows',
+  'int_wellness_ayurveda',
+  'int_food_trails',
+];
+
+/// The U7 chips for a visitor: the visitor chips present in [chips], in
+/// their taxonomy order, or all of [chips] when none is present.
+List<InterestChip> visitorInterestChips(List<InterestChip> chips) {
+  final visitor = [
+    for (final c in chips)
+      if (kVisitorInterestChipIds.contains(c.id)) c,
+  ];
+  return visitor.isEmpty ? chips : visitor;
+}
+
 /// U4 pairs: slider, left label, right label (spec copy).
 const _pairQuestions = [
   ('energy', 'A quiet corner', 'A buzzing crowd'),
@@ -101,8 +133,21 @@ class LocalsOnboardingScreen extends ConsumerStatefulWidget {
 
 class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen> {
   static const _lastQuestion = 7; // U7; U8 is the summary
+  static const _summaryStep = 8;
+
+  /// "Living here or visiting?" (before U1) and a visitor's last day. Not
+  /// server question IDs: they are never sent as skipped.
+  static const _kindStep = 20;
+  static const _datesStep = 21;
 
   late int _step;
+
+  /// kUserKindLocal / kUserKindVisitor; null until the first question is
+  /// answered on a first run.
+  String? _userKind;
+
+  /// A visitor's last day (YYYY-MM-DD), or null.
+  String? _visitUntil;
 
   String? _homeArea;
   String? _workArea;
@@ -131,8 +176,14 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
   @override
   void initState() {
     super.initState();
+    if (_editing) {
+      final profile = ref.read(matchProfileProvider);
+      _userKind = profile.userKind;
+      final until = profile.visitUntil;
+      _visitUntil = until == null ? null : visitDateString(until);
+      _prefill(profile.answers);
+    }
     _step = _editing ? _sequence.first : 0;
-    if (_editing) _prefill(ref.read(matchProfileProvider).answers);
     WidgetsBinding.instance.addPostFrameCallback((_) => _log('shown'));
   }
 
@@ -150,31 +201,51 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
     _interests.addAll(a.interests ?? const []);
   }
 
-  String get _stepId => 'U$_step';
+  String get _stepId => switch (_step) {
+    _kindStep => 'kind',
+    _datesStep => 'visit_dates',
+    _ => 'U$_step',
+  };
 
   /// Reopened with the saved answers (Edit your vibe, or Finish your vibe).
   bool get _editing => widget.editing || widget.onlySteps != null;
 
+  bool get _visitor => _userKind == kUserKindVisitor;
+
+  /// This run asks "Living here or visiting?" (not Finish your vibe).
+  bool get _asksKind => _sequence.contains(_kindStep);
+
   /// The question screens this run shows, in order (U8 follows the last).
-  late final List<int> _sequence = () {
+  /// Finish your vibe asks only its steps (never U1 for a visitor). A full
+  /// run starts with the living-here-or-visiting question; a local then
+  /// gets U1–U7, a visitor their last day and U7 (U2–U6 too when editing,
+  /// in case they answered them later).
+  List<int> get _sequence {
     final only = [
       for (final s in {...?widget.onlySteps})
-        if (s >= 1 && s <= _lastQuestion) s,
+        if (s >= 1 && s <= _lastQuestion && !(_visitor && s == 1)) s,
     ]..sort();
-    return only.isEmpty ? [for (var i = 1; i <= _lastQuestion; i++) i] : only;
-  }();
+    if (only.isNotEmpty) return only;
+    if (!_visitor) return [_kindStep, for (var i = 1; i <= _lastQuestion; i++) i];
+    return [
+      _kindStep,
+      _datesStep,
+      if (_editing) ...[for (var i = 2; i < _lastQuestion; i++) i],
+      _lastQuestion,
+    ];
+  }
 
   bool get _atFirstEditStep => _editing && _step == _sequence.first;
 
   int get _nextStep {
     final i = _sequence.indexOf(_step);
-    return i < 0 || i == _sequence.length - 1 ? _lastQuestion + 1 : _sequence[i + 1];
+    return i < 0 || i == _sequence.length - 1 ? _summaryStep : _sequence[i + 1];
   }
 
   int get _prevStep {
-    if (_step > _lastQuestion) return _sequence.last;
+    if (_step == _summaryStep) return _sequence.last;
     final i = _sequence.indexOf(_step);
-    return i <= 0 ? _step - 1 : _sequence[i - 1];
+    return i <= 0 ? 0 : _sequence[i - 1];
   }
 
   void _log(String action) => AnalyticsService.instance.logEvent(
@@ -219,12 +290,29 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
     _goTo(_nextStep);
   }
 
+  /// The first question: a tap answers it and moves on.
+  void _chooseKind(String kind) {
+    _log('answered');
+    setState(() => _userKind = kind);
+    if (_quick && kind == kUserKindVisitor) {
+      // "Skip for now": a visitor has nothing required, so straight home.
+      for (final q in OnboardingQuestion.all.skip(1)) {
+        _skipped.add(q);
+      }
+      _finish();
+      return;
+    }
+    _goTo(_nextStep);
+  }
+
   void _skip() {
     _log('skipped');
     if (!_editing) {
       setState(() {
-        _skipped.add(_stepId);
+        if (_step != _datesStep) _skipped.add(_stepId);
         switch (_step) {
+          case _datesStep:
+            _visitUntil = null;
           case 2:
             _company.clear();
           case 3:
@@ -260,7 +348,7 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
     // when editing, Skip keeps the answer, so everything is sent.
     List<String>? list(String q, List<String> v) => !_editing && _skipped.contains(q) ? null : List.of(v);
     return MatchAnswers(
-      homeArea: _homeArea,
+      homeArea: _visitor && !_editing ? null : _homeArea,
       workArea: _worksFromHome ? '' : _workArea,
       company: _company.isEmpty ? null : list(OnboardingQuestion.company, _company),
       photoTiles: _tiles.isEmpty ? null : list(OnboardingQuestion.photos, _tiles),
@@ -290,6 +378,10 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
       answers: _answers(),
       skipped: _editing ? const [] : _skipped.toList(),
       location: _location,
+      // Finish your vibe doesn't ask the first question: the server keeps
+      // the stored kind and date. Editing a visitor with no date sends "".
+      userKind: _asksKind ? _userKind : null,
+      visitUntil: _asksKind && _visitor ? (_visitUntil ?? (_editing ? '' : null)) : null,
     );
     if (!mounted) return;
     if (error != null) {
@@ -335,6 +427,24 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
     });
   }
 
+  Future<void> _pickVisitUntil() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final last = today.add(const Duration(days: 400));
+    var initial = parseVisitDate(_visitUntil) ?? today;
+    if (initial.isBefore(today)) initial = today;
+    if (initial.isAfter(last)) initial = last;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: today,
+      lastDate: last,
+      helpText: 'Last day in Sri Lanka',
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _visitUntil = visitDateString(picked));
+  }
+
   Future<void> _pickArea(SpottoTaxonomy tx, {required bool work}) async {
     final picked = await showModalBottomSheet<String>(
       context: context,
@@ -377,8 +487,15 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
 
   Widget _body(BuildContext context, SpottoTaxonomy tx) {
     if (_step == 0) return _welcome(context);
-    if (_step > _lastQuestion) return _summary(context, tx);
+    if (_step == _kindStep) return _kindQuestion(context);
+    if (_step == _summaryStep) return _summary(context, tx);
     final (title, subtitle, content, canContinue) = switch (_step) {
+      _datesStep => (
+        'When does your trip end?',
+        'Optional. It helps us plan your days.',
+        _datesQuestion(),
+        _visitUntil != null,
+      ),
       1 => ('Where do you spend most of your time?', null, _areaStep(tx), _homeArea != null),
       2 => (
         'Who do you usually go out with?',
@@ -400,7 +517,12 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
         _foodStep(tx),
         _dietary.isNotEmpty || _noRestrictions || _alcohol != null,
       ),
-      _ => ('What are you into?', 'Pick as many as you like.', _interestsStep(tx), true),
+      _ => (
+        _visitor ? 'What do you want to do on your trip?' : 'What are you into?',
+        'Pick as many as you like.',
+        _interestsStep(tx),
+        true,
+      ),
     };
     final text = Theme.of(context).textTheme;
     return Column(
@@ -426,7 +548,8 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
   }
 
   Widget _header() {
-    // Progress over U1–U7; U1 is required, so it has no Skip.
+    // Progress over this run's questions; the first question and U1 are
+    // required, so they have no Skip.
     return Row(
       children: [
         IconButton(onPressed: _back, icon: const Icon(Icons.arrow_back_rounded), tooltip: 'Back'),
@@ -446,7 +569,9 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
         const SizedBox(width: 8),
         SizedBox(
           width: 64,
-          child: _step == 1 ? null : TextButton(onPressed: _skip, child: const Text('Skip')),
+          child: _step == 1 || _step == _kindStep
+              ? null
+              : TextButton(onPressed: _skip, child: const Text('Skip')),
         ),
       ],
     );
@@ -472,7 +597,7 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
               onPressed: () {
                 _log('skipped');
                 _quick = true;
-                _goTo(1);
+                _goTo(_kindStep);
               },
               child: const Text('Skip for now'),
             ),
@@ -490,7 +615,7 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
           onPressed: () {
             _log('answered');
             _quick = false;
-            _goTo(1);
+            _goTo(_kindStep);
           },
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
           child: const Text('Let\'s go'),
@@ -499,6 +624,52 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
           const SizedBox(height: 8),
           TextButton(onPressed: () => context.go('/t/auth'), child: const Text('I already have an account')),
         ],
+      ],
+    );
+  }
+
+  // Living here or visiting? Two choices and nothing else; a tap moves on.
+  Widget _kindQuestion(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _header(),
+        const SizedBox(height: 16),
+        Text('Are you living in Sri Lanka or visiting?', style: text.headlineSmall),
+        const SizedBox(height: 16),
+        _ChoiceCard(
+          key: const Key('kind-local'),
+          icon: Icons.home_outlined,
+          label: 'Living here',
+          selected: _userKind == kUserKindLocal,
+          onTap: () => _chooseKind(kUserKindLocal),
+        ),
+        const SizedBox(height: 10),
+        _ChoiceCard(
+          key: const Key('kind-visitor'),
+          icon: Icons.flight_takeoff,
+          label: 'Visiting',
+          selected: _userKind == kUserKindVisitor,
+          onTap: () => _chooseKind(kUserKindVisitor),
+        ),
+      ],
+    );
+  }
+
+  // A visitor's last day (optional).
+  Widget _datesQuestion() {
+    final until = parseVisitDate(_visitUntil);
+    return ListView(
+      children: [
+        _AreaField(
+          key: const Key('visit-until'),
+          label: until == null ? 'Choose your last day' : MaterialLocalizations.of(context).formatMediumDate(until),
+          selected: until != null,
+          icon: Icons.event_outlined,
+          trailingIcon: Icons.calendar_today_outlined,
+          onTap: _pickVisitUntil,
+        ),
       ],
     );
   }
@@ -717,7 +888,10 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
         spacing: 8,
         runSpacing: 10,
         children: [
-          for (final chip in tx.interestChips)
+          // Visitors get the trip chips; locals keep the everyday chips
+          // (the visitor-only chips are hidden from them).
+          for (final chip
+              in _visitor ? visitorInterestChips(tx.interestChips) : tx.interestChips.where((c) => !c.isForVisitors))
             Pill(
               label: chip.label,
               selected: _interests.contains(chip.id),
@@ -734,7 +908,12 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
     final text = Theme.of(context).textTheme;
     final a = _answers();
     final sliders = computeSliders(tx, a.photoTiles ?? const [], a.thisOrThat);
-    final words = vibeWords(tx, sliders).join(' · ');
+    final until = parseVisitDate(_visitUntil);
+    final words = _visitor
+        ? (until == null
+              ? 'Visiting Sri Lanka'
+              : 'Visiting Sri Lanka until ${MaterialLocalizations.of(context).formatMediumDate(until)}')
+        : vibeWords(tx, sliders).join(' · ');
     final chips = {for (final c in tx.interestChips) c.id: c.label};
     final into = [for (final id in a.interests ?? const <String>[]) ?chips[id]].take(3).toList();
     return Column(
@@ -787,7 +966,9 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
         ),
         const SizedBox(height: 8),
         TextButton(
-          onPressed: _saving ? null : () => _goTo(widget.onlySteps != null ? _sequence.first : 3),
+          onPressed: _saving
+              ? null
+              : () => _goTo(widget.onlySteps != null ? _sequence.first : (_visitor ? _datesStep : 3)),
           child: const Text('Edit my vibe'),
         ),
       ],
@@ -799,9 +980,19 @@ class _AreaField extends StatelessWidget {
   final String label;
   final bool selected;
   final bool enabled;
+  final IconData icon;
+  final IconData trailingIcon;
   final VoidCallback onTap;
 
-  const _AreaField({required this.label, required this.selected, required this.onTap, this.enabled = true});
+  const _AreaField({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.enabled = true,
+    this.icon = Icons.place_outlined,
+    this.trailingIcon = Icons.search,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -819,7 +1010,7 @@ class _AreaField extends StatelessWidget {
           ),
           child: Row(
             children: [
-              const Icon(Icons.place_outlined, color: SpottoColors.accent),
+              Icon(icon, color: SpottoColors.accent),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
@@ -830,7 +1021,7 @@ class _AreaField extends StatelessWidget {
                   ),
                 ),
               ),
-              const Icon(Icons.search, color: SpottoColors.muted),
+              Icon(trailingIcon, color: SpottoColors.muted),
             ],
           ),
         ),
@@ -907,6 +1098,7 @@ class _ChoiceCard extends StatelessWidget {
   final VoidCallback onTap;
 
   const _ChoiceCard({
+    super.key,
     required this.label,
     required this.selected,
     required this.onTap,

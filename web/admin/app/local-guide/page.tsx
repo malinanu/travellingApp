@@ -277,6 +277,7 @@ const FEATURE_LABELS: Record<string, string> = {
   inspiration: 'Inspiration',
   health_check: 'Health check',
   guide_web_search: 'Guide web search',
+  voice_search: 'Voice search',
 };
 
 function featureLabel(feature: string) {

@@ -15,6 +15,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spotto/server/internal/taxonomy"
 )
@@ -50,6 +51,17 @@ const (
 	DefaultHomeArea = "area_colombo_03"
 	// MaxCompany is U2's "Pick up to 3".
 	MaxCompany = 3
+)
+
+// Who the profile is for (the first onboarding question, "Are you living in
+// Sri Lanka or visiting?"). Locals get day-to-day matching around their
+// home area; visitors are on a trip, so they need no home area and U1 does
+// not count towards their completion.
+const (
+	KindLocal   = "local"
+	KindVisitor = "visitor"
+	// VisitDateLayout is visit_until's format.
+	VisitDateLayout = "2006-01-02"
 )
 
 // Affinity steps from spec section 4, "How the answers become the profile".
@@ -109,6 +121,10 @@ type Answers struct {
 // Profile is the spec's UserProfile plus what onboarding needs to show and
 // reopen it. Every tag field holds taxonomy IDs.
 type Profile struct {
+	// UserKind is KindLocal or KindVisitor. VisitUntil is a visitor's last
+	// day in Sri Lanka (YYYY-MM-DD), nil when not given and always for locals.
+	UserKind          string             `json:"user_kind"`
+	VisitUntil        *string            `json:"visit_until"`
 	HomeArea          string             `json:"home_area"`
 	HomeAreaDefaulted bool               `json:"home_area_defaulted"`
 	WorkArea          *string            `json:"work_area"`
@@ -143,6 +159,12 @@ type Update struct {
 	Skipped   []string  `json:"skipped_questions"`
 	MustHaves *[]string `json:"must_haves"`
 	Location  *LatLng   `json:"location"`
+	// UserKind sets local or visitor; nil keeps the stored kind (local for
+	// a new profile).
+	UserKind *string `json:"user_kind"`
+	// VisitUntil sets a visitor's last day (YYYY-MM-DD); "" clears it, nil
+	// keeps it. Ignored (cleared) when the profile is a local's.
+	VisitUntil *string `json:"visit_until"`
 	// Complete marks onboarding finished (sets onboarding_completed_at the
 	// first time).
 	Complete bool `json:"complete"`
@@ -163,10 +185,38 @@ func Apply(prev *Profile, u Update) (Profile, error) {
 	var a Answers
 	var must []string
 	var learned map[string]float64
+	kind, until := KindLocal, (*string)(nil)
 	if prev != nil {
 		a = prev.Answers
 		must = prev.MustHaves
 		learned = prev.LearnedAffinity
+		if prev.UserKind != "" {
+			kind = prev.UserKind
+		}
+		until = prev.VisitUntil
+	}
+	if u.UserKind != nil {
+		k := strings.TrimSpace(*u.UserKind)
+		if k != KindLocal && k != KindVisitor {
+			return Profile{}, invalid("user_kind must be local or visitor")
+		}
+		kind = k
+	}
+	if u.VisitUntil != nil {
+		v := strings.TrimSpace(*u.VisitUntil)
+		if v == "" {
+			until = nil
+		} else {
+			d, err := time.Parse(VisitDateLayout, v)
+			if err != nil {
+				return Profile{}, invalid("visit_until must be a date like 2027-01-31")
+			}
+			s := d.Format(VisitDateLayout)
+			until = &s
+		}
+	}
+	if kind != KindVisitor {
+		until = nil
 	}
 
 	// Skips first, so an answer in the same request wins over its skip.
@@ -190,6 +240,8 @@ func Apply(prev *Profile, u Update) (Profile, error) {
 		fallback = prev.HomeArea
 	}
 	p := Build(a, fallback)
+	p.UserKind, p.VisitUntil = kind, until
+	p.ProfileCompletion, p.SkippedQuestions = CompletionFor(kind, a)
 	p.MustHaves = nonNil(must)
 	p.LearnedAffinity = learned
 	if p.LearnedAffinity == nil {
@@ -420,11 +472,11 @@ func PhotoAverage(slider string, tileIDs []string) *float64 {
 	return &avg
 }
 
-// Build computes the profile from answers alone, using fallbackArea when
-// U1 has no answer. MustHaves and LearnedAffinity are left empty for the
-// caller.
+// Build computes a local's profile from answers alone, using fallbackArea
+// when U1 has no answer. MustHaves and LearnedAffinity are left empty for
+// the caller; Apply sets the user kind and its completion.
 func Build(a Answers, fallbackArea string) Profile {
-	p := Profile{Answers: a}
+	p := Profile{Answers: a, UserKind: KindLocal}
 
 	if a.HomeArea != nil && *a.HomeArea != "" {
 		p.HomeArea = *a.HomeArea
@@ -519,7 +571,12 @@ func affinityAndValues(a Answers) (map[string]float64, []string) {
 // optional work area does not count. A question with no part answered is
 // listed by its own ID (U4); a partly answered one by its missing parts
 // (U4.style).
-func Completion(a Answers) (int, []string) {
+func Completion(a Answers) (int, []string) { return CompletionFor(KindLocal, a) }
+
+// CompletionFor is Completion for a user kind. A visitor needs no home
+// area, so U1 is left out: their six other questions weigh the same and U1
+// is never listed as skipped (so "Finish your vibe" never asks it).
+func CompletionFor(kind string, a Answers) (int, []string) {
 	skipped := []string{}
 	score := 0.0
 	whole := func(id string, answered bool) {
@@ -547,7 +604,12 @@ func Completion(a Answers) (int, []string) {
 			}
 		}
 	}
-	whole(QArea, a.HomeArea != nil && *a.HomeArea != "")
+	questions := 7.0
+	if kind == KindVisitor {
+		questions = 6
+	} else {
+		whole(QArea, a.HomeArea != nil && *a.HomeArea != "")
+	}
 	whole(QCompany, a.Company != nil && len(*a.Company) > 0)
 	whole(QPhotos, a.PhotoTiles != nil && len(*a.PhotoTiles) > 0)
 	t := a.ThisOrThat
@@ -555,7 +617,7 @@ func Completion(a Answers) (int, []string) {
 	whole(QBudget, a.BudgetTier != nil)
 	parts(QFood, []string{QDietary, QAlcohol}, []bool{a.Dietary != nil, a.Alcohol != nil})
 	whole(QInterests, a.Interests != nil)
-	return int(math.Round(score / 7 * 100)), skipped
+	return int(math.Round(score / questions * 100)), skipped
 }
 
 // SliderWord is the U8 summary word for a slider value.

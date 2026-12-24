@@ -149,6 +149,13 @@ type PayoutRunResult struct {
 // Each vendor is handled in its own transaction with its entries locked,
 // so two concurrent runs can't pay the same entry twice.
 func (s *Store) RunPayouts(ctx context.Context, asOf time.Time, minMinor int64) (PayoutRunResult, error) {
+	return s.RunPayoutsForRun(ctx, "", asOf, minMinor)
+}
+
+// RunPayoutsForRun is RunPayouts with every draft it makes tagged with
+// runID (payout_runs), or untagged when runID is empty. On an error the
+// result still lists the drafts made before it.
+func (s *Store) RunPayoutsForRun(ctx context.Context, runID string, asOf time.Time, minMinor int64) (PayoutRunResult, error) {
 	res := PayoutRunResult{Created: []Payout{}, NoAccount: []string{}, BelowMinimum: []string{}}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT DISTINCT vendor_id FROM ledger_entries WHERE payout_id IS NULL AND payable_at <= $1`, asOf)
@@ -167,7 +174,7 @@ func (s *Store) RunPayouts(ctx context.Context, asOf time.Time, minMinor int64) 
 	rows.Close()
 
 	for _, vendorID := range vendors {
-		p, outcome, err := s.runVendorPayout(ctx, vendorID, asOf, minMinor)
+		p, outcome, err := s.runVendorPayout(ctx, runID, vendorID, asOf, minMinor)
 		if err != nil {
 			return res, err
 		}
@@ -183,7 +190,7 @@ func (s *Store) RunPayouts(ctx context.Context, asOf time.Time, minMinor int64) 
 	return res, nil
 }
 
-func (s *Store) runVendorPayout(ctx context.Context, vendorID string, asOf time.Time, minMinor int64) (Payout, string, error) {
+func (s *Store) runVendorPayout(ctx context.Context, runID, vendorID string, asOf time.Time, minMinor int64) (Payout, string, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return Payout{}, "", err
@@ -223,8 +230,8 @@ func (s *Store) runVendorPayout(ctx context.Context, vendorID string, asOf time.
 	}
 	id := newStoreID("po")
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO payouts (id, vendor_id, amount_minor, currency, period_end, status)
-		VALUES ($1,$2,$3,$4,$5,'draft')`, id, vendorID, total, domain.CurrencyLKR, asOf); err != nil {
+		INSERT INTO payouts (id, vendor_id, amount_minor, currency, period_end, status, run_id)
+		VALUES ($1,$2,$3,$4,$5,'draft',NULLIF($6,''))`, id, vendorID, total, domain.CurrencyLKR, asOf, runID); err != nil {
 		return Payout{}, "", err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE ledger_entries SET payout_id=$1 WHERE id = ANY($2)`, id, ids); err != nil {

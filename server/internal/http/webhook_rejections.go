@@ -49,6 +49,7 @@ func (s *Server) recordWebhookRejection(r *http.Request, endpoint, gateway, reas
 	if detail != nil {
 		msg = detail.Error()
 	}
+	noteWebhookRejected(r, reason, orderRef, msg)
 	ip := clientIP(r)
 	log.Printf("webhook rejected endpoint=%s gateway=%s reason=%s order=%q ip=%s detail=%q",
 		endpoint, gateway, reason, orderRef, ip, msg)

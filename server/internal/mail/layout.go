@@ -106,6 +106,7 @@ var layoutTmpl = template.Must(template.New("email").Parse(`<!doctype html>
     <tr><td align="center" style="padding:20px 12px 0;font-family:'Nunito','Segoe UI',Arial,sans-serif;font-size:12px;line-height:1.6;color:#6C8582;">
       <strong style="color:#0B4A54;">` + brand.Name + `</strong> &middot; Sri Lanka travel, local spots
       {{- with .Footer}}<br>{{.}}{{end}}
+      ` + FooterLinksMarker + `
     </td></tr>
   </table>
 </td></tr>

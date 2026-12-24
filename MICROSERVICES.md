@@ -47,6 +47,12 @@ queues jobs (`internal/http/river_jobs.go`); it never runs them.
   a unique key keeps one pass of each task waiting or running at a time, so any number of worker
   replicas is safe. `JOB_INTERVAL_<TASK>` (a Go duration, or `off`) changes an interval without a
   code change.
+- **Payouts** are drafted every Monday 03:00 (Sri Lanka). If no worker was up then,
+  `payout_catchup` (every 15 minutes) runs that week once, `PAYOUT_CATCHUP_GRACE` (default 30m)
+  after the slot. Each week holds at most one running or succeeded run (`payout_runs`), failed
+  weeks are retried up to `PAYOUT_RUN_MAX_ATTEMPTS` (default 5), and a run still marked running
+  after `PAYOUT_RUN_STALE_AFTER` (default 1h) counts as interrupted. Finance admins are emailed
+  when drafts are ready or a run fails. Runs only draft payouts; no money moves without finance.
 - **Event jobs** (emails, pushes, the PayHere cancel on a plan switch) are queued where the event
   happens. The PayHere cancel is queued inside the payment's own transaction, so it exists
   exactly when the payment commits.

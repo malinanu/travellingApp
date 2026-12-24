@@ -220,41 +220,41 @@ func (s *Server) sendAccountStatusEmail(ctx context.Context, u domain.User, stat
 		return
 	}
 	var subject string
-	var e mail.Email
 	switch status {
 	case domain.AccountSuspended:
 		subject = "Your " + brand.Name + " account is suspended"
-		when := "for now"
+	case domain.AccountBanned:
+		subject = "Your " + brand.Name + " account has been closed"
+	default:
+		subject = "Your " + brand.Name + " account is active again"
+	}
+	e := accountStatusMail(liveEmailCopy, status, until)
+	body := renderEmail(e)
+	_ = s.queueEmail(ctx, outEmail{Key: emailAccountStatus, To: u.Email, ToUserID: u.ID, Subject: subject, HTML: body})
+}
+
+// accountStatusMail is the account suspended, closed or active-again email.
+func accountStatusMail(src copySource, status domain.AccountStatus, until *time.Time) mail.Email {
+	when := ""
+	variant := "active"
+	switch status {
+	case domain.AccountSuspended:
+		variant, when = "suspended", "for now"
 		if until != nil {
 			when = "until " + until.UTC().Format("2 January 2006")
 		}
-		e = mail.Email{
-			Preheader: "You can't sign in or post " + when + ".",
-			Title:     "Your account is suspended",
-			Intro: []string{
-				"We've suspended your " + brand.Name + " account " + when + " because of activity that breaks our community rules.",
-				"You can't sign in or post during this time. After that date you can sign in again as usual.",
-			},
-		}
 	case domain.AccountBanned:
-		subject = "Your " + brand.Name + " account has been closed"
-		e = mail.Email{
-			Preheader: "Your account can no longer be used.",
-			Title:     "Your account has been closed",
-			Intro:     []string{"We've closed your " + brand.Name + " account because of activity that breaks our community rules. You can no longer sign in."},
-		}
-	default:
-		subject = "Your " + brand.Name + " account is active again"
-		e = mail.Email{
-			Preheader: "You can sign in again.",
-			Title:     "Your account is active again",
-			Intro:     []string{"Your " + brand.Name + " account is active again. You can sign in and use it as usual."},
-		}
+		variant = "closed"
+	}
+	c := copyOf(src, emailAccountStatus, copyVars{"when": when})
+	e := mail.Email{
+		Preheader: c.T("preheader_" + variant),
+		Title:     c.T("title_" + variant),
+		Intro:     c.P("intro_" + variant),
+		Footer:    c.T("footer"),
 	}
 	if status != domain.AccountActive {
-		e.Note = "If you think this is a mistake, reply to this email and our team will look at it."
+		e.Note = c.T("note")
 	}
-	e.Footer = "You're receiving this because it's about your " + brand.Name + " account."
-	body := renderEmail(e)
-	_ = s.queueEmail(ctx, outEmail{Key: emailAccountStatus, To: u.Email, ToUserID: u.ID, Subject: subject, HTML: body})
+	return e
 }

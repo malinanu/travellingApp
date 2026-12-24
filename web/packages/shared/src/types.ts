@@ -817,6 +817,61 @@ export interface WebhookRejectionsResponse {
   counts: WebhookRejectionCount[];
 }
 
+// One payment notification as it reached the API (BG7), secrets masked.
+export interface WebhookLogEntry {
+  id: number;
+  endpoint: 'bookings' | 'billing' | 'purchases' | string;
+  gateway: string;
+  path: string;
+  /** valid, invalid, error (couldn't be checked) or none (never checked). */
+  signature: string;
+  /** applied, duplicate, ignored, failed, rejected or a rejection reason. */
+  outcome: string;
+  detail: string;
+  httpStatus: number;
+  orderRef: string;
+  subscriptionRef: string;
+  eventKey: string;
+  contentType: string;
+  headers?: Record<string, string>;
+  /** Masked payload; only on the single-entry endpoint. */
+  payload?: string;
+  payloadTruncated: boolean;
+  remoteIp: string;
+  replayOf?: number;
+  replayedBy?: string;
+  replayCount: number;
+  lastReplayAt?: string;
+  lastReplayOutcome?: string;
+  resolvedAt?: string;
+  receivedAt: string;
+  replayable: boolean;
+  bookingId?: string;
+  bookingCode?: string;
+  vendorId?: string;
+  orderKind?: string;
+}
+
+export interface WebhookLogResponse {
+  entries: WebhookLogEntry[];
+  counts: { gateway: string; outcome: string; count: number }[];
+  retentionDays: number;
+}
+
+export interface WebhookLogDetail {
+  entry: WebhookLogEntry;
+  replays: WebhookLogEntry[];
+}
+
+export interface WebhookReplayResult {
+  outcome: string;
+  signature: string;
+  httpStatus: number;
+  detail: string;
+  replayId: number;
+  resolved: boolean;
+}
+
 export interface PaymentIssue {
   eventId: string;
   gateway: string;
@@ -1557,6 +1612,56 @@ export interface MatchConfig {
 export interface AdminMatchSettings {
   config: MatchConfig;
   defaults: MatchConfig;
+}
+
+/** Extra scoring for visitors on a trip (platform_settings "matching_visitor"). */
+export interface VisitorMatchWeights {
+  highlight: number;
+  bestTime: number;
+  noRepeat: number;
+  distanceFromBase: number;
+  /** Set by the server (matching.VisitorWeights); kept as-is by the form. */
+  visitLength?: number;
+  season?: number;
+  interest?: number;
+  avoid?: number;
+}
+
+/** One slot of a trip day: e.g. slot_morning at "09:00" for occ_sightseeing, occ_heritage. */
+export interface VisitorSlotTemplate {
+  id: string;
+  time: string;
+  occasions: string[];
+  /** Trip paces that get this slot (relaxed, balanced, packed). */
+  paces?: string[];
+}
+
+/** Mirrors matching.VisitorConfig on the server. Fields the form doesn't edit are sent back unchanged. */
+export interface VisitorMatchConfig {
+  enabled: boolean;
+  weights: VisitorMatchWeights;
+  slots: VisitorSlotTemplate[];
+  distanceHalfLifeKm?: number;
+  radiusStepsKm?: number[];
+  picksPerSlot?: number;
+  lastSlotMinutes?: number;
+}
+
+/** GET/PUT /admin/settings/matching-visitor. */
+export interface AdminVisitorMatchSettings {
+  config: VisitorMatchConfig;
+  defaults?: VisitorMatchConfig;
+}
+
+/** GET /admin/trips/analytics. available is false until the trip tables exist. */
+export interface AdminTripAnalytics {
+  available: boolean;
+  tripsCreated7d: number;
+  tripsCreated30d: number;
+  activeTripsToday: number;
+  topDestinations: { destinationId: string; stops: number }[];
+  /** Picks and skips per day-planner slot, last 30 days. */
+  slotFeedback: { slot: string; picks: number; skips: number }[];
 }
 
 export interface AdminMessagingSettings {

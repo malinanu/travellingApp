@@ -5,8 +5,10 @@
 //   - spotto:places:all          (cache, TTL ~30s + jitter)
 //   - spotto:categories:all      (cache, TTL ~5m + jitter)
 //   - spotto:signup-options:active (cache, TTL ~60s + jitter)
+//   - spotto:destinations:active (cache, TTL ~5m + jitter; busted on admin write)
 //   - spotto:rl:<bucket>:<id>    (ephemeral rate-limit window, TTL = window)
 //   - spotto:guide:websearch:<YYYY-MM-DD> (Local Guide web searches that Sri Lanka day, TTL 26h)
+//   - spotto:email:automation   (email on/off switches and timings, TTL ~60s + jitter)
 //
 // Durable keys: none. Sessions, bookings, outbox, and tokens live in Postgres.
 package rkeys

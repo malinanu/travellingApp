@@ -20,6 +20,24 @@ import 'repositories.dart';
 
 const kMatchProfilePath = '/me/match-profile';
 
+/// Who the profile is for (server matchprofile.KindLocal / KindVisitor):
+/// the first onboarding question, "Are you living in Sri Lanka or visiting?".
+const kUserKindLocal = 'local';
+const kUserKindVisitor = 'visitor';
+
+/// A visitor's last day as the server stores it (visit_until, YYYY-MM-DD).
+String visitDateString(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// Parses a visit_until value; null for anything that isn't YYYY-MM-DD.
+DateTime? parseVisitDate(Object? v) {
+  if (v is! String) return null;
+  final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(v.trim());
+  if (m == null) return null;
+  final d = DateTime(int.parse(m.group(1)!), int.parse(m.group(2)!), int.parse(m.group(3)!));
+  return visitDateString(d) == v.trim() ? d : null;
+}
+
 /// Question IDs (server internal/matchprofile).
 abstract final class OnboardingQuestion {
   static const area = 'U1';
@@ -154,6 +172,26 @@ class MatchProfileState {
   /// server response.
   int? get completion => (profile?['profile_completion'] as num?)?.toInt();
 
+  /// 'local' or 'visitor': the pending answers first (saved while signed
+  /// out), then the server's profile. Profiles from before the question
+  /// existed are locals.
+  String get userKind {
+    for (final v in [pending?['user_kind'], profile?['user_kind']]) {
+      if (v == kUserKindLocal || v == kUserKindVisitor) return v as String;
+    }
+    return kUserKindLocal;
+  }
+
+  bool get isVisitor => userKind == kUserKindVisitor;
+
+  /// A visitor's last day in Sri Lanka, if they gave one (null for locals).
+  DateTime? get visitUntil {
+    if (!isVisitor) return null;
+    final p = pending;
+    if (p != null && p.containsKey('visit_until')) return parseVisitDate(p['visit_until']);
+    return parseVisitDate(profile?['visit_until']);
+  }
+
   /// The user's own answers, for reopening the questions.
   MatchAnswers get answers {
     final p = pending?['answers'];
@@ -192,11 +230,15 @@ class MatchProfileNotifier extends Notifier<MatchProfileState> {
     List<String> skipped = const [],
     ({double lat, double lng})? location,
     bool complete = true,
+    String? userKind,
+    String? visitUntil,
   }) async {
     final body = <String, dynamic>{
       'answers': answers.toJson(),
       'skipped_questions': skipped,
       if (location != null) 'location': {'lat': location.lat, 'lng': location.lng},
+      'user_kind': ?userKind,
+      'visit_until': ?visitUntil,
       'complete': complete,
     };
     if (!ref.read(authProvider)) {
@@ -292,6 +334,10 @@ class MatchProfileNotifier extends Notifier<MatchProfileState> {
 }
 
 final matchProfileProvider = NotifierProvider<MatchProfileNotifier, MatchProfileState>(MatchProfileNotifier.new);
+
+/// 'local' or 'visitor' (kUserKindLocal / kUserKindVisitor), for screens
+/// that open differently for someone on a trip (e.g. Discover on the trip).
+final userKindProvider = Provider<String>((ref) => ref.watch(matchProfileProvider).userKind);
 
 /// Whether this user is past first-run onboarding: they finished the locals
 /// onboarding, or they have the older traveller preferences (accounts that

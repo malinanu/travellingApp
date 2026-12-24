@@ -108,10 +108,13 @@ var emailCatalog = []emailKind{
 	{emailVendorPayoutPaid, postgres.EmailNotification, "vendor", "Payout sent to the bank"},
 	{emailOpsVendorApplication, postgres.EmailTransactional, "admin", "New vendor application waiting for review"},
 	{emailOpsContactMessage, postgres.EmailTransactional, "admin", "New message from the website contact form"},
+	{emailFinancePayoutDrafts, postgres.EmailTransactional, "admin", "Automatic payout run drafted payouts, or found vendors waiting on bank details"},
+	{emailFinancePayoutRunFailed, postgres.EmailTransactional, "admin", "Automatic payout run failed or was interrupted"},
 	{emailVerifyEmail, postgres.EmailSecurity, "everyone", "Confirm-your-email link after sign-up or an email change"},
 	{emailAccountDeleted, postgres.EmailSecurity, "everyone", "Account deleted at the user's request"},
 	{emailRefundProcessed, postgres.EmailTransactional, "traveller", "Refund sent back to the card or account"},
 	{emailPurchaseReceipt, postgres.EmailTransactional, "traveller", "Receipt for paid content"},
+	{emailTemplateTest, postgres.EmailTransactional, "admin", "Test send from the email template manager"},
 }
 
 var emailCatalogByKey = func() map[string]emailKind {
@@ -144,6 +147,7 @@ type outEmail struct {
 }
 
 func (e outEmail) record() postgres.NewEmail {
+	e.Subject = applySubjectCopy(liveEmailCopy, e.Key, e.Subject) // edited subject (email_copy.go)
 	return postgres.NewEmail{
 		Key: e.Key, Category: emailCategory(e.Key), To: e.To, ToUserID: e.ToUserID,
 		Subject: e.Subject, HTML: e.HTML, Text: mail.HTMLToText(e.HTML), IdempotencyKey: e.IdempotencyKey,
@@ -163,7 +167,7 @@ func (s *Server) queueEmail(ctx context.Context, e outEmail) error {
 	// The request may be finishing; the insert shouldn't fail with it.
 	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if _, _, err := s.Store.QueueEmail(qctx, e.record()); err != nil {
+	if _, _, err := s.Store.QueueEmail(qctx, s.emailRecord(e)); err != nil {
 		log.Printf("email: queue %s to=%q: %v", e.Key, e.To, err)
 		return err
 	}
@@ -180,7 +184,7 @@ func (s *Server) sendEmailNow(ctx context.Context, e outEmail) error {
 	if s.Store == nil {
 		return s.Mail.Send(e.To, e.Subject, e.HTML)
 	}
-	rec := e.record()
+	rec := s.emailRecord(e)
 	id, err := s.Store.LogDirectEmail(ctx, rec)
 	if err != nil {
 		log.Printf("email: log %s: %v", e.Key, err)
@@ -194,6 +198,12 @@ func (s *Server) sendEmailNow(ctx context.Context, e outEmail) error {
 		_ = s.Store.MarkEmailNotSent(ctx, id, postgres.EmailSuppressed, "address suppressed: "+reason)
 		return errEmailSuppressed
 	}
+	if out, err := s.emailOptedOut(ctx, rec.ToUserID, rec.Key, rec.Category); err != nil {
+		return err
+	} else if out {
+		_ = s.Store.MarkEmailNotSent(ctx, id, postgres.EmailSuppressed, unsubscribedDetail(rec.Category))
+		return errEmailSuppressed
+	}
 	if !s.Mail.Enabled() {
 		_ = s.Store.MarkEmailNotSent(ctx, id, postgres.EmailSkipped, "no email provider configured")
 		return mail.ErrNotConfigured
@@ -201,7 +211,7 @@ func (s *Server) sendEmailNow(ctx context.Context, e outEmail) error {
 	_ = s.Store.StartEmailAttempt(ctx, id)
 	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	pid, err := s.Mail.SendMessage(sctx, emailToMessage(id, rec))
+	pid, err := s.Mail.SendMessage(sctx, s.outgoingEmail(id, rec))
 	if err != nil {
 		_ = s.Store.MarkEmailFailed(context.WithoutCancel(ctx), id, s.Mail.Provider(), err.Error(), true)
 		return err
@@ -276,6 +286,9 @@ func (w *emailMessageWorker) Work(ctx context.Context, job *river.Job[bgjobs.Ema
 	if m.Status != postgres.EmailQueued {
 		return nil // already sent, or settled by an earlier attempt
 	}
+	if done, err := w.s.applyEmailAutomation(ctx, m, time.Now()); done {
+		return err // switched off, or held by quiet hours (email_automation.go)
+	}
 	reason, err := st.EmailSuppression(ctx, m.To)
 	if err != nil {
 		return err
@@ -283,14 +296,20 @@ func (w *emailMessageWorker) Work(ctx context.Context, job *river.Job[bgjobs.Ema
 	if postgres.SuppressionBlocks(reason, m.Category) {
 		return st.MarkEmailNotSent(ctx, m.ID, postgres.EmailSuppressed, "address suppressed: "+reason)
 	}
+	// The recipient used the List-Unsubscribe link for this category.
+	if out, err := w.s.emailOptedOut(ctx, m.ToUserID, m.Key, m.Category); err != nil {
+		return err
+	} else if out {
+		return st.MarkEmailNotSent(ctx, m.ID, postgres.EmailSuppressed, unsubscribedDetail(m.Category))
+	}
 	if !w.s.Mail.Enabled() {
 		return st.MarkEmailNotSent(ctx, m.ID, postgres.EmailSkipped, "no email provider configured")
 	}
 	if err := st.StartEmailAttempt(ctx, m.ID); err != nil {
 		return err
 	}
-	pid, sendErr := w.s.Mail.SendMessage(ctx, emailToMessage(m.ID, postgres.NewEmail{
-		Key: m.Key, Category: m.Category, To: m.To, Subject: m.Subject, HTML: m.HTML, Text: m.Text,
+	pid, sendErr := w.s.Mail.SendMessage(ctx, w.s.outgoingEmail(m.ID, postgres.NewEmail{
+		Key: m.Key, Category: m.Category, To: m.To, ToUserID: m.ToUserID, Subject: m.Subject, HTML: m.HTML, Text: m.Text,
 	}))
 	// Record the result even if the job's context is ending.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)

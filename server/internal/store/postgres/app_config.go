@@ -20,8 +20,9 @@ func DefaultAppConfig() domain.AppConfig {
 		flags[f.Key] = f.Default
 	}
 	return domain.AppConfig{
-		Android: domain.AppPlatformConfig{StoreURL: "https://play.google.com/store/apps/details?id=com.spotto.spotto"},
-		Flags:   flags,
+		Android:     domain.AppPlatformConfig{StoreURL: "https://play.google.com/store/apps/details?id=com.spotto.spotto"},
+		Flags:       flags,
+		VoiceSearch: domain.AppVoiceSearch{MaxQuestions: domain.VoiceMaxQuestionsDefault},
 		Links: domain.AppLinks{
 			SupportEmail: brand.SupportEmail,
 			PrivacyURL:   "https://" + brand.Domain + "/privacy",
