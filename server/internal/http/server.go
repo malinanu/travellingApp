@@ -606,6 +606,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Put("/me/notification-prefs", s.handleUpdateNotificationPrefs)
 		r.Post("/me/push-token", s.handleRegisterPushToken)
 		r.Delete("/me/push-token", s.handleUnregisterPushToken)
+		s.registerPushSettingsRoutes(r) // /me/push-settings (push_delivery.go)
 		r.Get("/me/payment-methods", s.handleListPaymentMethods)
 		// Saved cards are tokenised by PayHere; card numbers never reach us.
 		r.Post("/me/payment-methods/preapprove", s.handlePreapproveCard)

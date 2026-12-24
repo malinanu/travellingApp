@@ -79,7 +79,7 @@ type FlashReach struct {
 	InRange int
 	Nomads  int
 	Surfers int
-	// Reachable is how many of them opted in to offer notifications.
+	// Reachable is how many of them have flash sale pushes switched on.
 	Reachable int
 }
 
