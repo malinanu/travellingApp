@@ -152,6 +152,7 @@ func (s *Server) handlePurchaseNotify(w http.ResponseWriter, r *http.Request) {
 	ev, err := gw.VerifyNotify(r)
 	switch {
 	case errors.Is(err, payments.ErrIgnoredEvent):
+		noteWebhookVerified(r, "", "", "")
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
 		return
 	case errors.Is(err, payments.ErrBadSignature):
@@ -163,15 +164,18 @@ func (s *Server) handlePurchaseNotify(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "try again later")
 		return
 	}
+	noteWebhookVerified(r, ev.OrderID, "", ev.EventKey)
 	out, err := s.applyPurchaseEvent(r.Context(), postgres.PurchaseEvent{
 		Gateway: gw.Name(), OrderID: ev.OrderID, GatewayPaymentID: ev.GatewayPaymentID,
 		Status: string(ev.Status), AmountMinor: ev.AmountMinor, Currency: ev.Currency,
 	})
 	switch {
 	case errors.Is(err, postgres.ErrNotFound):
+		noteWebhookOutcome(r, rejectUnknownOrder, "")
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
 		return
 	case errors.Is(err, postgres.ErrPaymentMismatch):
+		noteWebhookOutcome(r, rejectAmountMismatch, out.Problem)
 		log.Printf("purchases: %s order %s: %s", gw.Name(), ev.OrderID, out.Problem)
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		return
@@ -181,6 +185,9 @@ func (s *Server) handlePurchaseNotify(w http.ResponseWriter, r *http.Request) {
 	}
 	if out.Problem != "" {
 		log.Printf("purchases: %s order %s: %s", gw.Name(), ev.OrderID, out.Problem)
+	}
+	if ev.Status == payments.EventSucceeded && !out.NewlyPaid {
+		noteWebhookOutcome(r, webhookDuplicate, "already paid")
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }

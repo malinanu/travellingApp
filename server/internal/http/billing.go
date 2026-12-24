@@ -282,6 +282,7 @@ func (s *Server) handlePayHereNotify(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "invalid signature")
 		return
 	}
+	noteWebhookVerified(r, n.OrderID, n.SubscriptionID, n.PaymentID)
 	ctx := r.Context()
 	order, err := s.Store.PaymentOrder(ctx, n.OrderID)
 	if errors.Is(err, postgres.ErrNotFound) {
@@ -372,12 +373,13 @@ func (s *Server) applyCardPreapproval(ctx context.Context, w http.ResponseWriter
 		pm.ExpMonth, pm.ExpYear = parseCardExpiry(ev.CardExpiry)
 		pm.HolderName = ev.HolderName
 	}
-	if _, err := s.Store.ApplyCardPreapproval(ctx, ev, pm); err != nil {
+	fresh, err := s.Store.ApplyCardPreapproval(ctx, ev, pm)
+	if err != nil {
 		log.Printf("billing: apply preapproval order=%s: %v", ev.Order.OrderID, err)
 		storeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "duplicate": !fresh})
 }
 
 func cardBrand(method string) string {

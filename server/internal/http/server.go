@@ -466,7 +466,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// PayHere's server-to-server billing & card-preapproval callback. No session:
 	// it's authenticated by the md5sig signed with our merchant secret.
 	// Kept separate from /payments/{gateway}/notify (used by booking payments).
-	r.Post("/billing/payhere/notify", s.handlePayHereNotify)
+	r.With(s.webhookLog(webhookBilling, "payhere")).Post("/billing/payhere/notify", s.handlePayHereNotify)
 	// Meta's WhatsApp Cloud API webhook: GET answers the subscription
 	// check, POST carries delivery statuses and replies (STOP/START). No
 	// session: POSTs are authenticated by their X-Hub-Signature-256.
@@ -529,12 +529,12 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// Browser reset page for travellers (no web app) — see reset_page.go.
 	// Payments: the gateway's signed notifications, the page that forwards
 	// a traveller to the hosted checkout, and where they come back to.
-	r.Post("/payments/{gateway}/notify", s.handlePaymentNotify)
+	r.With(s.webhookLog(webhookBookings, "")).Post("/payments/{gateway}/notify", s.handlePaymentNotify)
 	// One-off purchases (ad campaigns, paid content): their own hosted
 	// checkout, return page and signed notification.
 	r.Get("/purchases/checkout/{id}", s.handlePurchaseCheckoutPage)
 	r.Get("/purchases/return", s.handlePurchaseReturn)
-	r.Post("/purchases/{gateway}/notify", s.handlePurchaseNotify)
+	r.With(s.webhookLog(webhookPurchases, "")).Post("/purchases/{gateway}/notify", s.handlePurchaseNotify)
 	r.Get("/payments/checkout/{id}", s.handleCheckoutPage)
 	r.Get("/payments/return", s.handlePaymentReturn)
 	r.Get("/payments/options", s.handlePaymentOptions)
@@ -1031,6 +1031,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Get("/admin/finance/payment-issues", s.handleAdminPaymentIssues)
 			r.Get("/admin/finance/webhook-rejections", s.handleAdminWebhookRejections)
 		})
+		s.registerWebhookLogRoutes(r) // webhook_log.go: Finance > Webhook log and replay
 		r.Group(func(r chi.Router) {
 			r.Use(s.RequireAdminPermission(PermFinancePayouts))
 			r.Post("/admin/payouts/run", s.handleAdminRunPayouts)
