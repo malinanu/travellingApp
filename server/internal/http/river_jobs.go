@@ -265,6 +265,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runTranscriptBackfill},
 		{name: paymentReconTask, every: paymentReconInterval, runOnStart: true, timeout: 30 * time.Minute,
 			run: s.runPaymentReconcile},
+		{name: reelCookieTask, every: reelCookieCheckInterval, runOnStart: true, timeout: 2 * time.Minute,
+			run: s.runReelCookieCheck}, // reel_queue.go
 	}
 }
 

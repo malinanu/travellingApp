@@ -220,6 +220,9 @@ type ExtractionHealth struct {
 	// requeue task resets them after 10, so these mean it isn't running.
 	Stuck        int64               `json:"stuck"`
 	RecentFailed []ExtractionFailure `json:"recentFailed"`
+	// Cookies is the Instagram cookie check's last result (reel_queue.go);
+	// nil before the first check.
+	Cookies *ReelCookieHealth `json:"cookies,omitempty"`
 }
 
 type ExtractionCount struct {
@@ -241,6 +244,11 @@ type ExtractionFailure struct {
 // newest failures (failed, or partial with an error).
 func (s *Store) ExtractionHealth(ctx context.Context) (ExtractionHealth, error) {
 	var h ExtractionHealth
+	if c, err := s.ReelCookieHealth(ctx, "instagram"); err == nil {
+		h.Cookies = &c
+	} else if !errors.Is(err, ErrNotFound) {
+		return h, err
+	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT status, count(*) FROM link_extractions
 		WHERE updated_at > now() - interval '24 hours'
