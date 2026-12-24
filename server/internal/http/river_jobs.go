@@ -197,7 +197,8 @@ func (w *payHereCancelWorker) Work(ctx context.Context, job *river.Job[bgjobs.Pa
 
 // scheduledTask is one periodic sweep. Its interval can be changed without
 // a code change with JOB_INTERVAL_<NAME> (e.g. JOB_INTERVAL_WEATHER_WARM=1h,
-// or "off" to stop it), read when the worker starts.
+// or "off" to stop it), read when the worker starts. Admins can pause it
+// or override the interval within its safe bounds (job_settings.go).
 type scheduledTask struct {
 	name       string
 	every      time.Duration
@@ -264,6 +265,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runVendorInsights},
 		{name: "transcript_backfill", every: 10 * time.Minute, runOnStart: true, timeout: 2 * time.Minute,
 			run: s.runTranscriptBackfill},
+		{name: paymentReconTask, every: paymentReconInterval, runOnStart: true, timeout: 30 * time.Minute,
+			run: s.runPaymentReconcile},
 	}
 }
 
@@ -344,6 +347,9 @@ type scheduledWorker struct {
 	tasks map[string]scheduledTask
 	// record stores how each pass ended, for the job-health view.
 	record func(ctx context.Context, task string, started time.Time, err error)
+	// paused reports an admin pause (job_settings.go); a paused task's
+	// periodic passes are skipped, an admin's Run now still runs.
+	paused func(ctx context.Context, task string) bool
 }
 
 func (w *scheduledWorker) Timeout(job *river.Job[bgjobs.Scheduled]) time.Duration {
@@ -359,6 +365,10 @@ func (w *scheduledWorker) Work(ctx context.Context, job *river.Job[bgjobs.Schedu
 		// A task removed in a newer release, left in the table by an older one.
 		return river.JobCancel(fmt.Errorf("unknown scheduled task %q", job.Args.Task))
 	}
+	if !job.Args.Manual && w.paused != nil && w.paused(ctx, t.name) {
+		log.Printf("scheduled %s: paused from admin, skipping this pass", t.name)
+		return nil
+	}
 	started := time.Now()
 	err := t.run(ctx)
 	if w.record != nil {
@@ -372,9 +382,10 @@ func (w *scheduledWorker) Work(ctx context.Context, job *river.Job[bgjobs.Schedu
 }
 
 // runScheduledNow queues one pass of a scheduled task now (an admin
-// action). A no-op while a pass is already queued or running.
+// action), even while it's paused. A no-op while a pass is already queued
+// or running.
 func (s *Server) runScheduledNow(ctx context.Context, task string) {
-	s.enqueue(ctx, bgjobs.Scheduled{Task: task}, nil)
+	s.enqueue(ctx, bgjobs.Scheduled{Task: task, Manual: true}, nil)
 }
 
 // WorkerQueues sets how many jobs of each queue one worker process runs at
@@ -405,24 +416,23 @@ func (s *Server) NewWorkerClient() (*river.Client[pgx.Tx], error) {
 
 	tasks := s.scheduledTasks()
 	byName := make(map[string]scheduledTask, len(tasks))
+	settings := s.startupJobSettings() // admin overrides (job_settings.go)
 	var periodic []*river.PeriodicJob
 	for _, t := range tasks {
 		byName[t.name] = t
 		schedule := t.schedule
 		if schedule == nil {
-			every, ok := taskInterval(t.name, t.every)
+			every, ok := effectiveEvery(t, settingFor(settings, t.name))
 			if !ok {
 				log.Printf("worker: scheduled task %s is off (JOB_INTERVAL_%s)", t.name, strings.ToUpper(t.name))
 				continue
 			}
 			schedule = river.PeriodicInterval(every)
+			s.jobSettings.setApplied(t.name, every)
 		}
-		name := t.name
-		periodic = append(periodic, river.NewPeriodicJob(schedule,
-			func() (river.JobArgs, *river.InsertOpts) { return bgjobs.Scheduled{Task: name}, nil },
-			&river.PeriodicJobOpts{ID: name, RunOnStart: t.runOnStart}))
+		periodic = append(periodic, newScheduledPeriodicJob(t.name, schedule, t.runOnStart))
 	}
-	river.AddWorker(workers, &scheduledWorker{tasks: byName, record: s.recordScheduledRun})
+	river.AddWorker(workers, &scheduledWorker{tasks: byName, record: s.recordScheduledRun, paused: s.taskPaused})
 
 	client, err := river.NewClient(riverpgxv5.New(s.Store.Pool), &river.Config{
 		Queues:       WorkerQueues(),
