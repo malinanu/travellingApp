@@ -42,6 +42,7 @@ x-spotto-env: &spotto-env
   EMAIL_PROVIDER: ${EMAIL_PROVIDER:-}
   EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-}
   EMAIL_OPS_INBOX: ${EMAIL_OPS_INBOX:-}
+  EMAIL_UNSUBSCRIBE_MAILTO: ${EMAIL_UNSUBSCRIBE_MAILTO:-}
   RESEND_API_KEY: ${RESEND_API_KEY:-}
   RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
   # Error reporting (Sentry), read by both the API and the worker. Empty DSN = off.
