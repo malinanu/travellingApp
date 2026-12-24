@@ -68,6 +68,9 @@ type Server struct {
 	SuperAdminEmails map[string]bool
 	// OpsInbox (EMAIL_OPS_INBOX) gets new support tickets too.
 	OpsInbox string
+	// UnsubscribeMailto (EMAIL_UNSUBSCRIBE_MAILTO) adds a mailto: link to
+	// List-Unsubscribe (email_unsubscribe.go).
+	UnsubscribeMailto string
 	// ResendWebhookSecret verifies POST /webhooks/resend; empty turns the
 	// endpoint off.
 	ResendWebhookSecret string
@@ -260,6 +263,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 			ReplyTo: cfg.EmailReplyTo, Provider: cfg.EmailProvider, ResendAPIKey: cfg.ResendAPIKey,
 		}),
 		OpsInbox:             cfg.EmailOpsInbox,
+		UnsubscribeMailto:    cfg.EmailUnsubscribeMailto,
 		ResendWebhookSecret:  cfg.ResendWebhookSecret,
 		River:                newInsertOnlyClient(store),
 		VendorAppURL:         cfg.VendorAppURL,
@@ -526,6 +530,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Post("/auth/verify-email", s.handleVerifyEmail)
 	r.Get("/verify-email", s.handleVerifyEmailPage)
 	r.Post("/verify-email", s.handleVerifyEmailPage)
+	s.registerUnsubscribeRoutes(r) // email_unsubscribe.go: one-click List-Unsubscribe
 	// Browser reset page for travellers (no web app) — see reset_page.go.
 	// Payments: the gateway's signed notifications, the page that forwards
 	// a traveller to the hosted checkout, and where they come back to.

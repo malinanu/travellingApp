@@ -41,6 +41,11 @@ type Config struct {
 	// EmailOpsInbox gets new vendor support tickets, beside every
 	// super-admin.
 	EmailOpsInbox      string
+	// EmailUnsubscribeMailto (EMAIL_UNSUBSCRIBE_MAILTO) is an optional
+	// mailbox added to List-Unsubscribe as a mailto: link. Leave it empty
+	// unless someone processes that inbox; the https one-click link
+	// works on its own.
+	EmailUnsubscribeMailto string
 	GoogleClientID     string
 	GoogleClientSecret string
 	GoogleRedirectURL  string
@@ -316,6 +321,7 @@ func Load() Config {
 		ResendAPIKey:         getenv("RESEND_API_KEY", ""),
 		ResendWebhookSecret:  getenv("RESEND_WEBHOOK_SECRET", ""),
 		EmailOpsInbox:        getenv("EMAIL_OPS_INBOX", ""),
+		EmailUnsubscribeMailto: strings.TrimSpace(getenv("EMAIL_UNSUBSCRIBE_MAILTO", "")),
 		GoogleClientID:       getenv("GOOGLE_CLIENT_ID", ""),
 		GoogleClientSecret:   getenv("GOOGLE_CLIENT_SECRET", ""),
 		GoogleRedirectURL:    getenv("GOOGLE_REDIRECT_URL", ""),
