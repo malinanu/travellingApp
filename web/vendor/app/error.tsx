@@ -1,5 +1,6 @@
 'use client';
 import { BRAND_NAME } from '@spotto/shared';
+import { reportError } from '@spotto/shared/error-tracking';
 
 import { useEffect } from 'react';
 
@@ -25,7 +26,11 @@ export default function Error({
 
   useEffect(() => {
     console.error('Vendor portal error:', error);
-    if (!staleDeploy) return;
+    // A stale-deploy chunk error is expected after a deploy, not a bug.
+    if (!staleDeploy) {
+      reportError(error);
+      return;
+    }
     try {
       // Guard against a reload loop if the file is missing for some other
       // reason: only auto-reload if we haven't just done so.

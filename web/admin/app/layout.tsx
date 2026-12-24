@@ -1,4 +1,5 @@
 import { BRAND_NAME } from '@spotto/shared/brand';
+import { ErrorTracking } from '@spotto/shared/error-tracking';
 import type { Metadata } from 'next';
 import { IBM_Plex_Sans } from 'next/font/google';
 import 'leaflet/dist/leaflet.css';
@@ -25,6 +26,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
       </head>
       <body className={`${plex.variable} font-sans antialiased`}>
+        <ErrorTracking app="admin" />
         <Providers>{children}</Providers>
       </body>
     </html>

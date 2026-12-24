@@ -512,6 +512,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.With(publicCORS).Get("/signup-options", s.handleSignupOptions)
 	r.Get("/readyz", s.handleReadyz)
 	r.Get("/readyz/jobs", s.handleJobsReady)
+	s.registerMetricsRoute(r, cfg.MetricsToken) // metrics_endpoint.go: off without METRICS_TOKEN
 	r.Get("/claims/{code}/status", s.handleClaimStatus)
 
 	r.Post("/auth/register", s.handleRegister)
