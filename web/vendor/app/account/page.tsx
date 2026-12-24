@@ -9,7 +9,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  BadgeCheck, BarChart3, Bell, Camera, Check, Clock, Copy, Crown, KeyRound, Lightbulb, Lock,
+  BadgeCheck, BarChart3, Bell, CalendarCheck, Camera, Check, Clock, Copy, Crown, KeyRound, Lightbulb, Lock,
   LogOut, Mail, MapPin, MessageCircle, MessageSquare, Phone, QrCode, Send, Settings2, ShieldCheck, Star, Store,
   Ticket, Trash2, User as UserIcon, UserPlus, Wallet, X, LucideIcon,
 } from 'lucide-react';
@@ -658,17 +658,33 @@ const PLAN_NAMES: Record<string, string> = { starter: 'Free', growth: 'Growth', 
 const NOTIF_TOGGLES: { key: keyof Pick<User, 'notifyRedemptions' | 'notifyReviews' | 'notifyPayouts' | 'notifyGrowthTips' | 'notifyWeeklyReport'>; title: string; sub: string; icon: LucideIcon }[] = [
   { key: 'notifyRedemptions', title: 'Redemption alerts', sub: 'When a traveler claims an offer', icon: Ticket },
   { key: 'notifyReviews', title: 'New reviews', sub: 'When someone rates your spot', icon: Star },
-  { key: 'notifyPayouts', title: 'Payout updates', sub: 'Subscription & billing changes', icon: Wallet },
+  { key: 'notifyPayouts', title: 'Payout updates', sub: 'When a payout is sent to your bank', icon: Wallet },
   { key: 'notifyWeeklyReport', title: 'Weekly report', sub: 'Your numbers every Monday morning', icon: BarChart3 },
   { key: 'notifyGrowthTips', title: 'Growth tips', sub: 'Occasional marketing ideas', icon: Lightbulb },
 ];
+
+// Email-only switches that have no notify* toggle (GET /me/email-prefs).
+// "notification" is booking emails for vendors.
+type EmailPrefs = { topics: { key: string; label: string; about: string; on: boolean }[] };
 
 function NotificationsCard({ me }: { me?: User }) {
   const qc = useQueryClient();
   const update = useMutation({
     mutationFn: (next: Record<string, boolean>) => api.put('/me/notification-prefs', next),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['me'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['me'] });
+      qc.invalidateQueries({ queryKey: ['email-prefs'] });
+    },
   });
+  const { data: emailPrefs } = useQuery<EmailPrefs>({
+    queryKey: ['email-prefs'],
+    queryFn: () => api.get<EmailPrefs>('/me/email-prefs'),
+  });
+  const setEmailPref = useMutation({
+    mutationFn: (next: { key: string; on: boolean }) => api.put<EmailPrefs>('/me/email-prefs', next),
+    onSuccess: (data) => qc.setQueryData(['email-prefs'], data),
+  });
+  const bookingEmails = emailPrefs?.topics.find((t) => t.key === 'notification');
 
   const toggle = (key: string, value: boolean) => {
     if (!me) return;
@@ -686,27 +702,37 @@ function NotificationsCard({ me }: { me?: User }) {
     <div className="card p-5">
       <CardHeader icon={Bell} title="Notifications" sub="What we email & push you" />
       <div>
-        {NOTIF_TOGGLES.map((t, i) => {
-          const on = me?.[t.key] ?? false;
-          const Icon = t.icon;
-          return (
-            <div key={t.key} className={`flex items-center gap-3 py-2.5 ${i ? 'border-t border-line' : ''}`}>
-              <span className="w-9 h-9 rounded-xl bg-accent-tint text-accent flex items-center justify-center shrink-0"><Icon size={17} /></span>
-              <div className="flex-1 min-w-0">
-                <p className="font-extrabold text-[14px]">{t.title}</p>
-                <p className="text-[12.5px] text-muted font-semibold">{t.sub}</p>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                <input type="checkbox" className="sr-only peer" checked={on}
-                  onChange={(e) => toggle(t.key, e.target.checked)} disabled={update.isPending} />
-                <span className={`w-10 h-6 rounded-full relative transition-colors ${on ? 'bg-accent' : 'bg-line'}`}>
-                  <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
-                </span>
-              </label>
-            </div>
-          );
-        })}
+        {NOTIF_TOGGLES.map((t, i) => (
+          <NotifRow key={t.key} first={!i} title={t.title} sub={t.sub} icon={t.icon}
+            on={me?.[t.key] ?? false} disabled={update.isPending} onChange={(v) => toggle(t.key, v)} />
+        ))}
+        {bookingEmails && (
+          <NotifRow first={false} title="Booking emails" sub="New and cancelled bookings" icon={CalendarCheck}
+            on={bookingEmails.on} disabled={setEmailPref.isPending}
+            onChange={(v) => setEmailPref.mutate({ key: 'notification', on: v })} />
+        )}
       </div>
+    </div>
+  );
+}
+
+function NotifRow({ first, title, sub, icon: Icon, on, disabled, onChange }: {
+  first: boolean; title: string; sub: string; icon: LucideIcon; on: boolean; disabled: boolean; onChange: (on: boolean) => void;
+}) {
+  return (
+    <div className={`flex items-center gap-3 py-2.5 ${first ? '' : 'border-t border-line'}`}>
+      <span className="w-9 h-9 rounded-xl bg-accent-tint text-accent flex items-center justify-center shrink-0"><Icon size={17} /></span>
+      <div className="flex-1 min-w-0">
+        <p className="font-extrabold text-[14px]">{title}</p>
+        <p className="text-[12.5px] text-muted font-semibold">{sub}</p>
+      </div>
+      <label className="relative inline-flex items-center cursor-pointer shrink-0">
+        <input type="checkbox" className="sr-only peer" checked={on} aria-label={title}
+          onChange={(e) => onChange(e.target.checked)} disabled={disabled} />
+        <span className={`w-10 h-6 rounded-full relative transition-colors ${on ? 'bg-accent' : 'bg-line'}`}>
+          <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
+        </span>
+      </label>
     </div>
   );
 }

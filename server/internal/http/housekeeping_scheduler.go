@@ -15,6 +15,7 @@ func (s *Server) RunHousekeeping(ctx context.Context, now time.Time) {
 	} else if n > 0 {
 		log.Printf("housekeeping: pruned %d webhook rejections", n)
 	}
+	s.pruneWebhookLog(ctx, now)
 	if n, err := s.Store.PruneExpiredPendingUploads(ctx, now); err != nil {
 		log.Printf("housekeeping: prune pending uploads: %v", err)
 	} else if n > 0 {

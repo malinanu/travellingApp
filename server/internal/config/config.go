@@ -27,11 +27,11 @@ type Config struct {
 	// unconfigured rather than failing startup. Neither requires a paid
 	// account: any SMTP relay works for mail, and Google Cloud OAuth
 	// clients are free.
-	SMTPHost           string
-	SMTPPort           string
-	SMTPUser           string
-	SMTPPass           string
-	EmailFrom          string
+	SMTPHost  string
+	SMTPPort  string
+	SMTPUser  string
+	SMTPPass  string
+	EmailFrom string
 	// EmailProvider picks resend, smtp or log; empty chooses resend when
 	// RESEND_API_KEY is set, else smtp when SMTP is set, else log.
 	EmailProvider       string
@@ -40,15 +40,21 @@ type Config struct {
 	ResendWebhookSecret string
 	// EmailOpsInbox gets new vendor support tickets, beside every
 	// super-admin.
-	EmailOpsInbox      string
+	EmailOpsInbox string
+	// EmailCopyCacheTTL is how long a process keeps the edited email copy
+	// before reading it again (EMAIL_COPY_CACHE_SECONDS, default 60).
+	EmailCopyCacheTTL time.Duration
+	// EmailTemplateTestSendsPerHour caps template-manager test emails per
+	// admin (EMAIL_TEMPLATE_TEST_SENDS_PER_HOUR, default 10).
+	EmailTemplateTestSendsPerHour int
 	// EmailUnsubscribeMailto (EMAIL_UNSUBSCRIBE_MAILTO) is an optional
 	// mailbox added to List-Unsubscribe as a mailto: link. Leave it empty
 	// unless someone processes that inbox; the https one-click link
 	// works on its own.
 	EmailUnsubscribeMailto string
-	GoogleClientID     string
-	GoogleClientSecret string
-	GoogleRedirectURL  string
+	GoogleClientID         string
+	GoogleClientSecret     string
+	GoogleRedirectURL      string
 	// AppleBundleID is the iOS bundle id Sign in with Apple identity tokens
 	// must be issued to (the token's audience). Defaults to the app's own id.
 	AppleBundleID string
@@ -319,95 +325,97 @@ func Load() Config {
 		CORSOrigins:       splitNonEmpty(mustGetenv("CORS_ORIGINS")),
 		TOTPEncryptionKey: totpKey,
 
-		SMTPHost:             getenv("SMTP_HOST", ""),
-		SMTPPort:             getenv("SMTP_PORT", ""),
-		SMTPUser:             getenv("SMTP_USER", ""),
-		SMTPPass:             getenv("SMTP_PASS", ""),
-		EmailFrom:            getenv("EMAIL_FROM", ""),
-		EmailProvider:        getenv("EMAIL_PROVIDER", ""),
-		EmailReplyTo:         getenv("EMAIL_REPLY_TO", ""),
-		ResendAPIKey:         getenv("RESEND_API_KEY", ""),
-		ResendWebhookSecret:  getenv("RESEND_WEBHOOK_SECRET", ""),
-		EmailOpsInbox:        getenv("EMAIL_OPS_INBOX", ""),
-		EmailUnsubscribeMailto: strings.TrimSpace(getenv("EMAIL_UNSUBSCRIBE_MAILTO", "")),
-		GoogleClientID:       getenv("GOOGLE_CLIENT_ID", ""),
-		GoogleClientSecret:   getenv("GOOGLE_CLIENT_SECRET", ""),
-		GoogleRedirectURL:    getenv("GOOGLE_REDIRECT_URL", ""),
-		AppleBundleID:        getenv("APPLE_BUNDLE_ID", "com.spotto.spotto"),
-		GoogleCalendarAPIKey: getenv("GOOGLE_CALENDAR_API_KEY", ""),
-		TomorrowIOAPIKey:     getenv("TOMORROW_IO_API_KEY", ""),
-		GeminiAPIKey:         getenv("GEMINI_API_KEY", ""),
-		GeminiChatModel:      getenv("GEMINI_CHAT_MODEL", ""),
-		GeminiEmbedModel:     getenv("GEMINI_EMBED_MODEL", ""),
-		VendorAppURL:         vendorAppURL,
-		AdminAppURL:          adminAppURL,
-		PublicAPIURL:         strings.TrimRight(getenv("PUBLIC_API_URL", ""), "/"),
-		PayHereMerchantID:     strings.TrimSpace(getenv("PAYHERE_MERCHANT_ID", "")),
-		PayHereMerchantSecret: strings.TrimSpace(getenv("PAYHERE_MERCHANT_SECRET", "")),
-		PayHereSandbox:        getenv("PAYHERE_SANDBOX", "true") != "false",
-		FakeGatewaySecret:     strings.TrimSpace(getenv("FAKE_GATEWAY_SECRET", "")),
-		PayPalClientID:        strings.TrimSpace(getenv("PAYPAL_CLIENT_ID", "")),
-		PayPalClientSecret:    strings.TrimSpace(getenv("PAYPAL_CLIENT_SECRET", "")),
-		PayPalWebhookID:       strings.TrimSpace(getenv("PAYPAL_WEBHOOK_ID", "")),
-		PayPalSandbox:         getenv("PAYPAL_SANDBOX", "true") != "false",
-		PayPalCurrency:        strings.ToUpper(strings.TrimSpace(getenv("PAYPAL_CURRENCY", "USD"))),
-		PayPalFxMarginBps:     getenvBps("PAYPAL_FX_MARGIN_BPS", 300),
-		FxSourceURL:           strings.TrimSpace(getenv("FX_SOURCE_URL", "https://open.er-api.com/v6/latest/USD")),
-		FxAutoApply:           getenvBool("FX_AUTO_APPLY", true),
-		PayPalAPIBaseURL:      strings.TrimSpace(getenv("PAYPAL_API_BASE_URL", "")),
-		PayoutEncryptionKey:   payoutKey,
-		GeminiVideoModel:      getenv("GEMINI_VIDEO_MODEL", ""),
-		GooglePlacesAPIKey:    getenv("GOOGLE_PLACES_API_KEY", getenv("GOOGLE_CALENDAR_API_KEY", "")),
-		YoutubeAPIKey:         getenv("YOUTUBE_API_KEY", getenv("GOOGLE_PLACES_API_KEY", getenv("GOOGLE_CALENDAR_API_KEY", ""))),
-		YtdlpCookiesFile:      getenv("YTDLP_COOKIES_FILE", ""),
-		InspirationDailyLimit: getenvInt("INSPIRATION_DAILY_LIMIT", 20),
-		PlacesCacheTTL:        time.Duration(getenvNonNegInt("PLACES_CACHE_SECONDS", 30)) * time.Second,
-		GeminiTranscribeModel:    strings.TrimSpace(getenv("GEMINI_TRANSCRIBE_MODEL", "")),
-		PayHereAppMerchantSecret: strings.TrimSpace(getenv("PAYHERE_APP_MERCHANT_SECRET", "")),
-		PayHereAppID:             strings.TrimSpace(getenv("PAYHERE_APP_ID", "")),
-		PayHereAppSecret:         strings.TrimSpace(getenv("PAYHERE_APP_SECRET", "")),
-		PayHereChargingEnabled:   getenvBool("PAYHERE_CHARGING_ENABLED", false),
-		SuperAdminEmails:     superAdmins,
-		AdminRequire2FA:      getenvBool("ADMIN_REQUIRE_2FA", true),
-		AppEnv:               getenv("APP_ENV", "development"),
-		HealthchecksAPIURL:     strings.TrimRight(getenv("HEALTHCHECKS_API_URL", "https://healthchecks.io"), "/"),
-		HealthchecksAPIKey:     strings.TrimSpace(getenv("HEALTHCHECKS_API_KEY", "")),
-		BackupHealthcheck:      strings.TrimSpace(getenv("BACKUP_HEALTHCHECK", "")),
-		RestoreTestHealthcheck: strings.TrimSpace(getenv("RESTORE_TEST_HEALTHCHECK", "")),
-		SentryDSN:            getenv("SENTRY_DSN", ""),
-		SentryEnvironment:    getenv("SENTRY_ENVIRONMENT", getenv("APP_ENV", "development")),
-		SentryTracesSampleRate: getenvRate("SENTRY_TRACES_SAMPLE_RATE", 0),
-		MetricsToken:         strings.TrimSpace(getenv("METRICS_TOKEN", "")),
-		AdminEmail:           adminEmail,
-		AdminPassword:        adminPassword,
-		FirebaseServiceAccount: getenv("FIREBASE_SERVICE_ACCOUNT_JSON", ""),
+		SMTPHost:                      getenv("SMTP_HOST", ""),
+		SMTPPort:                      getenv("SMTP_PORT", ""),
+		SMTPUser:                      getenv("SMTP_USER", ""),
+		SMTPPass:                      getenv("SMTP_PASS", ""),
+		EmailFrom:                     getenv("EMAIL_FROM", ""),
+		EmailProvider:                 getenv("EMAIL_PROVIDER", ""),
+		EmailReplyTo:                  getenv("EMAIL_REPLY_TO", ""),
+		ResendAPIKey:                  getenv("RESEND_API_KEY", ""),
+		ResendWebhookSecret:           getenv("RESEND_WEBHOOK_SECRET", ""),
+		EmailOpsInbox:                 getenv("EMAIL_OPS_INBOX", ""),
+		EmailCopyCacheTTL:             time.Duration(getenvInt("EMAIL_COPY_CACHE_SECONDS", 60)) * time.Second,
+		EmailTemplateTestSendsPerHour: getenvInt("EMAIL_TEMPLATE_TEST_SENDS_PER_HOUR", 10),
+		EmailUnsubscribeMailto:        strings.TrimSpace(getenv("EMAIL_UNSUBSCRIBE_MAILTO", "")),
+		GoogleClientID:                getenv("GOOGLE_CLIENT_ID", ""),
+		GoogleClientSecret:            getenv("GOOGLE_CLIENT_SECRET", ""),
+		GoogleRedirectURL:             getenv("GOOGLE_REDIRECT_URL", ""),
+		AppleBundleID:                 getenv("APPLE_BUNDLE_ID", "com.spotto.spotto"),
+		GoogleCalendarAPIKey:          getenv("GOOGLE_CALENDAR_API_KEY", ""),
+		TomorrowIOAPIKey:              getenv("TOMORROW_IO_API_KEY", ""),
+		GeminiAPIKey:                  getenv("GEMINI_API_KEY", ""),
+		GeminiChatModel:               getenv("GEMINI_CHAT_MODEL", ""),
+		GeminiEmbedModel:              getenv("GEMINI_EMBED_MODEL", ""),
+		VendorAppURL:                  vendorAppURL,
+		AdminAppURL:                   adminAppURL,
+		PublicAPIURL:                  strings.TrimRight(getenv("PUBLIC_API_URL", ""), "/"),
+		PayHereMerchantID:             strings.TrimSpace(getenv("PAYHERE_MERCHANT_ID", "")),
+		PayHereMerchantSecret:         strings.TrimSpace(getenv("PAYHERE_MERCHANT_SECRET", "")),
+		PayHereSandbox:                getenv("PAYHERE_SANDBOX", "true") != "false",
+		FakeGatewaySecret:             strings.TrimSpace(getenv("FAKE_GATEWAY_SECRET", "")),
+		PayPalClientID:                strings.TrimSpace(getenv("PAYPAL_CLIENT_ID", "")),
+		PayPalClientSecret:            strings.TrimSpace(getenv("PAYPAL_CLIENT_SECRET", "")),
+		PayPalWebhookID:               strings.TrimSpace(getenv("PAYPAL_WEBHOOK_ID", "")),
+		PayPalSandbox:                 getenv("PAYPAL_SANDBOX", "true") != "false",
+		PayPalCurrency:                strings.ToUpper(strings.TrimSpace(getenv("PAYPAL_CURRENCY", "USD"))),
+		PayPalFxMarginBps:             getenvBps("PAYPAL_FX_MARGIN_BPS", 300),
+		FxSourceURL:                   strings.TrimSpace(getenv("FX_SOURCE_URL", "https://open.er-api.com/v6/latest/USD")),
+		FxAutoApply:                   getenvBool("FX_AUTO_APPLY", true),
+		PayPalAPIBaseURL:              strings.TrimSpace(getenv("PAYPAL_API_BASE_URL", "")),
+		PayoutEncryptionKey:           payoutKey,
+		GeminiVideoModel:              getenv("GEMINI_VIDEO_MODEL", ""),
+		GooglePlacesAPIKey:            getenv("GOOGLE_PLACES_API_KEY", getenv("GOOGLE_CALENDAR_API_KEY", "")),
+		YoutubeAPIKey:                 getenv("YOUTUBE_API_KEY", getenv("GOOGLE_PLACES_API_KEY", getenv("GOOGLE_CALENDAR_API_KEY", ""))),
+		YtdlpCookiesFile:              getenv("YTDLP_COOKIES_FILE", ""),
+		InspirationDailyLimit:         getenvInt("INSPIRATION_DAILY_LIMIT", 20),
+		PlacesCacheTTL:                time.Duration(getenvNonNegInt("PLACES_CACHE_SECONDS", 30)) * time.Second,
+		GeminiTranscribeModel:         strings.TrimSpace(getenv("GEMINI_TRANSCRIBE_MODEL", "")),
+		PayHereAppMerchantSecret:      strings.TrimSpace(getenv("PAYHERE_APP_MERCHANT_SECRET", "")),
+		PayHereAppID:                  strings.TrimSpace(getenv("PAYHERE_APP_ID", "")),
+		PayHereAppSecret:              strings.TrimSpace(getenv("PAYHERE_APP_SECRET", "")),
+		PayHereChargingEnabled:        getenvBool("PAYHERE_CHARGING_ENABLED", false),
+		SuperAdminEmails:              superAdmins,
+		AdminRequire2FA:               getenvBool("ADMIN_REQUIRE_2FA", true),
+		AppEnv:                        getenv("APP_ENV", "development"),
+		HealthchecksAPIURL:            strings.TrimRight(getenv("HEALTHCHECKS_API_URL", "https://healthchecks.io"), "/"),
+		HealthchecksAPIKey:            strings.TrimSpace(getenv("HEALTHCHECKS_API_KEY", "")),
+		BackupHealthcheck:             strings.TrimSpace(getenv("BACKUP_HEALTHCHECK", "")),
+		RestoreTestHealthcheck:        strings.TrimSpace(getenv("RESTORE_TEST_HEALTHCHECK", "")),
+		SentryDSN:                     getenv("SENTRY_DSN", ""),
+		SentryEnvironment:             getenv("SENTRY_ENVIRONMENT", getenv("APP_ENV", "development")),
+		SentryTracesSampleRate:        getenvRate("SENTRY_TRACES_SAMPLE_RATE", 0),
+		MetricsToken:                  strings.TrimSpace(getenv("METRICS_TOKEN", "")),
+		AdminEmail:                    adminEmail,
+		AdminPassword:                 adminPassword,
+		FirebaseServiceAccount:        getenv("FIREBASE_SERVICE_ACCOUNT_JSON", ""),
 
 		R2AccountID:       sanitizedR2AccountID(getenv("R2_ACCOUNT_ID", "")),
 		R2AccessKeyID:     getenv("R2_ACCESS_KEY_ID", ""),
 		R2SecretAccessKey: getenv("R2_SECRET_ACCESS_KEY", ""),
 		R2Bucket:          getenv("R2_BUCKET", ""),
 
-		TextLKAPIToken:        getenv("TEXTLK_API_TOKEN", ""),
-		TextLKSenderID:        getenv("TEXTLK_SENDER_ID", ""),
-		TwilioAccountSID:      getenv("TWILIO_ACCOUNT_SID", ""),
-		TwilioAuthToken:       getenv("TWILIO_AUTH_TOKEN", ""),
-		TwilioFromNumber:      getenv("TWILIO_FROM_NUMBER", ""),
-		WhatsAppPhoneNumberID: getenv("WHATSAPP_PHONE_NUMBER_ID", ""),
-		WhatsAppAccessToken:   getenv("WHATSAPP_ACCESS_TOKEN", ""),
-		WhatsAppOTPTemplate:   getenv("WHATSAPP_OTP_TEMPLATE", ""),
-		WhatsAppTemplateLang:  getenv("WHATSAPP_OTP_TEMPLATE_LANG", ""),
-		WhatsAppAPIVersion:    getenv("WHATSAPP_API_VERSION", ""),
+		TextLKAPIToken:             getenv("TEXTLK_API_TOKEN", ""),
+		TextLKSenderID:             getenv("TEXTLK_SENDER_ID", ""),
+		TwilioAccountSID:           getenv("TWILIO_ACCOUNT_SID", ""),
+		TwilioAuthToken:            getenv("TWILIO_AUTH_TOKEN", ""),
+		TwilioFromNumber:           getenv("TWILIO_FROM_NUMBER", ""),
+		WhatsAppPhoneNumberID:      getenv("WHATSAPP_PHONE_NUMBER_ID", ""),
+		WhatsAppAccessToken:        getenv("WHATSAPP_ACCESS_TOKEN", ""),
+		WhatsAppOTPTemplate:        getenv("WHATSAPP_OTP_TEMPLATE", ""),
+		WhatsAppTemplateLang:       getenv("WHATSAPP_OTP_TEMPLATE_LANG", ""),
+		WhatsAppAPIVersion:         getenv("WHATSAPP_API_VERSION", ""),
 		WhatsAppAppSecret:          getenv("WHATSAPP_APP_SECRET", ""),
 		WhatsAppWebhookVerifyToken: getenv("WHATSAPP_WEBHOOK_VERIFY_TOKEN", ""),
-		DefaultLocationMirissa: getenvBool("DEFAULT_LOCATION_MIRISSA", false),
-		KafkaBrokers:           splitNonEmpty(getenv("KAFKA_BROKERS", "")),
-		KafkaClientID:          getenv("KAFKA_CLIENT_ID", "spotto-api"),
-		RedisHost:              strings.TrimSpace(getenv("REDIS_HOST", "")),
-		RedisPort:              strings.TrimSpace(getenv("REDIS_PORT", "6379")),
-		RedisUsername:          strings.TrimSpace(getenv("REDIS_USERNAME", "spotto")),
-		RedisPassword:          strings.TrimSpace(getenv("REDIS_PASSWORD", "")),
-		RedisDB:                getenvInt("REDIS_DB", 1),
-		RedisURL:               ResolveRedisURL(getenv("REDIS_URL", ""), getenv("REDIS_HOST", ""), getenv("REDIS_PORT", "6379"), getenv("REDIS_USERNAME", "spotto"), getenv("REDIS_PASSWORD", ""), getenvInt("REDIS_DB", 1), getenv("APP_ENV", "development")),
+		DefaultLocationMirissa:     getenvBool("DEFAULT_LOCATION_MIRISSA", false),
+		KafkaBrokers:               splitNonEmpty(getenv("KAFKA_BROKERS", "")),
+		KafkaClientID:              getenv("KAFKA_CLIENT_ID", "spotto-api"),
+		RedisHost:                  strings.TrimSpace(getenv("REDIS_HOST", "")),
+		RedisPort:                  strings.TrimSpace(getenv("REDIS_PORT", "6379")),
+		RedisUsername:              strings.TrimSpace(getenv("REDIS_USERNAME", "spotto")),
+		RedisPassword:              strings.TrimSpace(getenv("REDIS_PASSWORD", "")),
+		RedisDB:                    getenvInt("REDIS_DB", 1),
+		RedisURL:                   ResolveRedisURL(getenv("REDIS_URL", ""), getenv("REDIS_HOST", ""), getenv("REDIS_PORT", "6379"), getenv("REDIS_USERNAME", "spotto"), getenv("REDIS_PASSWORD", ""), getenvInt("REDIS_DB", 1), getenv("APP_ENV", "development")),
 	}
 }
 

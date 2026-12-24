@@ -46,7 +46,7 @@ func TestHandleTaxonomy(t *testing.T) {
 			ID string `json:"id"`
 		} `json:"occasions"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil || doc.Version == "" || len(doc.Occasions) != 19 {
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil || doc.Version == "" || len(doc.Occasions) != 30 { // 19 local + 11 visitor
 		t.Fatalf("decode: %v %+v", err, doc)
 	}
 	if rec.Header().Get("X-Taxonomy-Version") != doc.Version {

@@ -4,7 +4,9 @@
 // export; plus the suppression list (addresses we no longer email after a
 // hard bounce, a spam complaint or an admin's block). Needs email.view;
 // resending and changing the list need email.manage. Security emails
-// (reset and setup links, PINs) are never shown or resent.
+// (reset and setup links, PINs) are never shown or resent. The Templates
+// tab (templates.tsx) edits the emails' wording; it needs email.view to
+// look and email.templates to change.
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, Download, Mail, RotateCcw, Search } from 'lucide-react';
@@ -16,6 +18,7 @@ import {
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { PageHeader, Tabs, colomboDay } from '../../lib/money-ui';
+import EmailTemplates from './templates';
 
 type EmailMessage = {
   id: string;
@@ -67,8 +70,10 @@ const PROBLEM_STATUSES = ['bounced', 'complained', 'failed'];
 
 export default function EmailsPage() {
   const { data: me } = useMe();
-  const [tab, setTab] = useState<'log' | 'suppressions'>('log');
-  const allowed = hasAdminPerm(me, 'email.view') || hasAdminPerm(me, 'email.manage');
+  const [tab, setTab] = useState<'log' | 'suppressions' | 'templates'>('log');
+  const allowed = hasAdminPerm(me, ['email.view', 'email.manage', 'email.templates']);
+  const canSeeLog = hasAdminPerm(me, ['email.view', 'email.manage']);
+  const shown = canSeeLog ? tab : 'templates';
 
   if (me && !allowed) {
     return (
@@ -87,9 +92,13 @@ export default function EmailsPage() {
         sub="Every email the platform sent, and whether it arrived. Times are Sri Lankan time. Security emails (reset links, setup links, PINs) are listed but never shown or resent."
       />
       <div className="mb-3">
-        <Tabs value={tab} onChange={setTab} options={[{ id: 'log', label: 'Email log' }, { id: 'suppressions', label: 'Suppression list' }]} />
+        <Tabs value={shown} onChange={setTab} options={[
+          ...(canSeeLog ? [{ id: 'log' as const, label: 'Email log' }, { id: 'suppressions' as const, label: 'Suppression list' }] : []),
+          { id: 'templates' as const, label: 'Templates' },
+        ]} />
       </div>
-      {tab === 'log' ? <EmailLog canManage={hasAdminPerm(me, 'email.manage')} /> : <Suppressions canManage={hasAdminPerm(me, 'email.manage')} />}
+      {shown === 'templates' ? <EmailTemplates canEdit={hasAdminPerm(me, 'email.templates')} />
+        : shown === 'log' ? <EmailLog canManage={hasAdminPerm(me, 'email.manage')} /> : <Suppressions canManage={hasAdminPerm(me, 'email.manage')} />}
     </Shell>
   );
 }
