@@ -1559,6 +1559,56 @@ export interface AdminMatchSettings {
   defaults: MatchConfig;
 }
 
+/** Extra scoring for visitors on a trip (platform_settings "matching_visitor"). */
+export interface VisitorMatchWeights {
+  highlight: number;
+  bestTime: number;
+  noRepeat: number;
+  distanceFromBase: number;
+  /** Set by the server (matching.VisitorWeights); kept as-is by the form. */
+  visitLength?: number;
+  season?: number;
+  interest?: number;
+  avoid?: number;
+}
+
+/** One slot of a trip day: e.g. slot_morning at "09:00" for occ_sightseeing, occ_heritage. */
+export interface VisitorSlotTemplate {
+  id: string;
+  time: string;
+  occasions: string[];
+  /** Trip paces that get this slot (relaxed, balanced, packed). */
+  paces?: string[];
+}
+
+/** Mirrors matching.VisitorConfig on the server. Fields the form doesn't edit are sent back unchanged. */
+export interface VisitorMatchConfig {
+  enabled: boolean;
+  weights: VisitorMatchWeights;
+  slots: VisitorSlotTemplate[];
+  distanceHalfLifeKm?: number;
+  radiusStepsKm?: number[];
+  picksPerSlot?: number;
+  lastSlotMinutes?: number;
+}
+
+/** GET/PUT /admin/settings/matching-visitor. */
+export interface AdminVisitorMatchSettings {
+  config: VisitorMatchConfig;
+  defaults?: VisitorMatchConfig;
+}
+
+/** GET /admin/trips/analytics. available is false until the trip tables exist. */
+export interface AdminTripAnalytics {
+  available: boolean;
+  tripsCreated7d: number;
+  tripsCreated30d: number;
+  activeTripsToday: number;
+  topDestinations: { destinationId: string; stops: number }[];
+  /** Picks and skips per day-planner slot, last 30 days. */
+  slotFeedback: { slot: string; picks: number; skips: number }[];
+}
+
 export interface AdminMessagingSettings {
   whatsappEnabled: boolean;
   kinds: AdminMessagingKind[];

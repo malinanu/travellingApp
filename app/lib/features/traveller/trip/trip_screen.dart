@@ -1,6 +1,7 @@
 // Trip tab — port of TripPlanner.jsx: month calendar → single-day timeline
 // with times, budgets, walk/tuk-tuk legs and Google Maps deep-links.
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -16,6 +17,9 @@ import '../../../data/catalog/travellers.dart' as data;
 import '../../../data/catalog/trip_catalog.dart';
 import '../../../data/repositories/inspiration_repository.dart';
 import '../../../data/repositories/repositories.dart';
+import '../../../data/models/trip_plan_models.dart';
+import '../../../data/repositories/trip_planner_repository.dart';
+import '../../../data/repositories/trips_sync.dart' show isoDate;
 import '../place_detail/business_drawer.dart';
 import 'trip_calendar_items.dart';
 import 'widgets/add_stop_sheet.dart';
@@ -43,6 +47,16 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   bool _dayView = false;
   bool _mapView = false;
   late DateTime _calMonth;
+
+  /// Which pick each day-plan slot shows ('date|slot' -> index), after Swap.
+  final Map<String, int> _slotPick = {};
+
+  /// Day-plan picks swiped away ('date|slot|placeId').
+  final Set<String> _dismissedPicks = {};
+
+  /// The last day plan shown, kept on screen while the next one loads.
+  DayPlanResult? _lastPlan;
+  String? _lastPlanKey;
 
   @override
   void initState() {
@@ -975,6 +989,26 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     final hasLocation = currentDay.location != null && currentDay.location!.isNotEmpty;
     final dayBookings = tripBookingsByDay(trip, ref.watch(bookingsProvider))[_dayIx] ?? const <Booking>[];
 
+    // The day planner's slots for this day (server, else the saved copy).
+    // Null means it couldn't answer: the region suggestions above show.
+    final dayDate = isoDate(tripDayDate(trip.startDate, _dayIx));
+    final planQuery = tripDayQueryFor(trip, _dayIx);
+    final planAsync = planQuery == null ? null : ref.watch(tripDayPlanProvider(planQuery));
+    final planKey = '${trip.code}|$dayDate';
+    final freshPlan = planAsync?.value;
+    if (freshPlan != null) {
+      _lastPlan = freshPlan;
+      _lastPlanKey = planKey;
+    }
+    final loadingPlan = planAsync?.isLoading == true;
+    final shownPlan = freshPlan ?? (loadingPlan && _lastPlanKey == planKey ? _lastPlan : null);
+    final planSlots = shownPlan != null && shownPlan.plan.hasPicks ? shownPlan.plan.slots : null;
+    final planPending = loadingPlan && shownPlan == null;
+    final serverTripId = trip.serverId;
+    final dayEvents = serverTripId == null
+        ? const <ExperienceListing>[]
+        : ref.watch(tripDayEventsProvider((tripId: serverTripId, date: dayDate))).value ?? const <ExperienceListing>[];
+
     return GestureDetector(
       onHorizontalDragEnd: (d) {
         final v = d.primaryVelocity ?? 0;
@@ -986,6 +1020,11 @@ class _TripScreenState extends ConsumerState<TripScreen> {
           if (dayBookings.isNotEmpty) ...[
             _reservationsHeader('Reservations'),
             for (final b in dayBookings) _bookingTile(b),
+            const SizedBox(height: 6),
+          ],
+          if (dayEvents.isNotEmpty) ...[
+            _sectionHeader(Icons.celebration_outlined, 'Happening on this day'),
+            for (final e in dayEvents.take(3)) _tripEventRow(e),
             const SizedBox(height: 6),
           ],
           if (stops.isEmpty) ...[
@@ -1009,11 +1048,19 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Suggested for you in ${currentDay.location}',
+                            planSlots != null || planPending
+                                ? 'Your day in ${currentDay.location}'
+                                : 'Suggested for you in ${currentDay.location}',
                             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: SpottoColors.ink),
                           ),
                           Text(
-                            'Based on your travel style — tap to add or inspect details',
+                            planSlots != null
+                                ? (shownPlan!.fromCache
+                                    ? 'Saved plan (offline) · tap Add, or Swap for another'
+                                    : 'Planned for your trip · tap Add, or Swap for another')
+                                : planPending
+                                    ? 'Planning your day…'
+                                    : 'Based on your travel style — tap to add or inspect details',
                             style: text.bodySmall?.copyWith(color: SpottoColors.muted),
                           ),
                         ],
@@ -1022,7 +1069,14 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                   ],
                 ),
               ),
-              if (suggestedSpots.isNotEmpty) ...[
+              if (planSlots != null) ...[
+                for (final slot in planSlots) _planSlot(trip, slot, dayDate, stops, usedPlaceIds),
+              ] else if (planPending) ...[
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: LinearProgressIndicator(minHeight: 2, color: SpottoColors.accent),
+                ),
+              ] else if (suggestedSpots.isNotEmpty) ...[
                 for (final place in suggestedSpots.take(5))
                   _spotSuggestionCard(place, currentDay),
               ] else ...[
@@ -1184,8 +1238,14 @@ class _TripScreenState extends ConsumerState<TripScreen> {
             ),
           ),
 
+          // Stops already planned: the rest of the day planner's slots.
+          if (stops.isNotEmpty && hasLocation && planSlots != null) ...[
+            const SizedBox(height: 20),
+            _sectionHeader(Icons.auto_awesome, 'More for your day in ${currentDay.location}'),
+            for (final slot in planSlots) _planSlot(trip, slot, dayDate, stops, usedPlaceIds),
+          ]
           // If stops already exist and there are more spots in this town:
-          if (stops.isNotEmpty && hasLocation && suggestedSpots.isNotEmpty) ...[
+          else if (stops.isNotEmpty && hasLocation && !planPending && suggestedSpots.isNotEmpty) ...[
             const SizedBox(height: 20),
             Row(
               children: [
@@ -1201,6 +1261,161 @@ class _TripScreenState extends ConsumerState<TripScreen> {
             for (final place in suggestedSpots.take(3))
               _spotSuggestionCard(place, currentDay),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionHeader(IconData icon, String label) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(
+          children: [
+            Icon(icon, size: 15, color: SpottoColors.accent),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: SpottoColors.ink)),
+            ),
+          ],
+        ),
+      );
+
+  /// An event running at the day's stop (GET /me/trips/{id}/events).
+  Widget _tripEventRow(ExperienceListing e) {
+    final when = e.nextOccurrence?.start;
+    final place = e.placeId.isEmpty ? null : ref.read(placesProvider).where((p) => p.id == e.placeId).firstOrNull;
+    final sub = [
+      if (when != null) DateFormat('h:mm a').format(when),
+      if (e.vendorName.isNotEmpty) e.vendorName,
+    ].join(' · ');
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: SpottoColors.line),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: place == null ? null : () => showBusinessDrawer(context, place, source: PlaceEventSource.trip),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                const Icon(Icons.event_rounded, size: 18, color: SpottoColors.accent),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(e.service.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: SpottoColors.ink)),
+                      if (sub.isNotEmpty)
+                        Text(sub,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11.5, color: SpottoColors.muted)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// One day-planner slot: its time, the pick it shows (Add puts it on the
+  /// day at the slot's time), Swap for the next pick, and a swipe to the
+  /// left to say "not for me". Hidden once the slot's time is taken or no
+  /// pick is left.
+  Widget _planSlot(Trip trip, DayPlanSlot slot, String date, List<TripStop> stops, Set<String> usedPlaceIds) {
+    final key = '$date|${slot.slot}';
+    final filled = stops.any((s) => !s.skipped && (s.time - slot.minutes).abs() <= 45);
+    final picks = [
+      for (final p in slot.picks)
+        if (!usedPlaceIds.contains(p.place.id) && !_dismissedPicks.contains('$key|${p.place.id}')) p,
+    ];
+    if (filled || picks.isEmpty) return const SizedBox.shrink();
+    final ix = (_slotPick[key] ?? 0) % picks.length;
+    final pick = picks[ix];
+    final reason = pick.reasons.firstOrNull;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 0, 6),
+            child: Row(
+              children: [
+                Text(
+                  '${tripFmtTime(slot.minutes)} · ${slotLabel(slot.slot)}',
+                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: SpottoColors.accent),
+                ),
+                const Spacer(),
+                if (picks.length > 1)
+                  PressScale(
+                    scale: 0.94,
+                    onTap: () {
+                      setState(() => _slotPick[key] = ix + 1);
+                      unawaited(sendTripFeedback(ref,
+                          trip: trip, placeId: pick.place.id, action: 'swap', slot: slot.slot, date: date));
+                    },
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.swap_horiz_rounded, size: 15, color: SpottoColors.accent),
+                          SizedBox(width: 3),
+                          Text('Swap',
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: SpottoColors.accent)),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Dismissible(
+            key: ValueKey('trip-plan-$key-${pick.place.id}'),
+            direction: DismissDirection.endToStart,
+            background: Container(
+              alignment: Alignment.centerRight,
+              padding: const EdgeInsets.only(right: 18),
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                color: SpottoColors.sand,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Text('Not for me',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: SpottoColors.muted)),
+            ),
+            onDismissed: (_) {
+              setState(() => _dismissedPicks.add('$key|${pick.place.id}'));
+              unawaited(sendTripFeedback(ref,
+                  trip: trip, placeId: pick.place.id, action: 'skip', slot: slot.slot, date: date));
+            },
+            child: _spotSuggestionCard(
+              pick.place,
+              trip.days[_dayIx],
+              note: reason,
+              onAdd: () {
+                ref.read(tripProvider.notifier).addPlaceStop(_dayIx, pick.place, at: slot.minutes);
+                unawaited(sendTripFeedback(ref,
+                    trip: trip, placeId: pick.place.id, action: 'pick', slot: slot.slot, date: date));
+              },
+            ),
+          ),
         ],
       ),
     );
@@ -1260,7 +1475,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     );
   }
 
-  Widget _spotSuggestionCard(Place place, TripDay currentDay) {
+  Widget _spotSuggestionCard(Place place, TripDay currentDay, {String? note, VoidCallback? onAdd}) {
     final text = Theme.of(context).textTheme;
     final imgUrl = place.coverThumb.isNotEmpty ? place.coverThumb : place.cover;
 
@@ -1317,7 +1532,8 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                         children: [
                           Flexible(
                             child: Text(
-                              [place.type, if (place.region.isNotEmpty) place.region].join(' · '),
+                              [place.type, if (note != null && note.isNotEmpty) note else if (place.region.isNotEmpty) place.region]
+                                  .join(' · '),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: text.bodySmall?.copyWith(color: SpottoColors.muted, fontSize: 11.5),
@@ -1352,9 +1568,10 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                 const SizedBox(width: 8),
                 PressScale(
                   scale: 0.94,
-                  onTap: () {
-                    ref.read(tripProvider.notifier).addPlaceStop(_dayIx, place);
-                  },
+                  onTap: onAdd ??
+                      () {
+                        ref.read(tripProvider.notifier).addPlaceStop(_dayIx, place);
+                      },
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                     decoration: BoxDecoration(

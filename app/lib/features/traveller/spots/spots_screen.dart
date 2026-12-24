@@ -24,6 +24,7 @@ import '../../../data/models/ads.dart';
 import '../../../data/repositories/ads_repository.dart';
 import '../ads/ad_tile.dart';
 import '../place_detail/business_drawer.dart';
+import 'running_now_section.dart';
 
 // Nearest-section tuning
 const _kNearRadiusKm = 10.0;
@@ -332,6 +333,11 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
         ),
       ),
     ));
+
+    // ── Experiences & events running now: one row, expands in place ───────
+    if (!isSearchingOrFiltered) {
+      slivers.add(const SliverToBoxAdapter(child: RunningNowSection()));
+    }
 
     // ── Location Hint Banner (if denied) ────────────────────────────────────
     if (locationStatus == PlacesLocationStatus.deniedForever ||

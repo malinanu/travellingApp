@@ -3,6 +3,17 @@
 # server never builds them itself. SPOTTO_IMAGE_TAG pins a version (e.g.
 # sha-1a2b3c4) for a rollback; it defaults to latest. To build locally
 # instead, add docker-compose.build.yml (see the top of that file).
+# Container log cap. Docker's default json-file logs grow without limit and
+# can fill the disk. Each container keeps at most LOG_MAX_FILE files of
+# LOG_MAX_SIZE each (defaults: 5 x 10m, about 50 MB per container). Change
+# them as stack variables in Portainer, then redeploy the stack; Docker only
+# applies log settings when a container is recreated.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "${LOG_MAX_SIZE:-10m}"
+    max-file: "${LOG_MAX_FILE:-5}"
+
 # Settings shared by the API and the worker (same image, same config).
 x-spotto-env: &spotto-env
   DATABASE_URL: ${DATABASE_URL}
@@ -122,6 +133,7 @@ x-spotto-env: &spotto-env
 services:
   api:
     image: ghcr.io/malinanu/travellingapp-api:${SPOTTO_IMAGE_TAG:-latest}
+    logging: *default-logging
     pull_policy: always
     restart: unless-stopped
     ports:
@@ -154,6 +166,7 @@ services:
   # and locks every job to one worker.
   worker:
     image: ghcr.io/malinanu/travellingapp-api:${SPOTTO_IMAGE_TAG:-latest}
+    logging: *default-logging
     pull_policy: always
     restart: unless-stopped
     entrypoint: ["/app/worker"]
@@ -168,6 +181,7 @@ services:
 
   vendor:
     image: ghcr.io/malinanu/travellingapp-vendor:${SPOTTO_IMAGE_TAG:-latest}
+    logging: *default-logging
     pull_policy: always
     restart: unless-stopped
     ports:
@@ -177,6 +191,7 @@ services:
 
   admin:
     image: ghcr.io/malinanu/travellingapp-admin:${SPOTTO_IMAGE_TAG:-latest}
+    logging: *default-logging
     pull_policy: always
     restart: unless-stopped
     environment:
@@ -188,6 +203,7 @@ services:
 
   website:
     image: ghcr.io/malinanu/travellingapp-website:${SPOTTO_IMAGE_TAG:-latest}
+    logging: *default-logging
     pull_policy: always
     restart: unless-stopped
     ports:
@@ -196,6 +212,7 @@ services:
 
   cms:
     image: ghcr.io/malinanu/travellingapp-cms:${SPOTTO_IMAGE_TAG:-latest}
+    logging: *default-logging
     pull_policy: always
     restart: unless-stopped
     environment:

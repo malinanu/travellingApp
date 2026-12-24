@@ -966,6 +966,7 @@ func (s *Server) runGuideTool(ctx context.Context, tc gemini.ToolCall, loc guide
 			TargetRegion: targetRegionName, QueryText: args.Query,
 			TravelStyles: travelStyles, Interests: interests,
 		}, weather)
+		ranked = s.unifiedGuideOrder(ctx, ranked, effectiveLoc, queryEmbedding, weather)
 
 		// Fallback safety net: if fewer than 2 results found and we have a target region or query,
 		// pull matching places directly from Spotto catalog so Mirissa, Arugam Bay, etc. never return empty!
