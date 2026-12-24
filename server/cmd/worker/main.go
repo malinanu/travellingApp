@@ -27,6 +27,7 @@ import (
 
 func main() {
 	cfg := config.Load()
+	config.MustPassProductionCheck(cfg, config.BinaryWorker)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
