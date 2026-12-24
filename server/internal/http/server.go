@@ -186,6 +186,7 @@ type Server struct {
 	resetLimit    *loginLimiter // guards /auth/forgot-password (key: ip+email)
 	grantPinLimit *loginLimiter // guards /vendor/profile-grants/{id}/redeem (key: ip+userID) â€” a 6-digit PIN only has 10^6 possibilities
 	phoneCheckLimit *loginLimiter // guards GET /me/phone/check (key: userID) — stops it being used to look up which numbers have accounts
+	emailTestLimit  *rateLimiter  // template-manager test sends per admin (admin_email_templates.go)
 	// Verify delivers phone-verification codes (WhatsApp, text.lk, Twilio)
 	// — see internal/verifymsg; tests swap in a fake.
 	Verify verifymsg.Sender
@@ -359,6 +360,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 	s.integrations = integrationStatuses(cfg)
 	s.backups = newBackupMonitor(cfg.HealthchecksAPIURL, cfg.HealthchecksAPIKey, cfg.BackupHealthcheck, cfg.RestoreTestHealthcheck)
 	s.Messages = &messaging.Notifier{Providers: msgProviders, Store: store, Queue: s}
+	s.setupEmailTemplates(cfg, store, sharedCache)
 	return s
 }
 
@@ -479,7 +481,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// PayHere's server-to-server billing & card-preapproval callback. No session:
 	// it's authenticated by the md5sig signed with our merchant secret.
 	// Kept separate from /payments/{gateway}/notify (used by booking payments).
-	r.Post("/billing/payhere/notify", s.handlePayHereNotify)
+	r.With(s.webhookLog(webhookBilling, "payhere")).Post("/billing/payhere/notify", s.handlePayHereNotify)
 	// Meta's WhatsApp Cloud API webhook: GET answers the subscription
 	// check, POST carries delivery statuses and replies (STOP/START). No
 	// session: POSTs are authenticated by their X-Hub-Signature-256.
@@ -543,15 +545,16 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Get("/verify-email", s.handleVerifyEmailPage)
 	r.Post("/verify-email", s.handleVerifyEmailPage)
 	s.registerUnsubscribeRoutes(r) // email_unsubscribe.go: one-click List-Unsubscribe
+	s.registerEmailPreferenceRoutes(r) // email_preferences.go: footer "Email preferences" page
 	// Browser reset page for travellers (no web app) — see reset_page.go.
 	// Payments: the gateway's signed notifications, the page that forwards
 	// a traveller to the hosted checkout, and where they come back to.
-	r.Post("/payments/{gateway}/notify", s.handlePaymentNotify)
+	r.With(s.webhookLog(webhookBookings, "")).Post("/payments/{gateway}/notify", s.handlePaymentNotify)
 	// One-off purchases (ad campaigns, paid content): their own hosted
 	// checkout, return page and signed notification.
 	r.Get("/purchases/checkout/{id}", s.handlePurchaseCheckoutPage)
 	r.Get("/purchases/return", s.handlePurchaseReturn)
-	r.Post("/purchases/{gateway}/notify", s.handlePurchaseNotify)
+	r.With(s.webhookLog(webhookPurchases, "")).Post("/purchases/{gateway}/notify", s.handlePurchaseNotify)
 	r.Get("/payments/checkout/{id}", s.handleCheckoutPage)
 	r.Get("/payments/return", s.handlePaymentReturn)
 	r.Get("/payments/options", s.handlePaymentOptions)
@@ -589,6 +592,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Delete("/me/sessions/{id}", s.handleDeleteMySession)
 		r.Put("/me/contact", s.handleUpdateMyContact)
 		r.Put("/me/email", s.handleChangeMyEmail)
+		s.registerMyEmailPrefsRoutes(r) // email_preferences.go: GET/PUT /me/email-prefs
 		r.Post("/me/email/verification", s.handleResendEmailVerification)
 		// Only the vendor portal verifies numbers; keeping travellers (open
 		// sign-up) out also keeps them off a paid SMS endpoint.
@@ -888,6 +892,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("spots.hide")).Post("/admin/places/{id}/hide", s.handleAdminSetPlaceHidden(true))
 		r.With(s.RequireAdminPermission("spots.hide")).Post("/admin/places/{id}/show", s.handleAdminSetPlaceHidden(false))
 		r.With(s.RequireAdminPermission("spots.merge")).Post("/admin/places/{id}/merge", s.handleAdminMergePlace)
+		s.registerAttractionImportRoutes(r)
 		r.With(s.RequireAdminPermission("geo.view_heat")).Get("/admin/geo/heat", s.handleAdminGeoHeat)
 		r.With(s.RequireAdminPermission("geo.view_heat", "geo.filter")).Get("/admin/geo/filters", s.handleAdminGeoFilters)
 		r.With(s.RequireAdminPermission("geo.view_heat", "geo.filter")).Get("/admin/geo/area", s.handleAdminGeoArea)
@@ -1047,6 +1052,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Get("/admin/ledger", s.handleAdminLedger)
 			r.Get("/admin/refunds", s.handleAdminRefunds)
 			r.Get("/admin/payouts", s.handleAdminPayouts)
+			r.Get("/admin/payout-runs", s.handleAdminPayoutRuns)
 			r.Get("/admin/payouts/{id}", s.handleAdminPayout)
 			r.Get("/admin/commission-rules", s.handleAdminCommissionRules)
 			r.Get("/admin/finance/fx-rates", s.handleAdminFxRates)
@@ -1054,6 +1060,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Get("/admin/finance/reconciliation", s.handleAdminPaymentRecon)
 			r.Get("/admin/finance/webhook-rejections", s.handleAdminWebhookRejections)
 		})
+		s.registerWebhookLogRoutes(r) // webhook_log.go: Finance > Webhook log and replay
 		r.Group(func(r chi.Router) {
 			r.Use(s.RequireAdminPermission(PermFinancePayouts))
 			r.Post("/admin/payouts/run", s.handleAdminRunPayouts)
@@ -1088,6 +1095,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Post("/admin/email-suppressions", s.handleAdminAddEmailSuppression)
 			r.Post("/admin/email-suppressions/remove", s.handleAdminRemoveEmailSuppression)
 		})
+		s.mountEmailTemplateRoutes(r) // admin_email_templates.go
 		// Email automation switches and timings (email_automation.go).
 		s.registerEmailAutomationRoutes(r)
 

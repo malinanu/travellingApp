@@ -318,6 +318,7 @@ func (s *Server) handlePaymentNotify(w http.ResponseWriter, r *http.Request) {
 	ev, err := gw.VerifyNotify(r)
 	switch {
 	case errors.Is(err, payments.ErrIgnoredEvent):
+		noteWebhookVerified(r, "", "", "")
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
 		return
 	case errors.Is(err, payments.ErrBadSignature):
@@ -331,6 +332,7 @@ func (s *Server) handlePaymentNotify(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "try again later")
 		return
 	}
+	noteWebhookVerified(r, ev.OrderID, "", ev.EventKey)
 	if ev.Status == payments.EventApproved {
 		// Approved but not yet paid: take the money now, in case the
 		// traveller never made it back to the return page.
@@ -348,6 +350,7 @@ func (s *Server) handlePaymentNotify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := s.applyPaymentEvent(r.Context(), gw.Name(), ev)
+	noteBookingPaymentApplied(r, out, err)
 	if err != nil && !errors.Is(err, postgres.ErrPaymentMismatch) {
 		// Let the gateway retry later.
 		writeErr(w, http.StatusInternalServerError, "could not record payment")

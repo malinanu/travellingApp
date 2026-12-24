@@ -146,6 +146,7 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: PermFinanceView, FeatureID: "finance", Name: "View finance", Description: "Revenue summary, ledger, refunds, payouts and commission rules", Risk: "medium"},
 			{ID: PermFinancePayouts, FeatureID: "finance", Name: "Run and pay out", Description: "Draft, approve and mark payouts paid; see and verify vendor bank details; settle manual refunds; ledger adjustments", Risk: "critical"},
+			{ID: PermFinanceWebhooks, FeatureID: "finance", Name: "Replay payment notifications", Description: "Send a PayHere or PayPal notification that wasn't applied back through the API; it is checked again and applied at most once", Risk: "high"},
 			{ID: PermCommissionManage, FeatureID: "finance", Name: "Set commission rates", Description: "Add or remove commission rules and per-guest fees; set exchange rates for gateways that charge another currency", Risk: "high"},
 		},
 	},
@@ -259,6 +260,7 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: PermEmailView, FeatureID: "email", Name: "View email log", Description: "Search sent emails, read non-security emails as sent, export the log and see the suppression list", Risk: "medium"},
 			{ID: PermEmailManage, FeatureID: "email", Name: "Resend & manage suppressions", Description: "Resend an email, block an address by hand, or let a bounced or complained address receive email again", Risk: "high"},
+			{ID: PermEmailTemplates, FeatureID: "email", Name: "Edit email templates", Description: "Change the wording of the emails the platform sends, send test emails to yourself, reset or restore older wording", Risk: "high"},
 		},
 	},
 	{

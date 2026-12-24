@@ -46,7 +46,9 @@ type placeEditRequest struct {
 	Phone      *string   `json:"phone"`
 	Website    *string   `json:"website"`
 	Tags       *[]string `json:"tags"`
-	Reason     string    `json:"reason"`
+	// Visit replaces the visit details (an empty object clears them).
+	Visit  *domain.PlaceVisit `json:"visit"`
+	Reason string             `json:"reason"`
 }
 
 // validate trims the request and returns a message for the first problem.
@@ -113,6 +115,13 @@ func (req *placeEditRequest) validate(creating bool) string {
 		}
 		*req.Tags = clean
 	}
+	if req.Visit != nil {
+		v, err := req.Visit.Clean()
+		if err != nil {
+			return "Visit details: " + err.Error() + "."
+		}
+		*req.Visit = v
+	}
 	return ""
 }
 
@@ -133,6 +142,7 @@ func (req *placeEditRequest) changedFields() []string {
 	add(req.Phone != nil, "phone")
 	add(req.Website != nil, "website")
 	add(req.Tags != nil, "tags")
+	add(req.Visit != nil, "visit")
 	return out
 }
 
@@ -186,6 +196,9 @@ func (s *Server) handleAdminCreatePlace(w http.ResponseWriter, r *http.Request) 
 		},
 	}
 	applyCuratedPlaceEdit(data, &req)
+	if req.Visit != nil && !req.Visit.IsZero() {
+		data[domain.PlaceVisitDataKey] = req.Visit
+	}
 	raw, err := json.Marshal(data)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "Couldn't save the spot. Please try again.")
@@ -277,7 +290,13 @@ func (s *Server) handleAdminEditPlace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if p.VendorID == nil {
+	// Visit details are the place's own (a business never sets them), so
+	// they're saved on the place whoever it belongs to.
+	onlyVisit := req.Visit != nil && len(changed) == 1
+	switch {
+	case onlyVisit:
+		// Nothing else to change.
+	case p.VendorID == nil:
 		data := map[string]any{}
 		_ = json.Unmarshal(p.Data, &data)
 		applyCuratedPlaceEdit(data, &req)
@@ -286,13 +305,20 @@ func (s *Server) handleAdminEditPlace(w http.ResponseWriter, r *http.Request) {
 			storeErr(w, err)
 			return
 		}
-	} else {
+	default:
 		if req.Tags != nil {
 			writeErr(w, http.StatusBadRequest, "This spot's tags come from the business's amenities. Edit them on the business instead.")
 			return
 		}
 		if err := s.editVendorPlace(r, *p.VendorID, id, &req); err != nil {
 			log.Printf("admin edit vendor place=%s vendor=%s: %v", id, *p.VendorID, err)
+			storeErr(w, err)
+			return
+		}
+	}
+	if req.Visit != nil {
+		if err := s.Store.SetPlaceVisit(ctx, id, *req.Visit); err != nil {
+			log.Printf("admin edit place=%s visit: %v", id, err)
 			storeErr(w, err)
 			return
 		}

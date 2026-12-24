@@ -22,6 +22,7 @@ import (
 
 func main() {
 	cfg := config.Load()
+	config.MustPassProductionCheck(cfg, config.BinaryAPI)
 	flushSentry := observability.InitSentry(observability.SentryConfig{
 		DSN: cfg.SentryDSN, Environment: cfg.SentryEnvironment, TracesSampleRate: cfg.SentryTracesSampleRate,
 	})
