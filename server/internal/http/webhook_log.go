@@ -398,19 +398,21 @@ func openWebhookOriginal(key []byte, sealed string) (webhookOriginal, error) {
 
 // ---- capturing the response ----
 
-// webhookResponseWriter remembers the status and the start of the body.
-// With no underlying writer (a replay) it only records.
+// webhookResponseWriter holds a notify handler's response: its headers,
+// status and body (up to webhookResponseMax). Nothing reaches the gateway
+// until flush, which sends it with a fixed non-HTML content type, so a
+// handler can never reflect the sender's input back as a page.
 type webhookResponseWriter struct {
-	w      http.ResponseWriter
 	header http.Header
 	status int
 	body   bytes.Buffer
 }
 
+// webhookResponseMax caps what is kept of a notify response; the handlers
+// answer with a few bytes of JSON.
+const webhookResponseMax = 64 << 10
+
 func (c *webhookResponseWriter) Header() http.Header {
-	if c.w != nil {
-		return c.w.Header()
-	}
 	if c.header == nil {
 		c.header = http.Header{}
 	}
@@ -421,22 +423,42 @@ func (c *webhookResponseWriter) WriteHeader(status int) {
 	if c.status == 0 {
 		c.status = status
 	}
-	if c.w != nil {
-		c.w.WriteHeader(status)
-	}
 }
 
 func (c *webhookResponseWriter) Write(p []byte) (int, error) {
 	if c.status == 0 {
 		c.status = http.StatusOK
 	}
-	if room := 4096 - c.body.Len(); room > 0 {
+	if room := webhookResponseMax - c.body.Len(); room > 0 {
 		c.body.Write(p[:min(room, len(p))])
 	}
-	if c.w != nil {
-		return c.w.Write(p)
-	}
 	return len(p), nil
+}
+
+// logged is the start of the body that goes into the webhook log.
+func (c *webhookResponseWriter) logged() []byte {
+	b := c.body.Bytes()
+	return b[:min(len(b), 4096)]
+}
+
+// flush sends the held response to the gateway as JSON when the handler
+// wrote JSON and as plain text otherwise, never as HTML.
+func (c *webhookResponseWriter) flush(w http.ResponseWriter, status int) {
+	h := w.Header()
+	for k, v := range c.header {
+		if k == "Content-Type" || k == "Content-Length" {
+			continue
+		}
+		h[k] = v
+	}
+	if strings.HasPrefix(c.header.Get("Content-Type"), "application/json") {
+		h.Set("Content-Type", "application/json")
+	} else {
+		h.Set("Content-Type", "text/plain; charset=utf-8")
+	}
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	_, _ = w.Write(c.body.Bytes())
 }
 
 // ---- the middleware ----
@@ -478,13 +500,16 @@ func (s *Server) serveLoggedWebhook(w http.ResponseWriter, r *http.Request, endp
 	}
 	headers := keptWebhookHeaders(r.Header)
 	note := &webhookNote{}
-	rw := &webhookResponseWriter{w: w}
+	rw := &webhookResponseWriter{}
 	// The handler parses the form on this request, so read it back from it.
 	r = r.WithContext(contextWithNote(r, note))
 	next.ServeHTTP(rw, r)
 	status := rw.status
 	if status == 0 {
 		status = http.StatusOK
+	}
+	if w != nil {
+		rw.flush(w, status)
 	}
 	if note.orderRef == "" {
 		note.orderRef = notifyOrderRef(r)
@@ -494,7 +519,7 @@ func (s *Server) serveLoggedWebhook(w http.ResponseWriter, r *http.Request, endp
 	}
 	e := postgres.WebhookLogEntry{
 		Endpoint: endpoint, Gateway: gateway, Path: r.URL.Path, Signature: note.signature,
-		Outcome: webhookOutcome(note, status, rw.body.Bytes()), Detail: note.detail, HTTPStatus: status,
+		Outcome: webhookOutcome(note, status, rw.logged()), Detail: note.detail, HTTPStatus: status,
 		OrderRef: note.orderRef, SubscriptionRef: note.subRef, EventKey: note.eventKey,
 		ContentType: r.Header.Get("Content-Type"), Headers: maskWebhookHeaders(headers),
 		Payload: maskWebhookPayload(r.Header.Get("Content-Type"), body), PayloadTruncated: truncated,
@@ -642,7 +667,7 @@ func (s *Server) handleAdminReplayWebhook(w http.ResponseWriter, r *http.Request
 		req.Header.Set(k, v)
 	}
 	req.RemoteAddr = "replay:0"
-	out := s.serveLoggedWebhook(&webhookResponseWriter{}, req, e.Endpoint, e.Gateway, handler, &replayMeta{of: id, by: actor})
+	out := s.serveLoggedWebhook(nil, req, e.Endpoint, e.Gateway, handler, &replayMeta{of: id, by: actor})
 	resolved := out.Outcome == webhookApplied
 	finish(out.Outcome, resolved)
 	s.logAdminAction(ctx, "payment_webhook.replay", "payment_webhook", strconv.FormatInt(id, 10), map[string]any{
