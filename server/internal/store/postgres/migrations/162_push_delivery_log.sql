@@ -29,13 +29,13 @@ CREATE INDEX IF NOT EXISTS idx_push_delivery_log_user ON push_delivery_log (user
 CREATE INDEX IF NOT EXISTS idx_push_delivery_log_vendor ON push_delivery_log (vendor_id, created_at DESC)
     WHERE vendor_id IS NOT NULL;
 
--- A traveller's push switches. No row means the defaults: everything on
--- except news.
+-- A traveller's push switches. No row means the defaults: everything on.
+-- news is shown to travellers as "Offers & promotions" (admin campaigns).
 CREATE TABLE IF NOT EXISTS user_push_settings (
     user_id      TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     bookings     BOOLEAN NOT NULL DEFAULT true,
     flash_sales  BOOLEAN NOT NULL DEFAULT true,
     inspiration  BOOLEAN NOT NULL DEFAULT true,
-    news         BOOLEAN NOT NULL DEFAULT false,
+    news         BOOLEAN NOT NULL DEFAULT true,
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );

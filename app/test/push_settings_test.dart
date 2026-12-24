@@ -15,7 +15,7 @@ void main() {
       'bookings': true,
       'flashSales': true,
       'inspirationReady': true,
-      'news': false,
+      'news': true,
     });
     expect(parsePushSettings('not a map'), isNull);
     expect(parsePushSettings(null), isNull);
