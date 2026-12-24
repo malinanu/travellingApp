@@ -564,6 +564,31 @@ func (s *Store) AddTripFeedback(ctx context.Context, ownerID string, fb domain.T
 	return fb, err
 }
 
+// TripFeedbackFor returns the picks, skips and swaps on the owner's trip,
+// oldest first (at most the newest 1000); another user's trip has none.
+func (s *Store) TripFeedbackFor(ctx context.Context, ownerID, tripID string) ([]domain.TripFeedback, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT id, trip_id, user_id, place_id, action, slot, COALESCE(to_char(date, 'YYYY-MM-DD'), ''), created_at
+		FROM (
+			SELECT f.* FROM trip_feedback f JOIN user_trips ut ON ut.id = f.trip_id
+			WHERE f.trip_id=$1 AND ut.owner_id=$2
+			ORDER BY f.created_at DESC, f.id DESC LIMIT 1000
+		) x ORDER BY created_at, id`, tripID, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.TripFeedback{}
+	for rows.Next() {
+		var fb domain.TripFeedback
+		if err := rows.Scan(&fb.ID, &fb.TripID, &fb.UserID, &fb.PlaceID, &fb.Action, &fb.Slot, &fb.Date, &fb.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, fb)
+	}
+	return out, rows.Err()
+}
+
 // CurrentTripDoc returns the document of the owner's current trip.
 func (s *Store) CurrentTripDoc(ctx context.Context, ownerID string) (json.RawMessage, error) {
 	var doc []byte

@@ -3,6 +3,7 @@ package matching
 import (
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/spotto/server/internal/taxonomy"
@@ -33,6 +34,9 @@ type VisitorWeights struct {
 	// DistanceFromBase is added for places near the day's base, halving
 	// every DistanceHalfLifeKm.
 	DistanceFromBase float64 `json:"distanceFromBase"`
+	// Picked is added when the place shares a tag with the places the
+	// traveller picked on this trip (TripContext.PickedTags).
+	Picked float64 `json:"picked"`
 }
 
 // VisitorParts shows what visitor scoring did to one result.
@@ -45,6 +49,7 @@ type VisitorParts struct {
 	Avoid            float64 `json:"avoid"`
 	NoRepeat         float64 `json:"noRepeat"`
 	DistanceFromBase float64 `json:"distanceFromBase"`
+	Picked           float64 `json:"picked"`
 	// Points is the total added to the match % (before the 0–100 clamp).
 	Points float64 `json:"points"`
 	// BaseMatchPercent is the locals' match % before visitor points.
@@ -138,7 +143,11 @@ func (tc *TripContext) score(results []Result, passed []Active, m Moment) {
 			vp.DistanceFromBase = w.DistanceFromBase * math.Pow(0.5, a.DistanceKm/half)
 		}
 
-		vp.Points = vp.Highlight + vp.BestTime + vp.VisitLength + vp.Season + vp.Interest + vp.Avoid + vp.NoRepeat + vp.DistanceFromBase
+		if slices.ContainsFunc(tags, func(t string) bool { return slices.Contains(tc.PickedTags, t) }) {
+			vp.Picked = w.Picked
+		}
+
+		vp.Points = vp.Highlight + vp.BestTime + vp.VisitLength + vp.Season + vp.Interest + vp.Avoid + vp.NoRepeat + vp.DistanceFromBase + vp.Picked
 		pct := int(math.Round(float64(results[i].MatchPercent) + vp.Points))
 		results[i].MatchPercent = max(0, min(100, pct))
 		results[i].Visitor = &vp
@@ -166,4 +175,78 @@ func mainOccasionOf(c *Candidate, r Result) string {
 		return r.Mode.Occasions[0]
 	}
 	return ""
+}
+
+// pickTagOK: the tags a pick teaches the planner. Visitor occasions and
+// outings, vibes, cuisines and values; not meals (every restaurant is a
+// dinner place) or facts (parking says little about taste).
+func pickTagOK(id string) bool {
+	if varietyOccasion(id) {
+		return true
+	}
+	switch taxonomy.Kind(id) {
+	case taxonomy.KindVibe, taxonomy.KindCuisine, taxonomy.KindValue:
+		return true
+	}
+	return false
+}
+
+// CandidateTags are a place's lasting tags as pickTagOK counts them: its
+// visit occasions, every mode's occasions and vibes (or the fallback
+// mode's), cuisines and values.
+func CandidateTags(c Candidate) []string {
+	var all []string
+	if c.Visit != nil {
+		all = append(all, c.Visit.Occasions...)
+	}
+	for _, m := range c.Modes {
+		all = append(all, m.Occasions...)
+		all = append(all, m.VibeTags...)
+	}
+	if c.Fallback != nil {
+		all = append(all, c.Fallback.Occasions...)
+		all = append(all, c.Fallback.VibeTags...)
+	}
+	all = append(all, c.Cuisines...)
+	all = append(all, c.Values...)
+	out := []string{}
+	for _, t := range all {
+		if pickTagOK(t) && !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// TopPickedTags are the n tags most of the picked places share (each place
+// counts a tag once), most shared first, ties by name. Places are given
+// as their CandidateTags.
+func TopPickedTags(picked [][]string, n int) []string {
+	if n <= 0 {
+		return nil
+	}
+	count := map[string]int{}
+	for _, tags := range picked {
+		seen := map[string]bool{}
+		for _, t := range tags {
+			if !seen[t] {
+				seen[t] = true
+				count[t]++
+			}
+		}
+	}
+	out := make([]string, 0, len(count))
+	for t := range count {
+		out = append(out, t)
+	}
+	slices.SortFunc(out, func(a, b string) int {
+		if count[a] != count[b] {
+			return count[b] - count[a]
+		}
+		return strings.Compare(a, b)
+	})
+	if len(out) > n {
+		out = out[:n]
+	}
+	return out
 }

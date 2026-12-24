@@ -519,6 +519,7 @@ func (s *Server) runGuideChat(ctx context.Context, travellerID string, history [
 	turn.bookmarkedIDs = bookmarkedIDs
 	turn.favoriteIDs = favoriteIDs
 	turn.avoidIDs = avoidIDs
+	turn.travellerID = travellerID
 	if interestsText != "" && interestsText != "none stated" {
 		for _, it := range strings.Split(interestsText, ",") {
 			it = strings.TrimSpace(it)

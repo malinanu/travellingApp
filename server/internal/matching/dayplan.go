@@ -46,6 +46,9 @@ type VisitorConfig struct {
 	// until the next slot).
 	LastSlotMinutes int       `json:"lastSlotMinutes"`
 	Slots           []SlotDef `json:"slots"`
+	// PickedTagCount is how many of the picked places' top tags a trip
+	// day boosts (Weights.Picked). 0 = the default.
+	PickedTagCount int `json:"pickedTagCount"`
 }
 
 // VisitorSettingsKey is the platform_settings key of the visitor config.
@@ -59,11 +62,13 @@ func VisitorDefaults() VisitorConfig {
 		Weights: VisitorWeights{
 			Highlight: 10, BestTime: 6, VisitLength: 5, Season: 4,
 			Interest: 8, Avoid: 20, NoRepeat: 6, DistanceFromBase: 6,
+			Picked: 4,
 		},
 		DistanceHalfLifeKm: 10,
 		RadiusStepsKm:      []float64{10, 25, 40},
 		PicksPerSlot:       3,
 		LastSlotMinutes:    120,
+		PickedTagCount:     6,
 		Slots: []SlotDef{
 			{ID: "slot_early", Time: "06:30", Occasions: []string{"occ_wildlife", "occ_viewpoint", "occ_nature_hike"}, Paces: []string{PacePacked}},
 			{ID: "slot_morning", Time: "09:00", Occasions: []string{"occ_sightseeing", "occ_heritage", "occ_nature_hike", "occ_wildlife", "occ_viewpoint", "occ_surf", "occ_beach_day"}, Paces: all},
@@ -96,6 +101,7 @@ func (c VisitorConfig) Validate() error {
 		"Highlight": c.Weights.Highlight, "Best time": c.Weights.BestTime, "Visit length": c.Weights.VisitLength,
 		"Season": c.Weights.Season, "Interest": c.Weights.Interest, "Avoid": c.Weights.Avoid,
 		"No repeat": c.Weights.NoRepeat, "Distance from base": c.Weights.DistanceFromBase,
+		"Picked": c.Weights.Picked,
 	} {
 		if math.IsNaN(w) || w < 0 || w > 30 {
 			return fmt.Errorf("%s points must be between 0 and 30", name)
@@ -120,6 +126,9 @@ func (c VisitorConfig) Validate() error {
 	}
 	if c.LastSlotMinutes < 30 || c.LastSlotMinutes > 360 {
 		return fmt.Errorf("last slot minutes must be between 30 and 360")
+	}
+	if c.PickedTagCount < 0 || c.PickedTagCount > 20 {
+		return fmt.Errorf("picked tag count must be between 0 and 20")
 	}
 	if len(c.Slots) == 0 || len(c.Slots) > 8 {
 		return fmt.Errorf("give 1 to 8 slots")
@@ -192,6 +201,9 @@ func (c VisitorConfig) Normalize() VisitorConfig {
 	}
 	if len(c.Slots) == 0 {
 		c.Slots = d.Slots
+	}
+	if c.PickedTagCount == 0 {
+		c.PickedTagCount = d.PickedTagCount
 	}
 	if c.Validate() != nil {
 		return d
@@ -375,4 +387,24 @@ func PlanDay(cands []Candidate, in DayPlanInput, p Profile, cfg Config, vcfg Vis
 		out = append(out, sp)
 	}
 	return out
+}
+
+// NearestSlot is the id of the template slot whose time is closest to
+// minutes since midnight (the earlier one on a tie); "" with no slots.
+func (c VisitorConfig) NearestSlot(minutes int) string {
+	best, gap := "", -1
+	for _, s := range c.Slots {
+		m, ok := slotMinutes(s.Time)
+		if !ok {
+			continue
+		}
+		d := m - minutes
+		if d < 0 {
+			d = -d
+		}
+		if gap < 0 || d < gap {
+			best, gap = s.ID, d
+		}
+	}
+	return best
 }
