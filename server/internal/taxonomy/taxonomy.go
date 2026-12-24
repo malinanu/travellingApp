@@ -64,10 +64,17 @@ type TimeBlock struct {
 	End   string `json:"end"`   // "HH:MM", exclusive
 }
 
+// AudienceVisitor marks occasions and interest chips meant for visitors
+// planning a trip (sightseeing, beaches, tea country...). Entries without
+// an audience are for everyone; the locals' onboarding leaves visitor
+// chips out.
+const AudienceVisitor = "visitor"
+
 // Occasion is a chip users tap and vendors pick per mode.
 type Occasion struct {
 	ID                string   `json:"id"`
 	Label             string   `json:"label"`
+	Audience          string   `json:"audience,omitempty"`  // "" or AudienceVisitor
 	AllowedTimeBlocks []string `json:"allowed_time_blocks"` // vendor side
 	Adjacent          []string `json:"adjacent"`            // partial matches in scoring
 }
@@ -144,9 +151,10 @@ type PhotoTile struct {
 
 // InterestChip is a U7 onboarding chip and the tags it sets.
 type InterestChip struct {
-	ID    string   `json:"id"`
-	Label string   `json:"label"`
-	Tags  []string `json:"tags"`
+	ID       string   `json:"id"`
+	Label    string   `json:"label"`
+	Audience string   `json:"audience,omitempty"` // "" or AudienceVisitor
+	Tags     []string `json:"tags"`
 }
 
 // Taxonomy is the parsed taxonomy.json.

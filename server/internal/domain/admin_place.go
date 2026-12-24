@@ -28,5 +28,6 @@ type AdminPlace struct {
 	MergedInto     *string         `json:"mergedInto,omitempty"`
 	MergedAt       *time.Time      `json:"mergedAt,omitempty"`
 	AdminUpdatedAt *time.Time      `json:"adminUpdatedAt,omitempty"`
+	Visit          *PlaceVisit     `json:"visit,omitempty"` // data.visit; nil when none
 	Data           json.RawMessage `json:"-"`
 }
