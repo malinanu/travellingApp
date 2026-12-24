@@ -274,7 +274,9 @@ func (s *Server) handlePayHereNotify(w http.ResponseWriter, r *http.Request) {
 	n, err := payhere.ParseNotification(r.PostForm)
 	if err != nil {
 		s.recordWebhookRejection(r, webhookBilling, "payhere", rejectBadRequest, notifyOrderRef(r), err)
-		writeErr(w, http.StatusBadRequest, err.Error())
+		// The parse error can echo the sender's input, so it goes to the
+		// webhook log, not the response.
+		writeErr(w, http.StatusBadRequest, "invalid notification")
 		return
 	}
 	if err := s.PayHere.VerifyNotify(n); err != nil {
