@@ -932,6 +932,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("push.send")).Post("/admin/push/campaigns/{id}/send", s.handleAdminSendPushCampaign)
 		r.With(s.RequireAdminPermission("push.send")).Post("/admin/push/campaigns/{id}/schedule", s.handleAdminSchedulePushCampaign)
 		r.With(s.RequireAdminPermission("push.send")).Post("/admin/push/campaigns/{id}/cancel", s.handleAdminCancelPushCampaign)
+		s.registerPushLogAdminRoutes(r) // delivery log, devices, test push (admin_push_log.go)
 		r.With(s.RequireAdminPermission("access_grants.view")).Get("/admin/vendor-grants", s.handleAdminVendorGrants)
 		r.With(s.RequireAdminPermission("access_grants.manage")).Post("/admin/vendor-grants/{id}/extend", s.handleExtendVendorGrant)
 		r.With(s.RequireAdminPermission("access_grants.manage")).Post("/admin/vendor-grants/{id}/revoke", s.handleRevokeVendorGrantAdmin)
