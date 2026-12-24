@@ -43,6 +43,9 @@ abstract final class StoreKeys {
   static const taxonomy = 'spotto_taxonomy'; // last good /api/v1/taxonomy response (shared tag list)
   static const taxonomyAt = 'spotto_taxonomy_at'; // when it was last fetched (ms epoch)
   static const taxonomyEtag = 'spotto_taxonomy_etag'; // ETag for conditional GET /api/v1/taxonomy
+  static const destinations = 'spotto_destinations'; // last good /api/v1/destinations response
+  static const destinationsAt = 'spotto_destinations_at'; // when it was last fetched (ms epoch)
+  static const destinationsEtag = 'spotto_destinations_etag'; // ETag for conditional GET /api/v1/destinations
   static const lastPosition = 'spotto_last_pos'; // {lat, lng, at} of the last device fix
   // Last good responses for the rest of the Discover screen, so it opens
   // fully populated instead of on placeholders while the network catches up.
