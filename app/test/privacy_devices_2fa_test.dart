@@ -143,6 +143,9 @@ void main() {
     expect(find.text('Usage analytics'), findsOneWidget);
     expect(find.text('Personalised offers'), findsOneWidget);
     expect(find.text('Download my data'), findsOneWidget);
+
+    // Let the page's settings requests finish on the test clock.
+    await tester.pump(const Duration(milliseconds: 100));
   });
 
   testWidgets('SecurityPage displays live sessions with THIS DEVICE · Active now and allows revocation', (tester) async {
