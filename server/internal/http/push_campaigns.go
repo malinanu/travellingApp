@@ -53,6 +53,17 @@ type PushBatchResult struct {
 	Sent       int
 	Failed     int
 	DeadTokens []string // tokens FCM says are gone; deleted afterwards
+	// Outcomes, when set, has one entry per token in the order sent, for
+	// the delivery log (admin_push_log.go). Senders may leave it nil.
+	Outcomes []PushTokenOutcome
+}
+
+// PushTokenOutcome is what happened to one token in a batch: Status is
+// domain.PushLogSent, PushLogFailed or PushLogPruned (FCM says the device
+// is gone), ErrorCode FCM's error name.
+type PushTokenOutcome struct {
+	Status    string
+	ErrorCode string
 }
 
 // PushSender sends one message to up to pushBatchSize device tokens. The
@@ -75,11 +86,21 @@ func (f fcmPushSender) SendPush(ctx context.Context, tokens []string, msg PushMe
 	if err != nil {
 		return PushBatchResult{}, err
 	}
-	out := PushBatchResult{Sent: resp.SuccessCount, Failed: resp.FailureCount}
-	for i, r := range resp.Responses {
-		if r.Error != nil && i < len(tokens) &&
-			(messaging.IsRegistrationTokenNotRegistered(r.Error) || messaging.IsUnregistered(r.Error)) {
+	out := PushBatchResult{Sent: resp.SuccessCount, Failed: resp.FailureCount, Outcomes: make([]PushTokenOutcome, len(tokens))}
+	for i := range tokens {
+		if i >= len(resp.Responses) {
+			out.Outcomes[i] = PushTokenOutcome{Status: domain.PushLogFailed, ErrorCode: "NO_RESPONSE"}
+			continue
+		}
+		r := resp.Responses[i]
+		switch {
+		case r.Success:
+			out.Outcomes[i] = PushTokenOutcome{Status: domain.PushLogSent}
+		case messaging.IsRegistrationTokenNotRegistered(r.Error) || messaging.IsUnregistered(r.Error):
 			out.DeadTokens = append(out.DeadTokens, tokens[i])
+			out.Outcomes[i] = PushTokenOutcome{Status: domain.PushLogPruned, ErrorCode: fcmErrorCode(r.Error)}
+		default:
+			out.Outcomes[i] = PushTokenOutcome{Status: domain.PushLogFailed, ErrorCode: fcmErrorCode(r.Error)}
 		}
 	}
 	return out, nil
@@ -275,12 +296,12 @@ func (s *Server) handleAdminTestPushCampaign(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusNotFound, "No account uses that email.")
 		return
 	}
-	tokens, err := s.Store.UserPushTokens(r.Context(), u.ID)
+	devices, err := s.Store.UserPushDevices(r.Context(), u.ID)
 	if err != nil {
 		storeErr(w, err)
 		return
 	}
-	if len(tokens) == 0 {
+	if len(devices) == 0 {
 		writeErr(w, http.StatusConflict, "That account has no phone registered for notifications. Sign in to the app with it and allow notifications first.")
 		return
 	}
@@ -291,15 +312,24 @@ func (s *Server) handleAdminTestPushCampaign(w http.ResponseWriter, r *http.Requ
 	}
 	msg := pushCampaignMessage(c)
 	msg.Title = "[Test] " + msg.Title
+	targets := pushTargetsOf(devices)
+	tokens := make([]string, len(targets))
+	for i, t := range targets {
+		tokens[i] = t.Token
+	}
 	res, err := sender.SendPush(r.Context(), tokens, msg)
 	if err != nil {
+		s.writePushLog(r.Context(), campaignDeliveryLog(targets, res, err, false, "campaign_test"))
 		log.Printf("push test %s: %v", c.ID, err)
 		writeErr(w, http.StatusBadGateway, "Firebase didn't accept the test. Try again in a minute.")
 		return
 	}
+	removed := true
 	if len(res.DeadTokens) > 0 {
-		s.Store.DeletePushTokensByValue(r.Context(), res.DeadTokens)
+		_, delErr := s.Store.DeletePushTokensByValue(r.Context(), res.DeadTokens)
+		removed = delErr == nil
 	}
+	s.writePushLog(r.Context(), campaignDeliveryLog(targets, res, nil, removed, "campaign_test"))
 	s.logAdminAction(r.Context(), "push.test", "push_campaign", c.ID, map[string]any{"to": u.ID, "sent": res.Sent, "failed": res.Failed})
 	writeJSON(w, http.StatusOK, map[string]int{"devices": len(tokens), "sent": res.Sent, "failed": res.Failed})
 }
@@ -411,7 +441,7 @@ func (s *Server) deliverPushCampaign(ctx context.Context, c domain.PushCampaign)
 		return
 	}
 	users := map[string]bool{}
-	tokens := make([]string, 0, len(targets))
+	tokens := make([]string, 0, len(targets)) // tokens[i] is targets[i].Token
 	for _, t := range targets {
 		users[t.UserID] = true
 		tokens = append(tokens, t.Token)
@@ -428,12 +458,15 @@ func (s *Server) deliverPushCampaign(ctx context.Context, c domain.PushCampaign)
 			log.Printf("push %s: batch %d-%d: %v", c.ID, start, end, err)
 			batchErr = err
 			c.FailedCount += end - start
+			s.writePushLog(ctx, campaignDeliveryLog(targets[start:end], res, err, false, "campaign"))
 		} else {
 			c.SentCount += res.Sent
 			c.FailedCount += res.Failed
-			if n, err := s.Store.DeletePushTokensByValue(ctx, res.DeadTokens); err == nil {
+			n, delErr := s.Store.DeletePushTokensByValue(ctx, res.DeadTokens)
+			if delErr == nil {
 				c.RemovedTokens += int(n)
 			}
+			s.writePushLog(ctx, campaignDeliveryLog(targets[start:end], res, nil, delErr == nil, "campaign"))
 		}
 		if err := s.Store.UpdatePushCampaignProgress(ctx, c); err != nil {
 			log.Printf("push %s: progress: %v", c.ID, err)

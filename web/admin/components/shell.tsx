@@ -9,7 +9,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, Banknote, Bell, CalendarCheck, CreditCard, Flag, History, KeyRound, Landmark, LayoutDashboard, Layers, Mail, Map, MapPin, Megaphone, MessageSquare, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, Tag, UserCheck, Users, LucideIcon,
-  ListChecks,
+  ListChecks, BellRing,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -42,6 +42,7 @@ const NAV: NavItem[] = [
   { group: 'Growth & content', href: '/quests', label: 'Quests', icon: Activity, perm: 'quests' },
   { group: 'Growth & content', href: '/events', label: 'Events', icon: CalendarCheck, perm: 'content.view' },
   { group: 'Growth & content', href: '/push', label: 'Push notifications', icon: Bell, perm: 'push.view' },
+  { group: 'Growth & content', href: '/push/log', label: 'Push delivery log', icon: BellRing, perm: 'push.view' },
   { group: 'Growth & content', href: '/content', label: 'Content', icon: Newspaper, forPublishers: true },
   { group: 'Growth & content', href: '/local-guide', label: 'Local Guide', icon: Sparkles, perm: 'local_guide' },
   { group: 'Growth & content', href: '/geo', label: 'Geo-analytics', icon: Map, perm: 'geo' },

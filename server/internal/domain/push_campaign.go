@@ -46,6 +46,8 @@ type PushCampaign struct {
 
 // PushTarget is one device a campaign is sent to.
 type PushTarget struct {
-	UserID string
-	Token  string
+	UserID   string
+	Token    string
+	DeviceID string // user_push_tokens.id, for the delivery log
+	Platform string
 }
