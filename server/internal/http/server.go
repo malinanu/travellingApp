@@ -50,6 +50,8 @@ type Server struct {
 	OutboxRelay bool
 	// jobsReady caches GET /readyz/jobs (job_health.go).
 	jobsReady jobsReadyCache
+	// jobSettings tracks admin job overrides in the worker (job_settings.go).
+	jobSettings jobSettingsState
 	// opsAttention caches the counts behind GET /admin/ops/attention and
 	// the bell's ops buckets (ops_attention.go).
 	opsAttention opsAttentionCache
@@ -68,6 +70,9 @@ type Server struct {
 	SuperAdminEmails map[string]bool
 	// OpsInbox (EMAIL_OPS_INBOX) gets new support tickets too.
 	OpsInbox string
+	// UnsubscribeMailto (EMAIL_UNSUBSCRIBE_MAILTO) adds a mailto: link to
+	// List-Unsubscribe (email_unsubscribe.go).
+	UnsubscribeMailto string
 	// ResendWebhookSecret verifies POST /webhooks/resend; empty turns the
 	// endpoint off.
 	ResendWebhookSecret string
@@ -163,6 +168,9 @@ type Server struct {
 	// PayHere signs checkouts and verifies payment callbacks; nil when
 	// PAYHERE_MERCHANT_ID/SECRET aren't set (billing endpoints then 503).
 	PayHere *payhere.Client
+	// PayHereChargingEnabled lets travellers pay a booking with a saved
+	// card (PAYHERE_CHARGING_ENABLED, off by default).
+	PayHereChargingEnabled bool
 
 	// FirebaseApp is used to dispatch push notifications to Flutter clients.
 	// Nil if FIREBASE_SERVICE_ACCOUNT_JSON is not configured.
@@ -191,6 +199,7 @@ type Server struct {
 	whatsAppVerifyToken string
 	analyticsLimit *rateLimiter // guards /analytics/events (key: userID)
 	guideLimit    *dynamicRateLimiter // guards /guide/chat (key: userID or clientIP)
+	voiceLimit    *rateLimiter        // guards /voice-search/turn (key: userID)
 	globalLimit   *dynamicRateLimiter
 	oauthCodes    *authCodeStore
 	GroupHub      *GroupHub
@@ -260,6 +269,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 			ReplyTo: cfg.EmailReplyTo, Provider: cfg.EmailProvider, ResendAPIKey: cfg.ResendAPIKey,
 		}),
 		OpsInbox:             cfg.EmailOpsInbox,
+		UnsubscribeMailto:    cfg.EmailUnsubscribeMailto,
 		ResendWebhookSecret:  cfg.ResendWebhookSecret,
 		River:                newInsertOnlyClient(store),
 		VendorAppURL:         cfg.VendorAppURL,
@@ -286,6 +296,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 			AppMerchantSecret: cfg.PayHereAppMerchantSecret, Sandbox: cfg.PayHereSandbox,
 			AppID: cfg.PayHereAppID, AppSecret: cfg.PayHereAppSecret,
 		}),
+		PayHereChargingEnabled: cfg.PayHereChargingEnabled,
 		loginLimit:         newLoginLimiter(5, 15*time.Minute).shared("login", sharedCache, limiterDB(store)),
 		totpLimit:          newLoginLimiter(5, 15*time.Minute).shared("totp", sharedCache, limiterDB(store)),
 		resetLimit:         newLoginLimiter(5, 15*time.Minute).shared("reset", sharedCache, limiterDB(store)),
@@ -298,6 +309,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		whatsAppAppSecret:   cfg.WhatsAppAppSecret,
 		whatsAppVerifyToken: cfg.WhatsAppWebhookVerifyToken,
 		guideLimit:         newDynamicRateLimiter(initialGuideLimit, 1*time.Minute).shared("guide", sharedCache),
+		voiceLimit:         newRateLimiterWithCache(voiceRateLimit, time.Minute, "voice", sharedCache),
 		globalLimit:        newDynamicRateLimiter(initialLimit, 1*time.Minute).shared("global", sharedCache),
 		oauthCodes:         newAuthCodeStore(authCodeBackend(store)),
 		GroupHub:           NewGroupHub(),
@@ -422,6 +434,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// left alone: they are already compressed.
 	r.Use(middleware.Compress(5, "application/json", "text/html", "text/plain", "text/css", "application/javascript"))
 	r.Use(maxBytesMiddleware(10 * 1024 * 1024))
+	r.Use(s.taxonomyOverlayMiddleware) // admin edits to vibe tags / interest chips (taxonomy_lists.go)
 
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -514,6 +527,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	s.registerDestinationRoutes(r)
 	r.Get("/readyz", s.handleReadyz)
 	r.Get("/readyz/jobs", s.handleJobsReady)
+	s.registerMetricsRoute(r, cfg.MetricsToken) // metrics_endpoint.go: off without METRICS_TOKEN
 	r.Get("/claims/{code}/status", s.handleClaimStatus)
 
 	r.Post("/auth/register", s.handleRegister)
@@ -528,6 +542,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Post("/auth/verify-email", s.handleVerifyEmail)
 	r.Get("/verify-email", s.handleVerifyEmailPage)
 	r.Post("/verify-email", s.handleVerifyEmailPage)
+	s.registerUnsubscribeRoutes(r) // email_unsubscribe.go: one-click List-Unsubscribe
 	// Browser reset page for travellers (no web app) — see reset_page.go.
 	// Payments: the gateway's signed notifications, the page that forwards
 	// a traveller to the hosted checkout, and where they come back to.
@@ -647,6 +662,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Put("/me/location", s.handleUpdateMyLocation)
 		r.Get("/travellers/nearby", s.handleNearbyTravellers)
 		r.With(s.requireAppFlag(domain.FlagLocalGuide)).Post("/guide/chat", s.handleGuideChat)
+		r.With(s.requireAppFlag(domain.FlagVoiceSearch)).Post("/voice-search/turn", s.handleVoiceSearchTurn)
 		r.Get("/guide/conversations/latest", s.handleGuideLatestConversation)
 		r.Post("/guide/conversations/clear", s.handleGuideClearConversation)
 		r.Post("/guide/conversations/summarize", s.handleGuideSummarizeConversation)
@@ -832,6 +848,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission(PermJobsView)).Get("/admin/system/jobs", s.handleAdminJobs)
 		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/jobs/{id}/retry", s.handleAdminRetryJob)
 		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/scheduled/{task}/run", s.handleAdminRunTask)
+		s.registerJobSettingsAdminRoutes(r) // job_settings.go: pause/resume, interval
 		r.Get("/admin/search", s.handleAdminSearch)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors", s.handleAdminVendors)
 		r.With(s.RequireAdminPermission("queue.approve")).Post("/admin/vendors/{id}/approve", s.vendorStatusHandler(domain.VendorApproved, "vendor.approve"))
@@ -972,6 +989,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Put("/admin/signup-options/{kind}/{slug}", s.handleAdminUpdateSignupOption)
 		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/archive", s.handleAdminArchiveSignupOption)
 		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/restore", s.handleAdminRestoreSignupOption)
+		s.registerAdminTaxonomyListRoutes(r) // vibe tags and U7 interest chips (taxonomy_lists.go)
 
 		// Command Center User Access Controls
 		r.Get("/admin/access-control/catalog", s.handleAdminAccessControlCatalog)
@@ -1032,6 +1050,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Get("/admin/commission-rules", s.handleAdminCommissionRules)
 			r.Get("/admin/finance/fx-rates", s.handleAdminFxRates)
 			r.Get("/admin/finance/payment-issues", s.handleAdminPaymentIssues)
+			r.Get("/admin/finance/reconciliation", s.handleAdminPaymentRecon)
 			r.Get("/admin/finance/webhook-rejections", s.handleAdminWebhookRejections)
 		})
 		r.Group(func(r chi.Router) {
@@ -1041,6 +1060,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Post("/admin/payouts/{id}/{action}", s.handleAdminPayoutAction)
 			r.Post("/admin/refunds/{id}/mark-done", s.handleAdminRefundDone)
 			r.Post("/admin/refunds/{id}/retry", s.handleAdminRetryRefund)
+			r.Post("/admin/finance/reconciliation/{id}/{action}", s.handleAdminPaymentReconAction)
 			r.Post("/admin/ledger/adjustments", s.handleAdminLedgerAdjustment)
 			r.Get("/admin/vendors/{id}/payout-account", s.handleAdminPayoutAccount)
 			r.Post("/admin/vendors/{id}/payout-account/verify", s.handleAdminVerifyPayoutAccount)
@@ -1067,6 +1087,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Post("/admin/email-suppressions", s.handleAdminAddEmailSuppression)
 			r.Post("/admin/email-suppressions/remove", s.handleAdminRemoveEmailSuppression)
 		})
+		// Email automation switches and timings (email_automation.go).
+		s.registerEmailAutomationRoutes(r)
 
 		// Handing a business account over to its real owner. Super-admins
 		// can always; other admins only once a super-admin grants it.

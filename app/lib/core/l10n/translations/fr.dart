@@ -323,6 +323,10 @@ class FrStrings implements AppStrings {
   @override
   String get paySecurely => 'Payer en toute sécurité';
   @override
+  String payWithSavedCard(String card) => 'Payer avec $card';
+  @override
+  String get payAnotherWay => 'Payer autrement';
+  @override
   String get payWaiting => 'En attente de votre paiement…';
   @override
   String get payExpired => 'Le délai a expiré avant votre paiement. Réservez à nouveau pour choisir un horaire.';
