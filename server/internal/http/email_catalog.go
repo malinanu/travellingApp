@@ -276,6 +276,9 @@ func (w *emailMessageWorker) Work(ctx context.Context, job *river.Job[bgjobs.Ema
 	if m.Status != postgres.EmailQueued {
 		return nil // already sent, or settled by an earlier attempt
 	}
+	if done, err := w.s.applyEmailAutomation(ctx, m, time.Now()); done {
+		return err // switched off, or held by quiet hours (email_automation.go)
+	}
 	reason, err := st.EmailSuppression(ctx, m.To)
 	if err != nil {
 		return err
