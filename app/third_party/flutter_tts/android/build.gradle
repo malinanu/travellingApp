@@ -1,0 +1,41 @@
+// Patched copy of flutter_tts 4.2.5's android/build.gradle; see
+// ../PATCHES.md. The plugin no longer applies the Kotlin Gradle Plugin
+// itself: its Kotlin is compiled by AGP's built-in Kotlin, like the app's
+// other plugins.
+group = "com.eyedeadevelopment.fluttertts"
+version = "1.0-SNAPSHOT"
+
+apply plugin: "com.android.library"
+
+project.getTasks().withType(JavaCompile).configureEach {
+    options.compilerArgs.addAll(["-Xlint:deprecation"])
+}
+
+android {
+    namespace = "com.eyedeadevelopment.fluttertts"
+
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 24
+    }
+
+    lint {
+        disable "InvalidPackage", "GradleDependency"
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    sourceSets {
+        main.java.srcDirs += "src/main/kotlin"
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11
+    }
+}
