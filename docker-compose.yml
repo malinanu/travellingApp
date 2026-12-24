@@ -42,6 +42,7 @@ x-spotto-env: &spotto-env
   EMAIL_PROVIDER: ${EMAIL_PROVIDER:-}
   EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-}
   EMAIL_OPS_INBOX: ${EMAIL_OPS_INBOX:-}
+  EMAIL_UNSUBSCRIBE_MAILTO: ${EMAIL_UNSUBSCRIBE_MAILTO:-}
   RESEND_API_KEY: ${RESEND_API_KEY:-}
   RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
   # Error reporting (Sentry), read by both the API and the worker. Empty DSN = off.
@@ -122,6 +123,7 @@ x-spotto-env: &spotto-env
   PAYHERE_APP_MERCHANT_SECRET: ${PAYHERE_APP_MERCHANT_SECRET:-}
   PAYHERE_APP_ID: ${PAYHERE_APP_ID:-}
   PAYHERE_APP_SECRET: ${PAYHERE_APP_SECRET:-}
+  PAYHERE_CHARGING_ENABLED: ${PAYHERE_CHARGING_ENABLED:-false}
   # Event streaming (Kafka / Redpanda). Unset = outbox relay disabled.
   # No broker ships in this file; see docs/event-streaming.md.
   KAFKA_BROKERS: ${KAFKA_BROKERS:-}
@@ -151,6 +153,9 @@ services:
       HEALTHCHECKS_API_URL: ${HEALTHCHECKS_API_URL:-https://healthchecks.io}
       BACKUP_HEALTHCHECK: ${BACKUP_HEALTHCHECK:-}
       RESTORE_TEST_HEALTHCHECK: ${RESTORE_TEST_HEALTHCHECK:-}
+      # GET /metrics (Prometheus text) for a scraper sending
+      # "Authorization: Bearer <token>". Empty = the endpoint is off (404).
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
     # Instagram rate-limits anonymous yt-dlp requests from server IPs almost
     # immediately, so reel extraction needs a logged-in session. Drop a
     # Netscape cookies.txt (from a throwaway Instagram account) into
@@ -190,6 +195,10 @@ services:
     restart: unless-stopped
     ports:
       - "${BIND_ADDR:-127.0.0.1}:3000:3000"
+    # Browser error tracking (Sentry), read at runtime. Empty DSN = off.
+    environment:
+      SENTRY_DSN: ${VENDOR_SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-}
     depends_on: [ api ]
     networks: [ spotto ]
 
@@ -200,6 +209,9 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3001
+      # Browser error tracking (Sentry), read at runtime. Empty DSN = off.
+      SENTRY_DSN: ${ADMIN_SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-}
     ports:
       - "${BIND_ADDR:-127.0.0.1}:3001:3001"
     depends_on: [ api ]

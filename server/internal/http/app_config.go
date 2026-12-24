@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/mail"
 	"net/url"
@@ -97,6 +98,7 @@ func publicAppConfig(cfg domain.AppConfig) map[string]any {
 		"maintenance":   cfg.Maintenance,
 		"flags":         cfg.Flags,
 		"links":         cfg.Links,
+		"voiceSearch":   domain.AppVoiceSearch{MaxQuestions: cfg.VoiceMaxQuestions()},
 	}
 }
 
@@ -258,6 +260,13 @@ func normalizeAppConfig(cfg *domain.AppConfig) string {
 			return "Links must start with https://"
 		}
 	}
+	if cfg.VoiceSearch.MaxQuestions == 0 {
+		// Saved from a panel that doesn't know the setting yet.
+		cfg.VoiceSearch.MaxQuestions = domain.VoiceMaxQuestionsDefault
+	}
+	if n := cfg.VoiceSearch.MaxQuestions; n < domain.VoiceMaxQuestionsMin || n > domain.VoiceMaxQuestionsMax {
+		return fmt.Sprintf("Voice search can ask %d to %d questions", domain.VoiceMaxQuestionsMin, domain.VoiceMaxQuestionsMax)
+	}
 	cfg.UpdatedAt, cfg.UpdatedBy = nil, ""
 	return ""
 }
@@ -289,6 +298,9 @@ func appConfigChanges(a, b domain.AppConfig) map[string]any {
 	}
 	if a.Links != b.Links {
 		out["links"] = map[string]any{"from": a.Links, "to": b.Links}
+	}
+	if a.VoiceMaxQuestions() != b.VoiceMaxQuestions() {
+		out["voiceSearch"] = map[string]any{"from": a.VoiceMaxQuestions(), "to": b.VoiceMaxQuestions()}
 	}
 	return out
 }

@@ -136,6 +136,11 @@ void main() {
     expect(find.text('Tell us your vibe. We\'ll find your spot.'), findsOneWidget);
     await _tap(tester, find.text('Let\'s go'));
 
+    // The first question: two choices, no Skip.
+    expect(find.text('Are you living in Sri Lanka or visiting?'), findsOneWidget);
+    expect(find.text('Skip'), findsNothing);
+    await _tap(tester, find.text('Living here'));
+
     // U1 is required (spec): no Skip, Continue waits for a home area.
     expect(find.text('Where do you spend most of your time?'), findsOneWidget);
     expect(find.text('Skip'), findsNothing);
@@ -168,6 +173,8 @@ void main() {
     expect(body['answers'], {'home_area': 'area_kandy'});
     expect(body['skipped_questions'], unorderedEquals(['U2', 'U3', 'U4', 'U5', 'U6', 'U7']));
     expect(body['complete'], isTrue);
+    expect(body['user_kind'], 'local');
+    expect(body.containsKey('visit_until'), isFalse);
     expect(body['location'], {'lat': 7.2936, 'lng': 80.6350});
     expect(h.store.getBool(StoreKeys.onboarded), isTrue);
     expect(h.store.getJson(StoreKeys.matchProfile)?['onboarding_completed_at'], isNotNull);
@@ -180,6 +187,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await _tap(tester, find.text('Skip for now'));
+    await _tap(tester, find.text('Living here'));
     await _tap(tester, find.byIcon(Icons.search).first); // home area picker
     await _tap(tester, find.text('Colombo 3 (Kollupitiya)'));
     await _tap(tester, find.text('Continue'));
@@ -197,6 +205,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await _tap(tester, find.text('Let\'s go'));
+    await _tap(tester, find.text('Living here'));
     await _tap(tester, find.text('Use my location'));
     await _tap(tester, find.text('Continue'));
 
@@ -253,6 +262,7 @@ void main() {
     await tester.pumpWidget(_app(h));
     await tester.pumpAndSettle();
     await _tap(tester, find.text('Let\'s go'));
+    await _tap(tester, find.text('Living here'));
     await _tap(tester, find.text('Use my location'));
     await _tap(tester, find.text('Continue'));
     expect(find.text('Who do you usually go out with?'), findsOneWidget);
@@ -280,6 +290,9 @@ void main() {
     await tester.pumpWidget(_app(h, editing: true));
     await tester.pumpAndSettle();
 
+    // Starts at the first question with the saved kind (local by default).
+    expect(find.text('Are you living in Sri Lanka or visiting?'), findsOneWidget);
+    await _tap(tester, find.text('Living here'));
     expect(find.text('Galle'), findsOneWidget);
     await _tap(tester, find.text('Continue'));
     for (var i = 0; i < 6; i++) {
@@ -294,6 +307,106 @@ void main() {
     expect(body['answers']['budget_tier'], 3);
     expect(body['answers']['photo_tiles'], ['T1', 'T5', 'T7', 'T9']);
     expect(body['skipped_questions'], isEmpty);
+    expect(body['user_kind'], 'local');
+  });
+
+  group('visiting', () {
+    testWidgets('skips the home area, asks the last day and trip interests, saves user_kind visitor', (tester) async {
+      _bigScreen(tester);
+      final h = await _store();
+      await tester.pumpWidget(_app(h));
+      await tester.pumpAndSettle();
+
+      await _tap(tester, find.text('Let\'s go'));
+      await _tap(tester, find.text('Visiting'));
+
+      // Last day: optional (Skip shown, Continue waits for a date).
+      expect(find.text('When does your trip end?'), findsOneWidget);
+      expect(find.text('Where do you spend most of your time?'), findsNothing);
+      expect(find.text('Skip'), findsOneWidget);
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Continue')).onPressed, isNull);
+      await _tap(tester, find.byKey(const Key('visit-until')));
+      await _tap(tester, find.text('OK')); // the date picker's initial day: today
+      await _tap(tester, find.text('Continue'));
+
+      // Trip interests: the visitor chips when the taxonomy has them.
+      expect(find.text('What do you want to do on your trip?'), findsOneWidget);
+      final chip = visitorInterestChips(_tx.interestChips).first;
+      await _tap(tester, find.text(chip.label));
+      await _tap(tester, find.text('Continue'));
+
+      expect(find.textContaining('Visiting Sri Lanka until'), findsOneWidget);
+      await _tap(tester, find.text('Show me places'));
+
+      expect(find.text('Home'), findsOneWidget);
+      final body = h.puts.single;
+      final now = DateTime.now();
+      expect(body['user_kind'], 'visitor');
+      expect(body['visit_until'], visitDateString(DateTime(now.year, now.month, now.day)));
+      expect((body['answers'] as Map).containsKey('home_area'), isFalse);
+      expect(body['answers']['interests'], [chip.id]);
+    });
+
+    testWidgets('"Skip for now" then Visiting goes straight home', (tester) async {
+      _bigScreen(tester);
+      final h = await _store();
+      await tester.pumpWidget(_app(h));
+      await tester.pumpAndSettle();
+
+      await _tap(tester, find.text('Skip for now'));
+      await _tap(tester, find.text('Visiting'));
+
+      expect(find.text('Home'), findsOneWidget);
+      final body = h.puts.single;
+      expect(body['user_kind'], 'visitor');
+      expect(body.containsKey('visit_until'), isFalse);
+      expect(body['answers'], isEmpty);
+      expect(body['skipped_questions'], unorderedEquals(['U2', 'U3', 'U4', 'U5', 'U6', 'U7']));
+    });
+
+    test('visitor chips come from the taxonomy, else the usual chips', () {
+      const usual = [InterestChip(id: 'int_coffee', label: 'Coffee', tags: [])];
+      expect(visitorInterestChips(usual).map((c) => c.id), ['int_coffee']);
+      const mixed = [
+        InterestChip(id: 'int_coffee', label: 'Coffee', tags: []),
+        InterestChip(id: 'int_wildlife', label: 'Wildlife', tags: []),
+      ];
+      expect(visitorInterestChips(mixed).map((c) => c.id), ['int_wildlife']);
+    });
+  });
+
+  group('MatchProfileState.userKind', () {
+    test('profiles from before the question are locals', () {
+      expect(const MatchProfileState().userKind, kUserKindLocal);
+      expect(const MatchProfileState(profile: {'exists': true}).userKind, kUserKindLocal);
+      expect(const MatchProfileState(profile: {'user_kind': 'alien'}).isVisitor, isFalse);
+    });
+
+    test('reads user_kind and visit_until from the server profile', () {
+      const s = MatchProfileState(profile: {'user_kind': 'visitor', 'visit_until': '2027-01-31'});
+      expect(s.userKind, kUserKindVisitor);
+      expect(s.isVisitor, isTrue);
+      expect(s.visitUntil, DateTime(2027, 1, 31));
+    });
+
+    test('pending answers win; a local has no visit date', () {
+      const s = MatchProfileState(
+        profile: {'user_kind': 'local'},
+        pending: {'user_kind': 'visitor', 'visit_until': '2027-02-01'},
+      );
+      expect(s.userKind, kUserKindVisitor);
+      expect(s.visitUntil, DateTime(2027, 2, 1));
+      const l = MatchProfileState(profile: {'user_kind': 'local', 'visit_until': '2027-02-01'});
+      expect(l.visitUntil, isNull);
+    });
+
+    test('visit dates round-trip as YYYY-MM-DD; bad ones are null', () {
+      expect(visitDateString(DateTime(2027, 3, 5)), '2027-03-05');
+      expect(parseVisitDate('2027-03-05'), DateTime(2027, 3, 5));
+      expect(parseVisitDate('2027-02-30'), isNull);
+      expect(parseVisitDate('05/03/2027'), isNull);
+      expect(parseVisitDate(null), isNull);
+    });
   });
 
   group('existing users are not sent through it again', () {

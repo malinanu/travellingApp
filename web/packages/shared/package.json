@@ -6,6 +6,10 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./brand": "./src/brand.ts"
+    "./brand": "./src/brand.ts",
+    "./error-tracking": "./src/error-tracking.tsx"
+  },
+  "dependencies": {
+    "@sentry/browser": "^11.29.0"
   }
 }

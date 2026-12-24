@@ -21,7 +21,7 @@ type MatchProfileRow struct {
 const matchProfileCols = `home_area, home_area_defaulted, work_area, usual_company,
 	energy::float8, style::float8, crowd::float8, affinity, learned_affinity, budget_tier,
 	dietary, alcohol, value_tags, must_haves, answers, skipped_questions, profile_completion,
-	onboarding_completed_at, updated_at`
+	onboarding_completed_at, updated_at, user_kind, to_char(visit_until, 'YYYY-MM-DD')`
 
 func scanMatchProfile(row pgx.Row) (MatchProfileRow, error) {
 	var r MatchProfileRow
@@ -31,7 +31,7 @@ func scanMatchProfile(row pgx.Row) (MatchProfileRow, error) {
 	if err := row.Scan(&p.HomeArea, &p.HomeAreaDefaulted, &p.WorkArea, &p.UsualCompany,
 		&p.Energy, &p.Style, &p.Crowd, &aff, &learned, &budget,
 		&p.Dietary, &p.Alcohol, &p.Values, &p.MustHaves, &answers, &p.SkippedQuestions, &completion,
-		&r.OnboardingCompletedAt, &r.UpdatedAt); err != nil {
+		&r.OnboardingCompletedAt, &r.UpdatedAt, &p.UserKind, &p.VisitUntil); err != nil {
 		return r, err
 	}
 	p.BudgetTier, p.ProfileCompletion = int(budget), int(completion)
@@ -96,9 +96,10 @@ func (s *Store) UpdateMatchProfile(ctx context.Context, userID string, complete 
 	out, err := scanMatchProfile(tx.QueryRow(ctx, `
 		INSERT INTO user_match_profiles (user_id, home_area, home_area_defaulted, work_area, usual_company,
 			energy, style, crowd, affinity, learned_affinity, budget_tier, dietary, alcohol, value_tags,
-			must_haves, answers, skipped_questions, profile_completion, onboarding_completed_at)
+			must_haves, answers, skipped_questions, profile_completion, onboarding_completed_at,
+			user_kind, visit_until)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-			CASE WHEN $19 THEN now() END)
+			CASE WHEN $19 THEN now() END, $20, $21::date)
 		ON CONFLICT (user_id) DO UPDATE SET
 			home_area = EXCLUDED.home_area, home_area_defaulted = EXCLUDED.home_area_defaulted,
 			work_area = EXCLUDED.work_area, usual_company = EXCLUDED.usual_company,
@@ -108,11 +109,13 @@ func (s *Store) UpdateMatchProfile(ctx context.Context, userID string, complete 
 			value_tags = EXCLUDED.value_tags, must_haves = EXCLUDED.must_haves, answers = EXCLUDED.answers,
 			skipped_questions = EXCLUDED.skipped_questions, profile_completion = EXCLUDED.profile_completion,
 			onboarding_completed_at = COALESCE(user_match_profiles.onboarding_completed_at, EXCLUDED.onboarding_completed_at),
+			user_kind = EXCLUDED.user_kind, visit_until = EXCLUDED.visit_until,
 			updated_at = now()
 		RETURNING `+matchProfileCols,
 		userID, p.HomeArea, p.HomeAreaDefaulted, p.WorkArea, p.UsualCompany,
 		p.Energy, p.Style, p.Crowd, aff, learned, p.BudgetTier, p.Dietary, p.Alcohol, p.Values,
-		p.MustHaves, answers, p.SkippedQuestions, p.ProfileCompletion, complete))
+		p.MustHaves, answers, p.SkippedQuestions, p.ProfileCompletion, complete,
+		userKindOrLocal(p.UserKind), p.VisitUntil))
 	if err != nil {
 		return MatchProfileRow{}, err
 	}
@@ -120,4 +123,13 @@ func (s *Store) UpdateMatchProfile(ctx context.Context, userID string, complete 
 		return MatchProfileRow{}, err
 	}
 	return out, nil
+}
+
+// userKindOrLocal keeps an empty kind (a profile built without Apply) from
+// failing the column's check.
+func userKindOrLocal(k string) string {
+	if k == "" {
+		return matchprofile.KindLocal
+	}
+	return k
 }

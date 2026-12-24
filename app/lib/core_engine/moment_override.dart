@@ -434,17 +434,29 @@ class SomethingElseResult {
   final String? query;
   final bool isCleared;
 
+  /// They spoke with the voice conversation on: [query] is what they said,
+  /// and the caller should carry on the conversation from it.
+  final bool startsConversation;
+
   const SomethingElseResult({
     required Moment this.moment,
     required MomentOverrideSource this.source,
     this.query,
-  }) : isCleared = false;
+  })  : isCleared = false,
+        startsConversation = false;
 
   const SomethingElseResult.cleared()
       : moment = null,
         source = null,
         query = null,
-        isCleared = true;
+        isCleared = true,
+        startsConversation = false;
+
+  const SomethingElseResult.conversation(String this.query)
+      : moment = null,
+        source = MomentOverrideSource.voice,
+        isCleared = false,
+        startsConversation = true;
 }
 
 /// Shown when a typed or spoken request parses to nothing usable (spec 9).
@@ -476,6 +488,10 @@ class SomethingElseSheet extends StatefulWidget {
   /// The app is in Sinhala: offer Sinhala speech if the device supports it.
   final bool appInSinhala;
 
+  /// When on, what they say into the mic starts a voice conversation
+  /// instead of filling the text box (see voice_search.dart).
+  final bool voiceConversation;
+
   const SomethingElseSheet({
     super.key,
     this.currentOverride = MomentOverrideState.empty,
@@ -484,6 +500,7 @@ class SomethingElseSheet extends StatefulWidget {
     this.timeSlot,
     this.speechRecognizer,
     this.appInSinhala = false,
+    this.voiceConversation = false,
   });
 
   @override
@@ -580,6 +597,12 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
   /// Listening stopped: parse the final words exactly like typed text.
   void _finishListening() {
     if (!mounted || !_isListening) return;
+    final spoken = _controller.text.trim();
+    if (widget.voiceConversation && spoken.isNotEmpty) {
+      _isListening = false;
+      Navigator.of(context).pop(SomethingElseResult.conversation(spoken));
+      return;
+    }
     setState(() {
       _isListening = false;
       final heard = _controller.text.trim();
@@ -864,6 +887,7 @@ Future<SomethingElseResult?> showSomethingElseSheet(
   String? timeSlot,
   SpeechRecognizer? speechRecognizer,
   bool appInSinhala = false,
+  bool voiceConversation = false,
 }) {
   return showModalBottomSheet<SomethingElseResult>(
     context: context,
@@ -875,6 +899,7 @@ Future<SomethingElseResult?> showSomethingElseSheet(
       timeSlot: timeSlot,
       speechRecognizer: speechRecognizer,
       appInSinhala: appInSinhala,
+      voiceConversation: voiceConversation,
     ),
   );
 }

@@ -12,6 +12,7 @@ type AppConfig struct {
 	Maintenance   AppMaintenance    `json:"maintenance"`
 	Flags         map[string]bool   `json:"flags"`
 	Links         AppLinks          `json:"links"`
+	VoiceSearch   AppVoiceSearch    `json:"voiceSearch"`
 	UpdatedAt     *time.Time        `json:"updatedAt,omitempty"`
 	UpdatedBy     string            `json:"updatedBy,omitempty"`
 }
@@ -41,6 +42,34 @@ type AppLinks struct {
 	TermsURL        string `json:"termsUrl"`
 }
 
+// AppVoiceSearch tunes the talking search behind the mic in "Something
+// else": the traveller says what they want, the assistant asks a few short
+// follow-up questions, then searches.
+type AppVoiceSearch struct {
+	// MaxQuestions is the most follow-up questions it may ask before it
+	// must search (VoiceMaxQuestionsMin..VoiceMaxQuestionsMax). Each one is
+	// another model call, so it bounds the cost of one search.
+	MaxQuestions int `json:"maxQuestions"`
+}
+
+// Voice search question limits. The upper bound keeps one search to a
+// handful of model calls whatever an admin saves.
+const (
+	VoiceMaxQuestionsDefault = 3
+	VoiceMaxQuestionsMin     = 1
+	VoiceMaxQuestionsMax     = 5
+)
+
+// VoiceMaxQuestions is the saved question limit, or the default when it's
+// unset or out of range.
+func (c AppConfig) VoiceMaxQuestions() int {
+	n := c.VoiceSearch.MaxQuestions
+	if n < VoiceMaxQuestionsMin || n > VoiceMaxQuestionsMax {
+		return VoiceMaxQuestionsDefault
+	}
+	return n
+}
+
 // AppFeatureFlag is one switch admins can turn off without a release. The
 // API enforces each one as well, so older app builds are covered too.
 type AppFeatureFlag struct {
@@ -57,6 +86,8 @@ const (
 	FlagBookings         = "bookings"
 	// FlagPostVisitFeedback is the "How was …?" card after a visit.
 	FlagPostVisitFeedback = "post_visit_feedback"
+	// FlagVoiceSearch is the talking search behind the "Something else" mic.
+	FlagVoiceSearch = "voice_search"
 )
 
 // AppFeatureFlags is the catalog of flags. Only these keys can be saved.
@@ -65,6 +96,7 @@ var AppFeatureFlags = []AppFeatureFlag{
 	{Key: FlagInspirationBoard, Label: "Spots from shared links", Description: "Turning shared reels and links into saved spots. When off, no new links are processed; saved ones stay.", Default: true},
 	{Key: FlagBookings, Label: "New bookings", Description: "Booking experiences in the app. When off, no new bookings or payments start; existing bookings can still be viewed and cancelled.", Default: true},
 	{Key: FlagPostVisitFeedback, Label: "Post-visit feedback", Description: "The \"How was …?\" card an hour after a deal is redeemed or a reservation starts. When off, the app stops asking; answers already given still count.", Default: true},
+	{Key: FlagVoiceSearch, Label: "Voice search conversation", Description: "Tapping the mic in \"Something else\" starts a short spoken chat: a few questions, then matching places. Uses the AI model on every turn. When off, the mic just fills in the text box as before.", Default: true},
 }
 
 // FlagOn reports whether a flag is on, falling back to its catalog default.

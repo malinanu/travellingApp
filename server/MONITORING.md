@@ -1,14 +1,16 @@
 # Monitoring: crashes, errors, uptime and System health
 
-Four pieces, each off until its account or key is set. None of them needs a
+Six pieces, each off until its account or key is set. None of them needs a
 code change to switch on.
 
 | What | Catches | Where it shows | Switch |
 |---|---|---|---|
 | Sentry (API) | Panics and 5xx responses in the Go API | Sentry project, email/Slack alerts | `SENTRY_DSN` on the API |
+| Sentry (admin, vendor portal) | JavaScript errors in the browser | Sentry project per portal | `ADMIN_SENTRY_DSN`, `VENDOR_SENTRY_DSN` |
 | Firebase Crashlytics (app) | Crashes and uncaught errors in the Flutter app | Firebase console > Crashlytics | Release builds, on by default |
 | Uptime monitor | API, admin, vendor portal, website down or slow | The monitor's alerts | External account |
 | Admin > System health | Live state of this API instance | `/system` in the admin panel | `system.health` permission |
+| `GET /metrics` | Request counts, latency, DB pool, job queue | Any Prometheus scraper | `METRICS_TOKEN` on the API |
 
 ## 1. Sentry for the API
 
@@ -39,6 +41,31 @@ sending: cookies, Authorization and every other header except user-agent,
 content type and request id; query strings; request bodies; user ids, emails
 and IP addresses. The release is the git commit, stamped into the image by the
 `GIT_SHA` build argument in CI.
+
+## 1b. Sentry for the admin and vendor portals
+
+Each portal reports uncaught JavaScript errors, unhandled promise rejections
+and errors caught by its error page. The DSN is read at runtime from the
+portal's own `GET /client-config`, so it is set in Portainer with no image
+rebuild, and the Sentry SDK is only downloaded by the browser when a DSN is
+set.
+
+1. Create two Sentry projects (platform: Browser JavaScript), e.g.
+   `spotto-admin` and `spotto-vendor`. Copy each DSN.
+2. Set the Portainer stack variables `ADMIN_SENTRY_DSN` and
+   `VENDOR_SENTRY_DSN`. `SENTRY_ENVIRONMENT` (shared with the API) tags their
+   events; unset, they say `production`.
+3. Redeploy the `admin` and `vendor` services. Open
+   `https://<admin domain>/client-config`: it should show the DSN.
+4. Add the same alert rules as for the API.
+
+What is sent: the error, stack trace, page path, browser and OS, and an
+`app` tag (`admin` or `vendor`). What is not: user ids, emails, cookies,
+request headers, query strings, request bodies or local variables. Emails,
+bearer tokens, JWTs, long numbers (phones, cards) and `token=`, `code=`,
+`password=`-style values are masked in messages and breadcrumbs before
+sending (`web/packages/shared/src/error-scrub.ts`). The "this page is from
+the previous version" reload after a deploy is not reported.
 
 ## 2. Crashlytics for the app
 
@@ -84,6 +111,34 @@ stats on the System health page so monitors don't skew them.
 
 Backups have their own heartbeat monitors (healthchecks.io, see
 `infra/pg-backup/README.md`): `BACKUP_PING_URL` and `RESTORE_TEST_PING_URL`.
+
+## 3b. Metrics for a scraper (`GET /metrics`)
+
+The request numbers behind the System health page, in the Prometheus text
+format, for Grafana Cloud, Better Stack or a self-hosted Prometheus.
+
+1. Make a token: `openssl rand -hex 32`. Set it as `METRICS_TOKEN` on the API
+   (Portainer stack variable) and redeploy. Unset, `/metrics` answers 404.
+2. Point the scraper at `https://<api domain>/metrics` with the header
+   `Authorization: Bearer <token>`. A wrong or missing token gets 401.
+
+Series (this API instance only, counted since it started):
+
+| Series | Type | Meaning |
+|---|---|---|
+| `spotto_http_requests_total{code="2xx"...}` | counter | Requests by status class |
+| `spotto_http_request_duration_seconds` | histogram | Response time (10 ms to 10 s buckets) |
+| `spotto_db_pool_connections{state}` | gauge | Postgres pool: in_use, idle, total |
+| `spotto_db_pool_max_connections` | gauge | Pool size limit |
+| `spotto_cache_redis_connected` | gauge | 1 = Redis in use, 0 = in-memory fallback |
+| `spotto_jobs{state}` | gauge | River jobs available, scheduled, retryable, running (whole queue) |
+| `spotto_build_info{revision}` | gauge | Running build |
+| `process_start_time_seconds`, `go_goroutines` | gauge | Process start, goroutines |
+
+Health probes and `/metrics` itself are not counted. Useful alerts: error
+rate `rate(spotto_http_requests_total{code="5xx"}[5m]) /
+rate(spotto_http_requests_total[5m]) > 0.05`, and
+`spotto_jobs{state="available"} > 500` for a stuck worker.
 
 ## 4. System health page (admin)
 
