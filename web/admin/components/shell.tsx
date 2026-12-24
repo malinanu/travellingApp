@@ -9,7 +9,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, Banknote, Bell, CalendarCheck, CreditCard, Flag, History, KeyRound, Landmark, LayoutDashboard, Layers, Mail, Map, MapPin, Megaphone, MessageSquare, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, Tag, UserCheck, Users, LucideIcon,
-  ListChecks, Route,
+  ListChecks, Route, Wrench,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -59,6 +59,7 @@ const NAV: NavItem[] = [
   { group: 'Settings', href: '/app-config', label: 'App config', icon: Smartphone, perm: 'app_config.view' },
   { group: 'Settings', href: '/system', label: 'System health', icon: Activity, perm: 'system.health' },
   { group: 'Settings', href: '/system/jobs', label: 'Background jobs', icon: Activity, perm: 'jobs.view' },
+  { group: 'Settings', href: '/system/processing', label: 'Processing queues', icon: Wrench, perm: 'jobs.view' },
 ];
 
 /** Whether this admin holds perm: super-admins hold everything; a parent

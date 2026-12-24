@@ -75,7 +75,7 @@ func (s *Server) runThumbnailSweep(ctx context.Context) {
 		log.Printf("thumbnail worker: %s: %v", m.ID, err)
 		var decodeErr *errThumbnailDecode
 		if errors.As(err, &decodeErr) {
-			if serr := s.Store.SetMediaThumbnailError(ctx, m.ID); serr != nil {
+			if serr := s.Store.SetMediaThumbnailError(ctx, m.ID, err.Error()); serr != nil {
 				log.Printf("thumbnail worker: record error for %s: %v", m.ID, serr)
 			}
 			failed++
