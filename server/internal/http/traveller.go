@@ -192,7 +192,17 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if strings.EqualFold(r.URL.Query().Get("sort"), "vibe") {
+	vibeSort := strings.EqualFold(r.URL.Query().Get("sort"), "vibe")
+	if vibeSort {
+		radiusKm := 0.0
+		if maxDistErr == nil && maxDist > 0 {
+			radiusKm = maxDist
+		}
+		if sorted, ok := s.unifiedVibeSort(r, places, out, lat, lng, latErr == nil && lngErr == nil && (lat != 0 || lng != 0), radiusKm); ok {
+			out, vibeSort = sorted, false
+		}
+	}
+	if vibeSort {
 		c := auth.FromContext(r.Context())
 		var travelStyles, interests []string
 		if c.Subject != "" {
@@ -318,6 +328,11 @@ func (s *Server) handleSearchPlaces(w http.ResponseWriter, r *http.Request) {
 	}
 	if iParam := r.URL.Query().Get("interests"); iParam != "" {
 		interests = strings.Split(iParam, ",")
+	}
+
+	if out, ok := s.unifiedSearch(r, places, emb[0]); ok {
+		writeJSON(w, http.StatusOK, out)
+		return
 	}
 
 	prefs := recommend.Preferences{
@@ -959,35 +974,6 @@ func (s *Server) handleClaimStatus(w http.ResponseWriter, r *http.Request) {
 		"status":     claim.Status,
 		"redeemedAt": claim.RedeemedAt,
 	})
-}
-
-func (s *Server) handleGetTrip(w http.ResponseWriter, r *http.Request) {
-	c := auth.FromContext(r.Context())
-	t, err := s.Store.TripByOwner(r.Context(), c.Subject)
-	if errors.Is(err, postgres.ErrNotFound) {
-		writeJSON(w, http.StatusOK, nil)
-		return
-	}
-	if err != nil {
-		storeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, t)
-}
-
-// handlePutTrip stores the whole trip document (same shape as Trip.toJson()).
-func (s *Server) handlePutTrip(w http.ResponseWriter, r *http.Request) {
-	c := auth.FromContext(r.Context())
-	var t domain.Trip
-	if !readJSON(w, r, &t) {
-		return
-	}
-	t.OwnerID = c.Subject
-	if err := s.Store.UpsertTrip(r.Context(), t); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
-		return
-	}
-	writeJSON(w, http.StatusOK, t)
 }
 
 // groupMember is the resolved-profile shape the trip-invite sheet and
