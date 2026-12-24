@@ -193,9 +193,14 @@ func pickTagOK(id string) bool {
 
 // CandidateTags are a place's lasting tags as pickTagOK counts them: its
 // visit occasions, every mode's occasions and vibes (or the fallback
-// mode's), cuisines and values.
+// mode's), cuisines and values. When staff set the place's own visit
+// occasions, the fallback mode's guessed visitor occasions for its category
+// are left out: the place's own data is the more precise, and the guesses
+// would make every attraction share heritage and sightseeing tags (a picked
+// market stall would then boost every temple).
 func CandidateTags(c Candidate) []string {
 	var all []string
+	ownVisit := c.Visit != nil && len(c.Visit.Occasions) > 0
 	if c.Visit != nil {
 		all = append(all, c.Visit.Occasions...)
 	}
@@ -204,7 +209,12 @@ func CandidateTags(c Candidate) []string {
 		all = append(all, m.VibeTags...)
 	}
 	if c.Fallback != nil {
-		all = append(all, c.Fallback.Occasions...)
+		for _, o := range c.Fallback.Occasions {
+			if ownVisit && visitorFallbackOccasion(o) {
+				continue
+			}
+			all = append(all, o)
+		}
 		all = append(all, c.Fallback.VibeTags...)
 	}
 	all = append(all, c.Cuisines...)

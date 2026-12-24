@@ -23,6 +23,18 @@ func TestCandidateTagsKeepTasteNotMeals(t *testing.T) {
 	}
 }
 
+func TestCandidateTagsOwnVisitOverridesCategoryGuess(t *testing.T) {
+	fb := FallbackMode("attractions", 0)
+	stall := CandidateTags(Candidate{Fallback: &fb, Visit: &PlaceVisit{Occasions: []string{"occ_market"}}})
+	if slices.Contains(stall, "occ_heritage") || slices.Contains(stall, "occ_sightseeing") || !slices.Contains(stall, "occ_market") {
+		t.Errorf("stall tags = %v, want its own occ_market and not the attraction guesses", stall)
+	}
+	untagged := CandidateTags(Candidate{Fallback: &fb})
+	if !slices.Contains(untagged, "occ_heritage") {
+		t.Errorf("untagged attraction tags = %v, want the category guess occ_heritage", untagged)
+	}
+}
+
 func TestTopPickedTags(t *testing.T) {
 	got := TopPickedTags([][]string{
 		{"occ_market", "vibe_lively", "occ_market"},
