@@ -90,7 +90,7 @@ export default function PaymentReconciliation({ canAct }: { canAct: boolean }) {
       <p className="text-[13px] text-muted mb-3">
         Once a day the checkouts still pending and the plans that didn&apos;t renew are checked against PayHere and PayPal.
         Checkouts the gateway shows as unpaid are closed, and payments it confirms are recorded where that changes nothing
-        but Spotto&apos;s records. Nobody is charged or refunded by the check; everything else waits here.
+        but the app&apos;s own records. Nobody is charged or refunded by the check; everything else waits here.
       </p>
       {error && <p className="text-[13px] text-rose-600 mb-2" role="alert">{error}</p>}
       <DataTable

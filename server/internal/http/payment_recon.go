@@ -157,7 +157,7 @@ type reconDecision struct {
 	Paid    payments.LookupPayment
 }
 
-// decideCheckout reads a gateway lookup of a checkout Spotto still shows
+// decideCheckout reads a gateway lookup of a checkout the app still shows
 // as pending, expecting amountMinor in currency. autoApply says whether a
 // confirmed payment may be recorded without a person.
 func decideCheckout(res payments.LookupResult, amountMinor int64, currency string, autoApply bool) reconDecision {
@@ -178,14 +178,14 @@ func decideCheckout(res payments.LookupResult, amountMinor int64, currency strin
 		}
 		if p.AmountMinor != amountMinor || !strings.EqualFold(p.Currency, currency) {
 			return reconDecision{Verdict: verdictFlag, Problem: reconAmountMismatch, Paid: p,
-				Detail: fmt.Sprintf("The gateway took %s %s; Spotto expected %s %s.",
+				Detail: fmt.Sprintf("The gateway took %s %s; the app expected %s %s.",
 					payments.FormatAmount(p.AmountMinor), p.Currency, payments.FormatAmount(amountMinor), currency)}
 		}
 		if autoApply {
 			return reconDecision{Verdict: verdictApplyPaid, Paid: p}
 		}
 		return reconDecision{Verdict: verdictFlag, Problem: reconPaidNotRecorded, Paid: p,
-			Detail: "The gateway took the payment, but its notification never reached Spotto."}
+			Detail: "The gateway took the payment, but its notification never reached the app."}
 	case payments.LookupApproved:
 		return reconDecision{Verdict: verdictFlag, Problem: reconApprovedNotCapture,
 			Detail: "The payer approved the payment but it was never captured, so no money moved."}
@@ -194,13 +194,13 @@ func decideCheckout(res payments.LookupResult, amountMinor int64, currency strin
 			Detail: "The gateway still shows this payment as in progress."}
 	case payments.LookupRefunded:
 		return reconDecision{Verdict: verdictFlag, Problem: reconRefundedAtGateway,
-			Detail: "The gateway shows this payment refunded, but Spotto never recorded it as paid."}
+			Detail: "The gateway shows this payment refunded, but the app never recorded it as paid."}
 	case payments.LookupChargeback:
 		return reconDecision{Verdict: verdictFlag, Problem: reconChargebackAtGW,
-			Detail: "The gateway shows a chargeback on a payment Spotto never recorded as paid."}
+			Detail: "The gateway shows a chargeback on a payment the app never recorded as paid."}
 	}
 	return reconDecision{Verdict: verdictFlag, Problem: reconUnknownStatus,
-		Detail: fmt.Sprintf("The gateway reported status %q, which Spotto doesn't recognise.", res.RawStatus)}
+		Detail: fmt.Sprintf("The gateway reported status %q, which the app doesn't recognise.", res.RawStatus)}
 }
 
 // reconActionText is the action to take for a flag, as the admin page
@@ -220,11 +220,11 @@ func reconActionText(kind, problem string) string {
 	case reconAmountMismatch:
 		return "Compare the amount in the gateway dashboard with the order; refund it there or agree the difference with the payer."
 	case reconApprovedNotCapture:
-		return "Spotto doesn't capture late approvals; the approval lapses at PayPal by itself. Ask the traveller to book again if they still want it."
+		return "The app doesn't capture late approvals; the approval lapses at PayPal by itself. Ask the traveller to book again if they still want it."
 	case reconGatewayPending:
 		return "Wait for the gateway to settle it; if it stays pending, check it in the gateway dashboard."
 	case reconRefundedAtGateway, reconChargebackAtGW:
-		return "Nothing was delivered for it in Spotto. Confirm in the gateway dashboard that the money went back, then resolve this."
+		return "Nothing was delivered for it in the app. Confirm in the gateway dashboard that the money went back, then resolve this."
 	case reconRenewalMissing:
 		return "Check the subscription in the PayHere dashboard (card expired, cancelled, failed) and contact the vendor. If nothing arrives, the plan moves to Free when the grace period ends."
 	case reconLookupUnavailable:
@@ -253,7 +253,7 @@ type reconStats struct {
 	Checked, MarkedNotPaid, Applied, Flagged, NewFlags, Unchecked, Errors int
 }
 
-// errNoLooker means the gateway has no status API Spotto can call.
+// errNoLooker means the gateway has no status API the app can call.
 var errNoLooker = fmt.Errorf("%w: no status API for this gateway", payments.ErrLookupUnavailable)
 
 // reconLooker is the status API for a gateway's checkouts: PayHere through
@@ -585,7 +585,7 @@ func (r *paymentReconciler) planOrderSafeToApply(ctx context.Context, vendorID, 
 
 // renewal checks a renewing PayHere plan that ended with no renewal on
 // record. A renewal PayHere took for the plan's own checkout, at its own
-// price, that Spotto never recorded, is recorded; otherwise it's flagged.
+// price, that the app never recorded, is recorded; otherwise it's flagged.
 func (r *paymentReconciler) renewal(ctx context.Context, lr postgres.LateRenewal) error {
 	since := lr.PeriodEnd
 	f := postgres.ReconFlag{SubjectKind: postgres.ReconKindSubscriptionRenewal, SubjectID: lr.VendorID, Problem: reconRenewalMissing,
@@ -593,7 +593,7 @@ func (r *paymentReconciler) renewal(ctx context.Context, lr postgres.LateRenewal
 		StuckSince: &since}
 	graceEnds := lr.PeriodEnd.Add(domain.BillingGracePeriod).In(colomboTZ()).Format("2 Jan 2006")
 	if lr.OrderID == "" {
-		f.Detail = "No renewal arrived, and Spotto has no recorded payment to look the plan up by at PayHere. Grace ends " + graceEnds + "."
+		f.Detail = "No renewal arrived, and the app has no recorded payment to look the plan up by at PayHere. Grace ends " + graceEnds + "."
 		return r.flag(ctx, f)
 	}
 	order, err := r.s.Store.PaymentOrder(ctx, lr.OrderID)
@@ -622,11 +622,11 @@ func (r *paymentReconciler) renewal(ctx context.Context, lr postgres.LateRenewal
 	}
 	switch {
 	case len(missing) == 0:
-		f.Detail = "PayHere shows no renewal payment that Spotto hasn't recorded. Grace ends " + graceEnds + "."
+		f.Detail = "PayHere shows no renewal payment that the app hasn't recorded. Grace ends " + graceEnds + "."
 		return r.flag(ctx, f)
 	case len(missing) > 1:
 		f.Problem, f.GatewayPaymentID = reconPaidNotRecorded, missing[0].GatewayPaymentID
-		f.Detail = fmt.Sprintf("PayHere took %d payments for this plan that Spotto never recorded.", len(missing))
+		f.Detail = fmt.Sprintf("PayHere took %d payments for this plan that the app never recorded.", len(missing))
 		f.Action = "Check the payments in the PayHere dashboard, extend the plan in admin (Grant plan) for what was paid, and resolve this."
 		return r.flag(ctx, f)
 	}
