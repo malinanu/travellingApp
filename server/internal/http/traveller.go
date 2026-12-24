@@ -976,35 +976,6 @@ func (s *Server) handleClaimStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleGetTrip(w http.ResponseWriter, r *http.Request) {
-	c := auth.FromContext(r.Context())
-	t, err := s.Store.TripByOwner(r.Context(), c.Subject)
-	if errors.Is(err, postgres.ErrNotFound) {
-		writeJSON(w, http.StatusOK, nil)
-		return
-	}
-	if err != nil {
-		storeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, t)
-}
-
-// handlePutTrip stores the whole trip document (same shape as Trip.toJson()).
-func (s *Server) handlePutTrip(w http.ResponseWriter, r *http.Request) {
-	c := auth.FromContext(r.Context())
-	var t domain.Trip
-	if !readJSON(w, r, &t) {
-		return
-	}
-	t.OwnerID = c.Subject
-	if err := s.Store.UpsertTrip(r.Context(), t); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
-		return
-	}
-	writeJSON(w, http.StatusOK, t)
-}
-
 // groupMember is the resolved-profile shape the trip-invite sheet and
 // group map markers need â€” never expose the full domain.User (password
 // hash, TOTP fields). Lat/Lng are only set when the member has opted into

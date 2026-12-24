@@ -131,6 +131,8 @@ type ExperienceFilter struct {
 	Category string
 	Types    []domain.BookingType
 	Limit    int
+	// Box keeps only vendors inside the rectangle (nil: anywhere).
+	Box *LatLngBox
 }
 
 // ExperienceListings returns active experience and event services of
@@ -154,6 +156,10 @@ func (s *Store) ExperienceListings(ctx context.Context, f ExperienceFilter) ([]E
 		"scheduling", "blackout_dates", "meeting_point"} {
 		cols += "sv." + c + ", "
 	}
+	var minLat, maxLat, minLng, maxLng *float64
+	if b := f.Box; b != nil {
+		minLat, maxLat, minLng, maxLng = &b.MinLat, &b.MaxLat, &b.MinLng, &b.MaxLng
+	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT `+cols+` v.id, v.name, v.kind, v.category, p.id, v.lat, v.lng, v.town
 		FROM bookable_services sv
@@ -161,10 +167,11 @@ func (s *Store) ExperienceListings(ctx context.Context, f ExperienceFilter) ([]E
 		JOIN places p ON p.vendor_id = v.id AND p.hidden_at IS NULL AND p.merged_into IS NULL
 		WHERE sv.active AND sv.archived_at IS NULL AND sv.type = ANY($1)
 		  AND ($2 = '' OR v.category = $2)
+		  AND ($4::float8 IS NULL OR (v.lat BETWEEN $4 AND $5 AND v.lng BETWEEN $6 AND $7))
 		  AND (sv.scheduling = 'weekly' OR EXISTS (
 			SELECT 1 FROM service_occurrences o WHERE o.service_id = sv.id AND o.status = 'scheduled' AND o.start_at > now()))
 		ORDER BY sv.updated_at DESC
-		LIMIT $3`, types, f.Category, limit)
+		LIMIT $3`, types, f.Category, limit, minLat, maxLat, minLng, maxLng)
 	if err != nil {
 		return nil, err
 	}

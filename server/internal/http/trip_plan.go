@@ -1,0 +1,340 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/matching"
+	"github.com/spotto/server/internal/matchprofile"
+	"github.com/spotto/server/internal/store/postgres"
+	"github.com/spotto/server/internal/taxonomy"
+	"github.com/spotto/server/internal/weather"
+)
+
+// The trip day planner over HTTP (internal/matching dayplan.go): POST
+// /api/v1/trip-plan/day plans one day of a tourist's trip at one stop, as
+// time slots each with the top places from the same matching engine as
+// /match. Staff tune the visitor side at /admin/settings/matching-visitor.
+
+// registerTripPlanRoutes adds the public day planner route.
+func (s *Server) registerTripPlanRoutes(r chi.Router) {
+	r.With(s.optionalAuth).Post("/api/v1/trip-plan/day", s.handleTripPlanDay)
+}
+
+// registerTripPlanAdminRoutes adds the visitor matching settings routes;
+// r is the admin group (signed-in admin with two-factor, writes audited).
+func (s *Server) registerTripPlanAdminRoutes(r chi.Router) {
+	r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/matching-visitor", s.handleAdminMatchVisitorSettings)
+	r.With(s.RequireAdminPermission("settings.edit")).Put("/admin/settings/matching-visitor", s.handleAdminPutMatchVisitorSettings)
+}
+
+type tripPlanDayRequest struct {
+	Date            string   `json:"date"` // YYYY-MM-DD, Sri Lanka date
+	DestinationID   string   `json:"destinationId"`
+	Lat             *float64 `json:"lat"`
+	Lng             *float64 `json:"lng"`
+	RadiusKm        float64  `json:"radiusKm"`
+	Party           string   `json:"party"`
+	Interests       []string `json:"interests"`
+	BudgetTier      int      `json:"budgetTier"`
+	Pace            string   `json:"pace"`
+	Slots           []string `json:"slots"`
+	ExcludePlaceIDs []string `json:"excludePlaceIds"`
+	BoostTags       []string `json:"boostTags"`
+	AvoidTags       []string `json:"avoidTags"`
+	// TripID is accepted for the stored-trip wiring that comes later; it
+	// changes nothing yet.
+	TripID string `json:"tripId"`
+}
+
+type tripPlanPickJSON struct {
+	matchResultJSON
+	Occasion string `json:"occasion"`
+}
+
+type tripPlanSlotJSON struct {
+	Slot     string             `json:"slot"`
+	Time     string             `json:"time"`
+	Occasion string             `json:"occasion"`
+	Picks    []tripPlanPickJSON `json:"picks"`
+}
+
+type tripPlanWeatherSlot struct {
+	Slot              string  `json:"slot"`
+	Condition         string  `json:"condition"`
+	TempC             float64 `json:"tempC"`
+	PrecipProbability int     `json:"precipProbability"`
+	Rain              bool    `json:"rain"`
+}
+
+type tripPlanWeatherJSON struct {
+	Slots []tripPlanWeatherSlot `json:"slots"`
+}
+
+type tripPlanDayResponse struct {
+	Date          string               `json:"date"`
+	DestinationID string               `json:"destinationId"`
+	Slots         []tripPlanSlotJSON   `json:"slots"`
+	Weather       *tripPlanWeatherJSON `json:"weather,omitempty"`
+	ProfileUsed   string               `json:"profileUsed"`
+}
+
+const (
+	// tripPlanMaxDaysAhead: a trip day can be planned up to this many days
+	// ahead (plain /match stays at a week).
+	tripPlanMaxDaysAhead = 400
+	// tripPlanWeatherDays: the forecast is only looked up for days this
+	// close; the snapshot's own hours then decide which slots it covers.
+	tripPlanWeatherDays = 6
+	tripPlanMaxList     = 500
+)
+
+// tripPlanWeather fetches the forecast for the day's base (nil on any
+// failure). A variable so tests can stub it.
+var tripPlanWeather = func(s *Server, ctx context.Context, lat, lng float64) *weather.Snapshot {
+	ctx, cancel := context.WithTimeout(ctx, matchRainLookup)
+	defer cancel()
+	snap, _, err := s.getOrFetchWeather(ctx, lat, lng)
+	if err != nil {
+		return nil
+	}
+	return snap
+}
+
+// forecastAt is the forecast hour nearest t when the snapshot covers t
+// (within an hour of its hourly points); ok is false outside the forecast.
+func forecastAt(snap *weather.Snapshot, t time.Time) (weather.HourlyPoint, bool) {
+	if snap == nil || len(snap.Hourly) == 0 {
+		return weather.HourlyPoint{}, false
+	}
+	var best weather.HourlyPoint
+	bestGap := time.Duration(-1)
+	for _, h := range snap.Hourly {
+		gap := h.Time.Sub(t).Abs()
+		if bestGap < 0 || gap < bestGap {
+			best, bestGap = h, gap
+		}
+	}
+	return best, bestGap >= 0 && bestGap <= matchRainWindow
+}
+
+// cleanIDs trims, drops empties and duplicates, and keeps at most max ids
+// that pass keep.
+func cleanIDs(ids []string, max int, keep func(string) bool) []string {
+	out := []string{}
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" || len(id) > 100 || slices.Contains(out, id) || (keep != nil && !keep(id)) {
+			continue
+		}
+		out = append(out, id)
+		if len(out) >= max {
+			break
+		}
+	}
+	return out
+}
+
+// handleTripPlanDay: POST /api/v1/trip-plan/day.
+func (s *Server) handleTripPlanDay(w http.ResponseWriter, r *http.Request) {
+	var req tripPlanDayRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	loc := taxonomy.Colombo()
+	day, err := time.ParseInLocation("2006-01-02", strings.TrimSpace(req.Date), loc)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "date must be a day like 2027-02-14.")
+		return
+	}
+	now := time.Now().In(loc)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	if day.Before(today) || day.After(today.AddDate(0, 0, tripPlanMaxDaysAhead)) {
+		writeErr(w, http.StatusBadRequest, "Pick a day from today to 400 days ahead.")
+		return
+	}
+	if req.Lat == nil || req.Lng == nil {
+		writeErr(w, http.StatusBadRequest, "Send lat and lng for where the day starts.")
+		return
+	}
+	if !validLatLng(*req.Lat, *req.Lng) {
+		writeErr(w, http.StatusBadRequest, "lat or lng is out of range.")
+		return
+	}
+	if req.RadiusKm < 0 || req.RadiusKm > 100 {
+		writeErr(w, http.StatusBadRequest, "radiusKm must be between 0 and 100.")
+		return
+	}
+	if req.Party != "" && matching.PartyCompany(req.Party) == "" {
+		writeErr(w, http.StatusBadRequest, "party must be solo, couple, family or friends.")
+		return
+	}
+	switch req.Pace {
+	case "", matching.PaceRelaxed, matching.PaceBalanced, matching.PacePacked:
+	default:
+		writeErr(w, http.StatusBadRequest, "pace must be relaxed, balanced or packed.")
+		return
+	}
+
+	cfg, err := s.Store.MatchSettings(ctx)
+	if err != nil {
+		log.Printf("trip plan: read match settings: %v (using defaults)", err)
+		cfg = matching.Defaults()
+	}
+	vcfg, err := s.Store.MatchVisitorSettings(ctx)
+	if err != nil {
+		log.Printf("trip plan: read visitor settings: %v (using defaults)", err)
+		vcfg = matching.VisitorDefaults()
+	}
+	slots := cleanIDs(req.Slots, 10, vcfg.HasSlot)
+	if len(req.Slots) > 0 && len(slots) == 0 {
+		writeErr(w, http.StatusBadRequest, "None of those slots exist.")
+		return
+	}
+
+	profile, used := matchprofile.Defaults(), "defaults"
+	if c := auth.FromContext(ctx); c != nil && c.Subject != "" {
+		row, err := s.Store.MatchProfile(ctx, c.Subject)
+		switch {
+		case err == nil:
+			profile, used = row.Profile, "match_profile"
+		case !errors.Is(err, postgres.ErrNotFound):
+			storeErr(w, err)
+			return
+		}
+	}
+
+	tc := matching.TripContext{
+		Date:          day,
+		DestinationID: strings.TrimSpace(req.DestinationID),
+		BaseLat:       *req.Lat, BaseLng: *req.Lng,
+		Party:           req.Party,
+		Interests:       cleanIDs(req.Interests, 20, matching.KnownInterest),
+		Pace:            req.Pace,
+		ExcludePlaceIDs: cleanIDs(req.ExcludePlaceIDs, tripPlanMaxList, nil),
+		BoostTags:       cleanIDs(req.BoostTags, 20, matching.TripTagOK),
+		AvoidTags:       cleanIDs(req.AvoidTags, 20, matching.TripTagOK),
+	}
+	if req.BudgetTier >= 1 && req.BudgetTier <= 4 {
+		tc.BudgetTier = req.BudgetTier
+	}
+	in := matching.DayPlanInput{Trip: tc, Slots: slots, RadiusKm: req.RadiusKm}
+
+	// Weather only inside the forecast: rain at a slot's time when the
+	// forecast covers it, nothing for days further out.
+	var snap *weather.Snapshot
+	if cfg.WeatherEnabled && day.Sub(today) <= tripPlanWeatherDays*24*time.Hour {
+		snap = tripPlanWeather(s, ctx, tc.BaseLat, tc.BaseLng)
+	}
+	if snap != nil {
+		in.Rain = func(t time.Time) bool {
+			h, ok := forecastAt(snap, t)
+			return ok && h.Condition == "rainy"
+		}
+	}
+
+	vcfg = vcfg.Normalize()
+	maxKm := vcfg.RadiusStepsKm[len(vcfg.RadiusStepsKm)-1]
+	if req.RadiusKm > 0 {
+		maxKm = min(req.RadiusKm, 50)
+	}
+	cands, maps, err := s.matchCandidates(ctx, tc.BaseLat, tc.BaseLng, maxKm)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	cands = tripCandidates(cands, maps)
+
+	plan := matching.PlanDay(cands, in, matchingProfile(profile), cfg, vcfg)
+
+	resp := tripPlanDayResponse{
+		Date: day.Format("2006-01-02"), DestinationID: tc.DestinationID,
+		Slots: make([]tripPlanSlotJSON, 0, len(plan)), ProfileUsed: used,
+	}
+	var ws []tripPlanWeatherSlot
+	for _, sp := range plan {
+		sj := tripPlanSlotJSON{Slot: sp.Slot, Time: sp.Time, Occasion: sp.Occasion, Picks: make([]tripPlanPickJSON, 0, len(sp.Picks))}
+		for _, pk := range sp.Picks {
+			place := maps[pk.PlaceID]
+			if place != nil {
+				place["distanceKm"] = pk.DistanceKm
+			}
+			sj.Picks = append(sj.Picks, tripPlanPickJSON{matchResultJSON: matchResultJSON{Result: pk.Result, Place: place}, Occasion: pk.Occasion})
+		}
+		resp.Slots = append(resp.Slots, sj)
+		if h, ok := forecastAt(snap, sp.At); ok {
+			ws = append(ws, tripPlanWeatherSlot{Slot: sp.Slot, Condition: h.Condition, TempC: h.Temp, PrecipProbability: h.PrecipProbability, Rain: sp.Rain})
+		}
+	}
+	if len(ws) > 0 {
+		resp.Weather = &tripPlanWeatherJSON{Slots: ws}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// tripCandidates fits /match's candidates to a day that may be far ahead:
+// each place's visit data is attached, and a place without a vendor (whose
+// only hours signal is "open now", true only for today) counts as open at
+// any time rather than shut all day because it's shut right now.
+func tripCandidates(cands []matching.Candidate, maps map[string]map[string]any) []matching.Candidate {
+	for i := range cands {
+		c := &cands[i]
+		if m := maps[c.PlaceID]; m != nil {
+			c.Visit = matching.ParsePlaceVisit(m["visit"])
+		}
+		if c.VendorID == "" {
+			c.OpenAt = func(time.Time) (bool, bool) { return false, false }
+		}
+	}
+	return cands
+}
+
+// Admin: the visitor matching settings.
+
+type adminMatchVisitorSettings struct {
+	Config   matching.VisitorConfig `json:"config"`
+	Defaults matching.VisitorConfig `json:"defaults"`
+}
+
+// handleAdminMatchVisitorSettings: GET /admin/settings/matching-visitor.
+func (s *Server) handleAdminMatchVisitorSettings(w http.ResponseWriter, r *http.Request) {
+	cfg, err := s.Store.MatchVisitorSettings(r.Context())
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, adminMatchVisitorSettings{Config: cfg, Defaults: matching.VisitorDefaults()})
+}
+
+// handleAdminPutMatchVisitorSettings: PUT /admin/settings/matching-visitor.
+// The whole config is sent.
+func (s *Server) handleAdminPutMatchVisitorSettings(w http.ResponseWriter, r *http.Request) {
+	var cfg matching.VisitorConfig
+	if !readJSON(w, r, &cfg) {
+		return
+	}
+	if err := cfg.Validate(); err != nil {
+		writeErr(w, http.StatusBadRequest, strings.ToUpper(err.Error()[:1])+err.Error()[1:]+".")
+		return
+	}
+	before, err := s.Store.MatchVisitorSettings(r.Context())
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	if err := s.Store.SetMatchVisitorSettings(r.Context(), cfg); err != nil {
+		storeErr(w, err)
+		return
+	}
+	s.logAdminAction(r.Context(), "settings.matching_visitor", "settings", matching.VisitorSettingsKey, map[string]any{"from": before, "to": cfg})
+	s.handleAdminMatchVisitorSettings(w, r)
+}
