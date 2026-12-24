@@ -18,6 +18,10 @@ abstract final class StoreKeys {
   static const group = 'spotto_group';
   static const trip = 'spotto_trip';
   static const allTrips = 'spotto_all_trips';
+  static const tripsDirty = 'spotto_trips_dirty'; // trip codes changed on this device, not yet sent to /me/trips
+  static const tripsPendingDeletes = 'spotto_trips_pending_deletes'; // server trip ids deleted here, DELETE not sent yet
+  static const tripDayPlans = 'spotto_trip_day_plans'; // last day-planner response per trip day, for offline
+  static const serverMatches = 'spotto_server_matches'; // last /api/v1/match response per query, for offline
   static const claims = 'spotto_claims'; // placeId -> claimed deal code
   static const redeemedDeals = 'spotto_redeemed_deals'; // placeIds of redeemed/used offers
   static const bookings = 'spotto_bookings'; // last good /me/bookings response
