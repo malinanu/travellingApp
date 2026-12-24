@@ -638,6 +638,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/me/bookings", s.handleMyBookings)
 		r.Get("/me/trip", s.handleGetTrip)
 		r.Put("/me/trip", s.handlePutTrip)
+		s.registerTripRoutes(r) // /me/trips (trips.go)
 		r.Get("/me/group", s.handleGetGroup)
 		r.Put("/me/group", s.handlePutGroup)
 		r.Put("/me/location", s.handleUpdateMyLocation)
