@@ -163,7 +163,7 @@ func (s *Server) queueEmail(ctx context.Context, e outEmail) error {
 	// The request may be finishing; the insert shouldn't fail with it.
 	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if _, _, err := s.Store.QueueEmail(qctx, e.record()); err != nil {
+	if _, _, err := s.Store.QueueEmail(qctx, s.emailRecord(e)); err != nil {
 		log.Printf("email: queue %s to=%q: %v", e.Key, e.To, err)
 		return err
 	}
@@ -180,7 +180,7 @@ func (s *Server) sendEmailNow(ctx context.Context, e outEmail) error {
 	if s.Store == nil {
 		return s.Mail.Send(e.To, e.Subject, e.HTML)
 	}
-	rec := e.record()
+	rec := s.emailRecord(e)
 	id, err := s.Store.LogDirectEmail(ctx, rec)
 	if err != nil {
 		log.Printf("email: log %s: %v", e.Key, err)
@@ -194,7 +194,7 @@ func (s *Server) sendEmailNow(ctx context.Context, e outEmail) error {
 		_ = s.Store.MarkEmailNotSent(ctx, id, postgres.EmailSuppressed, "address suppressed: "+reason)
 		return errEmailSuppressed
 	}
-	if out, err := s.emailOptedOut(ctx, rec.ToUserID, rec.Category); err != nil {
+	if out, err := s.emailOptedOut(ctx, rec.ToUserID, rec.Key, rec.Category); err != nil {
 		return err
 	} else if out {
 		_ = s.Store.MarkEmailNotSent(ctx, id, postgres.EmailSuppressed, unsubscribedDetail(rec.Category))
@@ -290,7 +290,7 @@ func (w *emailMessageWorker) Work(ctx context.Context, job *river.Job[bgjobs.Ema
 		return st.MarkEmailNotSent(ctx, m.ID, postgres.EmailSuppressed, "address suppressed: "+reason)
 	}
 	// The recipient used the List-Unsubscribe link for this category.
-	if out, err := w.s.emailOptedOut(ctx, m.ToUserID, m.Category); err != nil {
+	if out, err := w.s.emailOptedOut(ctx, m.ToUserID, m.Key, m.Category); err != nil {
 		return err
 	} else if out {
 		return st.MarkEmailNotSent(ctx, m.ID, postgres.EmailSuppressed, unsubscribedDetail(m.Category))

@@ -23,6 +23,7 @@ import '../../../data/repositories/ads_repository.dart';
 import '../../../data/repositories/nearby_alerts_repository.dart';
 import '../../../data/repositories/repositories.dart';
 import '../inspiration/nearby_alerts_ui.dart';
+import 'email_prefs_section.dart';
 import 'profile_screen.dart';
 import 'package:spotto/core/brand.g.dart';
 
@@ -868,6 +869,7 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
           ),
         ]),
         const SizedBox(height: 22),
+        const EmailPrefsSection(),
         sectionCard(context, null, [
           profRow(
             context,
