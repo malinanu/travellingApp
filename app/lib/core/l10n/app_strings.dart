@@ -169,6 +169,9 @@ abstract class AppStrings {
   String get payTitle;
   String payHeldUntil(String time);
   String get paySecurely;
+  /// Pays with a saved card, e.g. "Pay with Visa •••• 4242".
+  String payWithSavedCard(String card);
+  String get payAnotherWay;
   String get payWaiting;
   String get payExpired;
   String get payNotYet;

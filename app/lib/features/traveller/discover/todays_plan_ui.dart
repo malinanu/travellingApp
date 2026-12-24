@@ -19,6 +19,7 @@ import '../../../core/widgets/sheet_scaffold.dart';
 import '../../../core_engine/moment_override.dart';
 import '../../../core_engine/speech_input.dart';
 import '../../../core_engine/todays_plan.dart';
+import '../../../core_engine/voice_search.dart';
 import '../../../data/catalog/trip_catalog.dart' show tripFmtTime;
 import '../../../data/models/models.dart';
 import '../../../data/models/trip_plan_models.dart';
@@ -29,6 +30,7 @@ import '../ads/ad_tile.dart' show SponsoredLabel;
 import '../inspiration/nearby_alerts_ui.dart';
 import '../place_detail/business_drawer.dart';
 import 'for_you_card.dart';
+import 'voice_search_sheet.dart';
 
 String occasionLabel(AppStrings l, String id) => switch (id) {
       'drinks_friends' => l.occDrinksFriends,
@@ -109,6 +111,7 @@ class TodaysPlanSheet extends ConsumerWidget {
       final current = ref.read(momentOverrideProvider);
       final speech = ref.read(speechRecognizerProvider);
       final sinhala = ref.read(appLanguageProvider) == AppLanguage.si;
+      final conversation = ref.read(voiceConversationAvailableProvider);
       Navigator.of(context).pop();
       if (!rootContext.mounted) return;
       final result = await showSomethingElseSheet(
@@ -117,8 +120,22 @@ class TodaysPlanSheet extends ConsumerWidget {
         timeSlot: time,
         speechRecognizer: speech,
         appInSinhala: sinhala,
+        voiceConversation: conversation,
       );
       if (result == null || result.isCleared) return;
+      if (result.startsConversation) {
+        if (!rootContext.mounted) return;
+        final fallback = await showVoiceSearchSheet(
+          rootContext,
+          firstUtterance: result.query ?? '',
+          recognizer: speech,
+          appInSinhala: sinhala,
+        );
+        if (fallback != null && fallback.isNotEmpty) {
+          container.read(todaysPlanProvider.notifier).chooseCustom(fallback);
+        }
+        return;
+      }
       container.read(todaysPlanProvider.notifier).chooseCustom(result.query ?? result.moment?.title ?? '');
     }
 

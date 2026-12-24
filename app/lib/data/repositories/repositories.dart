@@ -1904,6 +1904,22 @@ class BookingsNotifier extends Notifier<List<Booking>> {
     return CheckoutInfo.fromJson((data['checkout'] as Map).cast<String, dynamic>());
   }
 
+  /// Pays [bookingId] with a saved card. Returns true when the booking is
+  /// confirmed straight away, false when PayHere is still settling it (the
+  /// caller then polls the booking). Errors (declined card, switch off)
+  /// throw with the server's message.
+  Future<bool> chargeSavedCard(String bookingId, String paymentMethodId) async {
+    final res = await ref
+        .read(apiProvider)
+        .dio
+        .post('/bookings/$bookingId/charge', data: {'paymentMethodId': paymentMethodId});
+    if (res.statusCode == 202) return false;
+    final data = (res.data as Map).cast<String, dynamic>();
+    final b = Booking.fromJson(data);
+    _upsert(b);
+    return b.status == 'confirmed' || b.status == 'completed';
+  }
+
   /// Cancels a booking and returns what's refunded: in LKR, and in the
   /// currency the traveller was charged in (the same unless e.g. PayPal
   /// charged USD). The list is updated from the server's answer, not
@@ -1976,6 +1992,18 @@ final paymentOptionsProvider = FutureProvider.autoDispose.family<List<PaymentOpt
   final res = await ref.read(apiProvider).dio.get('/payments/options', queryParameters: {'amountMinor': amountMinor});
   final list = ((res.data as Map)['options'] as List?) ?? const [];
   return [for (final o in list) PaymentOption.fromJson((o as Map).cast<String, dynamic>())];
+});
+
+/// Whether bookings can be paid with a saved card right now (the server's
+/// PAYHERE_CHARGING_ENABLED switch and its Charging API credentials).
+/// False on any error, so the app falls back to the hosted checkout.
+final savedCardChargingProvider = FutureProvider.autoDispose<bool>((ref) async {
+  try {
+    final res = await ref.read(apiProvider).dio.get('/payments/options', queryParameters: {'amountMinor': 100});
+    return (res.data as Map)['savedCards'] as bool? ?? false;
+  } catch (_) {
+    return false;
+  }
 });
 
 /// Bookable experiences and events, optionally one category, nearest first

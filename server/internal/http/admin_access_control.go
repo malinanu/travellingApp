@@ -270,6 +270,18 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: "settings.view", FeatureID: "settings", Name: "View system settings", Description: "Inspect platform configurations and phone-code thresholds", Risk: "low"},
 			{ID: "settings.manage_limits", FeatureID: "settings", Name: "Update verification limits", Description: "Adjust daily SMS/WhatsApp OTP verification budgets", Risk: "high"},
+			{ID: "settings.edit", FeatureID: "settings", Name: "Edit platform settings", Description: "Change trip destinations and other platform settings shown to travellers", Risk: "medium"},
+		},
+	},
+	{
+		ID:          "email_automation",
+		Name:        "Email Automations",
+		Description: "Turn each automatic email on or off, set when scheduled emails go out, and set quiet hours for non-urgent email.",
+		Category:    "operations",
+		Icon:        "Mail",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermEmailAutomationView, FeatureID: "email_automation", Name: "View email automations", Description: "See which emails are on and their timings", Risk: "low"},
+			{ID: PermEmailAutomationManage, FeatureID: "email_automation", Name: "Change email automations", Description: "Turn emails on or off (not security emails), change their timings and quiet hours", Risk: "high"},
 		},
 	},
 	{

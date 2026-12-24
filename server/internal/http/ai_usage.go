@@ -28,6 +28,7 @@ const (
 	aiFeatureHealthCheck    = "health_check"
 	aiFeatureTranscript     = "transcript"
 	aiFeatureGuideWebSearch = "guide_web_search"
+	aiFeatureVoiceSearch    = "voice_search"
 )
 
 func aiStatus(err error) string {
