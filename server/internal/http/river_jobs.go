@@ -265,6 +265,10 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runTranscriptBackfill},
 		{name: paymentReconTask, every: paymentReconInterval, runOnStart: true, timeout: 30 * time.Minute,
 			run: s.runPaymentReconcile},
+		{name: dataRetentionTask, schedule: dataRetentionSchedule{}, timeout: time.Hour, // data_retention.go
+			run: func(ctx context.Context) error { return s.RunDataRetention(ctx, time.Now()) }},
+		{name: r2OrphanTask, schedule: r2OrphanSchedule{}, timeout: 90 * time.Minute, // r2_orphans.go
+			run: func(ctx context.Context) error { return s.RunR2OrphanReport(ctx, time.Now()) }},
 	}
 }
 
