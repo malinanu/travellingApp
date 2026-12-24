@@ -28,7 +28,7 @@ abstract final class StoreKeys {
   static const places = 'spotto_places'; // last good /places response
   static const placesEtag = 'spotto_places_etag'; // ETag for conditional GET /places
   static const weatherPins = 'spotto_weather_pins'; // saved Weather-screen locations
-  static const checkIns = 'spotto_checkins'; // placeIds checked into (artisan quest)
+  static const checkIns = 'spotto_checkins'; // "<UTC quest day>|placeId" daily-quest check-ins (today only)
   static const favorites = 'spotto_favorites'; // bookmarked placeIds
   static const favoritesUploaded = 'spotto_favorites_uploaded'; // local bookmarks sent to /me/saved-places once
   static const boardLinks = 'spotto_board_links'; // last /me/inspirations response

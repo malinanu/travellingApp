@@ -403,7 +403,7 @@ void main() {
   group('Today\'s plan offline', () {
     test('the server\'s saved answer stands in offline, before the device ranks anything', () async {
       final store = await _store();
-      const q = (occasion: 'occ_drinks', lat: 6.01, lng: 80.25);
+      const q = (occasion: 'occ_drinks', lat: 6.01, lng: 80.25, justNow: kNoJustNowFields);
       expect(cachedServerMatches(store, q), isNull);
       await cacheServerMatches(store, q, {
         'results': [
@@ -411,7 +411,7 @@ void main() {
         ],
       });
       expect(cachedServerMatches(store, q)?.map((m) => m.place.id), ['a']);
-      expect(cachedServerMatches(store, (occasion: 'occ_drinks', lat: 6.02, lng: 80.25)), isNull);
+      expect(cachedServerMatches(store, (occasion: 'occ_drinks', lat: 6.02, lng: 80.25, justNow: kNoJustNowFields)), isNull);
       expect(cachedServerMatches(store, q, now: DateTime.now().add(const Duration(days: 4))), isNull, reason: 'too old');
     });
   });
