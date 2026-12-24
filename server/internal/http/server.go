@@ -820,7 +820,9 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/messaging", s.handleAdminMessagingSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/matching", s.handleAdminMatchSettings)
 		s.registerTripPlanAdminRoutes(r) // trip_plan.go: visitor matching settings
+		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/analytics", s.handleAdminAnalyticsSettings)
 		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings", s.handleAdminPutSettings)
+		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings/analytics", s.handleAdminPutAnalyticsSettings)
 		r.With(s.RequireAdminPermission("app_config.view")).Get("/admin/app-config", s.handleAdminGetAppConfig)
 		r.With(s.RequireAdminPermission("app_config.manage")).Put("/admin/app-config", s.handleAdminPutAppConfig)
 		r.With(s.RequireAdminPermission(PermJobsView)).Get("/admin/system/outbox", s.handleAdminOutbox)
@@ -860,6 +862,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("vendors.takedown")).Post("/admin/vendors/{id}/takedown", s.handleAdminVendorTakedown)
 		r.With(s.RequireAdminPermission("spots.view")).Get("/admin/places", s.handleAdminPlaces)
 		r.With(s.RequireAdminPermission("spots.view")).Get("/admin/places/{id}", s.handleAdminPlace)
+		r.With(s.RequireAdminPermission("spots.view")).Get("/admin/places/{id}/performance", s.handleAdminPlacePerformance)
 		r.With(s.RequireAdminPermission("spots.edit")).Post("/admin/places", s.handleAdminCreatePlace)
 		r.With(s.RequireAdminPermission("spots.edit")).Patch("/admin/places/{id}", s.handleAdminEditPlace)
 		r.With(s.RequireAdminPermission("spots.hide")).Post("/admin/places/{id}/hide", s.handleAdminSetPlaceHidden(true))

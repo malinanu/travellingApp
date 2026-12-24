@@ -1,10 +1,22 @@
 # Spotto Postgres backups: its own Portainer stack, like redis-central.
 # Fill in the variables in Portainer's environment editor (see README.md).
+# Container log cap. Docker's default json-file logs grow without limit and
+# can fill the disk. Each container keeps at most LOG_MAX_FILE files of
+# LOG_MAX_SIZE each (defaults: 5 x 10m, about 50 MB per container). Change
+# them as stack variables in Portainer, then redeploy the stack; Docker only
+# applies log settings when a container is recreated.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "${LOG_MAX_SIZE:-10m}"
+    max-file: "${LOG_MAX_FILE:-5}"
+
 services:
   pg-backup:
     image: ghcr.io/malinanu/travellingapp-pg-backup:${SPOTTO_IMAGE_TAG:-latest}
     container_name: spotto-pg-backup
     restart: unless-stopped
+    logging: *default-logging
     environment:
       # A read-only role is enough (GRANT pg_read_all_data).
       DATABASE_URL: ${BACKUP_DATABASE_URL}
