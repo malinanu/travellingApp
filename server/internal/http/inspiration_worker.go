@@ -61,6 +61,7 @@ func (s *Server) processExtraction(parent context.Context, job domain.LinkExtrac
 		if !errors.As(err, &xe) {
 			xe = &reelextract.Error{Message: reelextract.MsgAnalysisFail, Retryable: true}
 		}
+		job.ErrorDetail = err.Error()
 		if xe.Retryable {
 			s.retryOrFail(ctx, job, xe.Message)
 		} else {
@@ -83,6 +84,7 @@ func (s *Server) processExtraction(parent context.Context, job domain.LinkExtrac
 	status := domain.ExtractionDone
 	if res.PartialReason != "" {
 		status = domain.ExtractionPartial
+		job.ErrorDetail = res.Detail
 	}
 	// One line per job: what it cost, for deciding whether extraction
 	// needs its own server.
@@ -96,7 +98,7 @@ func (s *Server) processExtraction(parent context.Context, job domain.LinkExtrac
 func (s *Server) retryOrFail(ctx context.Context, job domain.LinkExtraction, msg string) {
 	if job.Attempts < inspirationMaxAttempts {
 		delay := time.Duration(job.Attempts) * 2 * time.Minute
-		if err := s.Store.RetryExtractionLater(context.WithoutCancel(ctx), job.CanonicalURL, msg, delay); err != nil {
+		if err := s.Store.RetryExtractionLaterDetail(context.WithoutCancel(ctx), job.CanonicalURL, msg, job.ErrorDetail, delay); err != nil {
 			log.Printf("inspiration worker: requeue %s: %v", job.CanonicalURL, err)
 		}
 		return

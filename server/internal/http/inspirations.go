@@ -159,9 +159,9 @@ func (s *Server) handleAddInspiration(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	if n >= s.InspirationDailyLimit {
+	if limit := s.inspirationDailyLimit(r.Context()); n >= limit {
 		writeErr(w, http.StatusTooManyRequests,
-			fmt.Sprintf("You've added %d links today. You can add more tomorrow.", s.InspirationDailyLimit))
+			fmt.Sprintf("You've added %d links today. You can add more tomorrow.", limit))
 		return
 	}
 
