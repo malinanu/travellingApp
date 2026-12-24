@@ -1,5 +1,6 @@
 'use client';
 
+import { reportError } from '@spotto/shared/error-tracking';
 import { useEffect } from 'react';
 
 export default function Error({
@@ -11,6 +12,7 @@ export default function Error({
 }) {
   useEffect(() => {
     console.error('Admin Command Center error:', error);
+    reportError(error);
   }, [error]);
 
   return (

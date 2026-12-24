@@ -6,7 +6,7 @@
 // saved as a whole; every save is in the audit log with what changed.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, LifeBuoy, Power, Smartphone, ToggleLeft } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, LifeBuoy, Mic, Power, Smartphone, ToggleLeft } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { BRAND_NAME } from '@spotto/shared';
 
@@ -18,6 +18,11 @@ const RED = '#e11d48';
 const AMBER = '#d97706';
 const GREEN = '#059669';
 
+// Keep in step with VoiceMaxQuestions* in server/internal/domain/app_config.go.
+const VOICE_MIN_QUESTIONS = 1;
+const VOICE_MAX_QUESTIONS = 5;
+const VOICE_DEFAULT_QUESTIONS = 3;
+
 interface PlatformConfig { minVersion: string; latestVersion: string; storeUrl: string }
 interface AppConfig {
   android: PlatformConfig;
@@ -26,6 +31,7 @@ interface AppConfig {
   maintenance: { enabled: boolean; message: string; endsAt?: string | null };
   flags: Record<string, boolean>;
   links: { supportEmail: string; supportWhatsApp: string; supportUrl: string; privacyUrl: string; termsUrl: string };
+  voiceSearch?: { maxQuestions: number };
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -182,6 +188,22 @@ function AppConfigEditor() {
             </div>
           ))}
         </div>
+      </Section>
+
+      <Section icon={<Mic size={15} />} title="Voice search">
+        <p className="text-[12px] text-muted font-semibold mb-3">
+          After the traveller says what they want, the assistant may ask a few short questions before it shows places. It searches sooner when it already knows enough. Each question is one more AI call, so a lower number costs less.
+        </p>
+        <Field label={`Most questions before it searches (${VOICE_MIN_QUESTIONS} to ${VOICE_MAX_QUESTIONS})`}>
+          <select className="input py-1.5 w-32" disabled={!canManage}
+            value={draft.voiceSearch?.maxQuestions || VOICE_DEFAULT_QUESTIONS}
+            onChange={(e) => set((c) => { c.voiceSearch = { maxQuestions: Number(e.target.value) }; })}>
+            {Array.from({ length: VOICE_MAX_QUESTIONS - VOICE_MIN_QUESTIONS + 1 }, (_, i) => VOICE_MIN_QUESTIONS + i).map((n) => (
+              <option key={n} value={n}>{n}{n === VOICE_DEFAULT_QUESTIONS ? ' (default)' : ''}</option>
+            ))}
+          </select>
+        </Field>
+        <p className="text-[11.5px] text-muted font-semibold mt-2">Switch the whole feature off under Feature switches.</p>
       </Section>
 
       <Section icon={<LifeBuoy size={15} />} title="Support and legal links">

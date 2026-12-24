@@ -3,9 +3,12 @@
 // Background jobs — health of the River worker: problems found, scheduled
 // task runs, jobs that gave up, saved-link (reel) extraction failures and
 // the event outbox. Reads GET /admin/system/jobs and /admin/system/outbox.
+// Managers can pause/resume a scheduled task and edit its interval inline
+// (within the task's safe range; empty or the default clears the override).
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Play, RotateCcw } from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, CheckCircle2, Pause, Play, RotateCcw } from 'lucide-react';
 
 import Shell, { hasAdminPerm, useMe } from '../../../components/shell';
 import { InlineErrorBanner } from '../../../components/route-status';
@@ -19,6 +22,7 @@ type JobProblem = {
 type ScheduledTask = {
   task: string; everySecs?: number; off?: boolean; lastStartedAt?: string; lastOkAt?: string;
   lastErrorAt?: string; lastError?: string; lastDurationMs?: number; failuresInRow?: number;
+  paused?: boolean; overridden?: boolean; defaultEverySecs?: number; minEverySecs?: number; maxEverySecs?: number;
 };
 type ExtractionFailure = { url: string; platform: string; status: string; attempts: number; error: string; updatedAt: string; savers: number };
 type JobHealth = {
@@ -54,7 +58,70 @@ function every(secs?: number, off?: boolean) {
   if (!secs) return 'calendar';
   if (secs < 60) return `${secs}s`;
   if (secs < 3600) return `${Math.round(secs / 60)}m`;
-  return `${Math.round(secs / 3600)}h`;
+  if (secs < 86400 || secs % 86400 !== 0) return `${Math.round(secs / 3600)}h`;
+  return `${secs / 86400}d`;
+}
+
+// exactEvery writes an interval without rounding, for editing.
+function exactEvery(secs?: number) {
+  if (!secs) return '';
+  if (secs % 86400 === 0) return `${secs / 86400}d`;
+  if (secs % 3600 === 0) return `${secs / 3600}h`;
+  if (secs % 60 === 0) return `${secs / 60}m`;
+  return `${secs}s`;
+}
+
+// parseEvery reads "90s", "15m", "2h", "1d" (a bare number is minutes).
+function parseEvery(text: string): number | null {
+  const m = text.trim().toLowerCase().match(/^(\d+(?:\.\d+)?)\s*([smhd]?)$/);
+  if (!m) return null;
+  const mult = { s: 1, m: 60, h: 3600, d: 86400, '': 60 }[m[2] as 's' | 'm' | 'h' | 'd' | ''];
+  return Math.round(parseFloat(m[1]) * mult);
+}
+
+// IntervalField edits a task's interval in place; it saves on Enter or
+// when focus leaves. Empty, or the default, clears the admin override.
+function IntervalField({ t, onSaved }: { t: ScheduledTask; onSaved: () => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const [err, setErr] = useState('');
+  const save = useMutation({
+    mutationFn: (secs: number | null) => secs === null
+      ? api.del(`/admin/system/scheduled/${t.task}/interval`)
+      : api.put(`/admin/system/scheduled/${t.task}/interval`, { everySecs: secs }),
+    onSuccess: () => { setText(null); setErr(''); onSaved(); },
+    onError: (e) => setErr(e instanceof Error ? e.message : 'Could not save'),
+  });
+  const commit = () => {
+    if (text === null) return;
+    const trimmed = text.trim();
+    const secs = trimmed === '' ? t.defaultEverySecs ?? null : parseEvery(trimmed);
+    if (secs === null) { setErr('Use e.g. 30s, 15m, 2h or 1d'); return; }
+    if (secs === t.everySecs) { setText(null); setErr(''); return; }
+    if ((t.minEverySecs && secs < t.minEverySecs) || (t.maxEverySecs && secs > t.maxEverySecs)) {
+      setErr(`Between ${every(t.minEverySecs)} and ${every(t.maxEverySecs)}`);
+      return;
+    }
+    save.mutate(secs === t.defaultEverySecs ? null : secs);
+  };
+  return (
+    <div>
+      <input
+        aria-label={`Interval for ${t.task}`}
+        className="input !py-0.5 !px-2 w-[72px] text-[12px] font-semibold border-line rounded"
+        value={text ?? exactEvery(t.everySecs)}
+        disabled={save.isPending}
+        title={`Allowed ${every(t.minEverySecs)} to ${every(t.maxEverySecs)}; default ${every(t.defaultEverySecs)}. Clear it to go back to the default.`}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit();
+          if (e.key === 'Escape') { setText(null); setErr(''); }
+        }}
+      />
+      {t.overridden && !err && <p className="text-[11px] text-muted mt-0.5">default {every(t.defaultEverySecs)}</p>}
+      {err && <p className="text-[11px] mt-0.5" style={{ color: '#e11d48' }}>{err}</p>}
+    </div>
+  );
 }
 
 export default function SystemJobsPage() {
@@ -76,6 +143,11 @@ export default function SystemJobsPage() {
   };
   const retry = useMutation({ mutationFn: (id: number) => api.post(`/admin/system/jobs/${id}/retry`, {}), onSuccess: refresh });
   const runTask = useMutation({ mutationFn: (task: string) => api.post(`/admin/system/scheduled/${task}/run`, {}), onSuccess: refresh });
+  const setPaused = useMutation({
+    mutationFn: ({ task, paused }: { task: string; paused: boolean }) =>
+      api.post(`/admin/system/scheduled/${task}/${paused ? 'pause' : 'resume'}`, {}),
+    onSuccess: refresh,
+  });
   const requeue = useMutation({ mutationFn: () => api.post('/admin/system/outbox/requeue', {}), onSuccess: refresh });
 
   const ex = data?.extraction;
@@ -112,8 +184,13 @@ export default function SystemJobsPage() {
           <tbody>
             {data?.scheduled.map((t) => (
               <tr key={t.task} className="border-b border-line last:border-0">
-                <td className="px-4 py-2.5 font-bold">{t.task}</td>
-                <td className="px-4 py-2.5 text-muted">{every(t.everySecs, t.off)}</td>
+                <td className="px-4 py-2.5 font-bold">
+                  {t.task}
+                  {t.paused && <span className="ml-2 text-[11px] font-bold uppercase" style={{ color: '#d97706' }}>paused</span>}
+                </td>
+                <td className="px-4 py-2.5 text-muted">
+                  {canManage && !t.off && t.everySecs ? <IntervalField t={t} onSaved={refresh} /> : every(t.everySecs, t.off)}
+                </td>
                 <td className="px-4 py-2.5 text-muted">{ago(t.lastStartedAt)}</td>
                 <td className="px-4 py-2.5 text-muted">{ago(t.lastOkAt)}</td>
                 <td className="px-4 py-2.5" style={{ color: t.failuresInRow ? '#e11d48' : undefined }}>
@@ -121,9 +198,17 @@ export default function SystemJobsPage() {
                 </td>
                 <td className="px-4 py-2.5 text-right">
                   {canManage && !t.off && (
-                    <button className="btn !py-1 flex items-center gap-1 ml-auto" title="Run once now" onClick={() => runTask.mutate(t.task)}>
-                      <Play size={12} /> Run now
-                    </button>
+                    <div className="flex items-center gap-2 justify-end">
+                      <button className="btn !py-1 flex items-center gap-1"
+                        title={t.paused ? 'Resume scheduled runs' : 'Skip scheduled runs until resumed'}
+                        disabled={setPaused.isPending}
+                        onClick={() => setPaused.mutate({ task: t.task, paused: !t.paused })}>
+                        {t.paused ? <><Play size={12} /> Resume</> : <><Pause size={12} /> Pause</>}
+                      </button>
+                      <button className="btn !py-1 flex items-center gap-1" title="Run once now (also while paused)" onClick={() => runTask.mutate(t.task)}>
+                        <Play size={12} /> Run now
+                      </button>
+                    </div>
                   )}
                 </td>
               </tr>

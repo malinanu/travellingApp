@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -49,6 +50,8 @@ void main() {
     BookableService svc,
     Map<String, dynamic> Function(RequestOptions) respond, {
     Future<bool> Function(Uri)? launcher,
+    int Function(RequestOptions)? statusFor,
+    List<Override> extraOverrides = const [],
   }) async {
     SharedPreferences.setMockInitialValues({});
     final store = await LocalStore.init();
@@ -56,7 +59,7 @@ void main() {
     final calls = <String>[];
     api.dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
       calls.add('${options.method} ${options.path}');
-      handler.resolve(Response(requestOptions: options, statusCode: 200, data: respond(options)));
+      handler.resolve(Response(requestOptions: options, statusCode: statusFor?.call(options) ?? 200, data: respond(options)));
     }));
     final container = ProviderContainer(overrides: [
       localStoreProvider.overrideWithValue(store),
@@ -69,6 +72,7 @@ void main() {
           }),
       checkoutLauncherProvider.overrideWithValue(launcher ?? (uri) async => true),
       paymentPollIntervalProvider.overrideWithValue(const Duration(milliseconds: 100)),
+      ...extraOverrides,
     ]);
     return (container, calls);
   }
@@ -203,6 +207,89 @@ void main() {
   Map<String, dynamic> paymentOptions(List<Map<String, dynamic>> options) => {'currency': 'LKR', 'options': options};
   final payHereOption = {'gateway': 'payhere', 'displayName': 'PayHere', 'chargeCurrency': 'LKR', 'chargeAmountMinor': 500000, 'converted': false};
   final payPalOption = {'gateway': 'paypal', 'displayName': 'PayPal', 'chargeCurrency': 'USD', 'chargeAmountMinor': 1717, 'converted': true};
+
+  group('paying with a saved card', () {
+    final awaiting = Booking.fromJson(bookingJson(status: 'awaiting_payment', amount: 500000, payment: 'pending'));
+    final card = PaymentCard.fromJson(
+      {'id': 'pm_1', 'brand': 'Visa', 'last4': '4242', 'expMonth': 12, 'expYear': 2030, 'holderName': 'Trav', 'isDefault': true},
+    );
+
+    Future<(ProviderContainer, List<String>)> sheet(
+      WidgetTester tester, {
+      required bool switchOn,
+      List<PaymentCard>? cards,
+      int chargeStatus = 200,
+      bool Function()? paid,
+    }) async {
+      final (container, calls) = await setUpContainer(
+        service(pricingMode: 'per_person', price: 250000),
+        (o) {
+          if (o.path == '/payments/options') return {...paymentOptions([payHereOption]), 'savedCards': switchOn};
+          if (o.path == '/bookings/bkg_1/charge') {
+            return chargeStatus == 202
+                ? {'error': 'Your payment is being confirmed.'}
+                : bookingJson(status: 'confirmed', amount: 500000, payment: 'paid');
+          }
+          if (o.path == '/bookings/bkg_1/status') {
+            return (paid?.call() ?? false)
+                ? {'id': 'bkg_1', 'status': 'confirmed', 'paymentStatus': 'paid', 'code': 'BOOK-AB12'}
+                : {'id': 'bkg_1', 'status': 'awaiting_payment', 'paymentStatus': 'pending', 'code': 'BOOK-AB12'};
+          }
+          return <String, dynamic>{};
+        },
+        statusFor: (o) => o.path == '/bookings/bkg_1/charge' ? chargeStatus : 200,
+        extraOverrides: [paymentMethodsProvider.overrideWith((ref) async => cards ?? [card])],
+      );
+      addTearDown(container.dispose);
+      // Opened from My Bookings, so the booking is already in the list.
+      await container.read(localStoreProvider).setJsonList(StoreKeys.bookings, [awaiting.toJson()]);
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(home: Scaffold(body: BookingPaymentSheet(booking: awaiting))),
+      ));
+      await tester.pumpAndSettle();
+      return (container, calls);
+    }
+
+    testWidgets('is hidden while the server switch is off', (tester) async {
+      await sheet(tester, switchOn: false);
+      expect(find.byKey(const Key('payment_saved_card_button')), findsNothing);
+      expect(find.text('Pay securely'), findsOneWidget);
+    });
+
+    testWidgets('is hidden when there is no saved card', (tester) async {
+      await sheet(tester, switchOn: true, cards: const []);
+      expect(find.byKey(const Key('payment_saved_card_button')), findsNothing);
+      expect(find.text('Pay securely'), findsOneWidget);
+    });
+
+    testWidgets('charges the default card and shows the QR when it goes through', (tester) async {
+      final (container, calls) = await sheet(tester, switchOn: true);
+      expect(find.text('Pay with Visa •••• 4242'), findsOneWidget);
+      expect(find.text('Pay another way'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('payment_saved_card_button')));
+      await tester.pumpAndSettle();
+      expect(calls, contains('POST /bookings/bkg_1/charge'));
+      expect(find.text('BOOK-AB12'), findsWidgets);
+      expect(container.read(bookingsProvider).single.status, 'confirmed');
+    });
+
+    testWidgets('a pending charge waits for PayHere and then shows the QR', (tester) async {
+      var paid = false;
+      final (_, calls) = await sheet(tester, switchOn: true, chargeStatus: 202, paid: () => paid);
+      await tester.tap(find.byKey(const Key('payment_saved_card_button')));
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(find.text('Waiting for your payment to come through…'), findsOneWidget);
+      expect(find.text('BOOK-AB12'), findsNothing);
+      paid = true;
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump();
+      expect(find.text('BOOK-AB12'), findsWidgets);
+      expect(calls.where((c) => c == 'GET /bookings/bkg_1/status'), isNotEmpty);
+      await tester.tap(find.byKey(const Key('payment_done_button')));
+      await tester.pumpAndSettle();
+    });
+  });
 
   testWidgets('with several gateways the traveller picks one and it is sent with the booking', (tester) async {
     Map<String, dynamic>? sent;

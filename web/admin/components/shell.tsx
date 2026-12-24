@@ -9,7 +9,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, Banknote, Bell, CalendarCheck, CreditCard, Flag, History, KeyRound, Landmark, LayoutDashboard, Layers, Mail, Map, MapPin, Megaphone, MessageSquare, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, Tag, UserCheck, Users, LucideIcon,
-  ListChecks, Compass,
+  ListChecks, Compass, Route,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -50,9 +50,12 @@ const NAV: NavItem[] = [
   { group: 'People & access', href: '/access-grants', label: 'Vendor PIN grants', icon: KeyRound, perm: 'access_grants.view' },
   { group: 'People & access', href: '/audit-log', label: 'Audit log', icon: History, perm: 'audit_log.view' },
   { group: 'People & access', href: '/emails', label: 'Emails', icon: Mail, perm: 'email.view' },
+  { group: 'People & access', href: '/email-automations', label: 'Email automations', icon: Mail, perm: ['email_automation.view', 'email_automation.manage'] },
   { group: 'Settings', href: '/categories', label: 'Categories', icon: Shapes, perm: 'categories' },
   { group: 'Settings', href: '/signup-options', label: 'Sign-up options', icon: ListChecks, perm: 'signup_options.view' },
   { group: 'Settings', href: '/destinations', label: 'Destinations', icon: Compass, perm: 'settings.view' },
+  { group: 'Settings', href: '/taxonomy-lists', label: 'Interests & vibe tags', icon: Tag, perm: 'signup_options.view' },
+  { group: 'Settings', href: '/trips', label: 'Trips & visitors', icon: Route, perm: 'settings.view' },
   { group: 'Settings', href: '/packages', label: 'Vendor packages', icon: Layers, perm: 'packages.view' },
   { group: 'Settings', href: '/app-config', label: 'App config', icon: Smartphone, perm: 'app_config.view' },
   { group: 'Settings', href: '/system', label: 'System health', icon: Activity, perm: 'system.health' },
