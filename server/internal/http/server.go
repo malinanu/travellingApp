@@ -500,6 +500,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// with a match %. Signed-in users are matched on their match profile,
 	// signed-out ones on the defaults.
 	r.With(s.optionalAuth).Post("/api/v1/match", s.handleMatch)
+	s.registerTripPlanRoutes(r) // trip_plan.go: the tourist day planner
 
 	// Public app configuration (staging defaults, feature switches).
 	r.With(publicCORS).Get("/config", s.handleConfig)
@@ -638,6 +639,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/me/bookings", s.handleMyBookings)
 		r.Get("/me/trip", s.handleGetTrip)
 		r.Put("/me/trip", s.handlePutTrip)
+		s.registerTripRoutes(r) // /me/trips (trips.go)
 		r.Get("/me/group", s.handleGetGroup)
 		r.Put("/me/group", s.handlePutGroup)
 		r.Put("/me/location", s.handleUpdateMyLocation)
@@ -815,6 +817,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/messaging", s.handleAdminMessagingSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/matching", s.handleAdminMatchSettings)
 		s.registerAdminTripRoutes(r)
+		s.registerTripPlanAdminRoutes(r) // trip_plan.go: visitor matching settings
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/analytics", s.handleAdminAnalyticsSettings)
 		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings", s.handleAdminPutSettings)
 		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings/analytics", s.handleAdminPutAnalyticsSettings)
