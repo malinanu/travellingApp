@@ -168,6 +168,9 @@ type Server struct {
 	// PayHere signs checkouts and verifies payment callbacks; nil when
 	// PAYHERE_MERCHANT_ID/SECRET aren't set (billing endpoints then 503).
 	PayHere *payhere.Client
+	// PayHereChargingEnabled lets travellers pay a booking with a saved
+	// card (PAYHERE_CHARGING_ENABLED, off by default).
+	PayHereChargingEnabled bool
 
 	// FirebaseApp is used to dispatch push notifications to Flutter clients.
 	// Nil if FIREBASE_SERVICE_ACCOUNT_JSON is not configured.
@@ -293,6 +296,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 			AppMerchantSecret: cfg.PayHereAppMerchantSecret, Sandbox: cfg.PayHereSandbox,
 			AppID: cfg.PayHereAppID, AppSecret: cfg.PayHereAppSecret,
 		}),
+		PayHereChargingEnabled: cfg.PayHereChargingEnabled,
 		loginLimit:         newLoginLimiter(5, 15*time.Minute).shared("login", sharedCache, limiterDB(store)),
 		totpLimit:          newLoginLimiter(5, 15*time.Minute).shared("totp", sharedCache, limiterDB(store)),
 		resetLimit:         newLoginLimiter(5, 15*time.Minute).shared("reset", sharedCache, limiterDB(store)),
