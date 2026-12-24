@@ -2072,44 +2072,74 @@ class VibeCheckInsNotifier extends Notifier<Map<String, VibeState>> {
 
 final vibeCheckInsProvider = NotifierProvider<VibeCheckInsNotifier, Map<String, VibeState>>(VibeCheckInsNotifier.new);
 
-/// Artisan check-ins for the daily quest (optimistic, posted to the server).
+/// What happened when the traveller tapped "Check in for Daily Quest".
+enum CheckInResult { saved, alreadyToday, needsSignIn, failed }
+
+/// Today's daily-quest check-ins (optimistic, posted to the server).
 /// Persisted locally so "already checked in" survives an app restart —
 /// there's no GET to hydrate this from the server, so LocalStore is the
-/// only record of it.
+/// only record of it. Entries are "<quest day>|<placeId>", keyed by the same
+/// UTC quest day the server uses, so a place can be checked into again on a
+/// later day. (They used to be bare place ids kept forever, so after day one
+/// every place visited before showed "Checked in" and the quest stopped
+/// moving.)
 class CheckInsNotifier extends Notifier<Set<String>> {
+  static String entry(String placeId, [DateTime? now]) => '${questDay(now ?? DateTime.now())}|$placeId';
+
   @override
   Set<String> build() {
     final saved = ref.read(localStoreProvider).getJsonList(StoreKeys.checkIns);
-    return saved?.cast<String>().toSet() ?? {};
+    final today = '${questDay(DateTime.now())}|';
+    // Drops other days' entries and the old bare-id format.
+    return saved?.cast<String>().where((e) => e.startsWith(today)).toSet() ?? {};
   }
 
-  Future<void> checkIn(String placeId) async {
-    if (state.contains(placeId)) return;
-    state = {...state, placeId};
+  /// Whether [placeId] was checked into on today's quest day.
+  bool checkedInToday(String placeId) => state.contains(entry(placeId));
+
+  void _save(Set<String> next) {
+    final today = '${questDay(DateTime.now())}|';
+    state = next.where((e) => e.startsWith(today)).toSet();
     ref.read(localStoreProvider).setJsonList(StoreKeys.checkIns, state.toList());
-    if (ref.read(authProvider)) {
-      try {
-        final store = ref.read(localStoreProvider);
-        final res = await ref.read(apiProvider).dio.post('/checkins', data: {'placeId': placeId});
-        // The server returns the updated quest with the check-in (and records
-        // a completion there the moment the goal is reached). Show it right
-        // away via the saved copy while dailyQuestProvider refetches.
-        final quest = res.data is Map ? (res.data as Map)['quest'] : null;
-        if (quest is Map) {
-          _saveQuest(store, quest.cast<String, dynamic>());
-          ref.invalidate(cachedQuestProvider);
-        }
-        ref.invalidate(dailyQuestProvider);
-      } catch (_) {
-        // Optimistic, ignore errors for MVP
+  }
+
+  Future<CheckInResult> checkIn(String placeId) async {
+    final key = entry(placeId);
+    if (state.contains(key)) return CheckInResult.alreadyToday;
+    // Progress lives on the server; a guest's tap can't count, so don't
+    // pretend it was saved.
+    if (!ref.read(authProvider)) return CheckInResult.needsSignIn;
+    _save({...state, key});
+    try {
+      final store = ref.read(localStoreProvider);
+      final res = await ref.read(apiProvider).dio.post('/checkins', data: {'placeId': placeId});
+      // The server returns the updated quest with the check-in (and records
+      // a completion there the moment the goal is reached). Show it right
+      // away via the saved copy while dailyQuestProvider refetches.
+      final quest = res.data is Map ? (res.data as Map)['quest'] : null;
+      if (quest is Map) {
+        _saveQuest(store, quest.cast<String, dynamic>());
+        ref.invalidate(cachedQuestProvider);
       }
+      ref.invalidate(dailyQuestProvider);
+      return CheckInResult.saved;
+    } catch (e) {
+      // Roll back so the button can be tapped again instead of claiming
+      // progress the server never recorded.
+      debugPrint('check-in failed place=$placeId: $e');
+      _save({...state}..remove(key));
+      return CheckInResult.failed;
     }
   }
 }
 
 final checkInsProvider = NotifierProvider<CheckInsNotifier, Set<String>>(CheckInsNotifier.new);
 
-const kDefaultQuest = DailyQuest(goal: 2, progress: 0, rewardDescription: 'Free Ceylon Tea', isComplete: false);
+/// Shown before the server answers (and to guests). Matches the server's
+/// quest for a day with nothing scheduled (fallbackQuestGoal/Reward in
+/// server/internal/http/traveller.go), so the goal doesn't jump from 2 to 5
+/// once /me/quest loads.
+const kDefaultQuest = DailyQuest(goal: 5, progress: 0, rewardDescription: 'Mystery Reward', isComplete: false);
 
 /// The server's quest day for [t], in the same 'YYYY-MM-DD' (UTC) form as
 /// the `date` it returns with each quest. handleGetQuest picks the schedule

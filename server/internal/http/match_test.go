@@ -206,6 +206,18 @@ func TestMatchEndpoint(t *testing.T) {
 	if code, _ := matchCall(t, srv, "", http.MethodPost, "/api/v1/match", map[string]any{"at": "2020-01-01T10:00:00Z"}); code != http.StatusBadRequest {
 		t.Errorf("time in the past: %d", code)
 	}
+	if code, _ := matchCall(t, srv, "", http.MethodPost, "/api/v1/match", map[string]any{"energy": "loud"}); code != http.StatusBadRequest {
+		t.Errorf("unknown energy: %d", code)
+	}
+	// A Just-now dietary need ("vegan tonight") reaches the moment on top of
+	// the (default, empty) profile; a non-diet ID is dropped.
+	dietReq := map[string]any{"lat": mtLat, "lng": mtLng, "at": at.Format(time.RFC3339), "occasion": "occ_drinks",
+		"dietary": []string{"diet_vegan", "feat_ac"}, "energy": "quiet"}
+	if code, out := matchCall(t, srv, "", http.MethodPost, "/api/v1/match", dietReq); code != http.StatusOK {
+		t.Errorf("just-now dietary: %d %v", code, out)
+	} else if m, _ := out["moment"].(map[string]any); !slices.Equal(anyStrings(m["dietary"]), []string{"diet_vegan"}) {
+		t.Errorf("moment dietary = %v, want [diet_vegan]", m["dietary"])
+	}
 	// Must-haves pass only on facts the field team verified. A claims
 	// feat_ac but nothing is verified yet; the imported pub can't be.
 	mustReq := map[string]any{"lat": mtLat, "lng": mtLng, "at": at.Format(time.RFC3339), "occasion": "occ_drinks",
@@ -308,4 +320,15 @@ func TestMatchEndpoint(t *testing.T) {
 	if ids := resultIDs(out); len(ids) != 2 || ids[0] != "plc_mtest_c" {
 		t.Errorf("with all weight on quality the reviewed pub should lead, got %v", ids)
 	}
+}
+
+func anyStrings(v any) []string {
+	out := []string{}
+	l, _ := v.([]any)
+	for _, x := range l {
+		if s, ok := x.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
 }
