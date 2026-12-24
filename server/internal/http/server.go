@@ -1029,6 +1029,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Get("/admin/commission-rules", s.handleAdminCommissionRules)
 			r.Get("/admin/finance/fx-rates", s.handleAdminFxRates)
 			r.Get("/admin/finance/payment-issues", s.handleAdminPaymentIssues)
+			r.Get("/admin/finance/reconciliation", s.handleAdminPaymentRecon)
 			r.Get("/admin/finance/webhook-rejections", s.handleAdminWebhookRejections)
 		})
 		r.Group(func(r chi.Router) {
@@ -1038,6 +1039,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Post("/admin/payouts/{id}/{action}", s.handleAdminPayoutAction)
 			r.Post("/admin/refunds/{id}/mark-done", s.handleAdminRefundDone)
 			r.Post("/admin/refunds/{id}/retry", s.handleAdminRetryRefund)
+			r.Post("/admin/finance/reconciliation/{id}/{action}", s.handleAdminPaymentReconAction)
 			r.Post("/admin/ledger/adjustments", s.handleAdminLedgerAdjustment)
 			r.Get("/admin/vendors/{id}/payout-account", s.handleAdminPayoutAccount)
 			r.Post("/admin/vendors/{id}/payout-account/verify", s.handleAdminVerifyPayoutAccount)
