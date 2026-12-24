@@ -547,6 +547,13 @@ func (s *Server) handleBookingCheckout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, bookingWithCheckout{Booking: b, Checkout: co})
 }
 
+// savedCardCharging reports whether travellers can pay a booking with a
+// saved card: the switch is on and PayHere's Business App credentials
+// for the Charging API are set.
+func (s *Server) savedCardCharging() bool {
+	return s.PayHereChargingEnabled && s.PayHere.CanCharge()
+}
+
 // handleBookingCharge charges a traveller's saved PayHere card token for a
 // booking awaiting payment via PayHere's Charging API.
 func (s *Server) handleBookingCharge(w http.ResponseWriter, r *http.Request) {
@@ -558,7 +565,7 @@ func (s *Server) handleBookingCharge(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "This booking is no longer waiting for payment. Book again to pick a new time.")
 		return
 	}
-	if !s.PayHere.CanCharge() {
+	if !s.savedCardCharging() {
 		writeErr(w, http.StatusServiceUnavailable, "Saved-card charging isn't available right now.")
 		return
 	}
@@ -818,5 +825,6 @@ func (s *Server) handlePaymentOptions(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "amountMinor must be a positive amount")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"currency": domain.CurrencyLKR, "amountMinor": amount, "options": s.paymentOptions(r.Context(), amount)})
+	writeJSON(w, http.StatusOK, map[string]any{"currency": domain.CurrencyLKR, "amountMinor": amount,
+		"options": s.paymentOptions(r.Context(), amount), "savedCards": s.savedCardCharging()})
 }

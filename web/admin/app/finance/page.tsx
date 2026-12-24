@@ -13,6 +13,7 @@ import {
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { KpiTile, PageHeader, RefundAmount, Tabs, colomboDay } from '../../lib/money-ui';
+import PaymentReconciliation from './reconciliation';
 import { WebhookLog } from './webhook-log';
 
 type Tab = 'summary' | 'refunds' | 'ledger' | 'issues' | 'webhooks' | 'rejected' | 'fx';
@@ -50,7 +51,7 @@ export default function FinancePage() {
       {tab === 'summary' && <Summary from={from} to={to} />}
       {tab === 'refunds' && <Refunds canAct={canPay} />}
       {tab === 'ledger' && <Ledger from={from} to={to} canAdjust={canPay} />}
-      {tab === 'issues' && <PaymentIssues />}
+      {tab === 'issues' && <><PaymentReconciliation canAct={canPay} /><PaymentIssues /></>}
       {tab === 'webhooks' && <WebhookLog canReplay={hasAdminPerm(me, 'finance.webhooks')} />}
       {tab === 'rejected' && <WebhookRejections />}
       {tab === 'fx' && <ExchangeRates canEdit={canSetRates} />}

@@ -394,8 +394,33 @@ func TestBookingChargeSavedCard(t *testing.T) {
 		return b
 	}
 
-	// 1. Unknown or other user's saved card -> 404.
+	// 0. The switch is off by default: no saved-card option and the charge
+	// endpoint refuses, even with the Charging API credentials set.
 	b1 := book(5)
+	savedCards := func() bool {
+		var opts struct {
+			SavedCards bool `json:"savedCards"`
+		}
+		if code := getAuthJSON(t, f.srv, "/payments/options?amountMinor=400000", f.travATk, &opts); code != http.StatusOK {
+			t.Fatalf("payment options: %d", code)
+		}
+		return opts.SavedCards
+	}
+	if savedCards() {
+		t.Errorf("savedCards must be false while PAYHERE_CHARGING_ENABLED is off")
+	}
+	if code, _ := charge(b1.id, pmID); code != http.StatusServiceUnavailable {
+		t.Errorf("charge with the switch off: want 503, got %d", code)
+	}
+	if row, _ := f.store.BookingByID(f.ctx, b1.id); row.Status != domain.BookingAwaitingPayment {
+		t.Errorf("refused charge must leave the booking awaiting payment, got %s", row.Status)
+	}
+	f.api.PayHereChargingEnabled = true
+	if !savedCards() {
+		t.Errorf("savedCards must be true with the switch on and credentials set")
+	}
+
+	// 1. Unknown or other user's saved card -> 404.
 	if code, _ := charge(b1.id, "pm_missing"); code != http.StatusNotFound {
 		t.Errorf("missing card: want 404, got %d", code)
 	}
