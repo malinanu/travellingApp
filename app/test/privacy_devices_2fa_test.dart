@@ -152,7 +152,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pump();
     expect(find.text('Push notifications'), findsOneWidget);
-    for (final title in ['Bookings', 'Nearby flash sales', 'Inspiration ready', 'News']) {
+    for (final title in ['Bookings', 'Nearby flash sales', 'Inspiration ready', 'Offers & promotions']) {
       expect(find.text(title), findsOneWidget);
     }
   });

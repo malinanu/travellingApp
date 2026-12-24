@@ -19,10 +19,12 @@ import (
 const flashSaleAudienceSQL = `u.role = 'traveller' AND u.account_status = 'active'
 	AND COALESCE((SELECT ps.flash_sales FROM user_push_settings ps WHERE ps.user_id = u.id), true)`
 
-// pushCampaignNewsSQL keeps admin push campaigns (news) to travellers who
-// switched news on; vendors and other roles are unaffected.
+// pushCampaignNewsSQL sends admin push campaigns ("Offers & promotions",
+// stored as news) to every traveller except those who switched it off; a
+// traveller with no settings row is on. Vendors and other roles are
+// unaffected.
 const pushCampaignNewsSQL = `(u.role <> 'traveller'
-	OR EXISTS (SELECT 1 FROM user_push_settings ps WHERE ps.user_id = u.id AND ps.news))`
+	OR COALESCE((SELECT ps.news FROM user_push_settings ps WHERE ps.user_id = u.id), true))`
 
 func scanPushDevices(rows pgx.Rows) ([]domain.PushDevice, error) {
 	defer rows.Close()

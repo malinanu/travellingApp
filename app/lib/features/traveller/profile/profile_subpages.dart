@@ -796,7 +796,7 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
       ('bookings', 'Bookings', 'Confirmations and reminders for your bookings', Icons.event_available_outlined),
       ('flashSales', 'Nearby flash sales', 'Short deals from places close to you', Icons.local_offer_outlined),
       ('inspirationReady', 'Inspiration ready', 'When the places from a link you saved are ready', Icons.auto_awesome_outlined),
-      ('news', 'News', 'Updates and tips from $kBrandName', Icons.article_outlined),
+      ('news', 'Offers & promotions', 'Deals and promotions from $kBrandName', Icons.campaign_outlined),
     ];
 
     Widget toggleRow(String title, String sub, IconData icon,

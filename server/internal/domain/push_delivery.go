@@ -44,9 +44,10 @@ type PushSettings struct {
 }
 
 // DefaultPushSettings applies until the traveller changes a switch:
-// everything on except news.
+// everything on. News is shown to travellers as "Offers & promotions"
+// (admin push campaigns); the stored key stays "news".
 func DefaultPushSettings() PushSettings {
-	return PushSettings{Bookings: true, FlashSales: true, Inspiration: true, News: false}
+	return PushSettings{Bookings: true, FlashSales: true, Inspiration: true, News: true}
 }
 
 // Allows reports whether a push of the given category may be sent. An

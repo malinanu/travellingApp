@@ -70,8 +70,8 @@ func TestSendToDevicesBatches(t *testing.T) {
 
 func TestPushSettingsDefaultsAndCategories(t *testing.T) {
 	d := domain.DefaultPushSettings()
-	if !d.Bookings || !d.FlashSales || !d.Inspiration || d.News {
-		t.Fatalf("defaults = %+v, want all on except news", d)
+	if !d.Bookings || !d.FlashSales || !d.Inspiration || !d.News {
+		t.Fatalf("defaults = %+v, want all on", d)
 	}
 	off := domain.PushSettings{}
 	for _, c := range []string{domain.PushCategoryBookings, domain.PushCategoryFlashSales, domain.PushCategoryInspiration, domain.PushCategoryNews} {
