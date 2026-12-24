@@ -118,4 +118,24 @@ func TestMatchProfileEndpoints(t *testing.T) {
 	if code != http.StatusOK || got["budget_tier"] != 2.0 || got["energy"] != 2.9 {
 		t.Fatalf("GET after refused PUT: %d %v", code, got)
 	}
+	if got["user_kind"] != "local" || got["visit_until"] != nil {
+		t.Fatalf("user kind before switching: %v / %v", got["user_kind"], got["visit_until"])
+	}
+
+	// Visiting: user_kind and visit_until round-trip; U1 leaves the skipped list.
+	code, got = matchProfileCall(t, srv, token, http.MethodPut, map[string]any{
+		"user_kind": "visitor", "visit_until": "2027-01-31", "complete": true,
+	})
+	if code != http.StatusOK || got["user_kind"] != "visitor" || got["visit_until"] != "2027-01-31" {
+		t.Fatalf("visitor PUT: %d %v", code, got)
+	}
+	for _, q := range got["skipped_questions"].([]any) {
+		if q == "U1" {
+			t.Fatalf("U1 listed for a visitor: %v", got["skipped_questions"])
+		}
+	}
+	code, _ = matchProfileCall(t, srv, token, http.MethodPut, map[string]any{"user_kind": "tourist"})
+	if code != http.StatusBadRequest {
+		t.Fatalf("user_kind tourist: %d, want 400", code)
+	}
 }
