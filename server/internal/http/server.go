@@ -168,6 +168,9 @@ type Server struct {
 	// PayHere signs checkouts and verifies payment callbacks; nil when
 	// PAYHERE_MERCHANT_ID/SECRET aren't set (billing endpoints then 503).
 	PayHere *payhere.Client
+	// PayHereChargingEnabled lets travellers pay a booking with a saved
+	// card (PAYHERE_CHARGING_ENABLED, off by default).
+	PayHereChargingEnabled bool
 
 	// FirebaseApp is used to dispatch push notifications to Flutter clients.
 	// Nil if FIREBASE_SERVICE_ACCOUNT_JSON is not configured.
@@ -196,6 +199,7 @@ type Server struct {
 	whatsAppVerifyToken string
 	analyticsLimit *rateLimiter // guards /analytics/events (key: userID)
 	guideLimit    *dynamicRateLimiter // guards /guide/chat (key: userID or clientIP)
+	voiceLimit    *rateLimiter        // guards /voice-search/turn (key: userID)
 	globalLimit   *dynamicRateLimiter
 	oauthCodes    *authCodeStore
 	GroupHub      *GroupHub
@@ -292,6 +296,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 			AppMerchantSecret: cfg.PayHereAppMerchantSecret, Sandbox: cfg.PayHereSandbox,
 			AppID: cfg.PayHereAppID, AppSecret: cfg.PayHereAppSecret,
 		}),
+		PayHereChargingEnabled: cfg.PayHereChargingEnabled,
 		loginLimit:         newLoginLimiter(5, 15*time.Minute).shared("login", sharedCache, limiterDB(store)),
 		totpLimit:          newLoginLimiter(5, 15*time.Minute).shared("totp", sharedCache, limiterDB(store)),
 		resetLimit:         newLoginLimiter(5, 15*time.Minute).shared("reset", sharedCache, limiterDB(store)),
@@ -304,6 +309,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		whatsAppAppSecret:   cfg.WhatsAppAppSecret,
 		whatsAppVerifyToken: cfg.WhatsAppWebhookVerifyToken,
 		guideLimit:         newDynamicRateLimiter(initialGuideLimit, 1*time.Minute).shared("guide", sharedCache),
+		voiceLimit:         newRateLimiterWithCache(voiceRateLimit, time.Minute, "voice", sharedCache),
 		globalLimit:        newDynamicRateLimiter(initialLimit, 1*time.Minute).shared("global", sharedCache),
 		oauthCodes:         newAuthCodeStore(authCodeBackend(store)),
 		GroupHub:           NewGroupHub(),
@@ -517,6 +523,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Get("/categories", s.handleAdminCategories)
 	// Onboarding travel styles and interests (see signup_options.go).
 	r.With(publicCORS).Get("/signup-options", s.handleSignupOptions)
+	// Trip destinations and trip ideas (see destinations.go).
+	s.registerDestinationRoutes(r)
 	r.Get("/readyz", s.handleReadyz)
 	r.Get("/readyz/jobs", s.handleJobsReady)
 	s.registerMetricsRoute(r, cfg.MetricsToken) // metrics_endpoint.go: off without METRICS_TOKEN
@@ -656,6 +664,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Put("/me/location", s.handleUpdateMyLocation)
 		r.Get("/travellers/nearby", s.handleNearbyTravellers)
 		r.With(s.requireAppFlag(domain.FlagLocalGuide)).Post("/guide/chat", s.handleGuideChat)
+		r.With(s.requireAppFlag(domain.FlagVoiceSearch)).Post("/voice-search/turn", s.handleVoiceSearchTurn)
 		r.Get("/guide/conversations/latest", s.handleGuideLatestConversation)
 		r.Post("/guide/conversations/clear", s.handleGuideClearConversation)
 		r.Post("/guide/conversations/summarize", s.handleGuideSummarizeConversation)
@@ -823,6 +832,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Use(s.Authenticated, auth.RequireRole(domain.RoleAdmin), s.RequireAdminTwoFactor, s.auditAdminWrites)
 		r.Get("/admin/kpis", s.handleAdminKPIs)
 		r.Get("/admin/analytics", s.handleAdminAnalytics)
+		s.registerAdminDestinationRoutes(r)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings", s.handleAdminGetSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/phone-codes", s.handleAdminPhoneCodeSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/messaging", s.handleAdminMessagingSettings)
