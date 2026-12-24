@@ -103,7 +103,7 @@ class _ExperiencesScreenState extends ConsumerState<ExperiencesScreen> {
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                         itemCount: items.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 10),
-                        itemBuilder: (context, i) => _ExperienceCard(
+                        itemBuilder: (context, i) => ExperienceCard(
                           listing: items[i],
                           onTap: _opening ? null : () => _open(items[i]),
                         ),
@@ -158,10 +158,10 @@ class _CategoryChip extends StatelessWidget {
       );
 }
 
-class _ExperienceCard extends ConsumerWidget {
+class ExperienceCard extends ConsumerWidget {
   final ExperienceListing listing;
   final VoidCallback? onTap;
-  const _ExperienceCard({required this.listing, required this.onTap});
+  const ExperienceCard({required this.listing, required this.onTap});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

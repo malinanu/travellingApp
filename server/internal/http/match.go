@@ -37,6 +37,10 @@ type matchRequest struct {
 	BudgetTier int      `json:"budgetTier"`
 	MustHave   []string `json:"mustHave"`
 	BoostTags  []string `json:"boostTags"`
+	// Just-now overrides from the app ("vegan tonight", "somewhere quiet"),
+	// for this request only. Company and budgetTier above work the same way.
+	Dietary []string `json:"dietary"`
+	Energy  string   `json:"energy"` // "quiet" | "lively" | ""
 }
 
 type matchResultJSON struct {
@@ -144,6 +148,14 @@ func (s *Server) handleMatch(w http.ResponseWriter, r *http.Request) {
 		Company:    knownOfKind(req.Company, taxonomy.KindCompany),
 		MustHave:   filterOfKind(req.MustHave, taxonomy.KindFact),
 		BoostTags:  taxonomy.FilterKnown(req.BoostTags),
+		Dietary:    filterOfKind(req.Dietary, taxonomy.KindDietary),
+	}
+	switch req.Energy {
+	case "", matching.EnergyQuiet, matching.EnergyLively:
+		in.Energy = req.Energy
+	default:
+		writeErr(w, http.StatusBadRequest, "energy must be quiet, lively or empty.")
+		return
 	}
 	if req.BudgetTier >= 1 && req.BudgetTier <= 4 {
 		in.BudgetTier = req.BudgetTier
