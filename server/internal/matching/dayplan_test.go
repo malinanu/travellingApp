@@ -230,9 +230,12 @@ func TestVisitorScoringParts(t *testing.T) {
 		fallbackPlace("temple", "attractions", 1, &PlaceVisit{Highlight: true, BestTime: "morning", VisitMinutes: 60, BestMonths: []int{3}, Occasions: []string{"occ_heritage", "occ_sightseeing"}}),
 		fallbackPlace("hike", "parks", 1, &PlaceVisit{BestTime: "sunset", VisitMinutes: 180, BestMonths: []int{7}, Occasions: []string{"occ_nature_hike", "occ_sightseeing"}}),
 		fallbackPlace("market", "attractions", 1, &PlaceVisit{Occasions: []string{"occ_market", "occ_sightseeing"}}),
-		fallbackPlace("plain", "attractions", 1, nil),
+		fallbackPlace("plain", "restaurants", 1, nil),
 	}, nil)
-	// "plain" has no visit data, so nothing makes it a sightseeing place.
+	// "plain" has no visit data and a category with no visitor fallback
+	// occasions, so nothing makes it a sightseeing place. (An untagged
+	// "attractions" place does suit sightseeing through its category; see
+	// TestFallbackOccasionsAddVisitorOccasions.)
 	out := Run(cands, TripInput(tc, at, "occ_sightseeing", false), Profile{}, Defaults())
 	got := map[string]Result{}
 	for _, r := range out.Results {

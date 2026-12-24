@@ -887,6 +887,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("spots.hide")).Post("/admin/places/{id}/hide", s.handleAdminSetPlaceHidden(true))
 		r.With(s.RequireAdminPermission("spots.hide")).Post("/admin/places/{id}/show", s.handleAdminSetPlaceHidden(false))
 		r.With(s.RequireAdminPermission("spots.merge")).Post("/admin/places/{id}/merge", s.handleAdminMergePlace)
+		s.registerAttractionImportRoutes(r)
 		r.With(s.RequireAdminPermission("geo.view_heat")).Get("/admin/geo/heat", s.handleAdminGeoHeat)
 		r.With(s.RequireAdminPermission("geo.view_heat", "geo.filter")).Get("/admin/geo/filters", s.handleAdminGeoFilters)
 		r.With(s.RequireAdminPermission("geo.view_heat", "geo.filter")).Get("/admin/geo/area", s.handleAdminGeoArea)

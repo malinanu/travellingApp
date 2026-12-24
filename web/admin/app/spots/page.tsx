@@ -19,6 +19,7 @@ import { FieldError, fieldErrorId, useRequiredFields, type VendorCategory } from
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
+import { VisitFields, sameVisit, visitDraft, visitFromDraft, visitSummary, type PlaceVisit } from '../../components/visit-details';
 
 const RED = '#e11d48';
 const AMBER = '#d97706';
@@ -45,6 +46,7 @@ interface AdminPlace {
   hiddenReason?: string;
   mergedInto?: string;
   mergedAt?: string;
+  visit?: PlaceVisit;
 }
 
 interface MergeMoved {
@@ -213,6 +215,7 @@ function SpotDetail({ id, onOpen }: { id: string; onOpen: (id: string) => void }
           {p.address && <><dt className="text-muted font-bold">Address</dt><dd>{p.address}</dd></>}
           <dt className="text-muted font-bold">Reviews</dt><dd>{p.reviews}</dd>
           {p.tags.length > 0 && <><dt className="text-muted font-bold">Tags</dt><dd>{p.tags.join(', ')}</dd></>}
+          {p.visit && <><dt className="text-muted font-bold">Visit</dt><dd>{visitSummary(p.visit)}</dd></>}
           <dt className="text-muted font-bold">Id</dt><dd className="font-mono">{p.id}</dd>
           {p.vendorId && (
             <><dt className="text-muted font-bold">Business</dt>
@@ -277,6 +280,7 @@ function SpotForm({ place, onDone, onCancel }: { place?: AdminPlace; onDone: (p:
   const [phone, setPhone] = useState('');
   const [website, setWebsite] = useState('');
   const [tags, setTags] = useState((place?.tags ?? []).join(', '));
+  const [visit, setVisit] = useState(visitDraft(place?.visit));
   const { errors, check, clear, fieldProps } = useRequiredFields();
   const isBusiness = !!place?.vendorId;
 
@@ -301,6 +305,8 @@ function SpotForm({ place, onDone, onCancel }: { place?: AdminPlace; onDone: (p:
         const list = tags.split(',').map((t) => t.trim()).filter(Boolean);
         if (!place || list.join(',') !== place.tags.join(',')) body.tags = list;
       }
+      const v = visitFromDraft(visit);
+      if (place ? !sameVisit(v, place.visit) : Object.keys(v).length > 0) body.visit = v;
       return place
         ? api.patch<AdminPlace>(`/admin/places/${encodeURIComponent(place.id)}`, body)
         : api.post<AdminPlace>('/admin/places', body);
@@ -366,6 +372,10 @@ function SpotForm({ place, onDone, onCancel }: { place?: AdminPlace; onDone: (p:
         </Field>
       )}
       {isBusiness && <p className="text-[11.5px] text-muted font-semibold">This spot belongs to a business, so saving also updates the business. Its tags come from the business&apos;s amenities.</p>}
+      <details open={!!place?.visit} className="border-t border-line pt-3">
+        <summary className="text-[12.5px] font-bold cursor-pointer">Visit details (trip planning, optional)</summary>
+        <div className="mt-3"><VisitFields value={visit} onChange={setVisit} /></div>
+      </details>
       {save.isError && <p className="text-[12px] font-semibold" style={{ color: RED }}>{(save.error as Error).message}</p>}
       <div className="flex justify-end gap-2">
         <button type="button" className="btn py-1.5 px-3 text-[12px]" onClick={onCancel}>Cancel</button>

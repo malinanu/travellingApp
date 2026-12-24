@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-23.1",
+  "version": "2026-12-24.1",
   "timezone": "Asia/Colombo",
   "currency": "LKR",
   "time_block_fallback": "tb_late",
@@ -161,6 +161,83 @@
       "label": "Late-night bite",
       "allowed_time_blocks": ["tb_late"],
       "adjacent": ["occ_dinner"]
+    },
+    {
+      "id": "occ_sightseeing",
+      "label": "Sightseeing",
+      "audience": "visitor",
+      "allowed_time_blocks": ["tb_early", "tb_morning", "tb_midday", "tb_afternoon"],
+      "adjacent": ["occ_heritage", "occ_viewpoint", "occ_activity"]
+    },
+    {
+      "id": "occ_heritage",
+      "label": "Temples & heritage",
+      "audience": "visitor",
+      "allowed_time_blocks": ["tb_early", "tb_morning", "tb_midday", "tb_afternoon"],
+      "adjacent": ["occ_sightseeing", "occ_culture_show"]
+    },
+    {
+      "id": "occ_nature_hike",
+      "label": "Nature & hiking",
+      "audience": "visitor",
+      "allowed_time_blocks": ["tb_early", "tb_morning", "tb_midday", "tb_afternoon"],
+      "adjacent": ["occ_viewpoint", "occ_wildlife", "occ_activity"]
+    },
+    {
+      "id": "occ_beach_day",
+      "label": "Beach day",
+      "audience": "visitor",
+      "allowed_time_blocks": ["tb_morning", "tb_midday", "tb_afternoon", "tb_sunset"],
+      "adjacent": ["occ_surf", "occ_sunset", "occ_hangout"]
+    },
+    {
+      "id": "occ_wildlife",
+      "label": "Wildlife & safari",
+      "audience": "visitor",
+      "allowed_time_blocks": ["tb_early", "tb_morning", "tb_afternoon"],
+      "adjacent": ["occ_nature_hike"]
+    },
+    {
+      "id": "occ_surf",
+      "label": "Surf",
+      "audience": "visitor",
+      "allowed_time_blocks": ["tb_early", "tb_morning", "tb_midday", "tb_afternoon"],
+      "adjacent": ["occ_beach_day", "occ_activity"]
+    },
+    {
+      "id": "occ_tea_country",
+      "label": "Tea country",
+      "audience": "visitor",
+      "allowed_time_blocks": ["tb_early", "tb_morning", "tb_midday", "tb_afternoon"],
+      "adjacent": ["occ_nature_hike", "occ_viewpoint", "occ_sightseeing"]
+    },
+    {
+      "id": "occ_viewpoint",
+      "label": "Viewpoint",
+      "audience": "visitor",
+      "allowed_time_blocks": ["tb_early", "tb_morning", "tb_afternoon", "tb_sunset", "tb_evening"],
+      "adjacent": ["occ_sunset", "occ_nature_hike", "occ_sightseeing"]
+    },
+    {
+      "id": "occ_market",
+      "label": "Markets",
+      "audience": "visitor",
+      "allowed_time_blocks": ["tb_morning", "tb_midday", "tb_afternoon"],
+      "adjacent": ["occ_sightseeing", "occ_lunch_quick"]
+    },
+    {
+      "id": "occ_culture_show",
+      "label": "Culture show",
+      "audience": "visitor",
+      "allowed_time_blocks": ["tb_sunset", "tb_evening"],
+      "adjacent": ["occ_heritage", "occ_live_music"]
+    },
+    {
+      "id": "occ_wellness",
+      "label": "Wellness & Ayurveda",
+      "audience": "visitor",
+      "allowed_time_blocks": ["tb_morning", "tb_midday", "tb_afternoon", "tb_sunset"],
+      "adjacent": ["occ_activity"]
     }
   ],
   "company": [
@@ -1022,6 +1099,72 @@
       "id": "int_local_owned",
       "label": "Local-owned",
       "tags": ["val_local_owned"]
+    },
+    {
+      "id": "int_heritage_temples",
+      "label": "Temples & heritage",
+      "audience": "visitor",
+      "tags": ["occ_heritage", "occ_sightseeing", "vibe_traditional"]
+    },
+    {
+      "id": "int_wildlife",
+      "label": "Wildlife & safaris",
+      "audience": "visitor",
+      "tags": ["occ_wildlife", "vibe_nature"]
+    },
+    {
+      "id": "int_beaches",
+      "label": "Beaches",
+      "audience": "visitor",
+      "tags": ["occ_beach_day", "feat_sea_view"]
+    },
+    {
+      "id": "int_hiking",
+      "label": "Hiking",
+      "audience": "visitor",
+      "tags": ["occ_nature_hike", "vibe_nature"]
+    },
+    {
+      "id": "int_surfing",
+      "label": "Surfing",
+      "audience": "visitor",
+      "tags": ["occ_surf"]
+    },
+    {
+      "id": "int_tea_country",
+      "label": "Tea country",
+      "audience": "visitor",
+      "tags": ["occ_tea_country"]
+    },
+    {
+      "id": "int_viewpoints",
+      "label": "Viewpoints",
+      "audience": "visitor",
+      "tags": ["occ_viewpoint", "occ_sunset"]
+    },
+    {
+      "id": "int_markets",
+      "label": "Markets",
+      "audience": "visitor",
+      "tags": ["occ_market", "cui_street_food"]
+    },
+    {
+      "id": "int_culture_shows",
+      "label": "Culture shows",
+      "audience": "visitor",
+      "tags": ["occ_culture_show", "vibe_traditional"]
+    },
+    {
+      "id": "int_wellness_ayurveda",
+      "label": "Wellness & Ayurveda",
+      "audience": "visitor",
+      "tags": ["occ_wellness", "val_healthy"]
+    },
+    {
+      "id": "int_food_trails",
+      "label": "Food trails",
+      "audience": "visitor",
+      "tags": ["cui_sri_lankan", "cui_street_food"]
     }
   ]
 }
