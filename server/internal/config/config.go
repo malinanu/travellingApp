@@ -41,6 +41,11 @@ type Config struct {
 	// EmailOpsInbox gets new vendor support tickets, beside every
 	// super-admin.
 	EmailOpsInbox      string
+	// EmailUnsubscribeMailto (EMAIL_UNSUBSCRIBE_MAILTO) is an optional
+	// mailbox added to List-Unsubscribe as a mailto: link. Leave it empty
+	// unless someone processes that inbox; the https one-click link
+	// works on its own.
+	EmailUnsubscribeMailto string
 	GoogleClientID     string
 	GoogleClientSecret string
 	GoogleRedirectURL  string
@@ -159,6 +164,11 @@ type Config struct {
 	PayHereAppMerchantSecret string
 	PayHereAppID             string
 	PayHereAppSecret         string
+	// PayHereChargingEnabled turns on charging a traveller's saved card for
+	// a booking (PayHere's Charging API). Off by default until the flow has
+	// been checked end to end in PayHere's sandbox. It also needs
+	// PAYHERE_APP_ID/PAYHERE_APP_SECRET with the Charging API enabled.
+	PayHereChargingEnabled bool
 
 	// AppEnv is "production" on the live deployment and anything else
 	// (default "development") on local and staging. In production the demo
@@ -180,6 +190,9 @@ type Config struct {
 	SentryDSN              string
 	SentryEnvironment      string
 	SentryTracesSampleRate float64
+	// MetricsToken turns on GET /metrics (Prometheus text) for callers that
+	// send it as a bearer token. Empty = the endpoint answers 404.
+	MetricsToken string
 	// AdminEmail/AdminPassword define the deployment's admin account. The
 	// API creates or updates it at every boot (seed.EnsureAdmin), so the env
 	// stays the source of truth and rotating it means changing the env and
@@ -316,6 +329,7 @@ func Load() Config {
 		ResendAPIKey:         getenv("RESEND_API_KEY", ""),
 		ResendWebhookSecret:  getenv("RESEND_WEBHOOK_SECRET", ""),
 		EmailOpsInbox:        getenv("EMAIL_OPS_INBOX", ""),
+		EmailUnsubscribeMailto: strings.TrimSpace(getenv("EMAIL_UNSUBSCRIBE_MAILTO", "")),
 		GoogleClientID:       getenv("GOOGLE_CLIENT_ID", ""),
 		GoogleClientSecret:   getenv("GOOGLE_CLIENT_SECRET", ""),
 		GoogleRedirectURL:    getenv("GOOGLE_REDIRECT_URL", ""),
@@ -352,6 +366,7 @@ func Load() Config {
 		PayHereAppMerchantSecret: strings.TrimSpace(getenv("PAYHERE_APP_MERCHANT_SECRET", "")),
 		PayHereAppID:             strings.TrimSpace(getenv("PAYHERE_APP_ID", "")),
 		PayHereAppSecret:         strings.TrimSpace(getenv("PAYHERE_APP_SECRET", "")),
+		PayHereChargingEnabled:   getenvBool("PAYHERE_CHARGING_ENABLED", false),
 		SuperAdminEmails:     superAdmins,
 		AdminRequire2FA:      getenvBool("ADMIN_REQUIRE_2FA", true),
 		AppEnv:               getenv("APP_ENV", "development"),
@@ -362,6 +377,7 @@ func Load() Config {
 		SentryDSN:            getenv("SENTRY_DSN", ""),
 		SentryEnvironment:    getenv("SENTRY_ENVIRONMENT", getenv("APP_ENV", "development")),
 		SentryTracesSampleRate: getenvRate("SENTRY_TRACES_SAMPLE_RATE", 0),
+		MetricsToken:         strings.TrimSpace(getenv("METRICS_TOKEN", "")),
 		AdminEmail:           adminEmail,
 		AdminPassword:        adminPassword,
 		FirebaseServiceAccount: getenv("FIREBASE_SERVICE_ACCOUNT_JSON", ""),

@@ -12,28 +12,35 @@ import (
 )
 
 // The scheduler wakes hourly and sends each approved vendor's report for
-// the previous Monday-Sunday week (Colombo time) once Monday 08:00 has
-// passed. vendor_report_sends makes it once per vendor per week, so restarts
+// the previous Monday-Sunday week (Colombo time) once the send day and hour
+// have passed (Monday 08:00 unless an admin changed it on the Email
+// automations page; see email_automation.go). vendor_report_sends makes it once per vendor per week, so restarts
 // and the hourly ticks can't repeat it, and a Monday outage just delays it.
 const (
 	vendorReportSchedulerInterval = time.Hour
-	vendorReportSendHour          = 8
+	defaultVendorReportSendHour   = 8
 )
 
 // reportWeekStart returns the Monday (Colombo) of the most recent complete
-// week, and whether it's late enough (Monday 08:00 or after) to send it.
-func reportWeekStart(now time.Time) (time.Time, bool) {
+// week, and whether it's late enough to send it: on or after sendWeekday
+// (1 = Monday ... 7 = Sunday) at sendHour of the following week.
+func reportWeekStart(now time.Time, sendWeekday, sendHour int) (time.Time, bool) {
 	today := colomboToday(now)
 	daysSinceMonday := (int(today.Weekday()) + 6) % 7
 	thisMonday := today.AddDate(0, 0, -daysSinceMonday)
-	sendFrom := thisMonday.Add(vendorReportSendHour * time.Hour)
+	sendFrom := thisMonday.AddDate(0, 0, sendWeekday-1).Add(time.Duration(sendHour) * time.Hour)
 	return thisMonday.AddDate(0, 0, -7), !now.Before(sendFrom)
 }
 
 // RunVendorReports sends every report that is due at `now`. Exported so
 // tests can drive it with a fixed clock.
 func (s *Server) RunVendorReports(ctx context.Context, now time.Time) {
-	weekStart, due := reportWeekStart(now)
+	auto := s.emailAutomation(ctx)
+	if !auto.enabled(emailVendorWeeklyReport) {
+		return
+	}
+	weekStart, due := reportWeekStart(now,
+		auto.timing(emailVendorWeeklyReport, timingSendWeekday), auto.timing(emailVendorWeeklyReport, timingSendHour))
 	if !due {
 		return
 	}
