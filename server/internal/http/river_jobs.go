@@ -233,8 +233,10 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runOfferAndAdSchedules},
 		{name: "place_hours", every: placeHoursInterval, runOnStart: true, timeout: 5 * time.Minute,
 			run: func(ctx context.Context) error { s.RefreshPlaceHours(ctx, time.Now()); return nil }},
-		{name: "payouts", schedule: payoutSchedule{}, timeout: 30 * time.Minute,
-			run: s.runPayouts},
+		{name: "payouts", schedule: payoutSchedule{}, timeout: payoutRunTimeout,
+			run: s.runScheduledPayouts},
+		{name: "payout_catchup", every: payoutCatchupInterval, runOnStart: true, timeout: payoutRunTimeout,
+			run: s.runPayoutCatchup},
 		{name: "vendor_reports", every: vendorReportSchedulerInterval, runOnStart: true, timeout: time.Hour,
 			run: func(ctx context.Context) error { s.RunVendorReports(ctx, time.Now()); return nil }},
 		{name: "billing_expiry", every: billingSchedulerInterval, runOnStart: true, timeout: 15 * time.Minute,
@@ -291,16 +293,6 @@ func (s *Server) runOfferAndAdSchedules(ctx context.Context) error {
 	_, err1 := s.RunOfferSchedules(ctx, time.Now())
 	_, err2 := s.RunAdSchedules(ctx, time.Now())
 	return errors.Join(err1, err2)
-}
-
-func (s *Server) runPayouts(ctx context.Context) error {
-	res, err := s.Store.RunPayouts(ctx, time.Now(), minPayoutMinor)
-	if err != nil {
-		return fmt.Errorf("payouts: %w", err)
-	}
-	log.Printf("payouts: %d drafted, %d waiting on bank details, %d below the minimum",
-		len(res.Created), len(res.NoAccount), len(res.BelowMinimum))
-	return nil
 }
 
 func (s *Server) runPresencePrune(ctx context.Context) error {
@@ -421,6 +413,7 @@ func (s *Server) NewWorkerClient() (*river.Client[pgx.Tx], error) {
 	river.AddWorker(workers, &vendorTeamPushWorker{s: s})
 	river.AddWorker(workers, &payHereCancelWorker{s: s})
 	river.AddWorker(workers, &transcriptWorker{s: s})
+	river.AddWorker(workers, &attractionImportWorker{s: s})
 
 	tasks := s.scheduledTasks()
 	byName := make(map[string]scheduledTask, len(tasks))

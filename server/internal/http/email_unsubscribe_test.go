@@ -60,7 +60,7 @@ func TestUnsubscribeTokenRoundTrip(t *testing.T) {
 
 func TestListUnsubscribeHeaders(t *testing.T) {
 	s := unsubServer()
-	h := s.listUnsubscribeHeaders("usr_1", postgres.EmailNotification)
+	h := s.listUnsubscribeHeaders("usr_1", "", postgres.EmailNotification)
 	if h["List-Unsubscribe-Post"] != "List-Unsubscribe=One-Click" {
 		t.Fatalf("headers = %v", h)
 	}
@@ -75,32 +75,32 @@ func TestListUnsubscribeHeaders(t *testing.T) {
 	if uid, cat, err := parseUnsubscribeToken(s.unsubscribeKey(), u.Query().Get("token")); err != nil || uid != "usr_1" || cat != postgres.EmailNotification {
 		t.Fatalf("link token = %q %q %v", uid, cat, err)
 	}
-	if h := s.listUnsubscribeHeaders("usr_1", postgres.EmailMarketing); h == nil {
+	if h := s.listUnsubscribeHeaders("usr_1", "", postgres.EmailMarketing); h == nil {
 		t.Error("marketing mail should carry the headers")
 	}
 
 	for _, cat := range []string{postgres.EmailSecurity, postgres.EmailTransactional} {
-		if h := s.listUnsubscribeHeaders("usr_1", cat); h != nil {
+		if h := s.listUnsubscribeHeaders("usr_1", "", cat); h != nil {
 			t.Errorf("%s mail got %v", cat, h)
 		}
 	}
-	if h := s.listUnsubscribeHeaders("", postgres.EmailNotification); h != nil {
+	if h := s.listUnsubscribeHeaders("", "", postgres.EmailNotification); h != nil {
 		t.Errorf("no user id got %v", h)
 	}
 	plain := &Server{Tokens: s.Tokens, PublicAPIURL: "http://localhost:8080"}
-	if h := plain.listUnsubscribeHeaders("usr_1", postgres.EmailNotification); h != nil {
+	if h := plain.listUnsubscribeHeaders("usr_1", "", postgres.EmailNotification); h != nil {
 		t.Errorf("http base url got %v", h)
 	}
-	if h := (&Server{PublicAPIURL: s.PublicAPIURL}).listUnsubscribeHeaders("usr_1", postgres.EmailNotification); h != nil {
+	if h := (&Server{PublicAPIURL: s.PublicAPIURL}).listUnsubscribeHeaders("usr_1", "", postgres.EmailNotification); h != nil {
 		t.Errorf("no signing key got %v", h)
 	}
 
 	s.UnsubscribeMailto = "unsubscribe@spotto.test"
-	if lu := s.listUnsubscribeHeaders("usr_1", postgres.EmailNotification)["List-Unsubscribe"]; !strings.HasSuffix(lu, ">, <mailto:unsubscribe@spotto.test?subject=unsubscribe>") {
+	if lu := s.listUnsubscribeHeaders("usr_1", "", postgres.EmailNotification)["List-Unsubscribe"]; !strings.HasSuffix(lu, ">, <mailto:unsubscribe@spotto.test?subject=unsubscribe>") {
 		t.Errorf("with mailto = %q", lu)
 	}
 	s.UnsubscribeMailto = "bad\r\nX: y"
-	if lu := s.listUnsubscribeHeaders("usr_1", postgres.EmailNotification)["List-Unsubscribe"]; strings.Contains(lu, "mailto") {
+	if lu := s.listUnsubscribeHeaders("usr_1", "", postgres.EmailNotification)["List-Unsubscribe"]; strings.Contains(lu, "mailto") {
 		t.Errorf("bad mailto used: %q", lu)
 	}
 }
