@@ -49,6 +49,7 @@ func main() {
 	domain.InitVendorCategories(cats)
 
 	srv := httpapi.New(store, auth.NewTokens(cfg.JWTSecret), cfg)
+	go srv.KeepTaxonomyListsFresh(ctx) // admin-edited interests and vibe tags (taxonomy_lists.go)
 	jobs, err := srv.NewWorkerClient()
 	if err != nil {
 		log.Fatalf("river: %v", err)
