@@ -28,7 +28,7 @@ func TestEvaluateJobHealth(t *testing.T) {
 	healthy := s.evaluateJobHealth(now,
 		postgres.JobQueueHealth{WorkerAlive: true, OldestWaiting: []postgres.QueueWait{{Queue: "default", Waiting: 3, OldestSecs: 20}}},
 		[]postgres.ScheduledTaskRun{{Task: "housekeeping", LastStartedAt: now.Add(-30 * time.Minute)}},
-		postgres.ExtractionHealth{ByStatus24h: []postgres.ExtractionCount{{Status: "done", Count: 40}, {Status: "failed", Count: 5}}})
+		postgres.ExtractionHealth{ByStatus24h: []postgres.ExtractionCount{{Status: "done", Count: 40}, {Status: "failed", Count: 5}}}, nil)
 	if len(healthy) != 0 {
 		t.Fatalf("healthy readings gave problems: %+v", healthy)
 	}
@@ -43,7 +43,7 @@ func TestEvaluateJobHealth(t *testing.T) {
 			// Every minute, so late after 11 minutes, not 3.
 			{Task: "booking_holds", LastStartedAt: now.Add(-5 * time.Minute)},
 		},
-		postgres.ExtractionHealth{Stuck: 2, ByStatus24h: []postgres.ExtractionCount{{Status: "done", Count: 4}, {Status: "failed", Count: 6}}}))
+		postgres.ExtractionHealth{Stuck: 2, ByStatus24h: []postgres.ExtractionCount{{Status: "done", Count: 4}, {Status: "failed", Count: 6}}}, nil))
 	want := map[string]int{
 		problemWorkerDown: 1, problemQueueBacklog: 1, problemTaskFailing: 1, problemTaskOverdue: 1,
 		problemExtractionStuck: 1, problemExtractionFailing: 1,
@@ -57,7 +57,7 @@ func TestEvaluateJobHealth(t *testing.T) {
 	// A task turned off with JOB_INTERVAL_<NAME>=off isn't overdue.
 	t.Setenv("JOB_INTERVAL_HOUSEKEEPING", "off")
 	got = problemCodes(s.evaluateJobHealth(now, postgres.JobQueueHealth{WorkerAlive: true},
-		[]postgres.ScheduledTaskRun{{Task: "housekeeping", LastStartedAt: now.Add(-48 * time.Hour)}}, postgres.ExtractionHealth{}))
+		[]postgres.ScheduledTaskRun{{Task: "housekeeping", LastStartedAt: now.Add(-48 * time.Hour)}}, postgres.ExtractionHealth{}, nil))
 	if got[problemTaskOverdue] != 0 {
 		t.Errorf("a task that's off was reported overdue")
 	}
