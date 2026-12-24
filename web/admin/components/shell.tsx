@@ -52,6 +52,7 @@ const NAV: NavItem[] = [
   { group: 'People & access', href: '/emails', label: 'Emails', icon: Mail, perm: 'email.view' },
   { group: 'Settings', href: '/categories', label: 'Categories', icon: Shapes, perm: 'categories' },
   { group: 'Settings', href: '/signup-options', label: 'Sign-up options', icon: ListChecks, perm: 'signup_options.view' },
+  { group: 'Settings', href: '/taxonomy-lists', label: 'Interests & vibe tags', icon: Tag, perm: 'signup_options.view' },
   { group: 'Settings', href: '/trips', label: 'Trips & visitors', icon: Route, perm: 'settings.view' },
   { group: 'Settings', href: '/packages', label: 'Vendor packages', icon: Layers, perm: 'packages.view' },
   { group: 'Settings', href: '/app-config', label: 'App config', icon: Smartphone, perm: 'app_config.view' },
