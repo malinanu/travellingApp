@@ -324,6 +324,26 @@ class Trip {
   final List<TripDay> days;
   final List<TripSegment> segments;
   final List<InspirationLink> inspirations;
+
+  /// The trip's id on the server (GET/POST /me/trips), once it has one.
+  final String? serverId;
+
+  /// The server's updatedAt for this trip when it was last synced, so a
+  /// newer copy from another device can be told apart.
+  final String? serverUpdatedAt;
+
+  /// Trip context for the day planner: solo | couple | family | friends.
+  final String? party;
+
+  /// relaxed | balanced | packed.
+  final String? pace;
+
+  /// Visitor interest ids (int_*).
+  final List<String> interests;
+
+  /// 1-4, or null when not set.
+  final int? budgetTier;
+
   const Trip({
     required this.name,
     required this.code,
@@ -332,6 +352,12 @@ class Trip {
     required this.days,
     this.segments = const [],
     this.inspirations = const [],
+    this.serverId,
+    this.serverUpdatedAt,
+    this.party,
+    this.pace,
+    this.interests = const [],
+    this.budgetTier,
   });
 
   TripSegment? segmentForDay(int dayIndex) {
@@ -362,6 +388,12 @@ class Trip {
     List<TripDay>? days,
     List<TripSegment>? segments,
     List<InspirationLink>? inspirations,
+    String? serverId,
+    String? serverUpdatedAt,
+    String? party,
+    String? pace,
+    List<String>? interests,
+    int? budgetTier,
   }) =>
       Trip(
         name: name ?? this.name,
@@ -371,6 +403,12 @@ class Trip {
         days: days ?? this.days,
         segments: segments ?? this.segments,
         inspirations: inspirations ?? this.inspirations,
+        serverId: serverId ?? this.serverId,
+        serverUpdatedAt: serverUpdatedAt ?? this.serverUpdatedAt,
+        party: party ?? this.party,
+        pace: pace ?? this.pace,
+        interests: interests ?? this.interests,
+        budgetTier: budgetTier ?? this.budgetTier,
       );
 
   Map<String, dynamic> toJson() => {
@@ -381,6 +419,12 @@ class Trip {
         'days': days.map((d) => d.toJson()).toList(),
         if (segments.isNotEmpty) 'segments': segments.map((s) => s.toJson()).toList(),
         'inspirations': inspirations.map((l) => l.toJson()).toList(),
+        if (serverId != null) 'serverId': serverId,
+        if (serverUpdatedAt != null) 'serverUpdatedAt': serverUpdatedAt,
+        if (party != null) 'party': party,
+        if (pace != null) 'pace': pace,
+        if (interests.isNotEmpty) 'interests': interests,
+        if (budgetTier != null) 'budgetTier': budgetTier,
       };
   factory Trip.fromJson(Map<String, dynamic> json) => Trip(
         name: json['name'] as String,
@@ -398,6 +442,15 @@ class Trip {
             : (json['inspirations'] as List)
                 .map((l) => InspirationLink.fromJson(l as Map<String, dynamic>))
                 .toList(),
+        serverId: json['serverId'] is String ? json['serverId'] as String : null,
+        serverUpdatedAt: json['serverUpdatedAt'] is String ? json['serverUpdatedAt'] as String : null,
+        party: json['party'] is String ? json['party'] as String : null,
+        pace: json['pace'] is String ? json['pace'] as String : null,
+        interests: [
+          for (final i in (json['interests'] is List ? json['interests'] as List : const []))
+            if (i is String) i,
+        ],
+        budgetTier: (json['budgetTier'] is num) ? (json['budgetTier'] as num).toInt() : null,
       );
 }
 

@@ -267,7 +267,7 @@ void main() {
       await c.read(devicePositionProvider.future);
       await c.read(serverVibeMatchesProvider.future);
       final got = c.read(vibeMatchesProvider);
-      expect(asked, [(occasion: 'occ_drinks', lat: 6.01, lng: 80.25)]);
+      expect(asked, [(occasion: 'occ_drinks', lat: 6.01, lng: 80.25, justNow: kNoJustNowFields)]);
       expect(got.matches.map((m) => m.place.id), ['srv_a', 'srv_b']);
       expect(got.matches.map((m) => m.percent), [86, 64]);
       expect(got.bestDeal?.place.id, 'srv_a', reason: 'only the first deal is the best one');

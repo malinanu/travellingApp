@@ -103,3 +103,21 @@ admins have it already). It shows, for the API instance that answered:
 Request stats are kept in memory per API instance and reset on restart. Run
 one API instance until the River worker change ships, so this is the whole
 picture. Background job health is added with the River worker.
+
+## 5. Container logs
+
+Every container in `docker-compose.yml`, `infra/pg-backup` and
+`infra/redis-central` logs to Docker's json-file driver, stored on the host
+under `/var/lib/docker/containers/<id>/<id>-json.log` (read them with
+`docker logs <container>` or Portainer > Containers > Logs). Each container
+keeps at most `LOG_MAX_FILE` files of `LOG_MAX_SIZE` each, then drops the
+oldest:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LOG_MAX_SIZE` | `10m` | Size of one log file before it rotates (`k`, `m` or `g`) |
+| `LOG_MAX_FILE` | `5` | Number of log files kept per container |
+
+Change them as stack variables in Portainer and redeploy the stack. Docker only
+applies log settings when it recreates a container, so the cap starts after
+that redeploy.

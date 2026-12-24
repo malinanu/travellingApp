@@ -37,6 +37,10 @@ type matchRequest struct {
 	BudgetTier int      `json:"budgetTier"`
 	MustHave   []string `json:"mustHave"`
 	BoostTags  []string `json:"boostTags"`
+	// Just-now overrides from the app ("vegan tonight", "somewhere quiet"),
+	// for this request only. Company and budgetTier above work the same way.
+	Dietary []string `json:"dietary"`
+	Energy  string   `json:"energy"` // "quiet" | "lively" | ""
 }
 
 type matchResultJSON struct {
@@ -144,6 +148,14 @@ func (s *Server) handleMatch(w http.ResponseWriter, r *http.Request) {
 		Company:    knownOfKind(req.Company, taxonomy.KindCompany),
 		MustHave:   filterOfKind(req.MustHave, taxonomy.KindFact),
 		BoostTags:  taxonomy.FilterKnown(req.BoostTags),
+		Dietary:    filterOfKind(req.Dietary, taxonomy.KindDietary),
+	}
+	switch req.Energy {
+	case "", matching.EnergyQuiet, matching.EnergyLively:
+		in.Energy = req.Energy
+	default:
+		writeErr(w, http.StatusBadRequest, "energy must be quiet, lively or empty.")
+		return
 	}
 	if req.BudgetTier >= 1 && req.BudgetTier <= 4 {
 		in.BudgetTier = req.BudgetTier
@@ -265,14 +277,7 @@ func (s *Server) matchCandidates(ctx context.Context, lat, lng, maxKm float64) (
 		}
 	}
 
-	type near struct {
-		p   domain.Place
-		m   map[string]any
-		lat float64
-		lng float64
-	}
-	var nearby []near
-	vendorIDs, placeIDs := []string{}, []string{}
+	var nearby []matchNear
 	for _, p := range places {
 		m := byID[p.ID]
 		if m == nil {
@@ -283,32 +288,53 @@ func (s *Server) matchCandidates(ctx context.Context, lat, lng, maxKm float64) (
 		if !ok1 || !ok2 || (pLat == 0 && pLng == 0) || geo.HaversineKm(lat, lng, pLat, pLng) > maxKm {
 			continue
 		}
-		nearby = append(nearby, near{p, m, pLat, pLng})
-		placeIDs = append(placeIDs, p.ID)
-		if p.VendorID != nil && *p.VendorID != "" {
-			vendorIDs = append(vendorIDs, *p.VendorID)
-		}
+		nearby = append(nearby, matchNear{p, m, pLat, pLng})
 	}
-
-	vendors, err := s.Store.VendorsByIDs(ctx, vendorIDs)
+	out, err := s.candidatesFor(ctx, nearby)
 	if err != nil {
 		return nil, nil, err
+	}
+	return out, byID, nil
+}
+
+// matchNear is one place to turn into a matching candidate: the place, its
+// traveller JSON and its position (0, 0 when it has none).
+type matchNear struct {
+	p   domain.Place
+	m   map[string]any
+	lat float64
+	lng float64
+}
+
+// candidatesFor builds matching candidates for these places, with their
+// vendors' modes, facts, running deals and in-app ratings.
+func (s *Server) candidatesFor(ctx context.Context, nearby []matchNear) ([]matching.Candidate, error) {
+	vendorIDs, placeIDs := []string{}, []string{}
+	for _, n := range nearby {
+		placeIDs = append(placeIDs, n.p.ID)
+		if n.p.VendorID != nil && *n.p.VendorID != "" {
+			vendorIDs = append(vendorIDs, *n.p.VendorID)
+		}
+	}
+	vendors, err := s.Store.VendorsByIDs(ctx, vendorIDs)
+	if err != nil {
+		return nil, err
 	}
 	modes, err := s.Store.VendorModesFor(ctx, vendorIDs)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	offers, err := s.Store.RunningOffersByVendors(ctx, vendorIDs)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	ratings, err := s.Store.PlaceRatingStats(ctx, placeIDs)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	verified, err := s.verifiedFacts(ctx, vendorIDs)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	out := make([]matching.Candidate, 0, len(nearby))
@@ -358,7 +384,7 @@ func (s *Server) matchCandidates(ctx context.Context, lat, lng, maxKm float64) (
 		c.Fallback = &fb
 		out = append(out, c)
 	}
-	return out, byID, nil
+	return out, nil
 }
 
 // verifiedFactStore is the field-verification read (vendor_fact_checks).
