@@ -155,6 +155,8 @@ void main() {
     for (final title in ['Bookings', 'Nearby flash sales', 'Inspiration ready', 'Offers & promotions']) {
       expect(find.text(title), findsOneWidget);
     }
+    // The email preferences request starts after that rebuild: let it finish too.
+    await tester.pump(const Duration(milliseconds: 100));
   });
 
   testWidgets('SecurityPage displays live sessions with THIS DEVICE · Active now and allows revocation', (tester) async {
