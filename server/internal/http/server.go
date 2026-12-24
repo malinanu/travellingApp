@@ -1051,6 +1051,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Get("/admin/ledger", s.handleAdminLedger)
 			r.Get("/admin/refunds", s.handleAdminRefunds)
 			r.Get("/admin/payouts", s.handleAdminPayouts)
+			r.Get("/admin/payout-runs", s.handleAdminPayoutRuns)
 			r.Get("/admin/payouts/{id}", s.handleAdminPayout)
 			r.Get("/admin/commission-rules", s.handleAdminCommissionRules)
 			r.Get("/admin/finance/fx-rates", s.handleAdminFxRates)
