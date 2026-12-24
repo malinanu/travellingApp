@@ -817,6 +817,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/messaging", s.handleAdminMessagingSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/matching", s.handleAdminMatchSettings)
 		s.registerAdminTripRoutes(r)
+		s.registerRankingAdminRoutes(r) // unified ranking switch (ranking_unified.go)
 		s.registerTripPlanAdminRoutes(r) // trip_plan.go: visitor matching settings
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/analytics", s.handleAdminAnalyticsSettings)
 		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings", s.handleAdminPutSettings)

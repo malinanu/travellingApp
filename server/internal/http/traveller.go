@@ -192,7 +192,17 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if strings.EqualFold(r.URL.Query().Get("sort"), "vibe") {
+	vibeSort := strings.EqualFold(r.URL.Query().Get("sort"), "vibe")
+	if vibeSort {
+		radiusKm := 0.0
+		if maxDistErr == nil && maxDist > 0 {
+			radiusKm = maxDist
+		}
+		if sorted, ok := s.unifiedVibeSort(r, places, out, lat, lng, latErr == nil && lngErr == nil && (lat != 0 || lng != 0), radiusKm); ok {
+			out, vibeSort = sorted, false
+		}
+	}
+	if vibeSort {
 		c := auth.FromContext(r.Context())
 		var travelStyles, interests []string
 		if c.Subject != "" {
@@ -318,6 +328,11 @@ func (s *Server) handleSearchPlaces(w http.ResponseWriter, r *http.Request) {
 	}
 	if iParam := r.URL.Query().Get("interests"); iParam != "" {
 		interests = strings.Split(iParam, ",")
+	}
+
+	if out, ok := s.unifiedSearch(r, places, emb[0]); ok {
+		writeJSON(w, http.StatusOK, out)
+		return
 	}
 
 	prefs := recommend.Preferences{
