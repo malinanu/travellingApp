@@ -4,7 +4,7 @@
 // starts a new one, created on its first save. Publishers save drafts and
 // send them for review; admins publish (their own posts straight away), send
 // a publisher's post back with a note, or take a live post down. An audio
-// post's transcript is made after its upload (the transcriber service); its
+// post's transcript is made after its upload (a Gemini job in the worker); its
 // chapters (each with a photo) and corrected lines are edited together on one
 // timeline (components/chapters-timeline.tsx) and saved with the post.
 
@@ -21,7 +21,7 @@ import { ChaptersTimeline } from '../../../components/chapters-timeline';
 import { Field, ItineraryEditor, LinkedPlaces, MarkdownEditor, StatusPill } from '../../../components/content-fields';
 import { CONTENT_TYPES, LANGUAGES, contentTypeMeta, formatDuration, languageName } from '../../../components/content-meta';
 import { InlineErrorBanner } from '../../../components/route-status';
-import Shell, { useMe } from '../../../components/shell';
+import Shell, { hasAdminPerm, useMe } from '../../../components/shell';
 import { api } from '../../../lib/api';
 
 const RED = '#e11d48';
@@ -103,6 +103,10 @@ function Editor() {
   const qc = useQueryClient();
   const { data: me } = useMe();
   const isAdmin = me?.role === 'admin';
+  // Admin actions below follow the permission their route checks (server.go).
+  const mayPublish = isAdmin && hasAdminPerm(me, 'content.publish');
+  const mayUnpublish = isAdmin && hasAdminPerm(me, 'content.unpublish');
+  const mayManageAudio = isAdmin && hasAdminPerm(me, 'content.manage_transcripts');
   const [id, setId] = useState<string | null>(params.get('id'));
   const startType = (CONTENT_TYPES.find((t) => t.type === params.get('type'))?.type ?? 'blog') as ContentType;
 
@@ -300,7 +304,7 @@ function Editor() {
   };
   const transcript = item?.transcript;
 
-  const canPublish = isAdmin && status !== 'published' && (isOwn || status === 'in_review' || status === 'archived');
+  const canPublish = mayPublish && status !== 'published' && (isOwn || status === 'in_review' || status === 'archived');
   const bodyLabel = BODY_LABEL[form.type];
 
   return (
@@ -377,7 +381,7 @@ function Editor() {
                   onSave={() => run('save', async () => { await saveAll(); return 'Saved.'; })}
                   saving={busy === 'save'} dirty={dirty} />
               </div>
-              {id && isAdmin && (
+              {id && mayManageAudio && (
                 <AudioVariantsPanel contentId={id} defaultLang={form.language || 'en'} />
               )}
             </>
@@ -429,7 +433,7 @@ function Editor() {
                 <CheckCircle2 size={14} /> {status === 'in_review' ? 'Approve and publish' : 'Publish'}
               </button>
             )}
-            {isAdmin && status === 'in_review' && !rejecting && (
+            {mayPublish && status === 'in_review' && !rejecting && (
               <button className="btn w-full" disabled={!!busy} onClick={() => setRejecting(true)}>Send back with a note</button>
             )}
             {rejecting && (
@@ -448,7 +452,7 @@ function Editor() {
                 </div>
               </form>
             )}
-            {isAdmin && status === 'published' && (
+            {mayUnpublish && status === 'published' && (
               <button className="btn w-full" disabled={!!busy}
                 onClick={() => transition('unpublish', '/admin/content/:id/unpublish', undefined, 'Taken down. Travellers no longer see it.')}>
                 Take down
@@ -464,7 +468,7 @@ function Editor() {
             )}
           </div>
 
-          {isAdmin && id && item && <PricingPanel item={item} onSaved={applyItem} />}
+          {mayPublish && id && item && <PricingPanel item={item} onSaved={applyItem} />}
 
           <div className="panel p-5 space-y-3.5">
             <PanelTitle>Details</PanelTitle>
@@ -555,7 +559,7 @@ function TranscriptState({ transcript, busy, error, onRedo }: {
         <CheckCircle2 size={13} className="shrink-0" /> Transcript ready · {languageName(transcript!.language)}{transcript!.edited && ' · corrected'}
       </span>
     ) : (
-      <span className="text-muted">The transcriber didn&rsquo;t hear any speech in this recording.</span>
+      <span className="text-muted">No speech was heard in this recording.</span>
     );
   } else if (status === 'failed') {
     line = (

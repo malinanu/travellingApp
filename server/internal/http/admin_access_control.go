@@ -32,6 +32,7 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 			{ID: "queue.approve", FeatureID: "queue", Name: "Approve vendor", Description: "Approve vendor applications and grant immediate public listing", Risk: "high"},
 			{ID: "queue.reject", FeatureID: "queue", Name: "Reject vendor", Description: "Decline vendor applications and provide rejection feedback", Risk: "high"},
 			{ID: "queue.request_edits", FeatureID: "queue", Name: "Request application edits", Description: "Ask vendors to revise business docs, photos, or descriptions", Risk: "medium"},
+			{ID: "queue.verify_facts", FeatureID: "queue", Name: "Field-verify vendor facts", Description: "Record the field team check: verify each fact, approve photos, confirm spend per person", Risk: "high"},
 		},
 	},
 	{
@@ -68,6 +69,7 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		Icon:        "Users",
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: "users.view", FeatureID: "users", Name: "View accounts & devices", Description: "Search users and inspect signed-in devices and quest history", Risk: "low"},
+			{ID: "users.support_reply", FeatureID: "users", Name: "Answer support tickets", Description: "Reply to vendor support tickets; the reply is emailed to the vendor", Risk: "medium"},
 			{ID: "users.revoke_sessions", FeatureID: "users", Name: "Revoke active sessions", Description: "Sign user out of all devices and terminate session tokens", Risk: "high"},
 			{ID: "users.suspend", FeatureID: "users", Name: "Suspend, ban and reinstate accounts", Description: "Block a traveller from signing in and posting, for a set time or for good, and hide what they posted", Risk: "high"},
 			{ID: "users.manage_publisher", FeatureID: "users", Name: "Manage publisher access", Description: "Grant or revoke travel story and guide writing permissions", Risk: "medium"},
@@ -239,6 +241,27 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "system",
+		Name:        "System Health",
+		Description: "API, database and cache status, error rate and latency, recent failed requests, and which outside services are configured.",
+		Category:    "operations",
+		Icon:        "Activity",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: "system.health", FeatureID: "system", Name: "View system health", Description: "See service status, error rates, recent failures and integration setup (no secrets are shown)", Risk: "low"},
+		},
+	},
+	{
+		ID:          "email",
+		Name:        "Email Log & Suppression List",
+		Description: "Every email the platform sends, its delivery status and bounce reasons, plus the addresses we no longer send to.",
+		Category:    "operations",
+		Icon:        "Mail",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermEmailView, FeatureID: "email", Name: "View email log", Description: "Search sent emails, read non-security emails as sent, export the log and see the suppression list", Risk: "medium"},
+			{ID: PermEmailManage, FeatureID: "email", Name: "Resend & manage suppressions", Description: "Resend an email, block an address by hand, or let a bounced or complained address receive email again", Risk: "high"},
+		},
+	},
+	{
 		ID:          "settings",
 		Name:        "Platform Settings & Phone Limits",
 		Description: "Global system thresholds, daily OTP SMS/WhatsApp verification limits, and anti-abuse safeguards.",
@@ -247,6 +270,28 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: "settings.view", FeatureID: "settings", Name: "View system settings", Description: "Inspect platform configurations and phone-code thresholds", Risk: "low"},
 			{ID: "settings.manage_limits", FeatureID: "settings", Name: "Update verification limits", Description: "Adjust daily SMS/WhatsApp OTP verification budgets", Risk: "high"},
+		},
+	},
+	{
+		ID:          "app_config",
+		Name:        "App Config",
+		Description: "Force app updates, maintenance mode, feature switches, and the support and legal links shown in the app.",
+		Category:    "operations",
+		Icon:        "Smartphone",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: "app_config.view", FeatureID: "app_config", Name: "View app config", Description: "See app versions, maintenance mode, feature switches and links", Risk: "low"},
+			{ID: "app_config.manage", FeatureID: "app_config", Name: "Change app config", Description: "Force updates, turn maintenance mode or features on and off, and change support and legal links", Risk: "critical"},
+		},
+	},
+	{
+		ID:          "push",
+		Name:        "Push Notification Composer",
+		Description: "Write push notifications, test them on one phone, and send them to travellers or vendors now or at a set time.",
+		Category:    "operations",
+		Icon:        "BellRing",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: "push.view", FeatureID: "push", Name: "View push notifications", Description: "See sent and scheduled notifications and audience sizes", Risk: "low"},
+			{ID: "push.send", FeatureID: "push", Name: "Send push notifications", Description: "Write, test, schedule and send notifications to app users", Risk: "critical"},
 		},
 	},
 	{
@@ -263,12 +308,11 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 	{
 		ID:          "access_control",
 		Name:        "Command Center User Access Control",
-		Description: "Operator permission management, feature breaking tool, and granular To-Do access allocations.",
+		Description: "See which operators hold which permissions. Changing access stays with super-admins, so no one can grant themselves more.",
 		Category:    "security",
 		Icon:        "ShieldCheck",
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: "access_control.view", FeatureID: "access_control", Name: "View operator access controls", Description: "Browse command center access control boards and operator permissions", Risk: "low"},
-			{ID: "access_control.manage", FeatureID: "access_control", Name: "Manage & break access controls", Description: "Break features down, reassign permissions, and save operator access allocations", Risk: "critical"},
 		},
 	},
 }

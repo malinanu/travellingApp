@@ -178,7 +178,7 @@ class DeStrings implements AppStrings {
   @override
   String get profile => 'Profil';
   @override
-  String get travelStyle => 'Dein Reisestil';
+  String get travelStyle => 'Dein Stil';
   @override
   String get interests => 'Deine Interessen';
   @override
@@ -208,7 +208,7 @@ class DeStrings implements AppStrings {
   @override
   String get welcomeTitle => 'Willkommen bei $kBrandName';
   @override
-  String get welcomeSubtitle => 'Erlebe Sri Lanka wie die Locals';
+  String get welcomeSubtitle => 'Der richtige Ort für jetzt, ganz in deiner Nähe';
   @override
   String get signIn => 'Anmelden';
   @override
@@ -301,6 +301,20 @@ class DeStrings implements AppStrings {
   @override
   String get bookedShowAtCheckIn => 'Gebucht: beim Check-in vorzeigen';
   @override
+  String get reserveToUnlock => 'Reservieren zum Freischalten';
+  @override
+  String dealStartsAt(String when) => 'Ab $when';
+  @override
+  String get dealReserveHint => 'Buche unten, um dieses Angebot freizuschalten. Den Code bekommst du mit deiner Buchung.';
+  @override
+  String get bookingDealCode => 'Angebotscode: zum Einlösen vorzeigen';
+  @override
+  String get bookingDealPending => 'Dein Angebotscode kommt, sobald die Buchung bestätigt ist.';
+  @override
+  String get bookingDealUsed => 'Angebot eingelöst';
+  @override
+  String get dealReserveUnavailable => 'Die Buchung für dieses Angebot ist gerade nicht möglich. Schau bald wieder vorbei.';
+  @override
   String partyOf(int n) => '$n Personen';
   @override
   String get payTitle => 'Zahlung abschließen';
@@ -331,7 +345,7 @@ class DeStrings implements AppStrings {
   @override
   String get noBookingsYet => 'Noch keine Buchungen';
   @override
-  String get noBookingsHint => 'Buche einen Tisch, Surfkurs, ein Zimmer oder eine Tour mit Einheimischen auf der Seite eines Ortes.';
+  String get noBookingsHint => 'Buche einen Tisch, einen Kurs, einen Abend oder ein Erlebnis auf der Seite eines Ortes.';
   @override
   String get completePayment => 'Zahlung abschließen';
   @override
@@ -373,7 +387,7 @@ class DeStrings implements AppStrings {
   @override
   String get experiencesTitle => 'Erlebnisse & Events';
   @override
-  String get experiencesSubtitle => 'Touren, Kurse und Abende von Einheimischen';
+  String get experiencesSubtitle => 'Kurse, Abende und Unternehmungen in deiner Nähe';
   @override
   String get experiencesEmpty => 'Hier gibt es noch nichts zu buchen. Schau bald wieder vorbei.';
   @override
@@ -383,7 +397,7 @@ class DeStrings implements AppStrings {
   @override
   String get localHostBadge => 'Einheimischer Gastgeber';
   @override
-  String get experiencesEntrySubtitle => 'Surfen, Wale beobachten, Kochen, Bar-Touren…';
+  String get experiencesEntrySubtitle => 'Kurse, Live-Musik, Food-Walks, Abende…';
   @override
   String get payAtCheckoutTitle => 'Du zahlst beim Bezahlen';
   @override
@@ -450,6 +464,15 @@ class DeStrings implements AppStrings {
   String vibeWithin(int km, String when) => 'Im Umkreis von $km km · $when';
   @override
   String vibeMatchLine(int pct, String km) => '$pct % Vibe-Match · $km km';
+  // Match labels on result cards (spec section 8: 85+, 70–84, 55–69, under 55).
+  @override
+  String get matchLabelGreat => 'Sehr gute Übereinstimmung';
+  @override
+  String get matchLabelGood => 'Gute Übereinstimmung';
+  @override
+  String get matchLabelWorthALook => 'Einen Blick wert';
+  @override
+  String get matchLabelClosest => 'Nächstbeste Option';
   @override
   String vibeTryWider(int km) => '$km km versuchen';
   @override

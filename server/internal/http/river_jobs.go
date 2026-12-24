@@ -25,6 +25,7 @@ import (
 
 	"github.com/spotto/server/internal/bgjobs"
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/messaging"
 	"github.com/spotto/server/internal/store/postgres"
 )
 
@@ -77,6 +78,44 @@ func (s *Server) enqueueMany(ctx context.Context, params []river.InsertManyParam
 }
 
 // ---- workers for request-triggered jobs ----
+
+type pushCampaignWorker struct {
+	river.WorkerDefaults[bgjobs.PushCampaign]
+	s *Server
+}
+
+func (w *pushCampaignWorker) Timeout(*river.Job[bgjobs.PushCampaign]) time.Duration {
+	return pushStaleAfter
+}
+
+func (w *pushCampaignWorker) Work(ctx context.Context, job *river.Job[bgjobs.PushCampaign]) error {
+	return w.s.DeliverPushCampaign(ctx, job.Args.CampaignID)
+}
+
+// EnqueueMessage queues a WhatsApp/SMS send (messaging.Enqueuer).
+func (s *Server) EnqueueMessage(ctx context.Context, m messaging.Message) {
+	s.enqueue(ctx, bgjobs.Message{MessageKind: m.Kind, Phone: m.Phone, SMSText: m.SMSText, TemplateParams: m.TemplateParams}, nil)
+}
+
+type messageWorker struct {
+	river.WorkerDefaults[bgjobs.Message]
+	s *Server
+}
+
+func (w *messageWorker) Timeout(*river.Job[bgjobs.Message]) time.Duration {
+	return bgjobs.DefaultTimeout
+}
+
+func (w *messageWorker) Work(ctx context.Context, job *river.Job[bgjobs.Message]) error {
+	_, err := w.s.Messages.Send(ctx, messaging.Message{
+		Kind: job.Args.MessageKind, Phone: job.Args.Phone, SMSText: job.Args.SMSText, TemplateParams: job.Args.TemplateParams,
+	})
+	if errors.Is(err, messaging.ErrNoChannel) {
+		// No channel will appear by retrying; Send has logged it.
+		return river.JobCancel(err)
+	}
+	return err
+}
 
 type userPushWorker struct {
 	river.WorkerDefaults[bgjobs.UserPush]
@@ -217,6 +256,12 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runFxRefresh},
 		{name: "analytics_mv", every: 5 * time.Minute, timeout: 10 * time.Minute,
 			run: s.Store.RefreshVendorDailyStatsMV},
+		{name: "push_campaigns", every: pushSchedulerTick, timeout: pushStaleAfter,
+			run: s.runPushCampaigns},
+		{name: "vendor_insights", schedule: insightsSchedule{}, runOnStart: true, timeout: 30 * time.Minute,
+			run: s.runVendorInsights},
+		{name: "transcript_backfill", every: 10 * time.Minute, runOnStart: true, timeout: 2 * time.Minute,
+			run: s.runTranscriptBackfill},
 	}
 }
 
@@ -347,6 +392,9 @@ func WorkerQueues() map[string]river.QueueConfig {
 	return map[string]river.QueueConfig{
 		bgjobs.QueueDefault:   {MaxWorkers: 20},
 		bgjobs.QueueScheduled: {MaxWorkers: 20},
+		// Each transcript holds up to one piece of audio (or a whole M4A)
+		// in memory and makes Gemini calls one after another.
+		bgjobs.QueueTranscripts: {MaxWorkers: 2},
 	}
 }
 
@@ -356,9 +404,12 @@ func WorkerQueues() map[string]river.QueueConfig {
 func (s *Server) NewWorkerClient() (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &emailMessageWorker{s: s})
+	river.AddWorker(workers, &pushCampaignWorker{s: s})
+	river.AddWorker(workers, &messageWorker{s: s})
 	river.AddWorker(workers, &userPushWorker{s: s})
 	river.AddWorker(workers, &vendorTeamPushWorker{s: s})
 	river.AddWorker(workers, &payHereCancelWorker{s: s})
+	river.AddWorker(workers, &transcriptWorker{s: s})
 
 	tasks := s.scheduledTasks()
 	byName := make(map[string]scheduledTask, len(tasks))

@@ -361,6 +361,8 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 			return
 		}
+	} else if u.VendorID != nil {
+		s.emailVendorApplication(r.Context(), *u.VendorID, u)
 	}
 	// Re-fetch rather than reusing the in-memory u: several columns (the
 	// notification-preference defaults in particular) are only set by the
@@ -372,6 +374,8 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 		return
 	}
+	// Confirm the address; nothing waits on it.
+	_ = s.sendEmailVerification(r.Context(), u)
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
 		s.writeSessionStartErr(w, err, "An unexpected error occurred. Please try again later.")
@@ -777,6 +781,10 @@ func (s *Server) handleChangeMyEmail(w http.ResponseWriter, r *http.Request) {
 		_ = s.queueEmail(r.Context(), outEmail{Key: emailLoginEmailChanged, To: old, ToUserID: u.ID,
 			Subject: "Your " + brand.Name + " login email was changed", HTML: body})
 	}
+	// The new address starts unconfirmed (UpdateUserEmail cleared it).
+	moved := u
+	moved.Email, moved.EmailVerified = email, false
+	_ = s.sendEmailVerification(r.Context(), moved)
 	writeJSON(w, http.StatusOK, map[string]any{"email": email, "token": token})
 }
 
@@ -996,9 +1004,23 @@ func (s *Server) requireEditableVendor(w http.ResponseWriter, r *http.Request) (
 // handleDeleteAccount removes the user account and associated personal data.
 func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 	c := auth.FromContext(r.Context())
+	// Self-service deletion is for travellers. An admin or a business login
+	// is removed by a super admin, who can hand the business over first.
+	if c.Role == domain.RoleAdmin || c.Role == domain.RoleVendor {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "This account is linked to the admin panel or a business, so it can't be deleted from the app. Please contact support.",
+			"code":  "delete_needs_support",
+		})
+		return
+	}
+	// Read the address first: it's gone once the account is.
+	gone, lookupErr := s.Store.UserByID(r.Context(), c.Subject)
 	if err := s.Store.DeleteUser(r.Context(), c.Subject); err != nil {
 		storeErr(w, err)
 		return
+	}
+	if lookupErr == nil {
+		s.emailAccountDeleted(r.Context(), gone)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
@@ -1056,6 +1078,10 @@ func (s *Server) handleExportData(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		userSessions = []domain.Session{}
 	}
+	var matchProfile any
+	if mp, err := s.Store.MatchProfile(ctx, c.Subject); err == nil {
+		matchProfile = newMatchProfileResponse(mp.Profile, true, mp.OnboardingCompletedAt, &mp.UpdatedAt)
+	}
 
 	now := time.Now().UTC()
 	export := map[string]any{
@@ -1079,6 +1105,8 @@ func (s *Server) handleExportData(w http.ResponseWriter, r *http.Request) {
 		"guideConversations":  guideConversations,
 		"user_sessions":       userSessions,
 		"userSessions":        userSessions,
+		"match_profile":       matchProfile,
+		"matchProfile":        matchProfile,
 	}
 	writeJSON(w, http.StatusOK, export)
 }
@@ -1125,6 +1153,7 @@ func (s *Server) handleAppleAuth(w http.ResponseWriter, r *http.Request) {
 		if !travellerOnly(u) {
 			return
 		}
+		s.trustProviderEmail(r.Context(), &u, verifiedEmail)
 		token, refresh, err := s.startSession(r, u)
 		if err != nil {
 			s.writeSessionStartErr(w, err, "token generation failed")
@@ -1142,6 +1171,7 @@ func (s *Server) handleAppleAuth(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			_ = s.Store.LinkUserAppleID(r.Context(), existing.ID, appleID)
+			s.trustProviderEmail(r.Context(), &existing, verifiedEmail)
 			token, refresh, err := s.startSession(r, existing)
 			if err != nil {
 				s.writeSessionStartErr(w, err, "token generation failed")
@@ -1169,6 +1199,8 @@ func (s *Server) handleAppleAuth(w http.ResponseWriter, r *http.Request) {
 		Role:      domain.RoleTraveller,
 		AppleID:   &appleID,
 		CreatedAt: time.Now(),
+		// Only an address Apple verified is used (otherwise a stand-in).
+		EmailVerified: verifiedEmail != "",
 	}
 
 	if err := s.Store.CreateUser(r.Context(), newUser); err != nil {

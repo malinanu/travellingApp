@@ -80,6 +80,15 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   rate_stale: { label: 'Too old', tone: 'red' },
   rate_stale_soon: { label: 'Expires soon', tone: 'amber' },
   rate_missing: { label: 'Not set', tone: 'amber' },
+  // emails
+  queued: { label: 'Queued', tone: 'amber' },
+  sent: { label: 'Sent', tone: 'blue' },
+  delivery_delayed: { label: 'Delayed', tone: 'amber' },
+  delivered: { label: 'Delivered', tone: 'green' },
+  bounced: { label: 'Bounced', tone: 'red' },
+  complained: { label: 'Marked as spam', tone: 'red' },
+  suppressed: { label: 'Not sent: blocked', tone: 'grey' },
+  skipped: { label: 'Not sent: no provider', tone: 'grey' },
 };
 
 export function statusLabel(status: string): string {

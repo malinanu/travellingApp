@@ -178,7 +178,7 @@ class RuStrings implements AppStrings {
   @override
   String get profile => 'Профиль';
   @override
-  String get travelStyle => 'Стиль путешествий';
+  String get travelStyle => 'Ваш стиль';
   @override
   String get interests => 'Что вам нравится';
   @override
@@ -208,7 +208,7 @@ class RuStrings implements AppStrings {
   @override
   String get welcomeTitle => 'Добро пожаловать в $kBrandName';
   @override
-  String get welcomeSubtitle => 'Откройте Шри-Ланку как местный житель';
+  String get welcomeSubtitle => 'Нужное место прямо сейчас, рядом с вами';
   @override
   String get signIn => 'Войти';
   @override
@@ -301,6 +301,20 @@ class RuStrings implements AppStrings {
   @override
   String get bookedShowAtCheckIn => 'Забронировано: покажите при входе';
   @override
+  String get reserveToUnlock => 'Забронируйте, чтобы открыть';
+  @override
+  String dealStartsAt(String when) => 'С $when';
+  @override
+  String get dealReserveHint => 'Забронируйте ниже, чтобы открыть это предложение. Код придёт вместе с бронью.';
+  @override
+  String get bookingDealCode => 'Код предложения: покажите, чтобы воспользоваться';
+  @override
+  String get bookingDealPending => 'Код предложения появится после подтверждения брони.';
+  @override
+  String get bookingDealUsed => 'Предложение использовано';
+  @override
+  String get dealReserveUnavailable => 'Бронирование для этого предложения сейчас закрыто. Загляните позже.';
+  @override
   String partyOf(int n) => 'Гостей: $n';
   @override
   String get payTitle => 'Завершите оплату';
@@ -331,7 +345,7 @@ class RuStrings implements AppStrings {
   @override
   String get noBookingsYet => 'Пока нет бронирований';
   @override
-  String get noBookingsHint => 'Бронируйте столик, урок сёрфинга, номер или тур с местными на странице места.';
+  String get noBookingsHint => 'Бронируйте столик, мастер-класс, вечер или впечатление на странице места.';
   @override
   String get completePayment => 'Завершить оплату';
   @override
@@ -373,7 +387,7 @@ class RuStrings implements AppStrings {
   @override
   String get experiencesTitle => 'Впечатления и события';
   @override
-  String get experiencesSubtitle => 'Туры, мастер-классы и вечеринки от местных';
+  String get experiencesSubtitle => 'Мастер-классы, вечеринки и развлечения рядом с вами';
   @override
   String get experiencesEmpty => 'Здесь пока нечего бронировать. Загляните позже.';
   @override
@@ -383,7 +397,7 @@ class RuStrings implements AppStrings {
   @override
   String get localHostBadge => 'Местный гид';
   @override
-  String get experiencesEntrySubtitle => 'Сёрфинг, киты, кулинария, барные туры…';
+  String get experiencesEntrySubtitle => 'Мастер-классы, живая музыка, гастропрогулки, вечеринки…';
   @override
   String get payAtCheckoutTitle => 'Оплата при бронировании';
   @override
@@ -450,6 +464,15 @@ class RuStrings implements AppStrings {
   String vibeWithin(int km, String when) => 'В радиусе $km км · $when';
   @override
   String vibeMatchLine(int pct, String km) => 'Совпадение $pct% · $km км';
+  // Match labels on result cards (spec section 8: 85+, 70–84, 55–69, under 55).
+  @override
+  String get matchLabelGreat => 'Отличное совпадение';
+  @override
+  String get matchLabelGood => 'Хорошее совпадение';
+  @override
+  String get matchLabelWorthALook => 'Стоит взглянуть';
+  @override
+  String get matchLabelClosest => 'Ближайший вариант';
   @override
   String vibeTryWider(int km) => 'Попробовать $km км';
   @override
@@ -463,7 +486,7 @@ class RuStrings implements AppStrings {
   @override
   String get vibeAroundMap => 'вокруг центра карты';
   @override
-  String get vibeTravelAlerts => 'Сообщать о подходящих местах в пути';
+  String get vibeTravelAlerts => 'Сообщать о подходящих местах, когда я вне дома';
   @override
   String get planReminderTitle => 'Планы на вечер?';
   @override

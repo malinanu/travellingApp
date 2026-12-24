@@ -21,11 +21,13 @@ import {
   FieldError, emailRule, fieldErrorId, minLengthRule, requiredRule, useRequiredFields, type AdminVendorProfileGrant,
   type AdminVendorStats, type AdminVendorSummary, type AdminVendorTeam, type Claim, type Media,
   type MediaRole, type Offer, type Review, type User, type Vendor, type VendorLoginHandoverResult, type VendorProfile,
-  type VendorStatus, type VibeAggregate,
+  type VendorStatus, type VibeAggregate, type VibeFeedbackResponse, useConfirm,
 } from '@spotto/shared';
 import { BookingsTable } from '../../components/bookings-table';
-import Shell, { useMe } from '../../components/shell';
+import { FIELD_VERIFY_PERM, FieldCheckPill, FieldVerificationTab, useFieldCheck } from '../../components/field-verification';
+import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
+import { VendorModesPanel } from '../../components/vendor-modes-panel';
 import { api } from '../../lib/api';
 
 const STATUS_ORDER: VendorStatus[] = ['pending', 'approved', 'edits', 'suspended', 'rejected'];
@@ -98,9 +100,10 @@ export default function VendorsPage() {
 
   const selected = visible.find((v) => v.id === selectedId) ?? null;
 
+  const [confirm, dialog] = useConfirm();
   const act = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: string }) =>
-      api.post(`/admin/vendors/${id}/${action}`),
+    mutationFn: ({ id, action, reason }: { id: string; action: string; reason?: string }) =>
+      api.post(`/admin/vendors/${id}/${action}`, reason ? { reason } : undefined),
     // Refreshes this list, the approval queue, and the KPI strip's pending count.
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin-vendors'] });
@@ -219,7 +222,20 @@ export default function VendorsPage() {
           <VendorMonitor
             vendor={selected}
             busy={act.isPending}
-            onAct={(action) => act.mutate({ id: selected.id, action })}
+            onAct={async (action) => {
+              // These send the business an email; the note goes in it.
+              const prompt = VENDOR_ACTION_PROMPT[action];
+              let reason: string | undefined;
+              if (prompt) {
+                const answer = await confirm({
+                  title: prompt.title, reasonLabel: prompt.label, confirmLabel: prompt.confirm,
+                  tone: action === 'request-edits' ? 'default' : 'danger',
+                });
+                if (typeof answer !== 'string') return;
+                reason = answer;
+              }
+              act.mutate({ id: selected.id, action, reason });
+            }}
           />
         ) : (
           <div className="panel p-10 text-center text-muted font-semibold">
@@ -227,15 +243,25 @@ export default function VendorsPage() {
           </div>
         )}
       </div>
+      {dialog}
     </Shell>
   );
 }
 
-type DetailTab = 'overview' | 'bookings' | 'reviews' | 'offers' | 'activity' | 'team' | 'history';
+const VENDOR_ACTION_PROMPT: Record<string, { title: string; label: string; confirm: string }> = {
+  reject: { title: 'Decline this application?', label: 'Why? This note is emailed to the business.', confirm: 'Decline' },
+  'request-edits': { title: 'Ask for changes?', label: 'What should they change? This note is emailed to the business.', confirm: 'Ask for changes' },
+  suspend: { title: 'Suspend this business?', label: 'Why? This note is emailed to the business.', confirm: 'Suspend' },
+};
+
+type DetailTab = 'overview' | 'verification' | 'modes' | 'bookings' | 'reviews' | 'feedback' | 'offers' | 'activity' | 'team' | 'history';
 const DETAIL_TABS: { id: DetailTab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
+  { id: 'verification', label: 'Field verification' },
+  { id: 'modes', label: 'Modes' },
   { id: 'bookings', label: 'Bookings' },
   { id: 'reviews', label: 'Reviews' },
+  { id: 'feedback', label: 'Guest feedback' },
   { id: 'offers', label: 'Offers' },
   { id: 'activity', label: 'Activity' },
   { id: 'team', label: 'Team' },
@@ -266,6 +292,7 @@ function VendorMonitor({
     setDeleteOpen(false);
   }, [vendor.id]);
 
+  const { data: fieldCheck } = useFieldCheck(vendor.id);
   const { data: stats } = useQuery<AdminVendorStats>({
     queryKey: ['admin-vendor-stats', vendor.id],
     queryFn: () => api.get<AdminVendorStats>(`/admin/vendors/${vendor.id}/stats`),
@@ -286,7 +313,12 @@ function VendorMonitor({
   });
 
   const hasCoords = vendor.lat !== 0 || vendor.lng !== 0;
-  const canTakedown = vendor.status !== 'suspended' && vendor.status !== 'rejected';
+  // Each button below only shows when the admin holds the permission its
+  // route checks (server.go), so nobody clicks into a 403.
+  const mayEdit = hasAdminPerm(me, 'vendors.edit');
+  const mayTakeDown = hasAdminPerm(me, 'vendors.takedown');
+  const maySuspend = hasAdminPerm(me, 'vendors.suspend');
+  const canTakedown = mayTakeDown && vendor.status !== 'suspended' && vendor.status !== 'rejected';
 
   return (
     <div className="panel p-6">
@@ -299,6 +331,7 @@ function VendorMonitor({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <StatusBadge status={vendor.status} />
+          <FieldCheckPill vendorId={vendor.id} />
           <span className="text-[10.5px] font-bold uppercase rounded-full px-2 py-0.5"
             style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
             {vendor.tier}
@@ -316,10 +349,12 @@ function VendorMonitor({
 
       {/* Admin controls: edit + emergency takedown, always available. */}
       <div className="flex items-center gap-2 mt-3">
-        <button className="btn !py-1.5 flex items-center gap-1.5 text-[12.5px]"
-          onClick={() => setEditing((e) => !e)}>
-          <Pencil size={13} /> {editing ? 'Close editor' : 'Edit details'}
-        </button>
+        {mayEdit && (
+          <button className="btn !py-1.5 flex items-center gap-1.5 text-[12.5px]"
+            onClick={() => setEditing((e) => !e)}>
+            <Pencil size={13} /> {editing ? 'Close editor' : 'Edit details'}
+          </button>
+        )}
         {canTakedown && (
           <button className="btn btn-danger !py-1.5 flex items-center gap-1.5 text-[12.5px]"
             onClick={() => setTakedownOpen(true)}>
@@ -336,7 +371,7 @@ function VendorMonitor({
         </div>
       )}
 
-      {editing ? (
+      {editing && mayEdit ? (
         <EditForm vendor={vendor} onDone={() => setEditing(false)} onSaved={invalidateVendor} />
       ) : (
         <>
@@ -355,8 +390,11 @@ function VendorMonitor({
 
           <div className="mt-5">
             {tab === 'overview' && <OverviewTab vendor={vendor} stats={stats} />}
+            {tab === 'verification' && <FieldVerificationTab vendorId={vendor.id} canEdit={hasAdminPerm(me, FIELD_VERIFY_PERM)} />}
+            {tab === 'modes' && <VendorModesPanel vendorId={vendor.id} canEdit={hasAdminPerm(me, 'vendors.edit')} />}
             {tab === 'bookings' && <BookingsTable vendorId={vendor.id} />}
             {tab === 'reviews' && <ReviewsTab vendorId={vendor.id} />}
+            {tab === 'feedback' && <FeedbackTab vendorId={vendor.id} />}
             {tab === 'offers' && <OffersTab vendorId={vendor.id} />}
             {tab === 'activity' && <ActivityTab vendorId={vendor.id} stats={stats} />}
             {tab === 'team' && <TeamTab vendorId={vendor.id} />}
@@ -376,20 +414,26 @@ function VendorMonitor({
         </a>
         {vendor.status === 'pending' || vendor.status === 'edits' ? (
           <>
-            <button className="btn btn-primary flex-1 py-2.5 flex items-center justify-center gap-2"
-              disabled={busy} onClick={() => onAct('approve')}>
-              <CheckCircle2 size={16} /> Approve
-            </button>
-            <button className="btn flex-1 py-2.5 flex items-center justify-center gap-2"
-              disabled={busy} onClick={() => onAct('request-edits')}>
-              <Edit3 size={16} /> Request edits
-            </button>
-            <button className="btn btn-danger flex-1 py-2.5 flex items-center justify-center gap-2"
-              disabled={busy} onClick={() => onAct('reject')}>
-              <XCircle size={16} /> Reject
-            </button>
+            {hasAdminPerm(me, 'queue.approve') && (
+              <button className="btn btn-primary flex-1 py-2.5 flex items-center justify-center gap-2"
+                disabled={busy} onClick={() => onAct('approve')}>
+                <CheckCircle2 size={16} /> Approve
+              </button>
+            )}
+            {hasAdminPerm(me, 'queue.request_edits') && (
+              <button className="btn flex-1 py-2.5 flex items-center justify-center gap-2"
+                disabled={busy} onClick={() => onAct('request-edits')}>
+                <Edit3 size={16} /> Request edits
+              </button>
+            )}
+            {hasAdminPerm(me, 'queue.reject') && (
+              <button className="btn btn-danger flex-1 py-2.5 flex items-center justify-center gap-2"
+                disabled={busy} onClick={() => onAct('reject')}>
+                <XCircle size={16} /> Reject
+              </button>
+            )}
           </>
-        ) : vendor.status === 'suspended' ? (
+        ) : !maySuspend ? null : vendor.status === 'suspended' ? (
           <button className="btn btn-primary flex-1 py-2.5 flex items-center justify-center gap-2"
             disabled={busy} onClick={() => onAct('reinstate')}>
             <CheckCircle2 size={16} /> Reinstate
@@ -401,6 +445,11 @@ function VendorMonitor({
           </button>
         )}
       </div>
+      {(vendor.status === 'pending' || vendor.status === 'edits') && fieldCheck && !fieldCheck.complete && (
+        <p className="text-[11.5px] font-semibold mt-2" style={{ color: '#a97b00' }}>
+          The field check isn&apos;t complete yet. Finish it in the Field verification tab before approving.
+        </p>
+      )}
       {vendor.status === 'suspended' && (
         <p className="text-[11.5px] text-muted font-semibold mt-2">
           Suspended vendors can&apos;t log into the vendor portal until reinstated, and their listing is hidden from travellers.
@@ -535,6 +584,8 @@ function OverviewTab({ vendor, stats }: { vendor: Vendor; stats?: AdminVendorSta
 
 function ReviewsTab({ vendorId }: { vendorId: string }) {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canModerate = hasAdminPerm(me, 'vendors.moderate_reviews');
   const { data: reviews = [], isError, isLoading } = useQuery<Review[]>({
     queryKey: ['admin-vendor-reviews', vendorId],
     queryFn: () => api.get<Review[]>(`/admin/vendors/${vendorId}/reviews?all=1`),
@@ -574,18 +625,79 @@ function ReviewsTab({ vendorId }: { vendorId: string }) {
                   style={{ color: rv.rating <= 2 ? '#e11d48' : '#a97b00' }}>
                   {rv.rating}<Star size={12} />
                 </span>
-                <button
+                {canModerate && <button
                   onClick={() => deleteReview.mutate(rv.id)}
                   disabled={deleteReview.isPending}
                   className="p-1 hover:text-coral transition-colors text-muted"
                   aria-label="Delete review"
                 >
                   <Trash2 size={14} />
-                </button>
+                </button>}
               </div>
             </div>
             {rv.text && <p className="text-[13px] font-medium mt-1 leading-relaxed">{rv.text}</p>}
             <p className="text-[11px] text-muted font-semibold mt-1">{timeAgo(rv.createdAt)}</p>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+const VIBE_ANSWER_LABEL: Record<string, string> = {
+  quieter: 'Quieter than expected',
+  as_expected: 'As expected',
+  livelier: 'Livelier than expected',
+};
+
+// Post-visit card answers for this vendor: read-only counts and the latest
+// answers, without who gave them.
+function FeedbackTab({ vendorId }: { vendorId: string }) {
+  const { data, isError, isLoading } = useQuery<VibeFeedbackResponse>({
+    queryKey: ['admin-vendor-feedback', vendorId],
+    queryFn: () => api.get<VibeFeedbackResponse>(`/admin/vendors/${vendorId}/feedback`),
+  });
+  if (isError) return <InlineErrorBanner message="Couldn't load guest feedback." />;
+  if (isLoading || !data) return <TabEmpty label="Loading guest feedback…" />;
+  if (data.answers === 0) return <TabEmpty label={`No post-visit answers yet${data.dismissed ? ` (${data.dismissed} closed without answering)` : ''}.`} />;
+  const shift = `${data.energyShift > 0 ? '+' : ''}${data.energyShift.toFixed(2)}`;
+  return (
+    <>
+      <div className="grid grid-cols-4 gap-2 mb-4">
+        {[
+          { label: 'Answers', value: String(data.answers) },
+          { label: 'Energy shift', value: data.guestEnergyReady ? shift : `${shift} · needs ${data.minAnswers}` },
+          { label: 'Would go back', value: `${data.wouldReturnYes} / ${data.wouldReturnYes + data.wouldReturnNo}` },
+          { label: 'Card rating', value: data.ratings ? `${data.avgRating.toFixed(1)}★ (${data.ratings})` : '—' },
+        ].map((c) => (
+          <div key={c.label} className="rounded-xl px-3 py-2.5" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+            <p className="text-[11px] font-bold text-muted uppercase">{c.label}</p>
+            <p className="text-[14px] font-bold mt-0.5">{c.value}</p>
+          </div>
+        ))}
+      </div>
+      <p className="text-[12px] font-semibold text-muted mb-3">
+        Quieter {data.quieter} · As expected {data.asExpected} · Livelier {data.livelier} · Closed without answering {data.dismissed}
+        {data.modes.length > 0 && ` · By mode: ${data.modes.map((m) => `${m.modeId} ${m.energyShift > 0 ? '+' : ''}${m.energyShift.toFixed(2)} (${m.answers})`).join(', ')}`}
+      </p>
+      <div className="space-y-2">
+        {(data.recent ?? []).map((f) => (
+          <div key={f.id} className="flex items-center justify-between rounded-xl px-3.5 py-2.5"
+            style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+            <div className="min-w-0">
+              <p className="font-bold text-[13px]">
+                {VIBE_ANSWER_LABEL[f.vibeAnswer ?? ''] ?? f.vibeAnswer} · {f.wouldReturn ? 'Would go back' : "Wouldn't go back"}
+              </p>
+              <p className="text-[11.5px] text-muted font-semibold">
+                After a {f.visitKind === 'booking' ? 'reservation' : 'deal redeem'}{f.modeId ? ` · ${f.modeId}` : ''} · {timeAgo(f.createdAt)}
+              </p>
+            </div>
+            {f.rating != null && (
+              <span className="flex items-center gap-0.5 text-[12.5px] font-bold shrink-0"
+                style={{ color: f.rating <= 2 ? '#e11d48' : '#a97b00' }}>
+                {f.rating}<Star size={12} />
+              </span>
+            )}
           </div>
         ))}
       </div>
@@ -632,6 +744,8 @@ function OffersTab({ vendorId }: { vendorId: string }) {
 
 function ActivityTab({ vendorId, stats }: { vendorId: string; stats?: AdminVendorStats }) {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canVoid = hasAdminPerm(me, 'vendors.void_claims');
   const { data: claims = [], isError, isLoading } = useQuery<Claim[]>({
     queryKey: ['admin-vendor-redemptions', vendorId],
     queryFn: () => api.get<Claim[]>(`/admin/vendors/${vendorId}/redemptions`),
@@ -663,13 +777,15 @@ function ActivityTab({ vendorId, stats }: { vendorId: string; stats?: AdminVendo
             </div>
             <div className="flex items-center gap-3">
               <p className="text-[11.5px] text-muted font-semibold">{c.redeemedAt ? timeAgo(c.redeemedAt) : ''}</p>
-              <button
-                onClick={() => voidClaim.mutate(c.id)}
-                disabled={voidClaim.isPending}
-                className="text-[11px] font-extrabold text-coral border border-coral/30 hover:bg-coral/10 rounded-lg px-2 py-1 transition-colors"
-              >
-                Void
-              </button>
+              {canVoid && (
+                <button
+                  onClick={() => voidClaim.mutate(c.id)}
+                  disabled={voidClaim.isPending}
+                  className="text-[11px] font-extrabold text-coral border border-coral/30 hover:bg-coral/10 rounded-lg px-2 py-1 transition-colors"
+                >
+                  Void
+                </button>
+              )}
             </div>
           </div>
         ))}
@@ -870,6 +986,7 @@ function HandoverResult({ result }: { result: VendorLoginHandoverResult }) {
 
 const AUDIT_ACTION_LABEL: Record<string, string> = {
   'vendor.login_change': 'Login handed over',
+  'vendor.modes_edit': 'Modes edited',
 };
 
 function HistoryTab({ vendorId }: { vendorId: string }) {
@@ -1063,7 +1180,7 @@ function TakedownModal({
           <Power size={18} /> Take vendor offline
         </p>
         <p className="text-[13px] text-muted font-medium mt-1">
-          This suspends the vendor and immediately removes their listing from the traveller app. A reason is required and recorded in the audit log.
+          This suspends the vendor and immediately removes their listing from the traveller app. A reason is required: it is recorded in the audit log and emailed to the business.
         </p>
         <textarea
           autoFocus rows={3}

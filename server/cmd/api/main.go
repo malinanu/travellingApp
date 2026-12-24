@@ -15,12 +15,17 @@ import (
 	"github.com/spotto/server/internal/config"
 	"github.com/spotto/server/internal/domain"
 	httpapi "github.com/spotto/server/internal/http"
+	"github.com/spotto/server/internal/observability"
 	"github.com/spotto/server/internal/seed"
 	"github.com/spotto/server/internal/store/postgres"
 )
 
 func main() {
 	cfg := config.Load()
+	flushSentry := observability.InitSentry(observability.SentryConfig{
+		DSN: cfg.SentryDSN, Environment: cfg.SentryEnvironment, TracesSampleRate: cfg.SentryTracesSampleRate,
+	})
+	defer flushSentry()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

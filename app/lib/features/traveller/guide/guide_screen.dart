@@ -23,28 +23,29 @@ import '../../../data/repositories/repositories.dart';
 import 'guide_cards.dart';
 import 'guide_payload.dart';
 import 'guide_place.dart';
+import 'guide_sources.dart';
 import 'package:spotto/core/brand.g.dart';
 
 const _guideSuggestions = [
-  'Where can I work today with a sea view?',
-  'Help me plan a trip',
+  "Where's good for dinner near me tonight?",
   "Where's the move for sunset tonight?",
   'Any deals on right now?',
+  'Help me plan a trip',
 ];
 
 const _guideSuggestionsRainy = [
-  'Where can I work today with a sea view?',
   "What's good to do in the rain?",
-  'Help me plan a trip',
+  'Where can I work today with a sea view?',
   'Any deals on right now?',
+  'Help me plan a trip',
 ];
 
 String _guideGreeting(String styleLabel, String weather) => weather == 'rainy'
     ? "Hey! It's raining right now 🌧️ — I've bumped indoor spots to "
         "the top. Ask me where to go and I'll keep you dry (and caffeinated)."
     : "Hey! I'm your $kBrandName local guide 🌴 I've set things up for a "
-        '${styleLabel.toLowerCase()} — ask me where to work, surf, eat or catch '
-        "the sunset and I'll point you to the right spot.";
+        '${styleLabel.toLowerCase()} — ask me where to eat, work, meet friends or '
+        "catch the sunset and I'll point you to the right spot.";
 
 class _Msg {
   final bool mine;
@@ -55,6 +56,8 @@ class _Msg {
   final List<GuidePlace> cards;
   final GuidePayload? payload;
   final List<String> suggestions;
+  // Web pages behind the reply, when the guide searched the web.
+  final GuideWebSources sources;
   const _Msg(
     this.mine,
     this.content, {
@@ -62,6 +65,7 @@ class _Msg {
     this.cards = const [],
     this.payload,
     this.suggestions = const [],
+    this.sources = GuideWebSources.empty,
   });
 
   String get text => content;
@@ -91,7 +95,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
 
   String get _styleLabel {
     final style = ref.read(prefsProvider)?.styles.firstOrNull;
-    return ref.read(signupOptionsProvider).travelStyle(style)?.labelFor(ref.read(appLanguageProvider).code) ?? 'Traveler';
+    return ref.read(signupOptionsProvider).travelStyle(style)?.labelFor(ref.read(appLanguageProvider).code) ?? 'Local';
   }
 
   @override
@@ -160,6 +164,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
                     if (saved[id] != null) saved[id]!,
                 ],
                 payload: GuidePayload.tryParse(m['payload']),
+                sources: GuideWebSources.fromPayload(m['payload']),
               ),
           ]);
         });
@@ -286,6 +291,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
           cards: cards,
           payload: payload,
           suggestions: suggestions,
+          sources: GuideWebSources.parse(body['sources'], body['webSearchQueries']),
         ));
         _activeSuggestions = suggestions;
         _busy = false;
@@ -875,6 +881,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
                               padding: const EdgeInsets.only(top: 8),
                               child: _buildBubble(context, turn.outro, isMine: false),
                             ),
+                          GuideSourceLinks(sources: m.sources),
                           if (card != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 8),
@@ -892,6 +899,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         _buildBubble(context, m.content, isMine: false),
+                        GuideSourceLinks(sources: m.sources),
                         if (card != null)
                           Padding(
                             padding: const EdgeInsets.only(top: 8),

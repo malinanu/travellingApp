@@ -365,13 +365,13 @@ class MatchingEngine {
     return results;
   }
 
-  /// Maps a 0-100 match percentage to a human-readable badge label.
+  /// Maps a 0-100 match percentage to the spec's match label (section 8):
+  /// under 55 is only ever shown as a Closest option.
   static String labelForPercent(int percent) {
-    if (percent >= 85) return 'Top Pick';
-    if (percent >= 70) return 'Great Match';
-    if (percent >= 55) return 'Good Fit';
-    if (percent >= 40) return 'Worth a Look';
-    return 'Low Match';
+    if (percent >= 85) return 'Great match';
+    if (percent >= 70) return 'Good match';
+    if (percent >= 55) return 'Worth a look';
+    return 'Closest option';
   }
 
   /// The canonical taxonomy tags a place carries: its own tags and styles,

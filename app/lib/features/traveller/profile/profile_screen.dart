@@ -317,7 +317,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      Text(name.isEmpty ? 'Traveller' : name, style: text.headlineSmall?.copyWith(fontSize: 21)),
+                      Text(name.isEmpty ? 'Hi there' : name, style: text.headlineSmall?.copyWith(fontSize: 21)),
                       const SizedBox(height: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -333,7 +333,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               const SizedBox(width: 5),
                             ],
                             Text(
-                              styleObj?.labelFor(lang) ?? 'Traveler',
+                              styleObj?.labelFor(lang) ?? 'Local',
                               style: const TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w800,
@@ -431,10 +431,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     const SizedBox(height: 10),
                     Center(
                       child: TextButton.icon(
-                        onPressed: () => context.push('/t/onboarding'),
-                        icon: const Icon(Icons.refresh_rounded, size: 16, color: SpottoColors.accent),
+                        // Reopens the locals onboarding (U1–U7) with the
+                        // saved answers (spec: Profile → My vibe).
+                        onPressed: () => context.push('/t/vibe'),
+                        icon: const Icon(Icons.auto_awesome_outlined, size: 16, color: SpottoColors.accent),
                         label: const Text(
-                          'Retake onboarding survey',
+                          'Edit your vibe',
                           style: TextStyle(
                             color: SpottoColors.accent,
                             fontWeight: FontWeight.w700,
@@ -542,7 +544,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         k: 'email',
                         icon: Icons.mail_outline,
                         title: 'Email updates',
-                        sub: 'Occasional travel tips & news',
+                        sub: 'Occasional tips, new spots & news',
                       ),
                     ].indexed) ...[
                       if (i > 0) const Divider(height: 1),

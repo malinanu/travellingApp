@@ -27,6 +27,7 @@ import {
 import AddressSearchField from '../../components/address-search-field';
 import LocationPicker from '../../components/location-picker-auto';
 import Shell, { isFoodCategory, useBusiness, useMe } from '../../components/shell';
+import GuestVibeCard from '../../components/guest-vibe-card';
 import VendorPhotos from '../../components/vendor-photos';
 import VendorDocs from '../../components/vendor-docs';
 import VendorBRCertificate from '../../components/vendor-br-certificate';
@@ -662,6 +663,8 @@ export default function ProfilePage() {
               </p>
             )}
           </div>
+
+          <GuestVibeCard />
 
           <div className="card p-6">
             <CardHeader icon={Clock} title="Best time to visit" sub={`Helps ${BRAND_NAME} rank you at the right hours`} />

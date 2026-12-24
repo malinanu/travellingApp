@@ -14,6 +14,8 @@ type LocationConfig struct {
 
 type PublicConfigResponse struct {
 	DefaultLocation *LocationConfig `json:"defaultLocation"`
+	// App is the remote app config: versions, maintenance, flags, links.
+	App map[string]any `json:"app"`
 }
 
 // handleConfig returns public server configurations such as staging location overrides.
@@ -30,5 +32,6 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, PublicConfigResponse{
 		DefaultLocation: loc,
+		App:             publicAppConfig(s.appConfig(r.Context())),
 	})
 }

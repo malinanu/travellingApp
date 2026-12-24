@@ -4,13 +4,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MessageSquare, Send } from 'lucide-react';
 import { useState } from 'react';
 import type { SupportTicket } from '@spotto/shared';
-import Shell from '../../components/shell';
+import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 
 const STATUSES = ['open', 'answered', 'closed'] as const;
 
 export default function AdminSupportInboxPage() {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canReply = hasAdminPerm(me, 'users.support_reply');
   const [status, setStatus] = useState<string>('open');
   const [replies, setReplies] = useState<Record<string, string>>({});
 
@@ -57,6 +59,12 @@ export default function AdminSupportInboxPage() {
           </div>
         </div>
 
+        {me && !canReply && (
+          <p className="text-xs text-[var(--muted)]">
+            You can read tickets but not answer them. A super-admin can grant &ldquo;Answer support tickets&rdquo; in Access control.
+          </p>
+        )}
+
         <div className="panel divide-y divide-[var(--line)]">
           {isLoading && <p className="p-6 text-sm text-[var(--muted)]">Loading tickets…</p>}
           {!isLoading && tickets.length === 0 && (
@@ -80,6 +88,7 @@ export default function AdminSupportInboxPage() {
                   {t.adminReply}
                 </div>
               )}
+              {canReply && (
               <div className="flex gap-2 pt-1">
                 <input
                   className="input flex-1 text-sm"
@@ -95,6 +104,12 @@ export default function AdminSupportInboxPage() {
                   <Send className="h-3.5 w-3.5" /> Reply
                 </button>
               </div>
+              )}
+              {canReply && sendReply.isError && sendReply.variables?.id === t.id && (
+                <p className="text-xs font-semibold text-red-600">
+                  {sendReply.error instanceof Error ? sendReply.error.message : "Couldn't send the reply. Please try again."}
+                </p>
+              )}
             </div>
           ))}
         </div>

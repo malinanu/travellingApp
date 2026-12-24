@@ -37,6 +37,8 @@ export interface User {
   phone: string;
   /** Confirmed with a one-time code (WhatsApp or SMS); a new number resets it. */
   phoneVerified: boolean;
+  /** Confirmed through the emailed link, or by Google or Apple at sign-in; a new email resets it. */
+  emailVerified: boolean;
   shareLocation: boolean;
   notifyRedemptions: boolean;
   notifyReviews: boolean;
@@ -199,6 +201,46 @@ export interface VibeAggregate {
   sampleSize: number;
 }
 
+/** What guests said on the post-visit card about one place (or one of its
+ * modes): "The vibe was quieter / as expected / livelier than expected",
+ * "Would you go back?" and optional stars. energyShift is the average
+ * answer, -1 (quieter) to +1 (livelier); guestEnergyReady from 10 answers. */
+export interface VibeFeedbackSummary {
+  modeId?: string;
+  answers: number;
+  quieter: number;
+  asExpected: number;
+  livelier: number;
+  energyShift: number;
+  guestEnergyReady: boolean;
+  wouldReturnYes: number;
+  wouldReturnNo: number;
+  ratings: number;
+  avgRating: number;
+  dismissed: number;
+}
+
+/** One post-visit answer, as the admin panel lists it (no guest identity). */
+export interface VisitFeedbackEntry {
+  id: string;
+  placeId: string;
+  modeId?: string;
+  visitKind: 'claim' | 'booking';
+  visitRef: string;
+  visitTime: string;
+  vibeAnswer?: 'quieter' | 'as_expected' | 'livelier';
+  wouldReturn?: boolean;
+  rating?: number;
+  createdAt: string;
+}
+
+/** GET /vendor/vibe-feedback and GET /admin/vendors/{id}/feedback. */
+export interface VibeFeedbackResponse extends VibeFeedbackSummary {
+  minAnswers: number;
+  modes: VibeFeedbackSummary[];
+  recent?: VisitFeedbackEntry[];
+}
+
 /** A traveller's rating/text for a Place; 1-2 star reviews count against the
  * owning vendor for the admin map's red-flag threshold. */
 export interface Review {
@@ -335,6 +377,59 @@ export const VENDOR_FACT_VERIFICATION_ITEMS: VendorFactVerificationItem[] = [
   },
 ];
 
+/** Field team check before go-live (spec section 6, V10) —
+ * GET/PATCH /admin/vendors/{id}/field-verification. Staff-only. */
+export type FieldCheckMethod = 'visit' | 'video_call';
+export type FieldCheckFactStatus = 'verified' | 'not_verified' | 'unchecked';
+export type FieldCheckPhotoStatus = 'approved' | 'rejected' | 'unchecked';
+
+export interface VendorFieldCheckFact {
+  /** feat_* taxonomy ID, "amenity:<label>", or a self-check key. */
+  id: string;
+  label: string;
+  group: 'facts' | 'amenities' | 'checklist';
+  status: FieldCheckFactStatus;
+  verifiedBy?: string;
+  verifiedAt?: string;
+}
+
+export interface VendorFieldCheckPhoto extends Media {
+  status: FieldCheckPhotoStatus;
+  checkedBy?: string;
+  checkedAt?: string;
+}
+
+export interface VendorFieldCheck {
+  check: {
+    vendorId: string;
+    method?: FieldCheckMethod;
+    notes: string;
+    confirmedSpendLkr?: number;
+    spendConfirmedBy?: string;
+    spendConfirmedAt?: string;
+    completedBy?: string;
+    completedAt?: string;
+    updatedBy?: string;
+    updatedAt?: string;
+  };
+  facts: VendorFieldCheckFact[];
+  photos: VendorFieldCheckPhoto[];
+  vendorSpend: { priceRange?: string; spendPerPerson?: number };
+  complete: boolean;
+  /** What still has to be done before the check can be marked complete. */
+  missing: string[];
+  verifiedFactIds: string[];
+}
+
+export interface VendorFieldCheckUpdate {
+  method?: FieldCheckMethod | '';
+  notes?: string;
+  /** 0 clears it. */
+  confirmedSpendLkr?: number;
+  facts?: Record<string, boolean>;
+  photos?: Record<string, boolean>;
+}
+
 export interface VendorProfile {
   /** Full ordered list of selected category IDs when a business spans multiple
    * categories; `Vendor.category` remains the primary category. */
@@ -415,6 +510,9 @@ export interface Offer {
   terms?: string;
   category?: string;
   reservationRequired?: boolean;
+  /** Reserve-to-unlock: the bookable service a traveller books to get this
+   * deal's code. Only set when reservationRequired is true. */
+  serviceId?: string;
   limit: number;
   /** Live-computed from real claims, not a stored counter. */
   claimed: number;
@@ -443,7 +541,7 @@ export interface Claim {
   travellerStyle?: string;
 }
 
-export type ValidateResult = 'valid' | 'already_redeemed' | 'wrong_vendor' | 'unknown' | 'not_paid' | 'cancelled';
+export type ValidateResult = 'valid' | 'already_redeemed' | 'wrong_vendor' | 'unknown' | 'not_paid' | 'cancelled' | 'booking_cancelled';
 
 export interface ValidateResponse {
   result: ValidateResult;
@@ -453,6 +551,9 @@ export interface ValidateResponse {
    * server's handleValidate prefix dispatch. */
   booking?: Booking;
   redeemedAt?: string;
+  /** Set with result 'booking_cancelled': the status of the booking that
+   * unlocked this deal code. */
+  bookingStatus?: BookingStatus;
 }
 
 export type BookingServiceType = 'session' | 'table' | 'stay' | 'rental' | 'experience' | 'event';
@@ -827,6 +928,50 @@ export interface DashboardBlob {
   }[];
 }
 
+/** Map appearances, profile views and direction taps in one time slot. */
+export interface SlotStat {
+  impressions: number;
+  profileViews: number;
+  directions: number;
+}
+
+/** One time block (tb_*) or weekday in GET /vendor/insights/search-trends. */
+export interface TrendSlot {
+  id: string;
+  label: string;
+  hours?: string;
+  you: SlotStat;
+  /** The category's totals (you included); null without a comparison. */
+  category: SlotStat | null;
+  /** Your share of the category's activity in this slot, in %. */
+  sharePct: number | null;
+}
+
+/**
+ * Response of GET /vendor/insights/search-trends ("What people look for"),
+ * read from a nightly rollup of the last 30 days. Searches are only shown
+ * once searched at least `minSearches` times, and the category comparison
+ * only for groups of at least `minBusinesses` businesses.
+ */
+export interface SearchTrends {
+  windowDays: number;
+  minSearches: number;
+  minBusinesses: number;
+  searches: {
+    scope: 'area_category' | 'area' | 'country_category' | 'country' | 'none';
+    areaName: string;
+    terms: { term: string; searches: number }[];
+  };
+  comparison: 'area' | 'country' | 'none';
+  areaName: string;
+  categoryLabel: string;
+  businesses: number;
+  blocks: TrendSlot[];
+  days: TrendSlot[];
+  busiestBlock: string;
+  computedAt: string | null;
+}
+
 /** A traveller finishing one day's quest (GET /admin/quests/completions,
  * GET /vendor/quest/completions — the vendor list has no travellerEmail). */
 export interface QuestCompletion {
@@ -1022,10 +1167,9 @@ export interface Region {
   y: number;
   lat: number;
   lng: number;
-  /** On GET /admin/regions: traveller check-ins, reviews and saves on
-   * places in this town in the last 30 days. */
+  /** Traveller check-ins, reviews and saves on places in this town. */
   travelers: number;
-  /** On GET /admin/regions: live (approved) businesses in this town. */
+  /** Live (approved) businesses in this town. */
   vendors: number;
 }
 
@@ -1043,16 +1187,19 @@ export interface Subscription {
   state: 'active' | 'soon' | 'cancelling' | 'overdue' | 'pending' | 'comp' | 'free' | string;
   since: string;
   provider?: 'payhere' | 'manual' | '';
-  interval?: 'monthly' | 'yearly' | '';
+  interval?: BillingInterval | '';
   amount: number;
   currency: string;
 }
+
+/** How often a vendor plan is charged. six_month is the seasonal package. */
+export type BillingInterval = 'monthly' | 'six_month' | 'yearly';
 
 /** A vendor's paid plan (vendor_subscriptions). Absent = free package. */
 export interface VendorSubscription {
   vendorId: string;
   packageSlug: string;
-  interval: 'monthly' | 'yearly';
+  interval: BillingInterval;
   status: 'pending' | 'active' | 'past_due' | 'cancelled' | 'expired';
   amount: number;
   currency: string;
@@ -1112,6 +1259,8 @@ export interface VendorPackage {
   /** Whole rupees. The starter package is always 0. */
   monthlyPrice: number;
   yearlyPrice: number;
+  /** Seasonal package: one charge for six months. 0 or absent = not offered. */
+  sixMonthPrice?: number;
   badge?: string;
   highlighted: boolean;
   activeOffers: number;
@@ -1167,7 +1316,7 @@ export interface TranscriptSegment {
 
 export type TranscriptStatus = 'queued' | 'working' | 'done' | 'failed';
 
-/** Written by the transcriber service after an audio upload. Travellers only
+/** Written by the worker's Gemini transcript job after an audio upload. Travellers only
  * get a finished one, without status, edited or error. */
 export interface ContentTranscript {
   status?: TranscriptStatus;
@@ -1322,6 +1471,27 @@ export interface AdminNotification {
   sub: string;
   time: string;
   unread: boolean;
+  /** The admin page that resolves this bucket, when the server sends one. */
+  href?: string;
+}
+
+/** One tile from GET /admin/ops/attention: something an admin should act
+ * on (failed jobs, rejected webhooks, open tickets, ...). The server only
+ * returns items whose page the caller has permission to open. */
+export interface AdminOpsAttentionItem {
+  id: string;
+  label: string;
+  detail: string;
+  count: number;
+  tone: 'danger' | 'warn' | 'info';
+  href: string;
+  /** Newest row behind the count, or the next scheduled push (RFC 3339). */
+  at?: string;
+}
+
+export interface AdminOpsAttention {
+  items: AdminOpsAttentionItem[];
+  checkedAt: string;
 }
 
 /** A single entry from GET /admin/audit-log — one destructive action a
@@ -1348,6 +1518,109 @@ export interface AdminPhoneCodeSettings {
   limitOther: number;
   sentSriLanka: number;
   sentOther: number;
+}
+
+/** WhatsApp/SMS routing on the admin dashboard (GET /admin/settings/messaging). */
+export type MessagingRoute = 'sms' | 'whatsapp';
+
+export interface AdminMessagingKind {
+  id: string;
+  label: string;
+  description: string;
+  userRequested: boolean;
+  templateCategory: 'AUTHENTICATION' | 'UTILITY' | 'MARKETING';
+  route: MessagingRoute;
+  template: string;
+  templateLang: string;
+}
+
+/** Matching engine tuning (spec section 8), at /admin/settings/matching. */
+export interface MatchWeights {
+  occasion: number;
+  vibe: number;
+  distance: number;
+  value: number;
+  quality: number;
+}
+
+export interface MatchConfig {
+  weights: MatchWeights;
+  weatherPoints: number;
+  weatherEnabled: boolean;
+  radiusStepsKm: number[];
+  minCandidates: number;
+  stillOpenMinutes: number;
+  roadFactor: number;
+  maxResults: number;
+}
+
+export interface AdminMatchSettings {
+  config: MatchConfig;
+  defaults: MatchConfig;
+}
+
+/** Extra scoring for visitors on a trip (platform_settings "matching_visitor"). */
+export interface VisitorMatchWeights {
+  highlight: number;
+  bestTime: number;
+  noRepeat: number;
+  distanceFromBase: number;
+  /** Set by the server (matching.VisitorWeights); kept as-is by the form. */
+  visitLength?: number;
+  season?: number;
+  interest?: number;
+  avoid?: number;
+}
+
+/** One slot of a trip day: e.g. slot_morning at "09:00" for occ_sightseeing, occ_heritage. */
+export interface VisitorSlotTemplate {
+  id: string;
+  time: string;
+  occasions: string[];
+  /** Trip paces that get this slot (relaxed, balanced, packed). */
+  paces?: string[];
+}
+
+/** Mirrors matching.VisitorConfig on the server. Fields the form doesn't edit are sent back unchanged. */
+export interface VisitorMatchConfig {
+  enabled: boolean;
+  weights: VisitorMatchWeights;
+  slots: VisitorSlotTemplate[];
+  distanceHalfLifeKm?: number;
+  radiusStepsKm?: number[];
+  picksPerSlot?: number;
+  lastSlotMinutes?: number;
+}
+
+/** GET/PUT /admin/settings/matching-visitor. */
+export interface AdminVisitorMatchSettings {
+  config: VisitorMatchConfig;
+  defaults?: VisitorMatchConfig;
+}
+
+/** GET /admin/trips/analytics. available is false until the trip tables exist. */
+export interface AdminTripAnalytics {
+  available: boolean;
+  tripsCreated7d: number;
+  tripsCreated30d: number;
+  activeTripsToday: number;
+  topDestinations: { destinationId: string; stops: number }[];
+  /** Picks and skips per day-planner slot, last 30 days. */
+  slotFeedback: { slot: string; picks: number; skips: number }[];
+}
+
+export interface AdminMessagingSettings {
+  whatsappEnabled: boolean;
+  kinds: AdminMessagingKind[];
+  providers: {
+    whatsapp: boolean;
+    whatsappDefaultTemplate: boolean;
+    whatsappWebhook: boolean;
+    textlk: boolean;
+    twilio: boolean;
+  };
+  /** Sends in the last 24 hours: channel -> status -> count. */
+  last24h: Record<string, Record<string, number>>;
 }
 
 export interface AdminKPIs {
@@ -1549,6 +1822,17 @@ export interface AdminGuideStatsResponse {
   embeddings: AdminEmbeddingStats;
   /** In-memory snapshot of the embedding worker's last sweep (resets on deploy). */
   embedWorker: { lastRunAt?: string; lastError: string; lastEmbedded: number; pausedUntil?: string };
+  /** Local Guide web search switch and daily cap; absent on older servers. */
+  webSearch?: AdminGuideWebSearch;
+}
+
+/** Local Guide web search (Google Search grounding): PUT /admin/local-guide/web-search. */
+export interface AdminGuideWebSearch {
+  enabled: boolean;
+  /** Most web searches the guide may run per Sri Lanka day. */
+  dailyCap: number;
+  /** Searches so far today (GET only). */
+  usedToday?: number;
 }
 
 /** One feature+model's Gemini calls over today (Pacific) / 7d / 30d. */
@@ -1627,7 +1911,7 @@ export interface AdminGuideUserSummary {
 }
 
 /** One turn in a Local Guide conversation — GET
- * /admin/local-guide/conversations/{id} */
+ * /admin/local-guide/users/{id}/messages */
 export interface AdminGuideMessage {
   conversationId: string;
   role: 'user' | 'model';

@@ -14,6 +14,7 @@ import '../../../core/theme/palette.dart';
 import '../../../core/utils/required_fields.dart';
 import '../../../core/widgets/field_glow.dart';
 import '../../../core/widgets/illustration.dart';
+import '../../../data/repositories/match_profile_repository.dart';
 import '../../../data/repositories/repositories.dart';
 import 'package:spotto/core/brand.g.dart';
 
@@ -110,7 +111,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> with RequiredFields {
         });
         return;
       }
-      final hasPrefs = ref.read(prefsProvider) != null;
+      final hasPrefs = ref.read(onboardingDoneProvider);
       context.go(hasPrefs ? '/t' : '/t/onboarding');
       return;
     }
@@ -152,7 +153,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> with RequiredFields {
       });
       return;
     }
-    final hasPrefs = ref.read(prefsProvider) != null;
+    final hasPrefs = ref.read(onboardingDoneProvider);
     context.go(hasPrefs ? '/t' : '/t/onboarding');
   }
 
@@ -211,7 +212,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> with RequiredFields {
       setState(() => _busy = false);
       return;
     }
-    final hasPrefs = ref.read(prefsProvider) != null;
+    final hasPrefs = ref.read(onboardingDoneProvider);
     context.go(hasPrefs ? '/t' : '/t/onboarding');
   }
 
@@ -273,7 +274,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> with RequiredFields {
       setState(() => _busy = false);
       return;
     }
-    final hasPrefs = ref.read(prefsProvider) != null;
+    final hasPrefs = ref.read(onboardingDoneProvider);
     context.go(hasPrefs ? '/t' : '/t/onboarding');
   }
 

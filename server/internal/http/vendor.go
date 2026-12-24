@@ -348,6 +348,9 @@ func (s *Server) handleCreateOffer(w http.ResponseWriter, r *http.Request) {
 	}
 	o.ID = newID("off")
 	o.VendorID = v.ID
+	if !s.normalizeOfferService(w, r, v.ID, &o) {
+		return
+	}
 	if o.Status == "" {
 		o.Status = domain.OfferDraft
 	}
@@ -389,6 +392,9 @@ func (s *Server) handleUpdateOffer(w http.ResponseWriter, r *http.Request) {
 	}
 	o.ID = existing.ID
 	o.VendorID = v.ID
+	if !s.normalizeOfferService(w, r, v.ID, &o) {
+		return
+	}
 	if o.Status == "" {
 		o.Status = existing.Status
 	}
@@ -899,6 +905,15 @@ func (s *Server) syncVendorPlace(ctx context.Context, v domain.Vendor) error {
 			"tag":                 headline.Value,
 			"reservationRequired": headline.ReservationRequired,
 		}
+		if offerUnlocksWithBooking(*headline) {
+			deal["serviceId"] = *headline.ServiceID
+		}
+		if headline.Status == domain.OfferScheduled {
+			// Nothing is on yet: show the next deal as coming up, not
+			// claimable (active stays false so maps and filters skip it).
+			deal["active"] = false
+			deal["upcoming"] = true
+		}
 		if headline.Terms != "" {
 			deal["terms"] = headline.Terms
 		}
@@ -949,6 +964,7 @@ func (s *Server) syncVendorPlace(ctx context.Context, v domain.Vendor) error {
 		tags = []string{}
 	}
 	data["tags"] = tags
+	s.setPlaceVerification(ctx, v, tags, data)
 	data["blurb"] = profile.Blurb
 	setStoryField := func(key, val string) {
 		val = strings.TrimSpace(val)
@@ -971,6 +987,9 @@ func (s *Server) syncVendorPlace(ctx context.Context, v domain.Vendor) error {
 	}
 
 	data["hours"], data["openNow"] = todayHoursAndOpenNow(profile, time.Now())
+	// Place-level facts, cuisines, dietary options and values the vendor
+	// set in the modes flow (vendor_modes.go), as taxonomy IDs.
+	data["placeFacts"] = placeFactsFromProfile(v.Profile)
 
 	contact := map[string]any{"phone": "", "website": "", "instagram": "", "facebook": ""}
 	if profile.Contact != nil {
@@ -1033,9 +1052,34 @@ func (s *Server) syncVendorPlace(ctx context.Context, v domain.Vendor) error {
 
 // pickHeadlineOffer picks the single offer synced into Place.Data.deal â€”
 // live beats ending, ties broken by most-recently-updated (offer IDs are
-// random hex, not chronological). Returns nil if the vendor has no
-// live/ending offer.
+// random hex, not chronological). With nothing live it falls back to the
+// soonest scheduled offer, shown as upcoming. Returns nil if there's
+// neither.
 func pickHeadlineOffer(offers []domain.Offer) *domain.Offer {
+	if live := pickLiveOffer(offers); live != nil {
+		return live
+	}
+	return pickUpcomingOffer(offers, time.Now())
+}
+
+// pickUpcomingOffer returns the scheduled offer that starts soonest after
+// now, so the app can show what's coming when nothing is live.
+func pickUpcomingOffer(offers []domain.Offer, now time.Time) *domain.Offer {
+	var best *domain.Offer
+	for i := range offers {
+		o := &offers[i]
+		if o.Status != domain.OfferScheduled || o.StartsAt == nil || !o.StartsAt.After(now) {
+			continue
+		}
+		if best == nil || o.StartsAt.Before(*best.StartsAt) {
+			best = o
+		}
+	}
+	return best
+}
+
+// pickLiveOffer returns the vendor's most relevant live (or ending) offer.
+func pickLiveOffer(offers []domain.Offer) *domain.Offer {
 	var best *domain.Offer
 	for i := range offers {
 		o := &offers[i]
@@ -1102,6 +1146,20 @@ func (s *Server) handleValidate(w http.ResponseWriter, r *http.Request) {
 			"redeemedAt": claim.RedeemedAt,
 			"claim":      claim,
 		})
+		return
+	}
+
+	// A deal code issued with a booking only works while that booking
+	// stands.
+	if st, err := s.Store.BookingStatusForClaim(r.Context(), claim.ID); err == nil && !postgres.BookingDealOpen(st) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"result":        "booking_cancelled",
+			"bookingStatus": st,
+			"claim":         claim,
+		})
+		return
+	} else if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		storeErr(w, err)
 		return
 	}
 
@@ -1591,7 +1649,7 @@ func (s *Server) handleQuestValidate(w http.ResponseWriter, r *http.Request, v d
 		return
 	}
 
-	travellerName := "Traveller"
+	travellerName := "Guest"
 	if u, err := s.Store.UserByID(r.Context(), travellerID); err == nil && strings.TrimSpace(u.Name) != "" {
 		travellerName = u.Name
 	}
@@ -1629,7 +1687,7 @@ func (s *Server) handleVendorQuestCompletions(w http.ResponseWriter, r *http.Req
 	for i := range list {
 		list[i].TravellerEmail = ""
 		if strings.TrimSpace(list[i].TravellerName) == "" {
-			list[i].TravellerName = "Traveller"
+			list[i].TravellerName = "Guest"
 		}
 	}
 	writeJSON(w, http.StatusOK, list)

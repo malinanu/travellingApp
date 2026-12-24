@@ -55,8 +55,23 @@ int addEventToTrip(
   return dayIx + 1;
 }
 
+/// True once the events feed for the user's position has at least one real
+/// event. Discover shows its "Events nearby" slide only while this is true:
+/// with no events (or a failed fetch) the slide is hidden instead of opening
+/// a sheet of ordinary places that looks like a copy of Spots. It watches the
+/// same [eventsFeedProvider] key as [EventsSheet], so opening the sheet reuses
+/// the result instead of fetching again. While a refresh is loading it keeps
+/// the last answer, so the slide doesn't flicker.
+final nearbyEventsAvailableProvider = Provider.autoDispose<bool>((ref) {
+  final pos = ref.watch(devicePositionProvider).value?.$1;
+  final events = ref.watch(eventsFeedProvider((lat: pos?.lat, lng: pos?.lng)));
+  return events.value?.isNotEmpty ?? false;
+});
+
 /// Shows traveler-facing "What's happening nearby" Events discovery sheet,
-/// backed by `GET /experiences?type=event` (with local places fallback).
+/// backed by `GET /events` + `GET /experiences?type=event`. Discover only
+/// offers it when [nearbyEventsAvailableProvider] is true, so it lists real
+/// events only and never falls back to nearby places.
 class EventsSheet extends ConsumerWidget {
   const EventsSheet({super.key, required this.onSelectPlace});
 
@@ -111,11 +126,11 @@ class EventsSheet extends ConsumerWidget {
           Expanded(
             child: eventsAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (_, _) => _fallbackPlacesList(context, ref, places, text),
+              error: (_, _) => _noEvents(text),
               data: (listings) {
-                if (listings.isEmpty) {
-                  return _fallbackPlacesList(context, ref, places, text);
-                }
+                // Only reachable if the feed empties after Discover showed
+                // the slide (e.g. the last event just ended).
+                if (listings.isEmpty) return _noEvents(text);
                 return ListView.separated(
                   padding: const EdgeInsets.all(20),
                   itemCount: listings.length,
@@ -231,31 +246,7 @@ class EventsSheet extends ConsumerWidget {
     );
   }
 
-  Widget _fallbackPlacesList(
-    BuildContext context,
-    WidgetRef ref,
-    List<Place> places,
-    TextTheme text,
-  ) {
-    final events = places.where((p) {
-      final type = p.type.toLowerCase();
-      final tags = p.tags.join(' ').toLowerCase();
-      final deal = (p.deal.label ?? '').toLowerCase();
-      return type.contains('event') ||
-          type.contains('party') ||
-          type.contains('music') ||
-          type.contains('festival') ||
-          tags.contains('event') ||
-          tags.contains('party') ||
-          tags.contains('music') ||
-          deal.contains('dj') ||
-          deal.contains('music') ||
-          deal.contains('event') ||
-          deal.contains('party');
-    }).toList();
-
-    if (events.isEmpty) {
-      return Center(
+  Widget _noEvents(TextTheme text) => Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -263,10 +254,10 @@ class EventsSheet extends ConsumerWidget {
             children: [
               const Text('🌙', style: TextStyle(fontSize: 40)),
               const SizedBox(height: 12),
-              Text('No events scheduled for tonight', style: text.titleMedium),
+              Text('No events nearby right now', style: text.titleMedium),
               const SizedBox(height: 4),
               Text(
-                'Check back soon for beach parties and live music!',
+                'Check back soon for live music, pop-ups and nights out.',
                 style: text.bodyMedium?.copyWith(color: SpottoColors.muted),
                 textAlign: TextAlign.center,
               ),
@@ -274,77 +265,4 @@ class EventsSheet extends ConsumerWidget {
           ),
         ),
       );
-    }
-
-    return ListView.separated(
-      padding: const EdgeInsets.all(20),
-      itemCount: events.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 12),
-      itemBuilder: (context, index) {
-        final item = events[index];
-        return InkWell(
-          onTap: () {
-            Navigator.pop(context);
-            onSelectPlace(item);
-          },
-          child: Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: SpottoColors.line),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        item.name,
-                        style: text.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: SpottoColors.accentTint,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        item.region.isNotEmpty ? item.region : item.type,
-                        style: text.bodySmall?.copyWith(
-                          color: SpottoColors.accent,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: () {
-                    final dayNum = addEventToTrip(
-                      ref,
-                      placeId: item.id,
-                      name: item.name,
-                      type: 'Event',
-                      lat: item.lat,
-                      lng: item.lng,
-                      cost: 0,
-                    );
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Added "${item.name}" to Day $dayNum')),
-                    );
-                  },
-                  icon: const Icon(Icons.event_available_rounded, size: 16),
-                  label: const Text('Add to trip'),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
 }

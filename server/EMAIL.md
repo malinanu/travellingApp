@@ -31,6 +31,73 @@ logged the same way.
 The `email_retention` task (daily) clears bodies after 30 days, since they
 hold reset links and personal details, and deletes log rows after a year.
 
+## Admin page
+
+Command Center > Emails (`/emails`) needs the `email.view` permission
+(feature "Email Log & Suppression List" in Admin access):
+
+- Email log: search by recipient, email type, status and date; open one
+  to see it as sent (shown in a sandboxed frame), its delivery status and
+  bounce reason; export the filtered log as CSV (no bodies).
+- Suppression list: see blocked addresses and why.
+
+`email.manage` adds resending an email and adding or removing addresses on
+the suppression list (removal needs a reason). Opening an email, exports,
+resends and list changes go in the admin audit log.
+
+Security emails (reset and setup links, PINs) are listed but never shown
+or resent, and their bodies are dropped from the log as soon as the send
+finishes, so nobody can read a live link back out of the database.
+
+## Vendor and ops emails
+
+`internal/http/email_vendor_ops.go` holds the vendor lifecycle emails and
+the ops alerts:
+
+- Sign-up: the owner gets "application received", the ops inbox gets the
+  new application.
+- Approve, request changes, decline, suspend, reinstate and the emergency
+  takedown each email the owner. The admin's note (`{"reason": ...}` on
+  the status endpoints, up to 500 characters) goes in the email and the
+  audit log. An email goes only when the status actually changed, so a
+  double click sends one.
+- A confirmed booking and a traveller's cancellation email the owner.
+- An offer takedown emails the owner with the reason.
+- A payout marked paid emails the owner, unless they turned payout
+  notifications off. The remittance PDF comes later.
+- A website contact message goes to the ops inbox.
+
+## Traveller and security emails
+
+`internal/http/email_traveller.go`:
+
+- **Confirm your email.** A password sign-up (any role) and an email
+  change mail a link to the new address. It opens
+  `PUBLIC_API_URL/verify-email?token=...`, a page with a Confirm button;
+  the GET alone confirms nothing, because mail scanners open links by
+  themselves. Apps can also POST the token to `/auth/verify-email`, and
+  ask for a new link with `POST /me/email/verification` (one a minute).
+  Links last 48 hours, only the newest works, and a link only confirms the
+  account while its email is still the address the link went to.
+  Google and Apple sign-ins count as confirmed when the provider vouches
+  for the account's address. `emailVerified` is on the user; nothing is
+  blocked on it yet. Existing accounts start unconfirmed. With
+  `PUBLIC_API_URL` unset no link is sent (logged).
+- **Booking cancelled** goes to the traveller for every cancellation,
+  their own included, and says who cancelled and what happens to the
+  money: refunded, being refunded (gateway can't do it at once), too late
+  for a refund under the policy, or nothing charged.
+- **Refund sent** goes when the gateway pays a refund that wasn't already
+  in a cancellation email (a duplicate payment, a booking that sold out
+  while they paid, a retried or stuck refund), or when finance marks a
+  manual refund done.
+- **Receipt** for paid content, once per purchase.
+- **Account deleted** goes to the address of an account deleted from the
+  app. An admin deleting an account sends nothing.
+
+`@spotto.dev` addresses (seed and demo accounts) and Apple's stand-in
+address get none of these.
+
 ## Settings
 
 | Env var                 | What it does |
@@ -41,7 +108,8 @@ hold reset links and personal details, and deletes log rows after a year.
 | `SMTP_HOST` … `SMTP_PASS` | Any SMTP relay. Port 465 uses implicit TLS, others STARTTLS. |
 | `EMAIL_FROM`            | `Spotto <no-reply@mail.spotto.app>` once the sending domain is verified. |
 | `EMAIL_REPLY_TO`        | Where replies go, e.g. `support@spotto.app`. |
-| `EMAIL_OPS_INBOX`       | Gets new vendor support tickets, as well as every super-admin. |
+| `EMAIL_OPS_INBOX`       | Gets new vendor support tickets (as well as every super-admin), new vendor applications and website contact messages (only the inbox; every super-admin when it isn't set). |
+| `PUBLIC_API_URL`        | This API's public address. The confirm-your-email and traveller password-reset links open pages here. |
 
 With no provider, emails are logged and their rows marked `skipped`.
 

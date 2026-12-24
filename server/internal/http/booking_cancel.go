@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/store/postgres"
 )
@@ -33,20 +32,23 @@ func (s *Server) cancelBooking(ctx context.Context, b domain.Booking, by, actor 
 		return postgres.Refund{}, err
 	}
 	// No refund (nothing paid, or outside the refund window) is a zero
-	// Refund: AmountMinor 0.
+	// Refund: AmountMinor 0. The cancellation email below covers the
+	// refund, so the gateway is asked without the separate refund email.
 	var refunded postgres.Refund
+	refundStatus := ""
 	if refund != nil {
-		s.processRefund(ctx, *refund)
+		refundStatus = s.refundAtGateway(ctx, *refund)
 		refunded = *refund
 	}
-	if by != cancelByTraveller {
-		// The traveller didn't do this themselves: tell them.
-		if me, err := s.Store.UserByID(ctx, cancelled.TravellerID); err == nil && me.Email != "" {
-			name := cancelled.ServiceName
-			_ = s.queueEmail(ctx, outEmail{Key: emailBookingCancelled, To: me.Email, ToUserID: me.ID,
-				Subject: "Your " + brand.Name + " booking was cancelled", HTML: bookingCancelledEmailHTML(cancelled, name, refunded),
-				IdempotencyKey: emailBookingCancelled + ":" + cancelled.ID})
-		}
+	if by == cancelByTraveller {
+		// The vendor is holding a place for them: tell the owner.
+		name := cancelled.ServiceName
+		s.emailVendorOwner(ctx, cancelled.VendorID, outEmail{Key: emailVendorBookingCancelled,
+			Subject: "Booking cancelled: " + name, HTML: vendorBookingCancelledEmailHTML(cancelled, name, s.VendorAppURL+"/bookings"),
+			IdempotencyKey: emailVendorBookingCancelled + ":" + cancelled.ID})
 	}
+	// The traveller hears about every cancellation, their own included,
+	// with what happens to their money.
+	s.emailBookingCancelledTraveller(ctx, cancelled, by, refunded, refundStatus)
 	return refunded, nil
 }

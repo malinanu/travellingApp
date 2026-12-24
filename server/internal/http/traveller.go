@@ -192,7 +192,17 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if strings.EqualFold(r.URL.Query().Get("sort"), "vibe") {
+	vibeSort := strings.EqualFold(r.URL.Query().Get("sort"), "vibe")
+	if vibeSort {
+		radiusKm := 0.0
+		if maxDistErr == nil && maxDist > 0 {
+			radiusKm = maxDist
+		}
+		if sorted, ok := s.unifiedVibeSort(r, places, out, lat, lng, latErr == nil && lngErr == nil && (lat != 0 || lng != 0), radiusKm); ok {
+			out, vibeSort = sorted, false
+		}
+	}
+	if vibeSort {
 		c := auth.FromContext(r.Context())
 		var travelStyles, interests []string
 		if c.Subject != "" {
@@ -240,9 +250,10 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Promote the first sponsored place (if any) into the labelled sponsored slot
-	// at index 0 while preserving relative order of all remaining organic results.
-	PromoteSponsoredSlot(out)
+	// Mark the first sponsored place for the labelled sponsored slot. The list
+	// itself stays in organic order: sponsorship never moves a place up a
+	// ranked list; clients show the slot apart from it (build spec section 8).
+	MarkSponsoredSlot(out)
 
 	if offsetStr := r.URL.Query().Get("offset"); offsetStr != "" {
 		if offset, err := strconv.Atoi(offsetStr); err == nil && offset > 0 {
@@ -262,22 +273,19 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 	writeJSONWithETag(w, r, http.StatusOK, out)
 }
 
-// PromoteSponsoredSlot promotes the first sponsored place into index 0 with
-// sponsoredSlot=true while preserving the relative order of all organic results.
-func PromoteSponsoredSlot(out []map[string]any) {
-	for i, m := range out {
+// MarkSponsoredSlot sets sponsoredSlot=true on the first sponsored place and
+// leaves the order of out untouched, so a sponsored place is never mixed into
+// the ranked (distance or vibe) order. Clients render it in a separate,
+// labelled slot.
+func MarkSponsoredSlot(out []map[string]any) {
+	for _, m := range out {
 		sp, _ := m["isSponsored"].(bool)
 		if !sp {
 			sp, _ = m["sponsored"].(bool)
 		}
 		if sp {
 			m["sponsoredSlot"] = true
-			if i > 0 {
-				promoted := out[i]
-				copy(out[1:i+1], out[0:i])
-				out[0] = promoted
-			}
-			break
+			return
 		}
 	}
 }
@@ -320,6 +328,11 @@ func (s *Server) handleSearchPlaces(w http.ResponseWriter, r *http.Request) {
 	}
 	if iParam := r.URL.Query().Get("interests"); iParam != "" {
 		interests = strings.Split(iParam, ",")
+	}
+
+	if out, ok := s.unifiedSearch(r, places, emb[0]); ok {
+		writeJSON(w, http.StatusOK, out)
+		return
 	}
 
 	prefs := recommend.Preferences{
@@ -386,6 +399,20 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 	}
 	if subs, err := s.Store.PlaceSubRatings(r.Context(), p.ID); err == nil && len(subs) > 0 {
 		m["subRatings"] = subs
+	}
+	if g, err := s.Store.GuestRatings(r.Context(), []string{p.ID}); err == nil {
+		if gr, ok := g[p.ID]; ok {
+			m["guestRating"] = gr
+		}
+	}
+	// A vendor's complete modes (vendor_modes.go), with activeNow in Sri
+	// Lanka time. Places without a vendor, or vendors who haven't set
+	// modes up yet, get an empty list.
+	m["vendorModes"] = []vendorModeView{}
+	if p.VendorID != nil {
+		if modes, err := s.placeModesJSON(r.Context(), *p.VendorID, time.Now()); err == nil {
+			m["vendorModes"] = modes
+		}
 	}
 	// Only the single-place fetch enriches with live Places details, not
 	// the bulk handlePlaces list above â€” Google bills per Details call, so
@@ -676,7 +703,7 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if place.VendorID != nil {
-		if err := s.TriggerReviewNotification(context.WithoutCancel(r.Context()), *place.VendorID, "Traveller", req.Rating); err != nil {
+		if err := s.TriggerReviewNotification(context.WithoutCancel(r.Context()), *place.VendorID, "A guest", req.Rating); err != nil {
 			log.Printf("review notification vendor=%s: %v", *place.VendorID, err)
 		}
 	}
@@ -840,30 +867,63 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 		Status:      domain.ClaimClaimed,
 		ClaimedAt:   time.Now(),
 	}
+	offerLimit := 0
 	// Resolve offerId defensively â€” never fail the claim over a bad/stale
 	// id; offerLabel/offerValue keep working exactly as before this field
 	// existed either way.
 	if req.OfferID != "" {
 		if o, err := s.Store.OfferByID(r.Context(), req.OfferID); err == nil &&
 			place.VendorID != nil && o.VendorID == *place.VendorID {
+			// A known offer has to be on now: a scheduled deal can't be
+			// claimed early, nor an ended one late.
+			if problem := offerClaimableNow(o, time.Now()); problem != "" {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": problem, "code": "offer_not_live"})
+				return
+			}
+			// A reserve-to-unlock deal comes with a booking of its
+			// service, not from a direct claim.
+			if offerUnlocksWithBooking(o) {
+				writeJSON(w, http.StatusConflict, map[string]string{
+					"error":     "Reserve to unlock this deal. You'll get the code with your booking.",
+					"code":      "reservation_required",
+					"serviceId": *o.ServiceID,
+				})
+				return
+			}
 			if o.Limit > 0 && o.Claimed >= o.Limit {
 				writeErr(w, http.StatusBadRequest, "this offer has reached its claim limit")
 				return
 			}
 			claim.OfferID = &o.ID
+			offerLimit = o.Limit
 		}
 	}
-	// Retry on the rare code collision (unique index on code).
+	// The checks above are a fast path. ClaimOnce repeats them under a lock
+	// so parallel taps get one code and the offer's limit holds. Retry only
+	// on the rare code collision (unique index on code).
 	for range 5 {
 		claim.Code = newClaimCode()
-		err = s.Store.CreateClaim(r.Context(), claim)
-		if err == nil {
+		got, created, err := s.Store.ClaimOnce(r.Context(), claim, offerLimit)
+		switch {
+		case err == nil && created:
 			if place.VendorID != nil {
-				if err := s.TriggerClaimNotification(context.WithoutCancel(r.Context()), *place.VendorID, "Traveller", req.OfferLabel); err != nil {
+				if err := s.TriggerClaimNotification(context.WithoutCancel(r.Context()), *place.VendorID, "A guest", req.OfferLabel); err != nil {
 					log.Printf("claim notification vendor=%s: %v", *place.VendorID, err)
 				}
 			}
-			writeJSON(w, http.StatusCreated, claim)
+			writeJSON(w, http.StatusCreated, got)
+			return
+		case err == nil:
+			writeJSON(w, http.StatusOK, got)
+			return
+		case errors.Is(err, postgres.ErrClaimRedeemed):
+			writeErr(w, http.StatusBadRequest, "you have already redeemed an offer at this spot")
+			return
+		case errors.Is(err, postgres.ErrOfferLimitReached):
+			writeErr(w, http.StatusBadRequest, "this offer has reached its claim limit")
+			return
+		case !postgres.IsUniqueViolation(err):
+			storeErr(w, err)
 			return
 		}
 	}
@@ -877,9 +937,16 @@ func (s *Server) handleMyClaims(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
+	// A deal code from a booking that was cancelled, expired or marked a
+	// no-show no longer works, so it isn't shown.
+	dead, err := s.Store.DeadBookingClaimIDs(r.Context(), c.Subject)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
 	active := make([]domain.Claim, 0, len(claims))
 	for _, clm := range claims {
-		if clm.Status == domain.ClaimClaimed {
+		if clm.Status == domain.ClaimClaimed && !dead[clm.ID] {
 			active = append(active, clm)
 		}
 	}
@@ -907,35 +974,6 @@ func (s *Server) handleClaimStatus(w http.ResponseWriter, r *http.Request) {
 		"status":     claim.Status,
 		"redeemedAt": claim.RedeemedAt,
 	})
-}
-
-func (s *Server) handleGetTrip(w http.ResponseWriter, r *http.Request) {
-	c := auth.FromContext(r.Context())
-	t, err := s.Store.TripByOwner(r.Context(), c.Subject)
-	if errors.Is(err, postgres.ErrNotFound) {
-		writeJSON(w, http.StatusOK, nil)
-		return
-	}
-	if err != nil {
-		storeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, t)
-}
-
-// handlePutTrip stores the whole trip document (same shape as Trip.toJson()).
-func (s *Server) handlePutTrip(w http.ResponseWriter, r *http.Request) {
-	c := auth.FromContext(r.Context())
-	var t domain.Trip
-	if !readJSON(w, r, &t) {
-		return
-	}
-	t.OwnerID = c.Subject
-	if err := s.Store.UpsertTrip(r.Context(), t); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
-		return
-	}
-	writeJSON(w, http.StatusOK, t)
 }
 
 // groupMember is the resolved-profile shape the trip-invite sheet and

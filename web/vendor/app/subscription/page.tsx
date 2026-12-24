@@ -10,8 +10,8 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, CreditCard, Crown, Loader2, ShieldCheck, Sparkles, Zap, LucideIcon } from 'lucide-react';
 
-import { formatCurrency, BRAND_NAME } from '@spotto/shared';
-import type { CheckoutForm, VendorBilling, VendorPackage } from '@spotto/shared';
+import { formatCurrency, BRAND_NAME, INTERVAL_NOUN, packagePrice, sixMonthDeal } from '@spotto/shared';
+import type { BillingInterval, CheckoutForm, VendorBilling, VendorPackage } from '@spotto/shared';
 import Shell, { RoleLockedCard, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 
@@ -41,7 +41,7 @@ export default function SubscriptionPage() {
   const qc = useQueryClient();
   const { data: me } = useMe();
   const isOwner = me?.vendorRole === 'owner';
-  const [interval, setInterval] = useState<'monthly' | 'yearly'>('monthly');
+  const [interval, setInterval] = useState<BillingInterval>('monthly');
   // ?checkout=<orderId> after PayHere sends the owner back.
   const [returned, setReturned] = useState<{ orderId: string; cancelled: boolean } | null>(null);
   const [waitedMs, setWaitedMs] = useState(0);
@@ -72,7 +72,8 @@ export default function SubscriptionPage() {
   }, [waiting, billing, waitedMs]);
 
   const checkout = useMutation({
-    mutationFn: (pkg: string) => api.post<CheckoutForm | { status: string }>('/vendor/billing/checkout', { package: pkg, interval }),
+    mutationFn: (v: { pkg: string; interval: BillingInterval }) =>
+      api.post<CheckoutForm | { status: string }>('/vendor/billing/checkout', { package: v.pkg, interval: v.interval }),
     onSuccess: (res) => {
       if ('action' in res) submitToPayHere(res);
       else qc.invalidateQueries({ queryKey: ['billing'] });
@@ -100,6 +101,12 @@ export default function SubscriptionPage() {
   const current = billing?.packages.find((p) => p.slug === billing.currentPackage);
   const confirmed = confirmedOrder(billing);
   const lastTx = billing?.transactions.find((t) => t.orderId === returned?.orderId);
+  // The six-month seasonal option shows only once an admin has priced it
+  // on at least one package (or the vendor is already on it).
+  const offersSixMonth =
+    (billing?.packages ?? []).some((p) => (p.sixMonthPrice ?? 0) > 0) || sub?.interval === 'six_month';
+  const intervals: BillingInterval[] = offersSixMonth ? ['monthly', 'six_month', 'yearly'] : ['monthly', 'yearly'];
+  const shownInterval: BillingInterval = intervals.includes(interval) ? interval : 'monthly';
 
   return (
     <Shell>
@@ -159,7 +166,7 @@ export default function SubscriptionPage() {
             {paidActive && sub?.status !== 'past_due' && sub?.cancelAtPeriodEnd &&
               `Ends on ${fmtDate(sub.currentPeriodEnd)}, then you move to the Free plan.`}
             {paidActive && sub?.status === 'active' && !sub.cancelAtPeriodEnd &&
-              `${formatCurrency(sub.amount)} ${sub.interval === 'yearly' ? 'a year' : 'a month'} · renews ${fmtDate(sub.currentPeriodEnd)}`}
+              `${formatCurrency(sub.amount)} every ${INTERVAL_NOUN[sub.interval] ?? 'month'} · renews ${fmtDate(sub.currentPeriodEnd)}`}
           </p>
         </div>
         {paidActive && !sub?.cancelAtPeriodEnd && sub?.provider === 'payhere' && (
@@ -180,17 +187,17 @@ export default function SubscriptionPage() {
 
       {/* Interval toggle */}
       <div className="flex items-center gap-2 mb-4" role="radiogroup" aria-label="Billing interval">
-        {(['monthly', 'yearly'] as const).map((iv) => (
+        {intervals.map((iv) => (
           <button
             key={iv}
             role="radio"
-            aria-checked={interval === iv}
+            aria-checked={shownInterval === iv}
             onClick={() => setInterval(iv)}
             className={`rounded-xl border px-4 py-2 text-[13.5px] font-extrabold transition-colors ${
-              interval === iv ? 'border-accent bg-accent text-white' : 'border-line bg-white text-ink hover:border-accent'
+              shownInterval === iv ? 'border-accent bg-accent text-white' : 'border-line bg-white text-ink hover:border-accent'
             }`}
           >
-            {iv === 'monthly' ? 'Monthly' : 'Yearly · 2 months free'}
+            {iv === 'monthly' ? 'Monthly' : iv === 'six_month' ? 'Six months · seasonal' : 'Yearly · 2 months free'}
           </button>
         ))}
       </div>
@@ -200,15 +207,15 @@ export default function SubscriptionPage() {
           <PlanCard
             key={pkg.slug}
             pkg={pkg}
-            interval={interval}
-            isCurrent={pkg.slug === (billing?.currentPackage ?? 'starter') && (pkg.slug === 'starter' || sub?.interval === interval || sub?.provider === 'manual')}
+            interval={shownInterval}
+            isCurrent={pkg.slug === (billing?.currentPackage ?? 'starter') && (pkg.slug === 'starter' || sub?.interval === shownInterval || sub?.provider === 'manual')}
             disabled={!billing?.paymentsEnabled && pkg.slug !== 'starter'}
-            pending={checkout.isPending && checkout.variables === pkg.slug}
+            pending={checkout.isPending && checkout.variables?.pkg === pkg.slug}
             onChoose={() => {
               if (pkg.slug === 'starter' && paidActive) {
                 if (!window.confirm('Move to the Free plan? You keep your paid plan until the end of the period you paid for.')) return;
               }
-              checkout.mutate(pkg.slug);
+              checkout.mutate({ pkg: pkg.slug, interval: shownInterval });
             }}
           />
         ))}
@@ -251,14 +258,18 @@ export default function SubscriptionPage() {
 
 function PlanCard({ pkg, interval, isCurrent, disabled, pending, onChoose }: {
   pkg: VendorPackage;
-  interval: 'monthly' | 'yearly';
+  interval: BillingInterval;
   isCurrent: boolean;
   disabled: boolean;
   pending: boolean;
   onChoose: () => void;
 }) {
   const Icon = ICONS[pkg.slug] ?? Sparkles;
-  const price = interval === 'yearly' ? pkg.yearlyPrice : pkg.monthlyPrice;
+  const free = pkg.slug === 'starter';
+  const price = free ? 0 : packagePrice(pkg, interval);
+  // A paid package with no price for this interval isn't sold on it.
+  const notOffered = !free && price === 0;
+  const deal = interval === 'six_month' && !free ? sixMonthDeal(pkg) : null;
   return (
     <div className={`card p-5 flex flex-col relative ${pkg.highlighted ? 'ring-2 ring-accent' : ''}`}>
       {pkg.badge && (
@@ -272,9 +283,24 @@ function PlanCard({ pkg, interval, isCurrent, disabled, pending, onChoose }: {
       <h3 className="font-extrabold text-[17px]">{pkg.name}</h3>
       <p className="text-[12.5px] text-muted font-semibold mt-0.5">{pkg.tagline}</p>
       <p className="mt-3">
-        <span className="text-[28px] font-extrabold">{price === 0 ? 'Free' : formatCurrency(price)}</span>
-        {price > 0 && <span className="text-[12.5px] text-muted font-bold"> / {interval === 'yearly' ? 'year' : 'month'}</span>}
+        <span className="text-[28px] font-extrabold">
+          {free ? 'Free' : notOffered ? '—' : formatCurrency(price)}
+        </span>
+        {price > 0 && <span className="text-[12.5px] text-muted font-bold"> / {INTERVAL_NOUN[interval]}</span>}
       </p>
+      {deal && (
+        <p className="text-[12.5px] font-bold text-muted mt-0.5">
+          {formatCurrency(deal.perMonth)} a month
+          {deal.saving > 0 && (
+            <span className="text-accent"> · save {formatCurrency(deal.saving)} ({deal.savingPct}%) vs monthly</span>
+          )}
+        </p>
+      )}
+      {notOffered && (
+        <p className="text-[12.5px] font-bold text-muted mt-0.5">
+          Not offered {interval === 'six_month' ? 'for six months' : 'on this billing'}. Choose another billing period.
+        </p>
+      )}
       <ul className="space-y-2 my-4 text-[13px] flex-1">
         {pkg.features.map((f) => (
           <li key={f.id} className="flex items-start gap-2">
@@ -285,10 +311,10 @@ function PlanCard({ pkg, interval, isCurrent, disabled, pending, onChoose }: {
       </ul>
       <button
         className={pkg.highlighted ? 'btn btn-primary w-full' : 'btn btn-secondary w-full'}
-        disabled={isCurrent || disabled || pending}
+        disabled={isCurrent || disabled || pending || notOffered}
         onClick={onChoose}
       >
-        {isCurrent ? 'Current plan' : pending ? 'Opening PayHere…' : price === 0 ? 'Switch to Free' : `Choose ${pkg.name}`}
+        {isCurrent ? 'Current plan' : pending ? 'Opening PayHere…' : free ? 'Switch to Free' : notOffered ? 'Not offered' : `Choose ${pkg.name}`}
       </button>
     </div>
   );

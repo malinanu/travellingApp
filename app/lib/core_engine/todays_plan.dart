@@ -19,6 +19,8 @@ import '../data/repositories/repositories.dart';
 import 'matching_engine.dart';
 import 'moment_override.dart';
 import 'moment_predictor.dart';
+import 'override_memory.dart';
+import 'post_visit_feedback.dart';
 
 /// A way to narrow today's matches ("Strong Wi-Fi", "Deals"...).
 enum RefineKind { tag, seaView, strongWifi, openNow, deals }
@@ -219,7 +221,7 @@ class TodaysPlanNotifier extends Notifier<TodaysPlan?> {
     final plan = TodaysPlan.fromJson(saved);
     if (plan.day != _today) return null;
     // Bring the Discover moment card back in step after a restart.
-    if (plan.isActive) Future.microtask(() => _applyMoment(plan));
+    if (plan.isActive) Future.microtask(() => _applyMoment(plan, restore: true));
     return plan;
   }
 
@@ -259,14 +261,16 @@ class TodaysPlanNotifier extends Notifier<TodaysPlan?> {
     unawaited(_store.setJson(kTodaysPlanKey, plan.toJson()));
   }
 
-  void _applyMoment(TodaysPlan plan) {
+  // restore: bringing the plan back after a restart, not a new choice, so
+  // it isn't counted as another use of its overrides.
+  void _applyMoment(TodaysPlan plan, {bool restore = false}) {
     if (!ref.mounted) return;
     final o = plan.occasion;
     final overrides = ref.read(momentOverrideProvider.notifier);
     if (o != null) {
-      overrides.applyPreset(o.moment);
+      overrides.applyPreset(o.moment, restore: restore);
     } else if (plan.customQuery != null) {
-      overrides.applyCustomText(plan.customQuery!, timeSlot: ref.read(timeFilterProvider));
+      overrides.applyCustomText(plan.customQuery!, timeSlot: ref.read(timeFilterProvider), restore: restore);
     }
   }
 }
@@ -301,13 +305,82 @@ class MapCenterNotifier extends Notifier<LatLngAt?> {
 
 final mapCenterProvider = NotifierProvider<MapCenterNotifier, LatLngAt?>(MapCenterNotifier.new);
 
+/// The match label on a card (spec section 8): 85+ Great match, 70–84
+/// Good match, 55–69 Worth a look. Under 55 only shows as a Closest option
+/// when fewer than [kMinShownMatches] cards would show.
+enum MatchLabel {
+  great('great_match'),
+  good('good_match'),
+  worthALook('worth_a_look'),
+  closest('closest_option');
+
+  const MatchLabel(this.id);
+
+  /// The server's id for it (POST /api/v1/match `label`).
+  final String id;
+
+  static MatchLabel forPercent(int percent) => percent >= 85
+      ? great
+      : percent >= 70
+          ? good
+          : percent >= kWorthALookMin
+              ? worthALook
+              : closest;
+
+  static MatchLabel? fromId(Object? id) => values.where((l) => l.id == id).firstOrNull;
+}
+
+/// Under this % a match only shows as a Closest option.
+const kWorthALookMin = 55;
+
+/// Fewer cards than this and the best under [kWorthALookMin] fill in.
+const kMinShownMatches = 3;
+
+/// At most this many reason chips on a card.
+const kMaxMatchReasons = 3;
+
 /// A spot inside the circle that fits today's plan.
 class VibeMatch {
   final Place place;
   final int percent;
   final double distanceKm;
   final bool isBestDeal;
-  const VibeMatch({required this.place, required this.percent, required this.distanceKm, this.isBestDeal = false});
+  final MatchLabel label;
+
+  /// Why it matches, best first (at most [kMaxMatchReasons]).
+  final List<String> reasons;
+
+  VibeMatch({
+    required this.place,
+    required this.percent,
+    required this.distanceKm,
+    this.isBestDeal = false,
+    MatchLabel? label,
+    this.reasons = const [],
+  }) : label = label ?? MatchLabel.forPercent(percent);
+
+  VibeMatch copyWith({bool? isBestDeal}) => VibeMatch(
+      place: place,
+      percent: percent,
+      distanceKm: distanceKm,
+      isBestDeal: isBestDeal ?? this.isBestDeal,
+      label: label,
+      reasons: reasons);
+}
+
+/// Keeps the matches (sorted best first) worth showing: everything at
+/// [kWorthALookMin] or more, topped up to [kMinShownMatches] with the best
+/// of the rest as Closest options.
+List<VibeMatch> shownMatches(List<VibeMatch> sorted) {
+  final shown = [
+    for (final m in sorted)
+      if (m.percent >= kWorthALookMin) m,
+  ];
+  for (final m in sorted) {
+    if (shown.length >= kMinShownMatches) break;
+    if (m.percent < kWorthALookMin) shown.add(m);
+  }
+  return shown;
 }
 
 class VibeMatches {
@@ -318,9 +391,21 @@ class VibeMatches {
   final bool centerIsDevice;
 
   final double radiusKm;
+
+  /// The ranked list: organic matches only, by match % then distance.
   final List<VibeMatch> matches;
 
-  const VibeMatches({this.center, this.centerIsDevice = false, required this.radiusKm, this.matches = const []});
+  /// The plan's one sponsored slot, kept out of [matches] and always shown
+  /// with a "Sponsored" label (build spec section 8, product scope 19.4).
+  final VibeMatch? sponsored;
+
+  const VibeMatches({
+    this.center,
+    this.centerIsDevice = false,
+    required this.radiusKm,
+    this.matches = const [],
+    this.sponsored,
+  });
 
   static const none = VibeMatches(radiusKm: 5);
 
@@ -330,14 +415,61 @@ class VibeMatches {
 /// Matches below this are left off the map and list.
 const kVibeMinPercent = 40;
 
-/// At most this many spots in the circle.
-const kVibeMaxMatches = 30;
+/// At most this many spots in the circle: cards, and pins for the same.
+const kVibeMaxMatches = 10;
+
+/// The ranked matches and the separate sponsored slot for a plan.
+typedef VibeMatchSlots = ({List<VibeMatch> ranked, VibeMatch? sponsored});
+
+/// Splits scored matches (already sorted by match %, then distance) into
+/// the organic ranked list and one sponsored slot. Sponsorship never
+/// changes a score or an organic position: sponsored spots are taken out
+/// of the ranking, and the best-scoring one that still fits the plan
+/// fills the labelled slot. The best deal is picked from the ranked list.
+VibeMatchSlots splitSponsoredMatches(List<VibeMatch> sorted,
+    {int maxRanked = kVibeMaxMatches, bool trim = true}) {
+  final organic = [for (final m in sorted) if (!m.place.isSponsored) m];
+  final ranked = (trim ? shownMatches(organic) : organic).take(maxRanked).toList();
+  final sponsored = sorted.where((m) => m.place.isSponsored).firstOrNull;
+  if (!ranked.any((m) => m.isBestDeal)) {
+    final bestDealIdx = ranked.indexWhere((m) => m.place.deal.active);
+    if (bestDealIdx >= 0) ranked[bestDealIdx] = ranked[bestDealIdx].copyWith(isBestDeal: true);
+  }
+  return (ranked: ranked, sponsored: sponsored);
+}
 
 /// The spots within [radiusKm] of [center] that fit [occasion] (or the
-/// [custom] moment), ranked by match %. A spot fits when its category is
-/// one of the occasion's, or it shares a tag with it; every refine chip in
-/// [refines] must also hold.
+/// [custom] moment), ranked by match % — organic spots only; see
+/// [computeVibeMatchSlots] for the sponsored slot.
 List<VibeMatch> computeVibeMatches({
+  required Iterable<Place> places,
+  required LatLngAt center,
+  required double radiusKm,
+  Occasion? occasion,
+  Moment? custom,
+  Set<String> refines = const {},
+  String? timeSlot,
+  UserProfile? profile,
+  MatchingEngine engine = const MatchingEngine(),
+}) =>
+    computeVibeMatchSlots(
+      places: places,
+      center: center,
+      radiusKm: radiusKm,
+      occasion: occasion,
+      custom: custom,
+      refines: refines,
+      timeSlot: timeSlot,
+      profile: profile,
+      engine: engine,
+    ).ranked;
+
+/// The spots within [radiusKm] of [center] that fit [occasion] (or the
+/// [custom] moment), ranked by match %, plus the one sponsored spot that
+/// fits, in its own slot. A spot fits when its category is one of the
+/// occasion's, or it shares a tag with it; every refine chip in [refines]
+/// must also hold. Scoring never looks at sponsorship.
+VibeMatchSlots computeVibeMatchSlots({
   required Iterable<Place> places,
   required LatLngAt center,
   required double radiusKm,
@@ -349,7 +481,7 @@ List<VibeMatch> computeVibeMatches({
   MatchingEngine engine = const MatchingEngine(),
 }) {
   final moment = occasion?.moment ?? custom;
-  if (moment == null || !center.lat.isFinite || !center.lng.isFinite) return const [];
+  if (moment == null || !center.lat.isFinite || !center.lng.isFinite) return (ranked: const <VibeMatch>[], sponsored: null);
   final momentTags = TagTaxonomyConfig.normalizeAll(moment.tags).toSet();
   final chips = [
     for (final c in occasion?.refines ?? const <RefineChip>[_openNow, _deals])
@@ -376,22 +508,208 @@ List<VibeMatch> computeVibeMatches({
     // match the credit a tag match would have earned.
     final percent = (scored.matchPercent + (categoryHit && !tagHit ? 10 : 0)).clamp(0, 99);
     if (percent < kVibeMinPercent) continue;
-    out.add(VibeMatch(place: p, percent: percent, distanceKm: km));
+    out.add(VibeMatch(
+        place: p, percent: percent, distanceKm: km, reasons: scored.reasons.take(kMaxMatchReasons).toList()));
   }
   out.sort((a, b) {
     final byPct = b.percent.compareTo(a.percent);
     return byPct != 0 ? byPct : a.distanceKm.compareTo(b.distanceKm);
   });
-  final top = out.take(kVibeMaxMatches).toList();
-  final bestDealIdx = top.indexWhere((m) => m.place.deal.active);
-  if (bestDealIdx >= 0) {
-    final m = top[bestDealIdx];
-    top[bestDealIdx] = VibeMatch(place: m.place, percent: m.percent, distanceKm: m.distanceKm, isBestDeal: true);
-  }
-  return top;
+  return splitSponsoredMatches(out);
 }
 
-/// Today's matches inside the circle, for Discover and the travel alerts.
+/// The server's matching engine (POST /api/v1/match, internal/matching).
+const kMatchPath = '/api/v1/match';
+
+/// The plan's occasions as the server's taxonomy names them.
+const kServerOccasions = {
+  'drinks_friends': 'occ_drinks',
+  'dinner_date': 'occ_date_night',
+  'family_dinner': 'occ_family_meal',
+  'coffee_work': 'occ_work_cafe',
+  'live_music': 'occ_live_music',
+  'explore': 'occ_activity',
+};
+
+/// The Just-now profile changes a typed or spoken request made ("splurge
+/// tonight", "4 of us", "vegan", "somewhere quiet"), while that override
+/// lasts. Matching uses them for this request only; the saved profile stays
+/// as it is.
+typedef JustNowFields = ({int? budgetTier, String? company, String? dietary, String? energy});
+
+const JustNowFields kNoJustNowFields = (budgetTier: null, company: null, dietary: null, energy: null);
+
+/// [s]'s field changes if it still applies at [now], else none.
+JustNowFields justNowFieldsOf(MomentOverrideState s, DateTime now) {
+  if (s.fields.isEmpty || !s.isActiveAt(now)) return kNoJustNowFields;
+  String? value(String key) => s.fields.where((f) => f.key == key).lastOrNull?.value;
+  final tier = int.tryParse(value(OverrideKey.budgetTier) ?? '');
+  final energy = value(OverrideKey.energy);
+  return (
+    budgetTier: tier != null && tier >= 1 && tier <= 4 ? tier : null,
+    company: value(OverrideKey.company),
+    dietary: value(OverrideKey.dietary),
+    energy: energy == 'quiet' || energy == 'lively' ? energy : null,
+  );
+}
+
+/// The active override's field changes. It rebuilds when the override
+/// changes or its 3 hours run out (the notifier clears it then).
+final justNowFieldsProvider = Provider<JustNowFields>(
+    (ref) => justNowFieldsOf(ref.watch(momentOverrideProvider), ref.watch(overrideClockProvider)()));
+
+/// The on-device ranking's profile with a Just-now budget applied (it only
+/// knows three tiers: 1 budget, 2-3 mid-range, 4 luxury).
+UserProfile withJustNowBudget(UserProfile p, JustNowFields f) => switch (f.budgetTier) {
+      null => p,
+      1 => p.copyWith(budgetTier: BudgetTier.budget),
+      4 => p.copyWith(budgetTier: BudgetTier.luxury),
+      _ => p.copyWith(budgetTier: BudgetTier.midRange),
+    };
+
+/// What to ask the server for. The centre is rounded to about 100 m so a
+/// moving device doesn't send a request on every fix.
+typedef ServerMatchQuery = ({String occasion, double lat, double lng, JustNowFields justNow});
+
+/// The POST /api/v1/match body for [q].
+Map<String, dynamic> serverMatchBody(ServerMatchQuery q) {
+  final f = q.justNow;
+  return {
+    'lat': q.lat,
+    'lng': q.lng,
+    'occasion': q.occasion,
+    'budgetTier': ?f.budgetTier,
+    'company': ?f.company,
+    if (f.dietary != null) 'dietary': [f.dietary],
+    'energy': ?f.energy,
+  };
+}
+
+final serverMatchQueryProvider = Provider<ServerMatchQuery?>((ref) {
+  final plan = ref.watch(todaysPlanProvider);
+  final occasion = kServerOccasions[plan?.occasion?.id];
+  if (plan == null || !plan.isActive || occasion == null) return null;
+  final device = ref.watch(devicePositionProvider).value;
+  final deviceOk = device != null && device.$2 == DeviceLocationResult.granted;
+  final center = deviceOk ? device.$1 : ref.watch(mapCenterProvider);
+  if (center == null || !center.lat.isFinite || !center.lng.isFinite) return null;
+  double round(double v) => (v * 1000).roundToDouble() / 1000;
+  return (
+    occasion: occasion,
+    lat: round(center.lat),
+    lng: round(center.lng),
+    justNow: ref.watch(justNowFieldsProvider),
+  );
+});
+
+/// The server's results as matches; throws on a malformed response.
+List<VibeMatch> parseServerMatches(Object? body) {
+  final results = (body as Map)['results'] as List;
+  return [
+    for (final r in results.cast<Map>())
+      VibeMatch(
+        place: Place.fromJson(Map<String, dynamic>.from(r['place'] as Map)),
+        percent: (r['matchPercent'] as num).toInt(),
+        distanceKm: (r['distanceKm'] as num).toDouble(),
+        isBestDeal: r['deal'] != null,
+        label: MatchLabel.fromId(r['label']),
+        reasons: [
+          for (final t in (r['reasonTexts'] as List? ?? const []).take(kMaxMatchReasons))
+            if (t is String && t.isNotEmpty) t,
+        ],
+      ),
+  ];
+}
+
+/// Saved server answers are used offline for this long.
+const kServerMatchesMaxAge = Duration(days: 3);
+const _kMaxCachedMatchQueries = 12;
+
+String _matchCacheKey(ServerMatchQuery q) {
+  final f = q.justNow;
+  // Just-now changes give different matches, so they get their own entry.
+  return '${q.occasion}|${q.lat}|${q.lng}|${f.budgetTier ?? ''}|${f.company ?? ''}|${f.dietary ?? ''}|${f.energy ?? ''}';
+}
+
+/// Keeps the server's answer to [q], so it can stand in offline.
+Future<void> cacheServerMatches(LocalStore store, ServerMatchQuery q, Object? body, {DateTime? now}) async {
+  if (body is! Map) return;
+  final all = Map<String, dynamic>.from(store.getJson(StoreKeys.serverMatches) ?? const {});
+  all[_matchCacheKey(q)] = {'at': (now ?? DateTime.now()).millisecondsSinceEpoch, 'body': body};
+  if (all.length > _kMaxCachedMatchQueries) {
+    int at(Object? v) => v is Map && v['at'] is num ? (v['at'] as num).toInt() : 0;
+    final keys = all.keys.toList()..sort((a, b) => at(all[a]).compareTo(at(all[b])));
+    for (final k in keys.take(all.length - _kMaxCachedMatchQueries)) {
+      all.remove(k);
+    }
+  }
+  try {
+    await store.setJson(StoreKeys.serverMatches, all);
+  } catch (_) {}
+}
+
+/// The saved server answer to [q] (no older than [kServerMatchesMaxAge]),
+/// or null.
+List<VibeMatch>? cachedServerMatches(LocalStore store, ServerMatchQuery q, {DateTime? now}) {
+  final entry = store.getJson(StoreKeys.serverMatches)?[_matchCacheKey(q)];
+  if (entry is! Map || entry['at'] is! num) return null;
+  final age = (now ?? DateTime.now()).difference(DateTime.fromMillisecondsSinceEpoch((entry['at'] as num).toInt()));
+  if (age > kServerMatchesMaxAge) return null;
+  try {
+    return parseServerMatches(entry['body']);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Calls the server (and saves its answer for offline); overridable in
+/// tests.
+final matchFetcherProvider = Provider<Future<List<VibeMatch>> Function(ServerMatchQuery)>((ref) {
+  final api = ref.watch(apiProvider);
+  final store = ref.watch(localStoreProvider);
+  return (q) async {
+    final res = await api.dio.post(kMatchPath, data: serverMatchBody(q));
+    final matches = parseServerMatches(res.data);
+    unawaited(cacheServerMatches(store, q, res.data));
+    return matches;
+  };
+});
+
+/// The server's top matches for the plan; offline or on an error, its last
+/// saved answer for the same plan and place. Null while loading, for a
+/// typed plan (no occasion), or offline with nothing saved: only then does
+/// the app rank the places it has with [computeVibeMatches].
+final serverVibeMatchesProvider = FutureProvider<List<VibeMatch>?>((ref) async {
+  final q = ref.watch(serverMatchQueryProvider);
+  if (q == null) return null;
+  try {
+    return await ref.watch(matchFetcherProvider)(q);
+  } catch (_) {
+    return cachedServerMatches(ref.read(localStoreProvider), q);
+  }
+});
+
+/// The server's matches with the plan's refine chips applied, and only the
+/// first deal marked as the best one.
+List<VibeMatch> refineServerMatches(List<VibeMatch> server, TodaysPlan plan,
+    {MatchingEngine engine = const MatchingEngine()}) {
+  final chips = [
+    for (final c in refineChipsFor(plan))
+      if (plan.refines.contains(c.id)) c,
+  ];
+  final out = <VibeMatch>[];
+  var dealMarked = false;
+  for (final m in server) {
+    if (!chips.every((c) => c.test(m.place, engine.tagsOf(m.place)))) continue;
+    final best = m.isBestDeal && !dealMarked;
+    dealMarked = dealMarked || best;
+    out.add(m.copyWith(isBestDeal: best));
+  }
+  return out;
+}
+
+/// Today's matches inside the circle, for Discover and the travel alerts:
+/// the server's when it answered, else ranked on the device.
 final vibeMatchesProvider = Provider<VibeMatches>((ref) {
   final radiusKm = ref.watch(vibeRadiusProvider);
   final plan = ref.watch(todaysPlanProvider);
@@ -402,9 +720,28 @@ final vibeMatchesProvider = Provider<VibeMatches>((ref) {
   final center = deviceOk ? device.$1 : ref.watch(mapCenterProvider);
   if (center == null) return VibeMatches(radiusKm: radiusKm);
 
+  final serverAsync = ref.watch(serverVibeMatchesProvider);
+  // While the server is asked, its saved answer (if any) stands in, so the
+  // device's own ranking only shows when there's nothing from the server.
+  final pendingQuery = serverAsync.isLoading ? ref.watch(serverMatchQueryProvider) : null;
+  final server = serverAsync.value ??
+      (pendingQuery == null ? null : cachedServerMatches(ref.read(localStoreProvider), pendingQuery));
+  if (server != null) {
+    // The server ranks; sponsored spots still leave the ranked list for
+    // their own labelled slot.
+    final slots = splitSponsoredMatches(refineServerMatches(server, plan), trim: false);
+    return VibeMatches(
+      center: center,
+      centerIsDevice: deviceOk,
+      radiusKm: radiusKm,
+      matches: slots.ranked,
+      sponsored: slots.sponsored,
+    );
+  }
+
   final timeSlot = ref.watch(timeFilterProvider);
   final override = ref.watch(momentOverrideProvider);
-  final matches = computeVibeMatches(
+  final slots = computeVibeMatchSlots(
     places: ref.watch(placesProvider),
     center: center,
     radiusKm: radiusKm,
@@ -412,9 +749,22 @@ final vibeMatchesProvider = Provider<VibeMatches>((ref) {
     custom: plan.occasion == null ? override.activeMoment : null,
     refines: plan.refines,
     timeSlot: timeSlot,
-    profile: userProfileFromPrefs(ref.watch(prefsProvider), me: ref.watch(meProvider)),
+    profile: withJustNowBudget(
+      userProfileFromPrefs(
+        ref.watch(prefsProvider),
+        me: ref.watch(meProvider),
+        tagWeights: ref.watch(learnedTagWeightsProvider),
+      ),
+      ref.watch(justNowFieldsProvider),
+    ),
   );
-  return VibeMatches(center: center, centerIsDevice: deviceOk, radiusKm: radiusKm, matches: matches);
+  return VibeMatches(
+    center: center,
+    centerIsDevice: deviceOk,
+    radiusKm: radiusKm,
+    matches: slots.ranked,
+    sponsored: slots.sponsored,
+  );
 });
 
 /// The refine chips Discover offers for a plan (a typed plan gets the

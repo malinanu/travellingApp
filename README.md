@@ -139,3 +139,7 @@ the real admin comes from `ADMIN_EMAIL`/`ADMIN_PASSWORD` instead.
 - `go test ./...` includes an integration test for the validate endpoint's
   edge cases (unknown / wrong-vendor / already-redeemed codes); it skips
   itself automatically if no local Postgres is reachable.
+- Audio guide transcripts are made by the background worker
+  (`go run ./cmd/worker`) with Gemini, so they need `GEMINI_API_KEY`; the
+  model is `GEMINI_TRANSCRIBE_MODEL` (default `gemini-3.5-flash-lite`, about
+  US$0.10–0.15 per hour of MP3). Limits and costs: [PORTAINER.md](PORTAINER.md#audio-guide-transcripts).

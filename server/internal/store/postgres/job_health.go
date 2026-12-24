@@ -99,8 +99,9 @@ type JobQueueHealth struct {
 	// OldestWaiting is per queue: how long the oldest job that's due has
 	// waited for a worker.
 	OldestWaiting []QueueWait `json:"oldestWaiting"`
-	// Problems is the newest jobs that gave up (discarded) or are waiting
-	// to retry, with their last error.
+	// Problems is the newest jobs that gave up (discarded), were stopped
+	// by their worker as hopeless (cancelled, e.g. a recording that can't
+	// be transcribed) or are waiting to retry, with their last error.
 	Problems []JobProblem `json:"problems"`
 }
 
@@ -188,7 +189,7 @@ func (s *Store) JobQueueHealth(ctx context.Context) (JobQueueHealth, error) {
 		       CASE WHEN state = 'retryable' THEN scheduled_at END,
 		       COALESCE(errors[array_length(errors, 1)]->>'error', '')
 		FROM river_job
-		WHERE state IN ('discarded', 'retryable')
+		WHERE state IN ('discarded', 'retryable', 'cancelled')
 		ORDER BY COALESCE(finalized_at, attempted_at, created_at) DESC
 		LIMIT 50`)
 	if err != nil {

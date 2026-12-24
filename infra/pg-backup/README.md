@@ -73,6 +73,14 @@ monitor, so a missed or failed backup reaches you instead of failing quietly.
    ```
    The restore test should end with `restore test passed` and the monitor
    checks should turn green.
+8. **Show it in the admin panel** (optional): in Healthchecks, Settings > API
+   Access, create a **read-only** API key. On the API (not this container),
+   set `HEALTHCHECKS_API_KEY` to it and `BACKUP_HEALTHCHECK` /
+   `RESTORE_TEST_HEALTHCHECK` to the two checks' UUIDs or ping URLs
+   (`HEALTHCHECKS_API_URL` only if you self-host Healthchecks). Admin >
+   System health then shows when each last ran and whether it's on schedule.
+   A read-only key can't change or pause checks, so a leak only shows their
+   status.
 
 The image's Postgres client must be at least the server's major version.
 It's built for 16 (`PG_MAJOR` build arg); if production moves to 17, bump it.

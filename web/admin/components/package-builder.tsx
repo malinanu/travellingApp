@@ -52,7 +52,8 @@ import React, { useMemo, useState } from 'react';
 
 import type { PackageFeature, PackagesConfig, VendorPackage } from '@spotto/shared';
 import { api } from '../lib/api';
-import { FieldError, fieldErrorId, useRequiredFields } from '@spotto/shared';
+import { hasAdminPerm, useMe } from './shell';
+import { FieldError, fieldErrorId, formatCurrency, sixMonthDeal, useRequiredFields } from '@spotto/shared';
 
 const FEATURE_ICONS: Record<string, LucideIcon> = {
   MapPin,
@@ -87,6 +88,8 @@ const CATEGORY_COLORS: Record<string, { bg: string; text: string; border: string
 
 export default function PackageBuilder() {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canSave = hasAdminPerm(me, 'packages.manage');
   const [filterCategory, setFilterCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [draggedFeatureId, setDraggedFeatureId] = useState<string | null>(null);
@@ -343,6 +346,8 @@ export default function PackageBuilder() {
       currency: 'LKR',
       monthlyPrice: Number(newPkgMonthly) >= 0 ? Math.round(Number(newPkgMonthly)) : 0,
       yearlyPrice: Number(newPkgYearly) >= 0 ? Math.round(Number(newPkgYearly)) : 0,
+      // Six-month seasonal billing stays off until a price is set on the card.
+      sixMonthPrice: 0,
       badge: newPkgBadge.trim() || undefined,
       highlighted: newPkgHighlighted,
       activeOffers: newPkgOffers,
@@ -586,9 +591,10 @@ export default function PackageBuilder() {
             <RotateCcw size={14} /> Reset
           </button>
           <button
-            onClick={() => draftConfig && saveMutation.mutate(draftConfig)}
-            disabled={saveMutation.isPending}
-            className="btn !py-2 !px-4 text-[13px] font-bold text-white flex items-center gap-2"
+            onClick={() => canSave && draftConfig && saveMutation.mutate(draftConfig)}
+            disabled={saveMutation.isPending || !canSave}
+            title={canSave ? undefined : 'You can look at the packages but not publish them. A super-admin can grant this in Admin access.'}
+            className="btn !py-2 !px-4 text-[13px] font-bold text-white flex items-center gap-2 disabled:opacity-50"
             style={{ background: 'var(--accent)', borderColor: 'var(--accent)' }}
           >
             <Save size={14} />
@@ -922,6 +928,43 @@ export default function PackageBuilder() {
                           />
                         </div>
                       </div>
+
+                      {pkg.slug !== 'starter' && (
+                        <div className="col-span-2 p-2 rounded bg-black/5 dark:bg-white/5">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-muted block">
+                            Six months (seasonal)
+                          </span>
+                          <div className="flex items-center gap-0.5 mt-0.5">
+                            <span className="text-[13px] font-bold text-ink">Rs.</span>
+                            <input
+                              type="number"
+                              step="100"
+                              min="0"
+                              aria-label="Six-month price in rupees, empty to not offer it"
+                              aria-describedby={`six-month-hint-${pkg.slug}`}
+                              placeholder="Not offered"
+                              value={pkg.sixMonthPrice ? pkg.sixMonthPrice : ''}
+                              onChange={(e) =>
+                                updatePackageField(
+                                  pkg.slug,
+                                  'sixMonthPrice',
+                                  e.target.value === '' ? 0 : Math.max(0, Math.round(parseFloat(e.target.value) || 0)),
+                                )
+                              }
+                              className="w-full bg-transparent font-bold text-[15px] text-ink outline-none placeholder:text-muted placeholder:font-semibold"
+                            />
+                          </div>
+                          <span id={`six-month-hint-${pkg.slug}`} className="text-[10.5px] font-semibold text-muted block mt-0.5">
+                            {(() => {
+                              const deal = sixMonthDeal(pkg);
+                              if (!deal) return 'Leave empty to not sell this package for six months.';
+                              return deal.saving > 0
+                                ? `${formatCurrency(deal.perMonth)} a month · vendors save ${formatCurrency(deal.saving)} (${deal.savingPct}%) vs monthly`
+                                : `${formatCurrency(deal.perMonth)} a month · no saving vs monthly`;
+                            })()}
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     {/* Subtitle / Tagline input */}

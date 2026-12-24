@@ -21,7 +21,9 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -o /out/api ./cmd/api
+# The commit, for Sentry releases and the admin System health page.
+ARG GIT_SHA=unknown
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags "-X github.com/spotto/server/internal/observability.revision=${GIT_SHA}" -o /out/api ./cmd/api
 RUN CGO_ENABLED=0 GOOS=linux go build -o /out/worker ./cmd/worker
 RUN CGO_ENABLED=0 GOOS=linux go build -o /out/seed ./cmd/seed
 RUN CGO_ENABLED=0 GOOS=linux go build -o /out/gendata ./cmd/gendata

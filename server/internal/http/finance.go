@@ -402,6 +402,7 @@ func (s *Server) handleAdminRefundDone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logAdminAction(r.Context(), "refund.manual_done", "refund", rf.ID, map[string]any{"reference": ref, "amountMinor": rf.AmountMinor})
+	s.emailRefundProcessed(r.Context(), rf.ID)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "manual_done"})
 }
 
@@ -504,6 +505,9 @@ func (s *Server) handleAdminPayoutAction(w http.ResponseWriter, r *http.Request)
 	}
 	s.logAdminAction(r.Context(), "payout."+action, "payout", id, map[string]any{"bankReference": req.BankReference, "note": req.Note})
 	p, _ := s.Store.PayoutByID(r.Context(), id)
+	if action == "mark-paid" && p.ID != "" {
+		s.emailPayoutPaid(r.Context(), p)
+	}
 	writeJSON(w, http.StatusOK, p)
 }
 

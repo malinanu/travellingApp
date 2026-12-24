@@ -4,10 +4,11 @@
 // per-traveller transcript viewer lives at /local-guide/conversations
 // (linked from the Conversations tile).
 
+import { BRAND_NAME } from '@spotto/shared/brand';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, CheckCircle2, ChevronRight, Clock, Database, Gauge, MessageCircle, RefreshCw, SlidersHorizontal,
-  Sparkles, Wand2, Wrench, XCircle, Zap,
+  Globe, Sparkles, Wand2, Wrench, XCircle, Zap,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
@@ -16,8 +17,9 @@ import {
   timeAgo,
   type AdminGuideStatsResponse,
   type AdminGuideErrorEntry, type AdminAIQuota, type AdminAIHealthResponse, type AdminAIUsageRow,
+  type AdminGuideWebSearch,
   type AdminAIDailyPoint, FieldError, fieldErrorId, useRequiredFields } from '@spotto/shared';
-import Shell from '../../components/shell';
+import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 
@@ -274,6 +276,7 @@ const FEATURE_LABELS: Record<string, string> = {
   br_cert: 'BR cert OCR',
   inspiration: 'Inspiration',
   health_check: 'Health check',
+  guide_web_search: 'Guide web search',
 };
 
 function featureLabel(feature: string) {
@@ -302,7 +305,10 @@ function AIUsageSection({ data }: { data: AdminGuideStatsResponse }) {
 
       <div className="grid grid-cols-1 xl:grid-cols-[2fr_1fr] gap-4 mb-4 items-start">
         <TokensCard windows={windows} points={daily} />
-        <LimitsForm quota={quota} rateLimitRPM={rateLimitRPM} />
+        <div className="space-y-4">
+          <LimitsForm quota={quota} rateLimitRPM={rateLimitRPM} />
+          {data.webSearch && <WebSearchForm webSearch={data.webSearch} />}
+        </div>
       </div>
 
       {aiUsage.length > 0 && (
@@ -396,6 +402,8 @@ function QuotaCard({ quota, used }: { quota: AdminAIQuota; used: AdminGuideStats
 }
 
 function HealthCard({ models }: { models: { chat: string; embed: string } }) {
+  const { data: me } = useMe();
+  const canTest = hasAdminPerm(me, 'local_guide.system_health');
   const health = useMutation({
     mutationFn: () => api.post<AdminAIHealthResponse>('/admin/local-guide/health'),
   });
@@ -432,9 +440,11 @@ function HealthCard({ models }: { models: { chat: string; embed: string } }) {
           );
         })}
       </div>
-      <button className="btn btn-primary py-1.5 px-4 text-[12px] mt-4 self-start flex items-center gap-1.5" disabled={health.isPending} onClick={() => health.mutate()}>
-        <Zap size={12} /> {health.isPending ? 'Testing…' : 'Test connection'}
-      </button>
+      {canTest && (
+        <button className="btn btn-primary py-1.5 px-4 text-[12px] mt-4 self-start flex items-center gap-1.5" disabled={health.isPending} onClick={() => health.mutate()}>
+          <Zap size={12} /> {health.isPending ? 'Testing…' : 'Test connection'}
+        </button>
+      )}
       {health.isError && <ErrorDetail message={(health.error as Error).message} />}
     </div>
   );
@@ -447,6 +457,8 @@ function EmbeddingsCard({ embeddings, worker, quota, used }: {
   used: AdminGuideStatsResponse['quotaUsed'];
 }) {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canRebuild = hasAdminPerm(me, 'local_guide.system_health');
   const [confirming, setConfirming] = useState(false);
   const reembed = useMutation({
     mutationFn: () => api.post<{ cleared: number }>('/admin/local-guide/reembed'),
@@ -495,6 +507,7 @@ function EmbeddingsCard({ embeddings, worker, quota, used }: {
       </p>
       <p className="text-[11.5px] font-semibold text-ink-soft mt-1.5 flex-1">{note}</p>
       {worker.lastError && !paused && !shareUsed && <ErrorDetail message={worker.lastError} />}
+      {canRebuild && (
       <div className="flex items-center gap-2 mt-4 pt-3 border-t border-line">
         {confirming ? (
           <>
@@ -510,6 +523,7 @@ function EmbeddingsCard({ embeddings, worker, quota, used }: {
           </button>
         )}
       </div>
+      )}
       {reembed.isError && <p className="text-[11.5px] font-semibold mt-1" style={{ color: RED }}>{(reembed.error as Error).message}</p>}
     </div>
   );
@@ -579,6 +593,8 @@ function TokensCard({ windows, points }: {
 
 function LimitsForm({ quota, rateLimitRPM }: { quota: AdminAIQuota; rateLimitRPM: number }) {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canSave = hasAdminPerm(me, 'local_guide.configure_limits');
   const save = useMutation({
     mutationFn: async (v: { rpm: number; quota: AdminAIQuota }) => {
       await api.put('/admin/local-guide/rate-limit', { rateLimitRPM: v.rpm });
@@ -629,9 +645,81 @@ function LimitsForm({ quota, rateLimitRPM }: { quota: AdminAIQuota; rateLimitRPM
         ))}
       </div>
       <div className="flex items-center gap-3 mt-4">
-        <button type="submit" className="btn btn-primary py-1.5 px-4 text-[12px]" disabled={save.isPending}>
-          {save.isPending ? 'Saving…' : 'Save limits'}
-        </button>
+        {canSave ? (
+          <button type="submit" className="btn btn-primary py-1.5 px-4 text-[12px]" disabled={save.isPending}>
+            {save.isPending ? 'Saving…' : 'Save limits'}
+          </button>
+        ) : (
+          <span className="text-[11.5px] font-semibold text-muted">A super-admin can let you change these in Admin access.</span>
+        )}
+        {save.isSuccess && <span className="text-[11.5px] font-semibold flex items-center gap-1" style={{ color: GREEN }}><CheckCircle2 size={12} /> Saved</span>}
+        {save.isError && <span className="text-[11.5px] font-semibold" style={{ color: RED }}>{(save.error as Error).message}</span>}
+      </div>
+    </form>
+  );
+}
+
+// Web search: lets the guide look things up on Google (news, festivals,
+// closures, transport) beyond Spotto's own listings, with sources shown
+// under the reply. Each search is one extra Gemini request.
+function WebSearchForm({ webSearch }: { webSearch: AdminGuideWebSearch }) {
+  const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canSave = hasAdminPerm(me, 'local_guide.configure_limits');
+  const [enabled, setEnabled] = useState(webSearch.enabled);
+  const capChecks = useRequiredFields();
+  const save = useMutation({
+    mutationFn: (v: AdminGuideWebSearch) => api.put<AdminGuideWebSearch>('/admin/local-guide/web-search', v),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-guide-stats'] }),
+  });
+  const used = webSearch.usedToday ?? 0;
+  const pct = webSearch.dailyCap > 0 ? Math.min(100, (used / webSearch.dailyCap) * 100) : 0;
+  const capRule = (raw: string) => (raw.trim() === '' ? 'Enter a number'
+    : /^\d+$/.test(raw.trim()) && Number(raw) >= 1 && Number(raw) <= 100000 ? null : 'Use a whole number from 1 to 100,000');
+
+  return (
+    <form noValidate className="panel px-4 py-4" onSubmit={(e) => {
+      e.preventDefault();
+      if (save.isPending) return;
+      const raw = String(new FormData(e.currentTarget).get('dailyCap') ?? '');
+      if (!capChecks.check({ dailyCap: capRule(raw) })) return;
+      save.mutate({ enabled, dailyCap: parseInt(raw, 10) });
+    }}>
+      <CardTitle icon={Globe} right={<Pill tone={webSearch.enabled ? 'ok' : 'idle'}>{webSearch.enabled ? 'On' : 'Off'}</Pill>}>
+        Web search
+      </CardTitle>
+      <p className="text-[11.5px] font-semibold text-muted leading-relaxed mb-3">
+        Lets the guide search Google for news, festivals, closures and transport. {BRAND_NAME}&apos;s own places, deals and
+        events still come first. Sources show under the reply. Each search is one extra Gemini request.
+      </p>
+      <label className="flex items-center gap-2 mb-3 cursor-pointer">
+        <input type="checkbox" name="enabled" checked={enabled} disabled={!canSave}
+          onChange={(e) => setEnabled(e.target.checked)} />
+        <span className="text-[12px] font-bold">Let the guide search the web</span>
+      </label>
+      <label className="block min-w-0">
+        <span className="text-[12px] font-bold block">Web searches / day</span>
+        <span className="text-[11px] font-semibold text-muted block mb-1">Sri Lanka day · the guide stops searching at the cap</span>
+        <input name="dailyCap" type="number" min="1" max="100000" defaultValue={webSearch.dailyCap} disabled={!canSave}
+          className="input w-full py-1.5 tabular-nums"
+          {...capChecks.fieldProps('dailyCap')} onChange={(e) => { if (capRule(e.target.value) === null) capChecks.clear('dailyCap'); }} />
+        <FieldError id={fieldErrorId('dailyCap')} message={capChecks.errors.dailyCap} />
+      </label>
+      <div className="mt-3">
+        <div className="flex items-baseline justify-between text-[11.5px] font-semibold text-muted mb-1">
+          <span>Used today</span>
+          <span className="tabular-nums">{used.toLocaleString()} / {webSearch.dailyCap.toLocaleString()}</span>
+        </div>
+        <Meter pct={pct} color={pct >= 100 ? RED : pct >= 80 ? AMBER : 'var(--accent)'} />
+      </div>
+      <div className="flex items-center gap-3 mt-4">
+        {canSave ? (
+          <button type="submit" className="btn btn-primary py-1.5 px-4 text-[12px]" disabled={save.isPending}>
+            {save.isPending ? 'Saving…' : 'Save web search'}
+          </button>
+        ) : (
+          <span className="text-[11.5px] font-semibold text-muted">A super-admin can let you change these in Admin access.</span>
+        )}
         {save.isSuccess && <span className="text-[11.5px] font-semibold flex items-center gap-1" style={{ color: GREEN }}><CheckCircle2 size={12} /> Saved</span>}
         {save.isError && <span className="text-[11.5px] font-semibold" style={{ color: RED }}>{(save.error as Error).message}</span>}
       </div>

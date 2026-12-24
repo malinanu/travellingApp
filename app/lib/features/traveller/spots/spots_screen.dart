@@ -15,6 +15,8 @@ import '../../../core/widgets/category_icons.dart';
 import '../../../core/widgets/illustration.dart';
 import '../../../core/widgets/press_scale.dart';
 import '../../../core/widgets/progressive_image.dart';
+import '../../../core/widgets/verified_badge.dart';
+import '../../../core_engine/sponsored_slots.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/repositories.dart';
 import '../../../data/vendor_categories.dart';
@@ -22,6 +24,7 @@ import '../../../data/models/ads.dart';
 import '../../../data/repositories/ads_repository.dart';
 import '../ads/ad_tile.dart';
 import '../place_detail/business_drawer.dart';
+import 'running_now_section.dart';
 
 // Nearest-section tuning
 const _kNearRadiusKm = 10.0;
@@ -71,25 +74,11 @@ const _circleCategories = [
     iconColor: Color(0xFFC2683F),
   ),
   _CategoryCircleItem(
-    key: 'landmark',
-    label: 'Landmarks',
-    icon: Icons.tour_rounded,
-    tintColor: Color(0xFFE2F3F5),
-    iconColor: Color(0xFF0B6F86),
-  ),
-  _CategoryCircleItem(
-    key: 'temple',
-    label: 'Temples & Culture',
-    icon: Icons.temple_buddhist_rounded,
-    tintColor: Color(0xFFFEF5D9),
-    iconColor: Color(0xFFEAA200),
-  ),
-  _CategoryCircleItem(
-    key: 'wildlife',
-    label: 'Wildlife & Nature',
-    icon: Icons.park_rounded,
-    tintColor: Color(0xFFE8F5E9),
-    iconColor: Color(0xFF2E7D32),
+    key: 'cowork',
+    label: 'Work & Study',
+    icon: Icons.laptop_chromebook_rounded,
+    tintColor: Color(0xFFECEFF1),
+    iconColor: Color(0xFF0B4A54),
   ),
   _CategoryCircleItem(
     key: 'beach',
@@ -99,11 +88,25 @@ const _circleCategories = [
     iconColor: Color(0xFF0288D1),
   ),
   _CategoryCircleItem(
-    key: 'cowork',
-    label: 'Nomad & Work',
-    icon: Icons.laptop_chromebook_rounded,
-    tintColor: Color(0xFFECEFF1),
-    iconColor: Color(0xFF0B4A54),
+    key: 'wildlife',
+    label: 'Wildlife & Nature',
+    icon: Icons.park_rounded,
+    tintColor: Color(0xFFE8F5E9),
+    iconColor: Color(0xFF2E7D32),
+  ),
+  _CategoryCircleItem(
+    key: 'temple',
+    label: 'Temples & Culture',
+    icon: Icons.temple_buddhist_rounded,
+    tintColor: Color(0xFFFEF5D9),
+    iconColor: Color(0xFFEAA200),
+  ),
+  _CategoryCircleItem(
+    key: 'landmark',
+    label: 'Landmarks',
+    icon: Icons.tour_rounded,
+    tintColor: Color(0xFFE2F3F5),
+    iconColor: Color(0xFF0B6F86),
   ),
 ];
 
@@ -331,6 +334,11 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
       ),
     ));
 
+    // ── Experiences & events running now: one row, expands in place ───────
+    if (!isSearchingOrFiltered) {
+      slivers.add(const SliverToBoxAdapter(child: RunningNowSection()));
+    }
+
     // ── Location Hint Banner (if denied) ────────────────────────────────────
     if (locationStatus == PlacesLocationStatus.deniedForever ||
         locationStatus == PlacesLocationStatus.unavailable) {
@@ -447,9 +455,13 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
     } else {
       // ── Discovery Mode: Fully Virtualized Multi-Section Feed ───────────────
 
+      // Ranked carousels (nearest, matched, top rated) are organic only;
+      // sponsored places get their own labelled "Featured Partners" slot.
+      final organic = organicOnly(filtered);
+
       // 1. Nearest to you
       final nearPlaces = sorted
-          ? filtered.takeWhile((p) => (p.distanceKm ?? double.infinity) <= _kNearRadiusKm).take(8).toList()
+          ? organic.takeWhile((p) => (p.distanceKm ?? double.infinity) <= _kNearRadiusKm).take(8).toList()
           : <Place>[];
 
       if (nearPlaces.length >= 2) {
@@ -498,9 +510,9 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
         ),
       ));
 
-      // 3. Featured Partners / Sponsored Ads
-      final sponsoredPlaces = filtered.where((p) => p.isSponsored).take(8).toList();
-      if (sponsoredPlaces.length >= 2) {
+      // 3. Featured Partners / Sponsored Ads: the labelled sponsored slot.
+      final sponsoredPlaces = sponsoredSlot(filtered);
+      if (sponsoredPlaces.isNotEmpty) {
         slivers.add(SliverToBoxAdapter(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -539,7 +551,7 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
       }
 
       // 5. Matched to Your Travel Style
-      final matchedPlaces = _matchedPlacesForUser(filtered, userPrefs);
+      final matchedPlaces = _matchedPlacesForUser(organic, userPrefs);
       if (matchedPlaces.length >= 2) {
         slivers.add(SliverToBoxAdapter(
           child: Column(
@@ -559,7 +571,7 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
       }
 
       // 6. Top Rated Gems
-      final topRatedPlaces = (List<Place>.from(filtered)..sort((a, b) => b.rating.compareTo(a.rating)))
+      final topRatedPlaces = (List<Place>.from(organic)..sort((a, b) => b.rating.compareTo(a.rating)))
           .where((p) => p.rating >= 4.0)
           .take(8)
           .toList();
@@ -589,7 +601,7 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const _SpotSectionHeader(
-                title: 'Nomad & Wi-Fi Friendly',
+                title: 'Work-friendly & Wi-Fi',
                 pill: 'High speed',
                 leadIcon: Icons.wifi_rounded,
               ),
@@ -1252,15 +1264,25 @@ class _SpotTileCard extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    place.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13.5,
-                      color: SpottoColors.ink,
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          place.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                            color: SpottoColors.ink,
+                          ),
+                        ),
+                      ),
+                      if (place.verified) ...[
+                        const SizedBox(width: 3),
+                        const VerifiedBadge(compact: true),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Row(

@@ -9,8 +9,8 @@ import { Camera, CheckCircle2, Edit3, FileText, Flag, MapPin, Undo2, Wifi, XCirc
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 
-import type { Vendor } from '@spotto/shared';
-import Shell from '../../components/shell';
+import { useConfirm, type Vendor } from '@spotto/shared';
+import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 
@@ -20,20 +20,36 @@ const ACTION_ENDPOINT: Record<Action, string> = {
   reject: 'reject',
   edits: 'request-edits',
 };
+// The permission each action's route checks (server.go).
+const ACTION_PERM: Record<Action, string> = {
+  approve: 'queue.approve',
+  reject: 'queue.reject',
+  edits: 'queue.request_edits',
+};
 const ACTION_LABEL: Record<Action, string> = {
   approve: 'Approved',
   reject: 'Rejected',
   edits: 'Edits requested',
 };
 
+// Reject and request-edits ask for a note, which goes to the business in
+// the status email.
+const ACTION_PROMPT: Partial<Record<Action, { title: string; label: string; confirm: string }>> = {
+  reject: { title: 'Decline this application?', label: 'Why? This note is emailed to the business.', confirm: 'Decline' },
+  edits: { title: 'Ask for changes?', label: 'What should they change? This note is emailed to the business.', confirm: 'Ask for changes' },
+};
+
 interface PendingUndo {
   id: string;
   action: Action;
+  reason?: string;
   timer: ReturnType<typeof setTimeout>;
 }
 
 export default function QueuePage() {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const can = useCallback((action: Action) => hasAdminPerm(me, ACTION_PERM[action]), [me]);
   const { data: vendors = [], isError } = useQuery<Vendor[]>({
     queryKey: ['admin-vendors', 'pending'],
     queryFn: () => api.get<Vendor[]>('/admin/vendors?status=pending'),
@@ -46,6 +62,8 @@ export default function QueuePage() {
   const [selectedId, setSelectedId] = useState<string | null>(queryId);
   const [toast, setToast] = useState<PendingUndo | null>(null);
   const pendingRef = useRef<PendingUndo | null>(null);
+  const askingRef = useRef(false);
+  const [confirm, dialog] = useConfirm();
 
   useEffect(() => {
     if (queryId) setSelectedId(queryId);
@@ -58,13 +76,27 @@ export default function QueuePage() {
   const selected = visible.find((v) => v.id === selectedId) ?? null;
 
   const runAction = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: Action }) =>
-      api.post(`/admin/vendors/${id}/${ACTION_ENDPOINT[action]}`),
+    mutationFn: ({ id, action, reason }: { id: string; action: Action; reason?: string }) =>
+      api.post(`/admin/vendors/${id}/${ACTION_ENDPOINT[action]}`, reason ? { reason } : undefined),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-vendors'] }),
   });
 
   const act = useCallback(
-    (id: string, action: Action) => {
+    async (id: string, action: Action) => {
+      if (!can(action)) return;
+      let reason: string | undefined;
+      const prompt = ACTION_PROMPT[action];
+      if (prompt) {
+        if (askingRef.current) return;
+        askingRef.current = true;
+        const answer = await confirm({
+          title: prompt.title, reasonLabel: prompt.label, confirmLabel: prompt.confirm,
+          tone: action === 'reject' ? 'danger' : undefined,
+        });
+        askingRef.current = false;
+        if (typeof answer !== 'string') return;
+        reason = answer;
+      }
       // Optimistically hide the row; auto-advance selection.
       setRemovedIds((prev) => new Set(prev).add(id));
       const idx = visible.findIndex((v) => v.id === id);
@@ -73,14 +105,14 @@ export default function QueuePage() {
 
       if (pendingRef.current) clearTimeout(pendingRef.current.timer);
       const timer = setTimeout(() => {
-        runAction.mutate({ id, action });
+        runAction.mutate({ id, action, reason });
         pendingRef.current = null;
         setToast(null);
       }, 6000);
-      pendingRef.current = { id, action, timer };
-      setToast({ id, action, timer });
+      pendingRef.current = { id, action, reason, timer };
+      setToast({ id, action, reason, timer });
     },
-    [visible, runAction],
+    [visible, runAction, confirm, can],
   );
 
   const undo = () => {
@@ -98,7 +130,7 @@ export default function QueuePage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!selected) return;
+      if (!selected || askingRef.current) return;
       if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
       if (e.key === 'a') act(selected.id, 'approve');
       if (e.key === 'r') act(selected.id, 'reject');
@@ -184,16 +216,25 @@ export default function QueuePage() {
             )}
 
             <div className="flex gap-3">
-              <button className="btn btn-primary flex-1 py-2.5 flex items-center justify-center gap-2" onClick={() => act(selected.id, 'approve')}>
-                <CheckCircle2 size={16} /> Approve <kbd className="opacity-60">A</kbd>
-              </button>
-              <button className="btn flex-1 py-2.5 flex items-center justify-center gap-2" onClick={() => act(selected.id, 'edits')}>
-                <Edit3 size={16} /> Request edits <kbd className="opacity-60">E</kbd>
-              </button>
-              <button className="btn btn-danger flex-1 py-2.5 flex items-center justify-center gap-2" onClick={() => act(selected.id, 'reject')}>
-                <XCircle size={16} /> Reject <kbd className="opacity-60">R</kbd>
-              </button>
+              {can('approve') && (
+                <button className="btn btn-primary flex-1 py-2.5 flex items-center justify-center gap-2" onClick={() => act(selected.id, 'approve')}>
+                  <CheckCircle2 size={16} /> Approve <kbd className="opacity-60">A</kbd>
+                </button>
+              )}
+              {can('edits') && (
+                <button className="btn flex-1 py-2.5 flex items-center justify-center gap-2" onClick={() => act(selected.id, 'edits')}>
+                  <Edit3 size={16} /> Request edits <kbd className="opacity-60">E</kbd>
+                </button>
+              )}
+              {can('reject') && (
+                <button className="btn btn-danger flex-1 py-2.5 flex items-center justify-center gap-2" onClick={() => act(selected.id, 'reject')}>
+                  <XCircle size={16} /> Reject <kbd className="opacity-60">R</kbd>
+                </button>
+              )}
             </div>
+            {me && !can('approve') && !can('edits') && !can('reject') && (
+              <p className="text-[12px] text-muted font-semibold mt-2">You can view the queue but not act on it. A super-admin can grant this in Admin access.</p>
+            )}
           </div>
         ) : (
           <div className="panel p-10 text-center text-muted font-semibold">Nothing selected.</div>
@@ -208,6 +249,7 @@ export default function QueuePage() {
           </button>
         </div>
       )}
+      {dialog}
     </Shell>
   );
 }

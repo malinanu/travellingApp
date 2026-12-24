@@ -53,6 +53,10 @@ type guidePayload struct {
 	Questions *guideQuestions `json:"questions,omitempty"`
 	Plan      *guidePlan      `json:"plan,omitempty"`
 	Calendar  *guideCalendar  `json:"calendar,omitempty"`
+	// Sources are the web pages a web_search answer came from, kept with
+	// the stored message so a resumed chat shows them (guide_web_search.go).
+	Sources       []gemini.WebSource `json:"sources,omitempty"`
+	SearchQueries []string           `json:"searchQueries,omitempty"`
 }
 
 type guideQuestions struct {

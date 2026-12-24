@@ -8,15 +8,15 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity, Banknote, Bell, CalendarCheck, CreditCard, Flag, History, KeyRound, Landmark, LayoutDashboard, Layers, Map, MapPin, Megaphone, MessageSquare, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, Tag, UserCheck, Users, LucideIcon,
-  ListChecks,
+  Activity, Banknote, Bell, CalendarCheck, CreditCard, Flag, History, KeyRound, Landmark, LayoutDashboard, Layers, Mail, Map, MapPin, Megaphone, MessageSquare, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, Tag, UserCheck, Users, LucideIcon,
+  ListChecks, Route,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
 import { formatCurrency, BRAND_NAME } from '@spotto/shared';
-import type { AdminKPIs, AdminNotification, AdminSearchResults, User } from '@spotto/shared';
+import type { AdminKPIs, AdminNotification, AdminOpsAttention, AdminSearchResults, User } from '@spotto/shared';
 import { api } from '../lib/api';
 
 // Grouped by job. forPublishers: also shown to publishers, who see nothing
@@ -24,43 +24,54 @@ import { api } from '../lib/api';
 // mirroring the server's RequireAdminPermission.
 type NavGroup = 'Overview' | 'Vendors & hosts' | 'Bookings & money' | 'Growth & content' | 'People & access' | 'Settings';
 const NAV_GROUPS: NavGroup[] = ['Overview', 'Vendors & hosts', 'Bookings & money', 'Growth & content', 'People & access', 'Settings'];
-type NavItem = { href: string; label: string; icon: LucideIcon; group: NavGroup; superAdminOnly?: boolean; forPublishers?: boolean; perm?: string; exact?: boolean };
+type NavItem = { href: string; label: string; icon: LucideIcon; group: NavGroup; superAdminOnly?: boolean; forPublishers?: boolean; perm?: string | string[]; exact?: boolean };
 const NAV: NavItem[] = [
   { group: 'Overview', href: '/', label: 'Dashboard', icon: LayoutDashboard, exact: true },
-  { group: 'Vendors & hosts', href: '/queue', label: 'Approval queue', icon: UserCheck },
-  { group: 'Vendors & hosts', href: '/vendors', label: 'Vendors & hosts', icon: Store },
-  { group: 'Vendors & hosts', href: '/offers', label: 'Live offers', icon: Tag },
+  { group: 'Vendors & hosts', href: '/queue', label: 'Approval queue', icon: UserCheck, perm: 'queue.view' },
+  { group: 'Vendors & hosts', href: '/vendors', label: 'Vendors & hosts', icon: Store, perm: ['vendors.view', 'queue.view'] },
+  { group: 'Vendors & hosts', href: '/offers', label: 'Live offers', icon: Tag, perm: 'vendors.view' },
   { group: 'Vendors & hosts', href: '/spots', label: 'Spots', icon: MapPin, perm: 'spots.view' },
-  { group: 'Vendors & hosts', href: '/reports', label: 'User reports', icon: Flag },
-  { group: 'Vendors & hosts', href: '/support', label: 'Support inbox', icon: MessageSquare },
+  { group: 'Vendors & hosts', href: '/reports', label: 'User reports', icon: Flag, perm: ['vendors.moderate_reviews', 'content.unpublish'] },
+  { group: 'Vendors & hosts', href: '/support', label: 'Support inbox', icon: MessageSquare, perm: 'users.view' },
   { group: 'Bookings & money', href: '/bookings', label: 'Bookings', icon: CalendarCheck, perm: 'bookings.view' },
   { group: 'Bookings & money', href: '/finance', label: 'Finance', icon: Banknote, perm: 'finance.view' },
   { group: 'Bookings & money', href: '/payouts', label: 'Payouts', icon: Landmark, perm: 'finance.view' },
   { group: 'Bookings & money', href: '/commission-rules', label: 'Commission rules', icon: Percent, perm: 'finance.view' },
+  { group: 'Bookings & money', href: '/subscriptions', label: 'Vendor subscriptions', icon: CreditCard, perm: 'subscriptions.view' },
   { group: 'Growth & content', href: '/ads', label: 'Ads & brand campaigns', icon: Megaphone, perm: 'ads.view' },
-  { group: 'Growth & content', href: '/quests', label: 'Quests', icon: Activity },
-  { group: 'Growth & content', href: '/events', label: 'Events', icon: CalendarCheck },
+  { group: 'Growth & content', href: '/quests', label: 'Quests', icon: Activity, perm: 'quests' },
+  { group: 'Growth & content', href: '/events', label: 'Events', icon: CalendarCheck, perm: 'content.view' },
+  { group: 'Growth & content', href: '/push', label: 'Push notifications', icon: Bell, perm: 'push.view' },
   { group: 'Growth & content', href: '/content', label: 'Content', icon: Newspaper, forPublishers: true },
-  { group: 'Growth & content', href: '/local-guide', label: 'Local Guide', icon: Sparkles },
-  { group: 'Growth & content', href: '/geo', label: 'Geo-analytics', icon: Map },
-  { group: 'People & access', href: '/users', label: 'Users', icon: Users },
-  { group: 'People & access', href: '/access-control', label: 'Admin access', icon: ShieldCheck },
-  { group: 'People & access', href: '/access-grants', label: 'Vendor PIN grants', icon: KeyRound },
-  { group: 'People & access', href: '/audit-log', label: 'Audit log', icon: History, superAdminOnly: true },
-  { group: 'Settings', href: '/categories', label: 'Categories', icon: Shapes },
+  { group: 'Growth & content', href: '/local-guide', label: 'Local Guide', icon: Sparkles, perm: 'local_guide' },
+  { group: 'Growth & content', href: '/geo', label: 'Geo-analytics', icon: Map, perm: 'geo' },
+  { group: 'People & access', href: '/users', label: 'Users', icon: Users, perm: 'users.view' },
+  { group: 'People & access', href: '/access-control', label: 'Admin access', icon: ShieldCheck, perm: 'access_control.view' },
+  { group: 'People & access', href: '/access-grants', label: 'Vendor PIN grants', icon: KeyRound, perm: 'access_grants.view' },
+  { group: 'People & access', href: '/audit-log', label: 'Audit log', icon: History, perm: 'audit_log.view' },
+  { group: 'People & access', href: '/emails', label: 'Emails', icon: Mail, perm: 'email.view' },
+  { group: 'Settings', href: '/categories', label: 'Categories', icon: Shapes, perm: 'categories' },
   { group: 'Settings', href: '/signup-options', label: 'Sign-up options', icon: ListChecks, perm: 'signup_options.view' },
-  { group: 'Settings', href: '/packages', label: 'Vendor packages', icon: Layers },
-  { group: 'Settings', href: '/subscriptions', label: 'Subscriptions (legacy)', icon: CreditCard },
+  { group: 'Settings', href: '/trips', label: 'Trips & visitors', icon: Route, perm: 'settings.view' },
+  { group: 'Settings', href: '/packages', label: 'Vendor packages', icon: Layers, perm: 'packages.view' },
+  { group: 'Settings', href: '/app-config', label: 'App config', icon: Smartphone, perm: 'app_config.view' },
+  { group: 'Settings', href: '/system', label: 'System health', icon: Activity, perm: 'system.health' },
   { group: 'Settings', href: '/system/jobs', label: 'Background jobs', icon: Activity, perm: 'jobs.view' },
 ];
 
 /** Whether this admin holds perm: super-admins hold everything; a parent
  * feature ("finance") grants its sub-permissions ("finance.view"). */
-export function hasAdminPerm(me: User | undefined, perm: string): boolean {
+// Mirrors hasAdminPermission in server/internal/http/superadmin.go: a feature
+// ("queue") covers its sub-permissions ("queue.view"), and any sub-permission
+// passes a feature-level check. An array passes when any one of them does,
+// like RequireAdminPermission with several names.
+export function hasAdminPerm(me: User | undefined, perm: string | string[]): boolean {
   if (!me) return false;
   if (me.isSuperAdmin) return true;
+  if (Array.isArray(perm)) return perm.some((p) => hasAdminPerm(me, p));
   const perms = me.adminPermissions ?? [];
-  return perms.includes('*') || perms.includes(perm) || perms.includes(perm.split('.')[0]);
+  if (perms.includes('*') || perms.includes(perm) || perms.includes(perm.split('.')[0])) return true;
+  return perms.some((p) => p.startsWith(`${perm}.`));
 }
 
 function isActive(n: NavItem, pathname: string) {
@@ -112,7 +123,18 @@ export function useReviewCount(enabled: boolean) {
   });
 }
 
-const NOTIF_ICONS: Record<string, LucideIcon> = { UserCheck, ShieldAlert, Smartphone };
+/** Live "Needs attention" counts (dashboard tiles and rail badges). The
+ * server filters items by the caller's permissions. */
+export function useOpsAttention(enabled: boolean) {
+  return useQuery<AdminOpsAttention>({
+    queryKey: ['admin-ops-attention'],
+    queryFn: () => api.get<AdminOpsAttention>('/admin/ops/attention'),
+    refetchInterval: 30000,
+    enabled,
+  });
+}
+
+const NOTIF_ICONS: Record<string, LucideIcon> = { UserCheck, ShieldAlert, Smartphone, Activity, Banknote, Mail, MessageSquare, Flag, Bell };
 // Each bucket id from Store.AdminNotifications routes to the page where an
 // admin actually resolves it.
 const NOTIF_TARGET: Record<string, string> = {
@@ -124,6 +146,7 @@ const NOTIF_TARGET: Record<string, string> = {
 function toneStyle(tone: string) {
   if (tone === 'sun') return { background: 'rgba(246,184,30,0.16)', color: '#c98a00' };
   if (tone === 'muted') return { background: 'rgba(255,255,255,0.06)', color: 'var(--muted)' };
+  if (tone === 'danger') return { background: 'rgba(220,38,38,0.12)', color: '#dc2626' };
   return { background: 'var(--accent-tint)', color: 'var(--accent)' };
 }
 
@@ -180,7 +203,7 @@ function AdminNotificationBell() {
             {notifs.map((n, i) => {
               const NIcon = NOTIF_ICONS[n.icon] ?? Bell;
               return (
-                <button key={n.id} onClick={() => { setOpen(false); router.push(NOTIF_TARGET[n.id] ?? '/queue'); }}
+                <button key={n.id} onClick={() => { setOpen(false); router.push(n.href ?? NOTIF_TARGET[n.id] ?? '/queue'); }}
                   className="w-full flex items-start gap-3 px-4 py-3 text-left transition-colors"
                   style={{ borderTop: i ? '1px solid var(--line)' : 'none' }}>
                   <span className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style={toneStyle(n.tone)}>
@@ -221,8 +244,15 @@ function Rail({ pending, isAdmin }: { pending: number; isAdmin: boolean }) {
   const pathname = usePathname();
   const { data: me } = useMe();
   const { data: review } = useReviewCount(isAdmin);
+  const { data: ops } = useOpsAttention(isAdmin);
   const visibleNav = NAV.filter((n) => (isAdmin ? (!n.superAdminOnly || me?.isSuperAdmin) && (!n.perm || hasAdminPerm(me, n.perm)) : n.forPublishers));
   const badge: Record<string, number> = { '/queue': pending, '/content': review?.count ?? 0 };
+  // Ops items each name the page that resolves them; scheduled pushes are
+  // news, not work, so they don't badge the rail.
+  for (const it of ops?.items ?? []) {
+    if (it.tone === 'info') continue;
+    badge[it.href] = (badge[it.href] ?? 0) + it.count;
+  }
   return (
     <aside className="w-[232px] shrink-0 flex flex-col overflow-y-auto" style={{ background: '#103d3a', borderRight: '1px solid rgba(255,255,255,0.06)' }}>
       <div className="flex items-center gap-2.5 px-5 h-[58px]" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
@@ -514,11 +544,11 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   return (
     // The page scrolls inside <main>, under the command bar, so sticky parts
     // of a page (the content editor's sidebar and audio player) stay in view.
-    <div className="h-screen flex overflow-hidden" style={{ background: 'var(--bg)' }}>
-      <Rail pending={kpis?.pendingVendors ?? 0} isAdmin={isAdmin} />
+    <div className="h-screen flex overflow-hidden print:h-auto print:overflow-visible" style={{ background: 'var(--bg)' }}>
+      <div className="contents print:hidden"><Rail pending={kpis?.pendingVendors ?? 0} isAdmin={isAdmin} /></div>
       <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-        <CommandBar title={title} isAdmin={isAdmin} />
-        <main className="flex-1 min-h-0 overflow-y-auto p-6">{children}</main>
+        <div className="contents print:hidden"><CommandBar title={title} isAdmin={isAdmin} /></div>
+        <main className="flex-1 min-h-0 overflow-y-auto p-6 print:overflow-visible print:p-0">{children}</main>
       </div>
     </div>
   );

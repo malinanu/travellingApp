@@ -28,6 +28,9 @@ import (
 const (
 	QueueDefault   = river.QueueDefault
 	QueueScheduled = "scheduled"
+	// QueueTranscripts holds the long audio transcription jobs, so a batch
+	// of audiobooks can't take every slot from email and push.
+	QueueTranscripts = "transcripts"
 )
 
 // ActiveStates is the unique-state set used to say "at most one of these
@@ -55,6 +58,36 @@ type TxInserter interface {
 }
 
 // ---- request-triggered jobs ----
+
+// PushCampaign sends an admin push campaign that the admin chose to send
+// now (the campaign row is already claimed as "sending"). It is not
+// retried: a second run could notify people twice, and a send that stops
+// midway is marked failed by the push_campaigns sweep.
+type PushCampaign struct {
+	CampaignID string `json:"campaign_id"`
+}
+
+func (PushCampaign) Kind() string { return "push.campaign" }
+
+func (PushCampaign) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: QueueDefault, MaxAttempts: 1}
+}
+
+// Message sends one business-initiated WhatsApp or SMS message through
+// messaging.Notifier, which picks the channel from the admin settings.
+// The fields mirror messaging.Message (this package can't import it).
+type Message struct {
+	MessageKind    string   `json:"kind"`
+	Phone          string   `json:"phone"`
+	SMSText        string   `json:"sms_text,omitempty"`
+	TemplateParams []string `json:"template_params,omitempty"`
+}
+
+func (Message) Kind() string { return "message.send" }
+
+func (Message) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: QueueDefault, MaxAttempts: 5}
+}
 
 // EmailMessage sends one email from the email log (email_messages). The
 // row holds the address, subject and body; the job only carries its id,
@@ -135,6 +168,32 @@ func (PayHereCancelSubscription) InsertOpts() river.InsertOpts {
 		UniqueOpts:  river.UniqueOpts{ByArgs: true, ByState: ActiveStates},
 	}
 }
+
+// Transcript makes the transcript of one audio guide upload with Gemini
+// (content_transcripts holds its state; the worker is in
+// internal/http/transcript_job.go). Unique by post and recording while
+// active: re-queueing the same upload doesn't run it twice, and a new
+// upload gets a job of its own (the old one then finds its audio replaced
+// and stops).
+type Transcript struct {
+	ContentID string `json:"content_id" river:"unique"`
+	AudioPath string `json:"audio_path" river:"unique"`
+}
+
+func (Transcript) Kind() string { return "transcript.audio" }
+
+func (Transcript) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{
+		Queue: QueueTranscripts,
+		// A Gemini outage or quota pause is ridden out over these tries;
+		// the worker spaces them 10, 20 and 30 minutes apart.
+		MaxAttempts: TranscriptMaxAttempts,
+		UniqueOpts:  river.UniqueOpts{ByArgs: true, ByState: ActiveStates},
+	}
+}
+
+// TranscriptMaxAttempts caps tries per recording.
+const TranscriptMaxAttempts = 4
 
 // ---- scheduled jobs ----
 

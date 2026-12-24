@@ -275,6 +275,20 @@ class BookingQrCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = ref.watch(l10nProvider);
+    final deal = booking.deal;
+    if (deal == null) return _bookingCode(l10n);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _bookingCode(l10n),
+        const SizedBox(height: 8),
+        BookingDealPanel(deal: deal),
+      ],
+    );
+  }
+
+  Widget _bookingCode(AppStrings l10n) {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(color: SpottoColors.ink, borderRadius: BorderRadius.circular(16)),
@@ -317,6 +331,87 @@ class BookingQrCard extends ConsumerWidget {
               icon: const Icon(Icons.close, color: Colors.white70, size: 20),
               tooltip: l10n.done,
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The reserve-to-unlock deal a booking carries: its own SPOTTO- code as a
+/// QR once the booking is confirmed, which the venue scans like any deal.
+class BookingDealPanel extends ConsumerWidget {
+  final BookingDeal deal;
+  const BookingDealPanel({super.key, required this.deal});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = ref.watch(l10nProvider);
+    final title = [deal.value, deal.title].where((s) => s.trim().isNotEmpty).join(' · ');
+    return Container(
+      key: const Key('booking_deal_panel'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: SpottoColors.sun.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: SpottoColors.sun.withValues(alpha: 0.6)),
+      ),
+      child: Row(
+        children: [
+          if (deal.unlocked && !deal.redeemed) ...[
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
+              child: QrImageView(data: deal.code, size: 72, gapless: false),
+            ),
+            const SizedBox(width: 12),
+          ] else ...[
+            Icon(
+              deal.redeemed ? Icons.check_circle_outline : Icons.lock_clock_outlined,
+              color: SpottoColors.ink,
+              size: 28,
+            ),
+            const SizedBox(width: 12),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (title.isNotEmpty)
+                  Text(
+                    title,
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: SpottoColors.ink),
+                  ),
+                const SizedBox(height: 3),
+                if (deal.redeemed)
+                  Text(l10n.bookingDealUsed, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700))
+                else if (deal.unlocked) ...[
+                  Text(
+                    l10n.bookingDealCode,
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: SpottoColors.muted),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    deal.code,
+                    key: const Key('booking_deal_code'),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: SpottoColors.ink,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ] else
+                  Text(l10n.bookingDealPending, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                if (deal.terms.trim().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'T&Cs: ${deal.terms.trim()}',
+                    style: const TextStyle(fontSize: 11, color: SpottoColors.muted),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );

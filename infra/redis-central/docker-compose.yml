@@ -1,3 +1,14 @@
+# Container log cap. Docker's default json-file logs grow without limit and
+# can fill the disk. Each container keeps at most LOG_MAX_FILE files of
+# LOG_MAX_SIZE each (defaults: 5 x 10m, about 50 MB per container). Change
+# them as stack variables in Portainer, then redeploy the stack; Docker only
+# applies log settings when a container is recreated.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "${LOG_MAX_SIZE:-10m}"
+    max-file: "${LOG_MAX_FILE:-5}"
+
 services:
   redis-central:
     image: redis:7.4-alpine
@@ -16,6 +27,7 @@ services:
       retries: 5
     mem_limit: 1400m
     restart: unless-stopped
+    logging: *default-logging
     networks:
       - internal-services
 

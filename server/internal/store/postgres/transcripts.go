@@ -1,29 +1,79 @@
 package postgres
 
-// Audio guide transcripts (migration 050): a queue the transcriber service
-// claims from, and the transcripts it sends back.
+// Audio guide transcripts (migration 050). A row per audio post holds its
+// state (queued, working, done, failed) and the finished lines; the work
+// itself is a River job (bgjobs.Transcript) that the worker runs, inserted
+// in the same transaction that queues the row. The attempts and
+// lease_until columns are left from the old polling transcriber:
+// attempts still counts tries, lease_until is no longer used.
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/spotto/server/internal/bgjobs"
 	"github.com/spotto/server/internal/domain"
 )
 
 // QueueTranscript asks for a fresh transcript of a post's audio upload,
-// replacing whatever transcript the post had.
+// replacing whatever transcript the post had, and queues the job that
+// makes it in the same transaction (without a job queue, as in some
+// tests, only the row is written).
 func (s *Store) QueueTranscript(ctx context.Context, contentID, audioPath string) error {
-	_, err := s.Pool.Exec(ctx, `
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `
 		INSERT INTO content_transcripts (content_id, audio_path) VALUES ($1, $2)
 		ON CONFLICT (content_id) DO UPDATE SET audio_path=EXCLUDED.audio_path, status='queued',
 			attempts=0, error='', lease_until=NULL, language='', duration_sec=0, segments='[]',
-			text='', edited=false, created_at=now(), updated_at=now()`, contentID, audioPath)
-	return err
+			text='', edited=false, created_at=now(), updated_at=now()`, contentID, audioPath); err != nil {
+		return err
+	}
+	if s.Jobs != nil {
+		if _, err := s.Jobs.InsertTx(ctx, tx, bgjobs.Transcript{ContentID: contentID, AudioPath: audioPath}, nil); err != nil {
+			return fmt.Errorf("queue transcript job: %w", err)
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// WaitingTranscripts lists the transcripts still queued or being worked on
+// that were last touched before [before] (a backfill for rows whose job
+// was lost, or that the old transcriber service left behind). Rows that
+// have already taken [maxAttempts] tries are marked failed instead.
+func (s *Store) WaitingTranscripts(ctx context.Context, before time.Time, maxAttempts, limit int) ([]bgjobs.Transcript, error) {
+	if _, err := s.Pool.Exec(ctx, `
+		UPDATE content_transcripts SET status='failed', lease_until=NULL, updated_at=now(),
+			error='Transcription stopped while working on this recording too many times.'
+		WHERE status IN ('queued','working') AND attempts >= $1 AND updated_at < $2`, maxAttempts, before); err != nil {
+		return nil, err
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT content_id, audio_path FROM content_transcripts
+		WHERE status IN ('queued','working') AND updated_at < $1
+		ORDER BY created_at LIMIT $2`, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []bgjobs.Transcript
+	for rows.Next() {
+		var t bgjobs.Transcript
+		if err := rows.Scan(&t.ContentID, &t.AudioPath); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) DeleteTranscript(ctx context.Context, contentID string) error {
@@ -52,36 +102,18 @@ func (s *Store) Transcript(ctx context.Context, contentID string) (*domain.Conte
 	return &t, nil
 }
 
-func secs(d time.Duration) float64 { return d.Seconds() }
-
-// ClaimTranscript hands the oldest waiting transcript to the transcriber for
-// [lease]: a queued one past any retry delay, or one a crashed transcriber
-// held past its lease. A post that has already taken [maxAttempts] tries
-// that never finished (e.g. the transcriber is killed for memory each time)
-// is marked failed instead of handed out again. ok is false when there's
-// nothing to do.
-func (s *Store) ClaimTranscript(ctx context.Context, lease time.Duration, maxAttempts int) (job domain.TranscriptJob, ok bool, err error) {
-	if _, err = s.Pool.Exec(ctx, `
-		UPDATE content_transcripts SET status='failed', lease_until=NULL, updated_at=now(),
-			error='The transcriber stopped while working on this recording too many times.'
-		WHERE status='working' AND lease_until <= now() AND attempts >= $1`, maxAttempts); err != nil {
-		return job, false, err
+// StartTranscript marks a transcript as being worked on and counts the
+// try. ok is false when there's nothing to do for this job: the post's
+// audio was replaced or removed, or the transcript is already done or
+// failed (a stale or duplicate job).
+func (s *Store) StartTranscript(ctx context.Context, contentID, audioPath string) (ok bool, err error) {
+	tag, err := s.Pool.Exec(ctx, `
+		UPDATE content_transcripts SET status='working', attempts=attempts+1, lease_until=NULL, updated_at=now()
+		WHERE content_id=$1 AND audio_path=$2 AND status IN ('queued','working')`, contentID, audioPath)
+	if err != nil {
+		return false, err
 	}
-	err = s.Pool.QueryRow(ctx, `
-		UPDATE content_transcripts SET status='working', attempts=attempts+1,
-			lease_until=now() + make_interval(secs => $1), updated_at=now()
-		WHERE content_id = (
-			SELECT content_id FROM content_transcripts
-			WHERE (status='queued' AND (lease_until IS NULL OR lease_until <= now()))
-			   OR (status='working' AND lease_until <= now())
-			ORDER BY created_at
-			LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING content_id, audio_path, attempts`, secs(lease)).
-		Scan(&job.ContentID, &job.AudioPath, &job.Attempt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return job, false, nil
-	}
-	return job, err == nil, err
+	return tag.RowsAffected() > 0, nil
 }
 
 // CompleteTranscript stores a finished transcript. It reports false (and
@@ -100,17 +132,16 @@ func (s *Store) CompleteTranscript(ctx context.Context, contentID, audioPath, la
 	return tag.RowsAffected() > 0, nil
 }
 
-// FailTranscript records a failed attempt: a retryable one is queued again
-// after [backoff] while attempts remain, anything else is marked failed.
-// It reports false when the job wasn't being worked on (stale report).
-func (s *Store) FailTranscript(ctx context.Context, contentID, audioPath, message string, retryable bool, maxAttempts int, backoff time.Duration) (bool, error) {
+// FailTranscript records a failed try. A final one marks the transcript
+// failed with [message]; otherwise it goes back to queued, with the
+// message kept for reviewers, until the job's next try. It reports false
+// when the job wasn't being worked on (a stale job).
+func (s *Store) FailTranscript(ctx context.Context, contentID, audioPath, message string, final bool) (bool, error) {
 	tag, err := s.Pool.Exec(ctx, `
-		UPDATE content_transcripts SET
-			status = CASE WHEN $3 AND attempts < $4 THEN 'queued' ELSE 'failed' END,
-			lease_until = CASE WHEN $3 AND attempts < $4 THEN now() + make_interval(secs => $5) ELSE NULL END,
-			error=$6, updated_at=now()
+		UPDATE content_transcripts SET status = CASE WHEN $3 THEN 'failed' ELSE 'queued' END,
+			lease_until=NULL, error=$4, updated_at=now()
 		WHERE content_id=$1 AND audio_path=$2 AND status='working'`,
-		contentID, audioPath, retryable, maxAttempts, secs(backoff), message)
+		contentID, audioPath, final, message)
 	if err != nil {
 		return false, err
 	}

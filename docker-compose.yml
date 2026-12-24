@@ -3,6 +3,17 @@
 # server never builds them itself. SPOTTO_IMAGE_TAG pins a version (e.g.
 # sha-1a2b3c4) for a rollback; it defaults to latest. To build locally
 # instead, add docker-compose.build.yml (see the top of that file).
+# Container log cap. Docker's default json-file logs grow without limit and
+# can fill the disk. Each container keeps at most LOG_MAX_FILE files of
+# LOG_MAX_SIZE each (defaults: 5 x 10m, about 50 MB per container). Change
+# them as stack variables in Portainer, then redeploy the stack; Docker only
+# applies log settings when a container is recreated.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "${LOG_MAX_SIZE:-10m}"
+    max-file: "${LOG_MAX_FILE:-5}"
+
 # Settings shared by the API and the worker (same image, same config).
 x-spotto-env: &spotto-env
   DATABASE_URL: ${DATABASE_URL}
@@ -33,6 +44,10 @@ x-spotto-env: &spotto-env
   EMAIL_OPS_INBOX: ${EMAIL_OPS_INBOX:-}
   RESEND_API_KEY: ${RESEND_API_KEY:-}
   RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
+  # Error reporting (Sentry), read by both the API and the worker. Empty DSN = off.
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-}
+  SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0}
   GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
   GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
   GOOGLE_REDIRECT_URL: ${GOOGLE_REDIRECT_URL}
@@ -58,6 +73,8 @@ x-spotto-env: &spotto-env
   GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-}
   GEMINI_EMBED_MODEL: ${GEMINI_EMBED_MODEL:-}
   GEMINI_VIDEO_MODEL: ${GEMINI_VIDEO_MODEL:-}
+  # Audio guide transcripts run as a job in the worker (needs GEMINI_API_KEY).
+  GEMINI_TRANSCRIBE_MODEL: ${GEMINI_TRANSCRIBE_MODEL:-}
   GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY:-}
   YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
   YTDLP_COOKIES_FILE: ${YTDLP_COOKIES_FILE:-}
@@ -100,14 +117,14 @@ x-spotto-env: &spotto-env
   WHATSAPP_OTP_TEMPLATE: ${WHATSAPP_OTP_TEMPLATE:-}
   WHATSAPP_OTP_TEMPLATE_LANG: ${WHATSAPP_OTP_TEMPLATE_LANG:-}
   WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-}
-  # Audio guide transcripts: shared with the transcriber service below.
-  # Unset, the API queues no transcripts.
-  TRANSCRIBER_TOKEN: ${TRANSCRIBER_TOKEN:-}
+  WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+  WHATSAPP_WEBHOOK_VERIFY_TOKEN: ${WHATSAPP_WEBHOOK_VERIFY_TOKEN:-}
   PAYHERE_APP_MERCHANT_SECRET: ${PAYHERE_APP_MERCHANT_SECRET:-}
   PAYHERE_APP_ID: ${PAYHERE_APP_ID:-}
   PAYHERE_APP_SECRET: ${PAYHERE_APP_SECRET:-}
   PAYHERE_CHARGING_ENABLED: ${PAYHERE_CHARGING_ENABLED:-false}
   # Event streaming (Kafka / Redpanda). Unset = outbox relay disabled.
+  # No broker ships in this file; see docs/event-streaming.md.
   KAFKA_BROKERS: ${KAFKA_BROKERS:-}
   KAFKA_CLIENT_ID: ${KAFKA_CLIENT_ID:-spotto-api}
   # FCM push notifications and Sign in with Apple token checks.
@@ -117,6 +134,7 @@ x-spotto-env: &spotto-env
 services:
   api:
     image: ghcr.io/malinanu/travellingapp-api:${SPOTTO_IMAGE_TAG:-latest}
+    logging: *default-logging
     pull_policy: always
     restart: unless-stopped
     ports:
@@ -124,6 +142,12 @@ services:
     environment:
       <<: *spotto-env
       PORT: 8881
+      # Admin backup monitor (System health > Backups). It reads the
+      # Healthchecks.io API with a read-only key; empty = "not connected".
+      HEALTHCHECKS_API_KEY: ${HEALTHCHECKS_API_KEY:-}
+      HEALTHCHECKS_API_URL: ${HEALTHCHECKS_API_URL:-https://healthchecks.io}
+      BACKUP_HEALTHCHECK: ${BACKUP_HEALTHCHECK:-}
+      RESTORE_TEST_HEALTHCHECK: ${RESTORE_TEST_HEALTHCHECK:-}
     # Instagram rate-limits anonymous yt-dlp requests from server IPs almost
     # immediately, so reel extraction needs a logged-in session. Drop a
     # Netscape cookies.txt (from a throwaway Instagram account) into
@@ -132,7 +156,10 @@ services:
     # yt-dlp saves refreshed cookies back into the file.
     volumes:
       - /opt/spotto/ytdlp:/app/ytdlp
-    networks: [ spotto ]
+    # internal-services reaches the shared redis-central container
+    # (REDIS_HOST=redis-central); spotto keeps the internet and the
+    # published port.
+    networks: [ spotto, internal-services ]
 
   # Runs every background job (schedulers, emails, pushes, PayHere cancels)
   # and the Kafka outbox relay; the API only queues jobs. Same image as the
@@ -140,6 +167,7 @@ services:
   # and locks every job to one worker.
   worker:
     image: ghcr.io/malinanu/travellingapp-api:${SPOTTO_IMAGE_TAG:-latest}
+    logging: *default-logging
     pull_policy: always
     restart: unless-stopped
     entrypoint: ["/app/worker"]
@@ -150,10 +178,11 @@ services:
     volumes:
       - /opt/spotto/ytdlp:/app/ytdlp
     depends_on: [ api ]
-    networks: [ spotto ]
+    networks: [ spotto, internal-services ]
 
   vendor:
     image: ghcr.io/malinanu/travellingapp-vendor:${SPOTTO_IMAGE_TAG:-latest}
+    logging: *default-logging
     pull_policy: always
     restart: unless-stopped
     ports:
@@ -163,6 +192,7 @@ services:
 
   admin:
     image: ghcr.io/malinanu/travellingapp-admin:${SPOTTO_IMAGE_TAG:-latest}
+    logging: *default-logging
     pull_policy: always
     restart: unless-stopped
     environment:
@@ -174,6 +204,7 @@ services:
 
   website:
     image: ghcr.io/malinanu/travellingapp-website:${SPOTTO_IMAGE_TAG:-latest}
+    logging: *default-logging
     pull_policy: always
     restart: unless-stopped
     ports:
@@ -182,6 +213,7 @@ services:
 
   cms:
     image: ghcr.io/malinanu/travellingapp-cms:${SPOTTO_IMAGE_TAG:-latest}
+    logging: *default-logging
     pull_policy: always
     restart: unless-stopped
     environment:
@@ -194,53 +226,14 @@ services:
     depends_on: [ api ]
     networks: [ spotto ]
 
-  # Writes transcripts of audio guides (transcriber/README.md). It idles at
-  # a few tens of MB and asks the api for work every minute; the Whisper
-  # model is only loaded, in a short-lived child process, while a recording
-  # is being transcribed. A low CPU priority (cpu_shares, so the api wins
-  # whenever it's busy; a hard cpus cap would fail on a smaller host), two
-  # threads and a memory cap keep a long audiobook from starving the api.
-  # Without TRANSCRIBER_TOKEN it just waits.
-  transcriber:
-    image: ghcr.io/malinanu/travellingapp-transcriber:${SPOTTO_IMAGE_TAG:-latest}
-    pull_policy: always
-    restart: unless-stopped
-    environment:
-      API_URL: http://api:8881
-      TRANSCRIBER_TOKEN: ${TRANSCRIBER_TOKEN:-}
-      CPU_THREADS: 2
-    mem_limit: 1536m
-    cpu_shares: 256
-    depends_on: [ api ]
-    networks: [ spotto ]
-
-  # Lightweight Kafka-compatible event broker for decoupled microservices.
-  # Conservative memory limits suitable for arm64 hosts.
-  redpanda:
-    image: redpandadata/redpanda:v24.2.11
-    restart: unless-stopped
-    command:
-      - redpanda
-      - start
-      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
-      - --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092
-      - --smp 1
-      - --memory 512M
-      - --reserve-memory 0M
-      - --overprovisioned
-      - --node-id 0
-      - --check=false
-    mem_limit: 768m
-    ports:
-      # Host access for local Kafka tools only; no auth, so never public.
-      - "127.0.0.1:19092:19092"
-    volumes:
-      - redpanda_data:/var/lib/redpanda/data
-    networks: [ spotto ]
-
-volumes:
-  redpanda_data:
+  # No Kafka broker runs by default. The event code stays in the image and
+  # is off while KAFKA_BROKERS is empty. To bring Redpanda back, see
+  # docs/event-streaming.md.
 
 networks:
   spotto:
     driver: bridge
+  # Created by the redis-central stack (infra/redis-central). On a machine
+  # without it, run once: docker network create internal-services
+  internal-services:
+    external: true

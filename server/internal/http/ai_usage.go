@@ -19,13 +19,15 @@ import (
 
 // Feature names recorded in ai_usage_events.feature.
 const (
-	aiFeatureGuideChat   = "guide_chat"
-	aiFeatureGuideEmbed  = "guide_query_embed"
-	aiFeatureSearchEmbed = "search_embed"
-	aiFeatureEmbedWorker = "embed_worker"
-	aiFeatureBRCert      = "br_cert"
-	aiFeatureInspiration = "inspiration"
-	aiFeatureHealthCheck = "health_check"
+	aiFeatureGuideChat      = "guide_chat"
+	aiFeatureGuideEmbed     = "guide_query_embed"
+	aiFeatureSearchEmbed    = "search_embed"
+	aiFeatureEmbedWorker    = "embed_worker"
+	aiFeatureBRCert         = "br_cert"
+	aiFeatureInspiration    = "inspiration"
+	aiFeatureHealthCheck    = "health_check"
+	aiFeatureTranscript     = "transcript"
+	aiFeatureGuideWebSearch = "guide_web_search"
 )
 
 func aiStatus(err error) string {
@@ -61,6 +63,9 @@ func (s *Server) recordAIUsage(ctx context.Context, feature, kind, model string,
 		}
 		e.TokensEstimated = usage.Estimated
 	}
+	if s.Store == nil {
+		return
+	}
 	// WithoutCancel: a traveller closing the app mid-request shouldn't drop
 	// the record of a call Google already counted against the quota.
 	if err := s.Store.InsertAIUsage(context.WithoutCancel(ctx), e); err != nil {
@@ -68,10 +73,24 @@ func (s *Server) recordAIUsage(ctx context.Context, feature, kind, model string,
 	}
 }
 
+// chatCompleter is the part of the Gemini client aiComplete uses; tests
+// replace it (Server.chatCompleter).
+type chatCompleter interface {
+	Complete(ctx context.Context, messages []gemini.Message, tools []gemini.Tool) (*gemini.Message, *gemini.Usage, error)
+}
+
 func (s *Server) aiComplete(ctx context.Context, feature string, messages []gemini.Message, tools []gemini.Tool) (*gemini.Message, *gemini.Usage, error) {
 	start := time.Now()
-	msg, usage, err := s.Gemini.Complete(ctx, messages, tools)
-	s.recordAIUsage(ctx, feature, "chat", s.Gemini.ChatModel, 1, usage, start, err)
+	var api chatCompleter = s.Gemini
+	model := ""
+	if s.Gemini != nil {
+		model = s.Gemini.ChatModel
+	}
+	if s.chatCompleter != nil {
+		api = s.chatCompleter
+	}
+	msg, usage, err := api.Complete(ctx, messages, tools)
+	s.recordAIUsage(ctx, feature, "chat", model, 1, usage, start, err)
 	return msg, usage, err
 }
 

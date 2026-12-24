@@ -1,0 +1,178 @@
+// When the post-visit card shows (spec section 10): on app open — launch or
+// coming back to the foreground — at least an hour after a redeemed deal QR
+// code or a reservation. The server lists those visits
+// (GET /me/visit-feedback/pending: 1 hour to 14 days old, not yet answered
+// or dismissed). The app shows one card per open, for the newest visit, and
+// remembers on the device which visits it already asked about, so a visit
+// is asked about at most once even if the answer can't reach the server.
+
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/remote_config/remote_app_config.dart';
+import '../data/repositories/repositories.dart';
+import 'post_visit_feedback.dart';
+
+/// A visit the server says can be asked about.
+class PendingVisit {
+  final VisitKind kind;
+  final String ref;
+  final String placeId;
+  final String name;
+  final List<String> tags;
+  final DateTime? visitTime;
+
+  const PendingVisit({
+    required this.kind,
+    required this.ref,
+    required this.placeId,
+    required this.name,
+    this.tags = const [],
+    this.visitTime,
+  });
+
+  /// Identifies the visit across app opens.
+  String get key => '${kind.wireName}:$ref';
+
+  static PendingVisit? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final kind = VisitKind.fromWire(raw['visitKind']);
+    final ref = raw['visitRef'];
+    final placeId = raw['placeId'];
+    if (kind == null || ref is! String || ref.isEmpty || placeId is! String || placeId.isEmpty) return null;
+    return PendingVisit(
+      kind: kind,
+      ref: ref,
+      placeId: placeId,
+      name: (raw['name'] as String?)?.trim().isNotEmpty == true ? (raw['name'] as String).trim() : 'your visit',
+      tags: [for (final t in (raw['tags'] as List? ?? const [])) if (t is String) t],
+      visitTime: raw['visitTime'] is String ? DateTime.tryParse(raw['visitTime'] as String) : null,
+    );
+  }
+}
+
+/// The post-visit feedback endpoints.
+abstract class VisitFeedbackApi {
+  Future<List<PendingVisit>> pending();
+  Future<void> answer(PostVisitFeedback feedback);
+  Future<void> dismiss(PendingVisit visit);
+}
+
+class DioVisitFeedbackApi implements VisitFeedbackApi {
+  final Dio dio;
+  DioVisitFeedbackApi(this.dio);
+
+  @override
+  Future<List<PendingVisit>> pending() async {
+    final res = await dio.get('/me/visit-feedback/pending');
+    final data = res.data;
+    if (data is! List) return const [];
+    return data.map(PendingVisit.fromJson).whereType<PendingVisit>().toList();
+  }
+
+  @override
+  Future<void> answer(PostVisitFeedback feedback) =>
+      dio.post('/me/visit-feedback', data: feedback.toJson());
+
+  @override
+  Future<void> dismiss(PendingVisit visit) =>
+      dio.post('/me/visit-feedback/dismiss', data: {'visitKind': visit.kind.wireName, 'visitRef': visit.ref});
+}
+
+final visitFeedbackApiProvider =
+    Provider<VisitFeedbackApi>((ref) => DioVisitFeedbackApi(ref.read(apiProvider).dio));
+
+/// Whether to ask: signed in, and the admin switch is on.
+final postVisitFeedbackActiveProvider = Provider<bool>((ref) =>
+    ref.watch(authProvider) && ref.watch(remoteAppConfigProvider).flagOn(AppFlags.postVisitFeedback));
+
+/// Visits already asked about on this device, as `claim:ID` or `booking:ID`.
+const kAskedVisitsKey = 'spotto_feedback_asked_visits';
+const _maxAskedVisits = 200;
+
+/// Wraps the traveller shell and shows the post-visit card on app open.
+class PostVisitFeedbackPrompt extends ConsumerStatefulWidget {
+  final Widget child;
+  const PostVisitFeedbackPrompt({super.key, required this.child});
+
+  @override
+  ConsumerState<PostVisitFeedbackPrompt> createState() => _PostVisitFeedbackPromptState();
+}
+
+class _PostVisitFeedbackPromptState extends ConsumerState<PostVisitFeedbackPrompt> {
+  AppLifecycleListener? _lifecycle;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_check()));
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_check()));
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    if (_busy || !mounted || !ref.read(postVisitFeedbackActiveProvider)) return;
+    _busy = true;
+    try {
+      final api = ref.read(visitFeedbackApiProvider);
+      final List<PendingVisit> visits;
+      try {
+        visits = await api.pending();
+      } catch (_) {
+        return; // offline: ask on a later open
+      }
+      if (!mounted) return;
+      final store = ref.read(localStoreProvider);
+      final asked = [for (final k in store.getJsonList(kAskedVisitsKey) ?? const []) if (k is String) k];
+      PendingVisit? next;
+      for (final v in visits) {
+        if (!asked.contains(v.key)) {
+          next = v;
+          break;
+        }
+      }
+      if (next == null) return;
+      // Remembered before showing, so the card never shows twice for a visit.
+      final updated = [...asked, next.key];
+      await store.setJsonList(
+        kAskedVisitsKey,
+        updated.length > _maxAskedVisits ? updated.sublist(updated.length - _maxAskedVisits) : updated,
+      );
+      if (!mounted) return;
+      final result = await showPostVisitFeedbackSheet(
+        context,
+        placeId: next.placeId,
+        placeName: next.name,
+        visitKind: next.kind,
+        visitRef: next.ref,
+        logger: ref.read(postVisitFeedbackLoggerProvider),
+      );
+      try {
+        if (result == null) {
+          await api.dismiss(next);
+        } else {
+          await api.answer(result);
+        }
+      } catch (_) {
+        // Not sent (offline, or already answered elsewhere); not asked again.
+      }
+      if (result != null && mounted) await ref.read(learnedTagWeightsProvider.notifier).learn(result, next.tags);
+    } catch (e) {
+      debugPrint('post-visit feedback: $e');
+    } finally {
+      _busy = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}

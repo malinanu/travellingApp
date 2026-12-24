@@ -183,3 +183,33 @@ func (s *Store) ClearAllEmbeddings(ctx context.Context) (int64, error) {
 	tag, err := s.Pool.Exec(ctx, `UPDATE places SET embedding = NULL, embedding_model = NULL WHERE embedding IS NOT NULL`)
 	return tag.RowsAffected(), err
 }
+
+// DefaultGuideWebSearch is the Local Guide web search setting until an
+// admin saves one: on, 500 searches a day.
+var DefaultGuideWebSearch = domain.GuideWebSearchSettings{Enabled: true, DailyCap: 500}
+
+func (s *Store) GetGuideWebSearch(ctx context.Context) (domain.GuideWebSearchSettings, error) {
+	if s == nil || s.Pool == nil {
+		return DefaultGuideWebSearch, nil
+	}
+	var raw []byte
+	err := s.Pool.QueryRow(ctx, `SELECT value FROM platform_settings WHERE key = 'guide_web_search'`).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DefaultGuideWebSearch, nil
+	}
+	if err != nil {
+		return DefaultGuideWebSearch, err
+	}
+	v := DefaultGuideWebSearch
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return DefaultGuideWebSearch, err
+	}
+	return v, nil
+}
+
+func (s *Store) SetGuideWebSearch(ctx context.Context, v domain.GuideWebSearchSettings) error {
+	_, err := s.Pool.Exec(ctx, `
+		INSERT INTO platform_settings (key, value) VALUES ('guide_web_search', $1)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, jsonb(v))
+	return err
+}

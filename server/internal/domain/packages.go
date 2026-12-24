@@ -14,16 +14,20 @@ type PackageFeature struct {
 
 // VendorPackage represents a subscription tier for local business vendors.
 type VendorPackage struct {
-	ID                 string           `json:"id"`
-	Slug               string           `json:"slug"` // starter | growth | pro
-	Name               string           `json:"name"` // Free | Growth | Pro
-	Tagline            string           `json:"tagline"`
+	ID      string `json:"id"`
+	Slug    string `json:"slug"` // starter | growth | pro
+	Name    string `json:"name"` // Free | Growth | Pro
+	Tagline string `json:"tagline"`
 	// Prices are whole rupees in Currency (always LKR, what PayHere charges).
 	// The starter package must stay free: it's where lapsed plans land.
-	Currency           string           `json:"currency"`
-	MonthlyPrice       int              `json:"monthlyPrice"` // 0 | 2900 | 5900
-	YearlyPrice        int              `json:"yearlyPrice"`  // 0 | 29000 | 59000
-	Badge              string           `json:"badge,omitempty"`    // "Most Popular" | "Best Value"
+	Currency     string `json:"currency"`
+	MonthlyPrice int    `json:"monthlyPrice"` // 0 | 2900 | 5900
+	YearlyPrice  int    `json:"yearlyPrice"`  // 0 | 29000 | 59000
+	// SixMonthPrice is the seasonal package: one charge for six months.
+	// 0 means the package isn't offered on six-month billing, which is the
+	// default until an admin sets a price.
+	SixMonthPrice      int              `json:"sixMonthPrice"`
+	Badge              string           `json:"badge,omitempty"` // "Most Popular" | "Best Value"
 	Highlighted        bool             `json:"highlighted"`
 	ActiveOffers       int              `json:"activeOffers"`       // 1, 5, -1 (unlimited)
 	FlashSalesPerMonth int              `json:"flashSalesPerMonth"` // 0, 2, -1 (unlimited)
@@ -190,12 +194,21 @@ func (c PackagesConfig) Package(slug string) (VendorPackage, bool) {
 	return VendorPackage{}, false
 }
 
-// Price is the package price for "monthly" or "yearly" billing.
+// Price is the package price for one billing interval (monthly, six_month
+// or yearly). 0 means the package isn't sold on that interval.
 func (p VendorPackage) Price(interval string) int {
-	if interval == "yearly" {
+	switch interval {
+	case IntervalYearly:
 		return p.YearlyPrice
+	case IntervalSixMonth:
+		return p.SixMonthPrice
 	}
 	return p.MonthlyPrice
+}
+
+// Offers reports whether the package can be bought on this interval.
+func (p VendorPackage) Offers(interval string) bool {
+	return ValidInterval(interval) && p.Price(interval) > 0
 }
 
 // DefaultPackagesConfig generates the default vendor packages (Free,
@@ -250,7 +263,7 @@ func DefaultPackagesConfig() PackagesConfig {
 				ID:                 "pkg_starter",
 				Slug:               "starter",
 				Name:               "Free",
-				Tagline:            "For getting verified and visible on the traveller map",
+				Tagline:            "For getting verified and visible on the map",
 				Currency:           PackageCurrency,
 				MonthlyPrice:       0,
 				YearlyPrice:        0,

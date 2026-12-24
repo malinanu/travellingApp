@@ -178,7 +178,7 @@ class FrStrings implements AppStrings {
   @override
   String get profile => 'Profil';
   @override
-  String get travelStyle => 'Votre style de voyage';
+  String get travelStyle => 'Votre style';
   @override
   String get interests => 'Ce que vous aimez';
   @override
@@ -208,7 +208,7 @@ class FrStrings implements AppStrings {
   @override
   String get welcomeTitle => 'Bienvenue sur $kBrandName';
   @override
-  String get welcomeSubtitle => 'Vivez le Sri Lanka comme un local';
+  String get welcomeSubtitle => 'Le bon endroit pour maintenant, près de chez vous';
   @override
   String get signIn => 'Connexion';
   @override
@@ -301,6 +301,20 @@ class FrStrings implements AppStrings {
   @override
   String get bookedShowAtCheckIn => 'Réservé : à montrer à l\'arrivée';
   @override
+  String get reserveToUnlock => 'Réserver pour débloquer';
+  @override
+  String dealStartsAt(String when) => 'À partir de $when';
+  @override
+  String get dealReserveHint => 'Réservez ci-dessous pour débloquer cette offre. Le code arrive avec votre réservation.';
+  @override
+  String get bookingDealCode => 'Code de l\'offre : à montrer pour en profiter';
+  @override
+  String get bookingDealPending => 'Le code de l\'offre arrive dès que la réservation est confirmée.';
+  @override
+  String get bookingDealUsed => 'Offre utilisée';
+  @override
+  String get dealReserveUnavailable => 'La réservation pour cette offre n\'est pas ouverte pour l\'instant. Revenez bientôt.';
+  @override
   String partyOf(int n) => '$n personnes';
   @override
   String get payTitle => 'Finalisez votre paiement';
@@ -331,7 +345,7 @@ class FrStrings implements AppStrings {
   @override
   String get noBookingsYet => 'Aucune réservation';
   @override
-  String get noBookingsHint => 'Réservez une table, un cours de surf, une chambre ou une sortie avec un local depuis la page d\'un lieu.';
+  String get noBookingsHint => 'Réservez une table, un cours, une soirée ou une activité depuis la page d\'un lieu.';
   @override
   String get completePayment => 'Finaliser le paiement';
   @override
@@ -373,7 +387,7 @@ class FrStrings implements AppStrings {
   @override
   String get experiencesTitle => 'Expériences et événements';
   @override
-  String get experiencesSubtitle => 'Visites, cours et soirées proposés par des locaux';
+  String get experiencesSubtitle => 'Cours, soirées et sorties près de chez vous';
   @override
   String get experiencesEmpty => 'Rien à réserver ici pour l\'instant. Revenez bientôt.';
   @override
@@ -383,7 +397,7 @@ class FrStrings implements AppStrings {
   @override
   String get localHostBadge => 'Hôte local';
   @override
-  String get experiencesEntrySubtitle => 'Surf, baleines, cuisine, tournées des bars…';
+  String get experiencesEntrySubtitle => 'Cours, concerts, balades gourmandes, soirées…';
   @override
   String get payAtCheckoutTitle => 'Vous payez au moment de réserver';
   @override
@@ -450,6 +464,15 @@ class FrStrings implements AppStrings {
   String vibeWithin(int km, String when) => 'Dans un rayon de $km km · $when';
   @override
   String vibeMatchLine(int pct, String km) => '$pct % de correspondance · $km km';
+  // Match labels on result cards (spec section 8: 85+, 70–84, 55–69, under 55).
+  @override
+  String get matchLabelGreat => 'Excellente correspondance';
+  @override
+  String get matchLabelGood => 'Bonne correspondance';
+  @override
+  String get matchLabelWorthALook => 'À découvrir';
+  @override
+  String get matchLabelClosest => 'Option la plus proche';
   @override
   String vibeTryWider(int km) => 'Essayer $km km';
   @override
@@ -463,7 +486,7 @@ class FrStrings implements AppStrings {
   @override
   String get vibeAroundMap => 'autour du centre de la carte';
   @override
-  String get vibeTravelAlerts => 'M\'alerter près des lieux qui correspondent en voyage';
+  String get vibeTravelAlerts => 'M\'alerter près des lieux qui correspondent quand je sors';
   @override
   String get planReminderTitle => 'Des projets ce soir ?';
   @override

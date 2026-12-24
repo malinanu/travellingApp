@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/analytics/place_events.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/theme/palette.dart';
+import '../../../core/widgets/verified_badge.dart';
 import '../../../data/models/ads.dart';
 import '../../../data/models/content.dart';
 import '../../../data/models/models.dart';
@@ -282,7 +283,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       sections.add(_Message(
         icon: Icons.search_off_rounded,
         title: 'Nothing for "$q" yet.',
-        body: 'Try a town or a place name, like Sigiriya or Galle.',
+        body: 'Try an area or a place name, like Nugegoda or Colombo 7.',
       ));
     }
     return ListView(
@@ -316,7 +317,12 @@ class _PlaceRow extends StatelessWidget {
         decoration: BoxDecoration(color: SpottoColors.accentTint, borderRadius: BorderRadius.circular(12)),
         child: const Icon(Icons.place_rounded, color: SpottoColors.accent),
       ),
-      title: Text(place.name, style: text.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Row(
+        children: [
+          Flexible(child: Text(place.name, style: text.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis)),
+          if (place.verified) ...[const SizedBox(width: 4), const VerifiedBadge(compact: true)],
+        ],
+      ),
       subtitle: sub.isEmpty ? null : Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis),
       trailing: place.deal.active
           ? const Icon(Icons.local_offer_rounded, size: 18, color: SpottoColors.sun)

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../../../core/utils/vibe_matching.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -33,6 +34,7 @@ import '../../../core/widgets/progressive_image.dart';
 import '../../../core/widgets/sheet_scaffold.dart';
 import '../../../core/widgets/spotto_icons.dart';
 import '../../../core/widgets/stat_chip.dart';
+import '../../../core/widgets/verified_badge.dart';
 import '../../../data/catalog/app_options.dart' as data;
 import '../../../data/models/models.dart';
 import '../../../data/repositories/content_repository.dart';
@@ -40,6 +42,7 @@ import '../../../data/repositories/repositories.dart';
 import '../stories/story_paywall.dart' show StoryResultRow;
 import '../../../data/vendor_categories.dart';
 import '../bookings/booking_payment.dart';
+import '../vibe/finish_vibe.dart';
 
 /// Shared cap for both the review-photo picker and the traveller-photo
 /// picker (see _ReviewComposerPageState._pickPhoto and
@@ -187,6 +190,10 @@ class BusinessDrawerBody extends ConsumerWidget {
                           [place.type, place.distance, priceLevel].where((s) => s.isNotEmpty).join(' · '),
                           style: text.bodyMedium?.copyWith(color: Colors.white.withValues(alpha: 0.9)),
                         ),
+                        if (place.verified) ...[
+                          const SizedBox(height: 6),
+                          const VerifiedBadge(),
+                        ],
                       ],
                     ),
                   ),
@@ -234,6 +241,9 @@ class BusinessDrawerBody extends ConsumerWidget {
             ),
           ),
         ),
+        // A skipped onboarding question, asked here when it fits (at most
+        // one per session and per day; usually nothing).
+        VibeQuestionPrompt(key: ValueKey('vibe_prompt_${place.id}'), place: place),
         // Uploaded gallery photos + a tappable promo-video thumbnail.
         if (place.gallery.isNotEmpty || place.promoVideo.isNotEmpty)
           SizedBox(
@@ -384,7 +394,8 @@ class BusinessDrawerBody extends ConsumerWidget {
                   ),
                 ),
               ],
-              if (place.deal.active && !ref.watch(redeemedDealsProvider).contains(place.id)) ...[
+              if ((place.deal.active || place.deal.upcoming) &&
+                  !ref.watch(redeemedDealsProvider).contains(place.id)) ...[
                 _DealCard(place: place, claimedCode: claimedCode),
                 const SizedBox(height: 14),
               ],
@@ -403,7 +414,9 @@ class BusinessDrawerBody extends ConsumerWidget {
               if (place.artisan) ...[_CheckInButton(place: place), const SizedBox(height: 14)],
 
               // tags
-              Wrap(spacing: 8, runSpacing: 8, children: [for (final t in place.tags) Pill(label: t)]),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final t in place.tags) FactTagPill(label: t, verified: place.verifiedTags.contains(t)),
+              ]),
               const SizedBox(height: 14),
               Text(place.blurb, style: text.bodyLarge),
               if (place.special.isNotEmpty ||
@@ -928,7 +941,7 @@ class _VibeCheckState extends ConsumerState<_VibeCheck> {
               const Spacer(),
               if (vibe.sampleSize > 0)
                 Text(
-                  '${vibe.sampleSize} traveller${vibe.sampleSize == 1 ? '' : 's'}',
+                  '${vibe.sampleSize} ${vibe.sampleSize == 1 ? 'person' : 'people'}',
                   style: text.labelSmall?.copyWith(color: SpottoColors.muted),
                 ),
             ],
@@ -1110,11 +1123,22 @@ class _CheckInButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final didCheckIn = ref.watch(checkInsProvider).contains(place.id);
+    final didCheckIn = ref.watch(checkInsProvider).contains(CheckInsNotifier.entry(place.id));
 
     return PressScale(
       scale: 0.98,
-      onTap: didCheckIn ? null : () => ref.read(checkInsProvider.notifier).checkIn(place.id),
+      onTap: didCheckIn
+          ? null
+          : () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final result = await ref.read(checkInsProvider.notifier).checkIn(place.id);
+              final msg = switch (result) {
+                CheckInResult.needsSignIn => 'Sign in to save Daily Quest progress.',
+                CheckInResult.failed => "Couldn't check in. Please try again.",
+                _ => null,
+              };
+              if (msg != null) messenger.showSnackBar(SnackBar(content: Text(msg)));
+            },
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(vertical: 12),
@@ -1144,6 +1168,27 @@ class _CheckInButton extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// A reserve-to-unlock request: the offer the next booking at a place should
+/// unlock and the service to book for it.
+typedef ReserveDeal = ({String offerId, String serviceId, String label});
+
+/// Set when a traveller taps "Reserve to unlock" on a deal; the booking
+/// section below picks the service and sends the offer with the booking.
+/// Keyed by place id, and dropped when the drawer closes.
+final reserveDealProvider = StateProvider.autoDispose.family<ReserveDeal?, String>((ref, placeId) => null);
+
+/// "Starts 18:00" for today, "Starts Sat 18:00" within a week, else a date.
+String dealStartLabel(AppStrings l10n, DateTime startsAt, {DateTime? now}) {
+  final at = startsAt.toLocal();
+  final n = now ?? DateTime.now();
+  final today = DateTime(n.year, n.month, n.day);
+  final day = DateTime(at.year, at.month, at.day);
+  final diff = day.difference(today).inDays;
+  final hm = DateFormat.Hm().format(at);
+  final when = diff == 0 ? hm : diff > 0 && diff < 7 ? '${DateFormat.E().format(at)} $hm' : '${DateFormat.MMMd().format(at)} $hm';
+  return l10n.dealStartsAt(when);
 }
 
 class DealCard extends ConsumerStatefulWidget {
@@ -1216,6 +1261,28 @@ class _DealCardState extends ConsumerState<DealCard> {
     } finally {
       _polling = false;
     }
+  }
+
+  /// Asks the booking section to book the deal's service with this offer
+  /// attached; the deal's code comes back with the confirmed booking.
+  void _reserveToUnlock() {
+    final deal = widget.place.deal;
+    final serviceId = deal.serviceId;
+    final offerId = deal.id;
+    if (serviceId == null || offerId == null) return;
+    final services = ref.read(placeServicesProvider(widget.place.id)).value ?? const <BookableService>[];
+    if (!services.any((s) => s.id == serviceId)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ref.read(l10nProvider).dealReserveUnavailable)),
+      );
+      return;
+    }
+    HapticFeedback.selectionClick();
+    ref.read(reserveDealProvider(widget.place.id).notifier).state = (
+      offerId: offerId,
+      serviceId: serviceId,
+      label: deal.label ?? '',
+    );
   }
 
   void _handleRedeemed() {
@@ -1514,6 +1581,31 @@ class _DealCardState extends ConsumerState<DealCard> {
                     ),
                     const SizedBox(width: 10),
                     Expanded(child: Text(place.deal.label ?? '', style: text.bodyMedium)),
+                    if (place.deal.upcoming && place.deal.startsAt != null)
+                      Container(
+                        key: const Key('deal_card_starts_at'),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: SpottoColors.line,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          dealStartLabel(l10n, place.deal.startsAt!),
+                          style: text.labelMedium?.copyWith(color: SpottoColors.inkSoft, fontWeight: FontWeight.w700),
+                        ),
+                      )
+                    else if (place.deal.unlocksWithBooking)
+                      FilledButton(
+                        key: const Key('deal_card_reserve_button'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: SpottoColors.sun,
+                          foregroundColor: SpottoColors.ink,
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                        ),
+                        onPressed: _reserveToUnlock,
+                        child: Text(l10n.reserveToUnlock),
+                      )
+                    else
                     FilledButton(
                       key: const Key('deal_card_claim_button'),
                       style: FilledButton.styleFrom(
@@ -1712,6 +1804,21 @@ class _BookingSectionState extends ConsumerState<_BookingSection> {
   @override
   Widget build(BuildContext context) {
     final servicesAsync = ref.watch(placeServicesProvider(widget.place.id));
+    final reserve = ref.watch(reserveDealProvider(widget.place.id));
+    ref.listen(reserveDealProvider(widget.place.id), (prev, next) {
+      if (next == null || next == prev) return;
+      setState(() {
+        _confirmed = null;
+        _selectedServiceId = next.serviceId;
+        _selectedSlotStart = null;
+        _selectedOccurrenceId = null;
+      });
+      // Bring the booking form into view under the deal card.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        Scrollable.ensureVisible(context, duration: const Duration(milliseconds: 300), alignment: 0.1);
+      });
+    });
     return servicesAsync.when(
       data: (services) {
         if (services.isEmpty) return const SizedBox.shrink();
@@ -1722,9 +1829,8 @@ class _BookingSectionState extends ConsumerState<_BookingSection> {
           _partySize = service.partySizeMax;
         }
 
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 14),
-          child: _confirmed != null
+        final dealFor = reserve != null && reserve.serviceId == service.id ? reserve : null;
+        final form = _confirmed != null
               ? BookingQrCard(booking: _confirmed!, onDone: () => setState(() => _confirmed = null))
               : _BookingForm(
                   place: widget.place,
@@ -1754,6 +1860,45 @@ class _BookingSectionState extends ConsumerState<_BookingSection> {
                   onSubmit: _submit,
                   gateway: _gateway,
                   onGateway: (g) => setState(() => _gateway = g),
+                );
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: dealFor == null || _confirmed != null
+              ? form
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      key: const Key('booking_deal_hint'),
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: SpottoColors.sun.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.local_offer_outlined, size: 18, color: SpottoColors.ink),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              [if (dealFor.label.isNotEmpty) dealFor.label, ref.watch(l10nProvider).dealReserveHint]
+                                  .join('. '),
+                              style: Theme.of(context).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          IconButton(
+                            key: const Key('booking_deal_hint_clear'),
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.close, size: 18),
+                            tooltip: ref.watch(l10nProvider).cancel,
+                            onPressed: () => ref.read(reserveDealProvider(widget.place.id).notifier).state = null,
+                          ),
+                        ],
+                      ),
+                    ),
+                    form,
+                  ],
                 ),
         );
       },
@@ -1774,6 +1919,8 @@ class _BookingSectionState extends ConsumerState<_BookingSection> {
     } else if (_selectedSlotStart == null) {
       return;
     }
+    final reserve = ref.read(reserveDealProvider(widget.place.id));
+    final offerId = reserve != null && reserve.serviceId == service.id ? reserve.offerId : null;
     setState(() => _submitting = true);
     try {
       final created = await ref
@@ -1787,20 +1934,36 @@ class _BookingSectionState extends ConsumerState<_BookingSection> {
             occurrenceId: service.usesOccurrences ? _selectedOccurrenceId : null,
             partySize: _partySize,
             gateway: service.isFree ? null : gateway,
+            offerId: offerId,
           );
       if (!mounted) return;
       setState(() => _submitting = false);
+      if (offerId != null) ref.read(reserveDealProvider(widget.place.id).notifier).state = null;
       if (created.booking.status == 'confirmed') {
+        _adoptDealCode(created.booking);
         setState(() => _confirmed = created.booking);
         return;
       }
       await showBookingPaymentSheet(context, created.booking, checkout: created.checkout);
       final latest = ref.read(bookingsProvider).where((b) => b.id == created.booking.id).firstOrNull;
-      if (mounted && latest != null && latest.status == 'confirmed') setState(() => _confirmed = latest);
+      if (mounted && latest != null && latest.status == 'confirmed') {
+        _adoptDealCode(latest);
+        setState(() => _confirmed = latest);
+      }
     } catch (e) {
       if (mounted) setState(() => _submitting = false);
       messenger.showSnackBar(SnackBar(content: Text(ApiClient.errorMessage(e))));
     }
+  }
+}
+
+extension on _BookingSectionState {
+  /// A confirmed reserve-to-unlock booking carries the deal's code; keep it
+  /// with the place's claims so the deal card shows it like a claimed deal.
+  void _adoptDealCode(Booking booking) {
+    final code = booking.deal?.code ?? '';
+    if (code.isEmpty) return;
+    ref.read(claimsProvider.notifier).adopt(widget.place.id, code);
   }
 }
 
@@ -3193,7 +3356,7 @@ class _ReviewTileState extends State<_ReviewTile> {
   Widget build(BuildContext context) {
     final review = widget.review;
     final text = Theme.of(context).textTheme;
-    final name = (review.travellerName ?? '').trim().isEmpty ? 'Traveller' : review.travellerName!.trim();
+    final name = (review.travellerName ?? '').trim().isEmpty ? 'Guest' : review.travellerName!.trim();
     final age = _timeAgo(review.createdAt);
     final long = review.text.length > 220;
 
@@ -3454,7 +3617,7 @@ class _TravellerPhotosState extends ConsumerState<_TravellerPhotos> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Traveller photos', style: text.titleMedium),
+        Text('Guest photos', style: text.titleMedium),
         const SizedBox(height: 8),
         if (photos.isEmpty)
           Row(

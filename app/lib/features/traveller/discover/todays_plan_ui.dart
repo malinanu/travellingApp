@@ -3,9 +3,12 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../core/analytics/place_events.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/location/nearby_alerts.dart';
+import '../../../core/l10n/app_language.dart';
 import '../../../core/l10n/app_strings.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/theme/palette.dart';
@@ -14,11 +17,17 @@ import '../../../core/widgets/press_scale.dart';
 import '../../../core/widgets/progressive_image.dart';
 import '../../../core/widgets/sheet_scaffold.dart';
 import '../../../core_engine/moment_override.dart';
+import '../../../core_engine/speech_input.dart';
 import '../../../core_engine/todays_plan.dart';
+import '../../../data/catalog/trip_catalog.dart' show tripFmtTime;
 import '../../../data/models/models.dart';
+import '../../../data/models/trip_plan_models.dart';
 import '../../../data/repositories/nearby_alerts_repository.dart';
 import '../../../data/repositories/repositories.dart';
+import '../../../data/repositories/trip_planner_repository.dart';
+import '../ads/ad_tile.dart' show SponsoredLabel;
 import '../inspiration/nearby_alerts_ui.dart';
+import '../place_detail/business_drawer.dart';
 import 'for_you_card.dart';
 
 String occasionLabel(AppStrings l, String id) => switch (id) {
@@ -56,6 +65,14 @@ String refineLabel(AppStrings l, String id) => switch (id) {
       _ => id,
     };
 
+/// A match card's label (spec section 8).
+String matchLabelText(AppStrings l, MatchLabel label) => switch (label) {
+      MatchLabel.great => l.matchLabelGreat,
+      MatchLabel.good => l.matchLabelGood,
+      MatchLabel.worthALook => l.matchLabelWorthALook,
+      MatchLabel.closest => l.matchLabelClosest,
+    };
+
 /// The plan's name as the traveller sees it.
 String planLabel(AppStrings l, TodaysPlan plan) =>
     plan.occasionId != null ? occasionLabel(l, plan.occasionId!) : (plan.customQuery ?? '');
@@ -90,9 +107,17 @@ class TodaysPlanSheet extends ConsumerWidget {
       final rootContext = Navigator.of(context, rootNavigator: true).context;
       final time = ref.read(timeFilterProvider);
       final current = ref.read(momentOverrideProvider);
+      final speech = ref.read(speechRecognizerProvider);
+      final sinhala = ref.read(appLanguageProvider) == AppLanguage.si;
       Navigator.of(context).pop();
       if (!rootContext.mounted) return;
-      final result = await showSomethingElseSheet(rootContext, currentOverride: current, timeSlot: time);
+      final result = await showSomethingElseSheet(
+        rootContext,
+        currentOverride: current,
+        timeSlot: time,
+        speechRecognizer: speech,
+        appInSinhala: sinhala,
+      );
       if (result == null || result.isCleared) return;
       container.read(todaysPlanProvider.notifier).chooseCustom(result.query ?? result.moment?.title ?? '');
     }
@@ -112,6 +137,8 @@ class TodaysPlanSheet extends ConsumerWidget {
             const SizedBox(height: 4),
             Text(l.planQuestionHint, style: text.bodyMedium?.copyWith(color: SpottoColors.muted)),
             const SizedBox(height: 16),
+            // On a trip day the sheet opens on that day's plan.
+            const TripTodaySection(),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -166,6 +193,107 @@ class TodaysPlanSheet extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Today's slots from the day planner, when the current trip covers today
+/// (or a visitor's trip is coming up). Tapping a pick opens the place;
+/// tapping the header opens that day in the Trip tab. Shows nothing when
+/// there's no trip day or no plan for it.
+class TripTodaySection extends ConsumerWidget {
+  const TripTodaySection({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final today = ref.watch(tripTodayProvider);
+    if (today == null) return const SizedBox.shrink();
+    final q = tripDayQueryFor(today.trip, today.dayIndex, date: today.date);
+    if (q == null) return const SizedBox.shrink();
+    final result = ref.watch(tripDayPlanProvider(q)).value;
+    final slots = [
+      for (final s in result?.plan.slots ?? const <DayPlanSlot>[])
+        if (s.picks.isNotEmpty) s,
+    ];
+    if (slots.isEmpty) return const SizedBox.shrink();
+    final where = today.trip.effectiveLocation(today.dayIndex) ?? destinationName(q.destinationId);
+
+    void openTripDay() {
+      final router = GoRouter.of(context);
+      ref.read(tripFocusDayProvider.notifier).focus(today.dayIndex);
+      Navigator.of(context).pop();
+      router.go('/t/trip');
+    }
+
+    void openPlace(Place p) {
+      final rootContext = Navigator.of(context, rootNavigator: true).context;
+      Navigator.of(context).pop();
+      if (rootContext.mounted) showBusinessDrawer(rootContext, p, source: PlaceEventSource.trip);
+    }
+
+    return Container(
+      key: const Key('plan_trip_today'),
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      decoration: BoxDecoration(
+        color: SpottoColors.accentTint,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: openTripDay,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  const Icon(Icons.luggage_outlined, size: 17, color: SpottoColors.accent),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Your trip today · $where',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: SpottoColors.ink),
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, size: 18, color: SpottoColors.accent),
+                ],
+              ),
+            ),
+          ),
+          for (final s in slots.take(5))
+            InkWell(
+              key: Key('plan_trip_slot_${s.slot}'),
+              onTap: () => openPlace(s.picks.first.place),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 112,
+                      child: Text(
+                        '${tripFmtTime(s.minutes)} ${slotLabel(s.slot)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: SpottoColors.accent),
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        s.picks.first.place.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: SpottoColors.ink),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -426,6 +554,11 @@ class VibeMatchesCard extends ConsumerWidget {
                 itemBuilder: (_, i) => _MatchRow(match: matches[i], onTap: () => onOpenPlace(matches[i].place)),
               ),
             ),
+          // The sponsored slot sits apart from the ranked list, labelled.
+          if (vibe.sponsored case final s?) ...[
+            const SizedBox(height: 10),
+            _MatchRow(match: s, sponsored: true, onTap: () => onOpenPlace(s.place)),
+          ],
         ],
       ),
     );
@@ -433,9 +566,12 @@ class VibeMatchesCard extends ConsumerWidget {
 }
 
 class _MatchRow extends ConsumerWidget {
-  const _MatchRow({required this.match, required this.onTap});
+  const _MatchRow({required this.match, required this.onTap, this.sponsored = false});
   final VibeMatch match;
   final VoidCallback onTap;
+
+  /// The plan's sponsored slot: labelled, outside the ranked list.
+  final bool sponsored;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -446,12 +582,15 @@ class _MatchRow extends ConsumerWidget {
       scale: 0.98,
       onTap: onTap,
       child: Container(
-        key: Key('vibe_match_${p.id}'),
+        key: Key(sponsored ? 'vibe_sponsored_${p.id}' : 'vibe_match_${p.id}'),
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: best ? const Color(0xFFFFF8E5) : SpottoColors.sand,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: best ? SpottoColors.sun : Colors.transparent, width: 2),
+          border: Border.all(
+            color: sponsored ? const Color(0xFFFFB300) : (best ? SpottoColors.sun : Colors.transparent),
+            width: sponsored ? 1.5 : 2,
+          ),
         ),
         child: Row(
           children: [
@@ -475,17 +614,40 @@ class _MatchRow extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    p.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: SpottoColors.ink),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          p.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: SpottoColors.ink),
+                        ),
+                      ),
+                      if (sponsored) ...[
+                        const SizedBox(width: 6),
+                        const SponsoredLabel(onLight: true),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    l.vibeMatchLine(match.percent, match.distanceKm.toStringAsFixed(1)),
+                    '${l.vibeMatchLine(match.percent, match.distanceKm.toStringAsFixed(1))} · ${matchLabelText(l, match.label)}',
+                    key: Key('vibe_match_label_${p.id}'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: SpottoColors.accent),
                   ),
+                  if (match.reasons.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      match.reasons.take(kMaxMatchReasons).join(' · '),
+                      key: Key('vibe_match_reasons_${p.id}'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: SpottoColors.muted),
+                    ),
+                  ],
                   if (p.deal.active && (p.deal.label?.isNotEmpty ?? false)) ...[
                     const SizedBox(height: 4),
                     Container(

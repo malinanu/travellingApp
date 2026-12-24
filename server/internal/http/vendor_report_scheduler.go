@@ -91,6 +91,9 @@ type weeklyReport struct {
 	TopOffer   string
 	TopOfferN  int
 	LiveOffers int
+	// Insights is "What people look for" from the nightly rollup; nil
+	// when it couldn't be read (the report still goes out).
+	Insights *searchTrends
 }
 
 func (s *Server) buildWeeklyReport(ctx context.Context, v domain.Vendor, weekStart time.Time) (weeklyReport, error) {
@@ -107,14 +110,22 @@ func (s *Server) buildWeeklyReport(ctx context.Context, v domain.Vendor, weekSta
 		return rep, err
 	}
 	rep.LiveOffers, err = s.Store.ActiveOfferCount(ctx, v.ID)
-	return rep, err
+	if err != nil {
+		return rep, err
+	}
+	if t, ierr := s.vendorSearchTrends(ctx, v); ierr != nil {
+		log.Printf("vendor report scheduler: insights vendor=%s: %v", v.ID, ierr)
+	} else {
+		rep.Insights = &t
+	}
+	return rep, nil
 }
 
 // tip picks one concrete suggestion from the week's numbers.
 func (r weeklyReport) tip() string {
 	switch {
 	case r.Cur.Impressions == 0 && r.Cur.ProfileViews == 0:
-		return "Travellers haven't seen you on the map yet this week. Check your map pin, photos and opening hours are set, so " + brand.Name + " can show you to people nearby."
+		return "Nobody has seen you on the map yet this week. Check your map pin, photos and opening hours are set, so " + brand.Name + " can show you to people nearby."
 	case r.LiveOffers == 0:
 		return "You have no live offer. Places with a live deal get opened more often from the map; even a small one like a free extra shot helps."
 	case r.Cur.ProfileViews > 20 && r.Cur.Claims == 0:
@@ -124,6 +135,6 @@ func (r weeklyReport) tip() string {
 	case r.Prev.ProfileViews > 0 && r.Cur.ProfileViews < r.Prev.ProfileViews:
 		return "Views dipped compared with last week. New photos or a flash sale at a quiet time can bring them back up."
 	default:
-		return "Nice week. Keep your offer and photos fresh, since travellers check them before they come."
+		return "Nice week. Keep your offer and photos fresh, since people check them before they come."
 	}
 }

@@ -2,6 +2,7 @@
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -224,11 +225,16 @@ func (s *Server) handleAdminOfferTakedown(w http.ResponseWriter, r *http.Request
 	if v, err := s.Store.VendorByID(r.Context(), offer.VendorID); err == nil {
 		s.syncVendorPlaceBestEffort(r.Context(), v)
 	}
+	reason := sanitizeText(req.Reason, adminReasonMax)
 	s.logAdminAction(r.Context(), "offer.takedown", "offer", offer.ID, map[string]any{
 		"vendorId": offer.VendorID,
 		"title":    offer.Title,
-		"reason":   strings.TrimSpace(req.Reason),
+		"reason":   reason,
 	})
+	// Only an offer that was still running is news to the vendor.
+	if offer.Status != domain.OfferEnded {
+		s.emailOfferTakenDown(r.Context(), offer, reason)
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": string(domain.OfferEnded)})
 }
 
@@ -399,11 +405,14 @@ func (s *Server) handleAdminVendorTakedown(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusBadRequest, "a takedown reason is required")
 		return
 	}
-	if err := s.Store.SetVendorStatus(r.Context(), id, domain.VendorSuspended); err != nil {
+	reason := sanitizeText(req.Reason, adminReasonMax)
+	prev, err := s.Store.ChangeVendorStatus(r.Context(), id, domain.VendorSuspended)
+	if err != nil {
 		storeErr(w, err)
 		return
 	}
-	s.logAdminAction(r.Context(), "vendor.takedown", "vendor", id, map[string]any{"reason": req.Reason})
+	s.logAdminAction(r.Context(), "vendor.takedown", "vendor", id, map[string]any{"reason": reason, "from": string(prev)})
+	s.emailVendorStatusChange(r.Context(), id, prev, domain.VendorSuspended, reason)
 	writeJSON(w, http.StatusOK, map[string]string{"id": id, "status": string(domain.VendorSuspended)})
 }
 
@@ -413,66 +422,36 @@ func (s *Server) handleAdminVendorTakedown(w http.ResponseWriter, r *http.Reques
 func (s *Server) vendorStatusHandler(status domain.VendorStatus, action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
-		if err := s.Store.SetVendorStatus(r.Context(), id, status); err != nil {
+		// An optional note to the business, sent in the status email.
+		var req struct {
+			Reason string `json:"reason"`
+		}
+		if r.ContentLength != 0 && !readJSON(w, r, &req) {
+			return
+		}
+		reason := sanitizeText(req.Reason, adminReasonMax)
+		prev, err := s.Store.ChangeVendorStatus(r.Context(), id, status)
+		if err != nil {
 			storeErr(w, err)
 			return
 		}
-		s.logAdminAction(r.Context(), action, "vendor", id, nil)
+		meta := map[string]any{"from": string(prev)}
+		if reason != "" {
+			meta["reason"] = reason
+		}
+		s.logAdminAction(r.Context(), action, "vendor", id, meta)
+		// The "Verified by Spotto" badge needs the vendor live as well as
+		// field-checked, so it follows status changes.
+		s.refreshPlaceVerification(r.Context(), id)
+		s.emailVendorStatusChange(r.Context(), id, prev, status, reason)
 		writeJSON(w, http.StatusOK, map[string]string{"id": id, "status": string(status)})
 	}
 }
 
-const (
-	// regionActivityWindow is how far back traveller activity counts as
-	// demand.
-	regionActivityWindow = 30 * 24 * time.Hour
-	// regionMaxKm: points further than this from every region centre
-	// (abroad, or test data) belong to no region. Every spot in Sri Lanka
-	// is well within it of one of the seeded towns.
-	regionMaxKm = 100
-)
-
-// handleAdminRegions powers the geo page's town circles and Opportunity
-// leaderboard with live numbers. Each region's Vendors is the approved
-// businesses nearest to it, and Travelers is the traveller actions
-// (check-ins, vibe check-ins, reviews, saved places) on places nearest to
-// it in the last 30 days — the stored regions rows only supply names and
-// centres. Anything over regionMaxKm from every centre isn't counted.
-func (s *Server) handleAdminRegions(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	regions, err := s.Store.Regions(ctx)
-	if err != nil {
-		storeErr(w, err)
-		return
-	}
-	if regions == nil {
-		regions = []domain.Region{}
-	}
-	vendors, err := s.Store.LiveVendorPoints(ctx)
-	if err != nil {
-		storeErr(w, err)
-		return
-	}
-	activity, err := s.Store.PlaceActivitySince(ctx, time.Now().Add(-regionActivityWindow))
-	if err != nil {
-		storeErr(w, err)
-		return
-	}
-	for i := range regions {
-		regions[i].Travelers, regions[i].Vendors = 0, 0
-	}
-	for _, p := range vendors {
-		if i := nearestRegion(regions, p.Lat, p.Lng); i >= 0 {
-			regions[i].Vendors += p.Weight
-		}
-	}
-	for _, p := range activity {
-		if i := nearestRegion(regions, p.Lat, p.Lng); i >= 0 {
-			regions[i].Travelers += p.Weight
-		}
-	}
-	writeJSON(w, http.StatusOK, regions)
-}
+// regionMaxKm: points further than this from every region centre (abroad,
+// or test data) belong to no region. Every spot in Sri Lanka is well within
+// it of one of the seeded towns.
+const regionMaxKm = 100
 
 // nearestRegion is the index of the region whose centre is closest to
 // lat/lng, or -1 when none is within regionMaxKm.
@@ -524,6 +503,18 @@ func (s *Server) handleAdminNotifications(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		storeErr(w, err)
 		return
+	}
+	// Ops buckets (failed jobs, rejected webhooks, open tickets, ...), each
+	// only for admins who can open the page it links to. A failure here
+	// shouldn't hide the vendor buckets, so it's logged and skipped.
+	if u, err := s.Store.UserByID(r.Context(), c.Subject); err != nil {
+		log.Printf("admin notifications: user %s: %v", c.Subject, err)
+	} else if items, err := s.opsAttentionItems(r.Context(), u.ID, u.Email); err != nil {
+		log.Printf("admin notifications: ops items: %v", err)
+	} else if lastRead, err := s.Store.AdminNotificationsLastRead(r.Context(), c.Subject); err != nil {
+		log.Printf("admin notifications: last read: %v", err)
+	} else {
+		notifs = append(notifs, s.opsNotifications(items, lastRead)...)
 	}
 	writeJSON(w, http.StatusOK, notifs)
 }

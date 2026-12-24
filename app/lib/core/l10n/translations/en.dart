@@ -178,7 +178,7 @@ class EnStrings implements AppStrings {
   @override
   String get profile => 'Profile';
   @override
-  String get travelStyle => 'Travel style';
+  String get travelStyle => 'Your style';
   @override
   String get interests => 'Interests';
   @override
@@ -208,7 +208,7 @@ class EnStrings implements AppStrings {
   @override
   String get welcomeTitle => 'Welcome to $kBrandName';
   @override
-  String get welcomeSubtitle => 'Discover Sri Lanka like a local';
+  String get welcomeSubtitle => 'The right spot for right now, near you';
   @override
   String get signIn => 'Sign In';
   @override
@@ -301,6 +301,20 @@ class EnStrings implements AppStrings {
   @override
   String get bookedShowAtCheckIn => 'Booked: show this at check-in';
   @override
+  String get reserveToUnlock => 'Reserve to unlock';
+  @override
+  String dealStartsAt(String when) => 'Starts $when';
+  @override
+  String get dealReserveHint => 'Book below to unlock this deal. Your code comes with your booking.';
+  @override
+  String get bookingDealCode => 'Deal code: show this to use your deal';
+  @override
+  String get bookingDealPending => 'Your deal code arrives once this booking is confirmed.';
+  @override
+  String get bookingDealUsed => 'Deal used';
+  @override
+  String get dealReserveUnavailable => 'Booking for this deal isn\'t open right now. Check back soon.';
+  @override
   String partyOf(int n) => 'Party of $n';
   @override
   String get payTitle => 'Complete your payment';
@@ -331,7 +345,7 @@ class EnStrings implements AppStrings {
   @override
   String get noBookingsYet => 'No bookings yet';
   @override
-  String get noBookingsHint => 'Book a table, a surf lesson, a room or a local\'s tour from any place\'s page.';
+  String get noBookingsHint => 'Book a table, a class, a night out or an experience from any place\'s page.';
   @override
   String get completePayment => 'Complete payment';
   @override
@@ -373,7 +387,7 @@ class EnStrings implements AppStrings {
   @override
   String get experiencesTitle => 'Experiences & events';
   @override
-  String get experiencesSubtitle => 'Tours, classes and nights out run by locals';
+  String get experiencesSubtitle => 'Classes, nights out and things to do near you';
   @override
   String get experiencesEmpty => 'Nothing to book here yet. Check back soon.';
   @override
@@ -383,7 +397,7 @@ class EnStrings implements AppStrings {
   @override
   String get localHostBadge => 'Local host';
   @override
-  String get experiencesEntrySubtitle => 'Surf, whale watching, cooking, bar tours…';
+  String get experiencesEntrySubtitle => 'Classes, live music, food walks, nights out…';
   @override
   String get payAtCheckoutTitle => 'You pay at checkout';
   @override
@@ -450,6 +464,15 @@ class EnStrings implements AppStrings {
   String vibeWithin(int km, String when) => 'Within $km km · $when';
   @override
   String vibeMatchLine(int pct, String km) => '$pct% vibe match · $km km';
+  // Match labels on result cards (spec section 8: 85+, 70–84, 55–69, under 55).
+  @override
+  String get matchLabelGreat => 'Great match';
+  @override
+  String get matchLabelGood => 'Good match';
+  @override
+  String get matchLabelWorthALook => 'Worth a look';
+  @override
+  String get matchLabelClosest => 'Closest option';
   @override
   String vibeTryWider(int km) => 'Try $km km';
   @override
@@ -463,7 +486,7 @@ class EnStrings implements AppStrings {
   @override
   String get vibeAroundMap => 'around the map centre';
   @override
-  String get vibeTravelAlerts => 'Alert me near matches while I travel';
+  String get vibeTravelAlerts => 'Alert me near matches while I\'m out';
   @override
   String get planReminderTitle => 'Plans tonight?';
   @override

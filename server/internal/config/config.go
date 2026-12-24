@@ -90,10 +90,11 @@ type Config struct {
 	// PlacesCacheTTL keeps the built /places list in memory this long
 	// (PLACES_CACHE_SECONDS, default 30). Zero disables it.
 	PlacesCacheTTL time.Duration
-	// TranscriberToken is shared with the transcriber service (transcriber/),
-	// which claims audio guides to transcribe through /internal/transcripts.
-	// Empty turns transcripts off.
-	TranscriberToken string
+	// GeminiTranscribeModel listens to audio guides and writes their
+	// transcripts (a River job in the worker, internal/http/transcript_job.go).
+	// Defaults to gemini.DefaultTranscribeModel. Transcripts are off without
+	// GeminiAPIKey.
+	GeminiTranscribeModel string
 	// VendorAppURL is the base URL of the vendor Next.js app, used to build
 	// links embedded in emails (invite accept, password reset). Set via
 	// NEXT_PUBLIC_VENDOR_URL (preferred) or VENDOR_APP_URL.
@@ -169,6 +170,21 @@ type Config struct {
 	// seeders refuse to run and the API locks the public demo logins at
 	// boot (see seed.LockDemoAccounts).
 	AppEnv string
+
+	// Backup monitor (healthchecks.io or a self-hosted Healthchecks) read by
+	// the admin System health page. HealthchecksAPIKey should be a
+	// READ-ONLY key. The two checks are the backup and restore-test heartbeat
+	// checks from infra/pg-backup: their UUID or their ping URL. Empty key or
+	// no checks = the Backups card says the monitor isn't connected.
+	HealthchecksAPIURL     string
+	HealthchecksAPIKey     string
+	BackupHealthcheck      string
+	RestoreTestHealthcheck string
+
+	// Sentry error and crash reporting for the API. Empty DSN = off.
+	SentryDSN              string
+	SentryEnvironment      string
+	SentryTracesSampleRate float64
 	// AdminEmail/AdminPassword define the deployment's admin account. The
 	// API creates or updates it at every boot (seed.EnsureAdmin), so the env
 	// stays the source of truth and rotating it means changing the env and
@@ -206,6 +222,11 @@ type Config struct {
 	WhatsAppOTPTemplate   string
 	WhatsAppTemplateLang  string
 	WhatsAppAPIVersion    string
+	// Meta webhooks (delivery statuses, STOP/START replies): the app secret
+	// that signs each POST, and the verify token Meta echoes when the
+	// callback URL is registered. Without both the webhook answers 503.
+	WhatsAppAppSecret          string
+	WhatsAppWebhookVerifyToken string
 
 	// DefaultLocationMirissa switches the staging/fallback location to Mirissa
 	// (Lat: 5.9483, Lng: 80.4552) for investor presentations and staging demos.
@@ -332,7 +353,7 @@ func Load() Config {
 		YtdlpCookiesFile:      getenv("YTDLP_COOKIES_FILE", ""),
 		InspirationDailyLimit: getenvInt("INSPIRATION_DAILY_LIMIT", 20),
 		PlacesCacheTTL:        time.Duration(getenvNonNegInt("PLACES_CACHE_SECONDS", 30)) * time.Second,
-		TranscriberToken:         strings.TrimSpace(getenv("TRANSCRIBER_TOKEN", "")),
+		GeminiTranscribeModel:    strings.TrimSpace(getenv("GEMINI_TRANSCRIBE_MODEL", "")),
 		PayHereAppMerchantSecret: strings.TrimSpace(getenv("PAYHERE_APP_MERCHANT_SECRET", "")),
 		PayHereAppID:             strings.TrimSpace(getenv("PAYHERE_APP_ID", "")),
 		PayHereAppSecret:         strings.TrimSpace(getenv("PAYHERE_APP_SECRET", "")),
@@ -340,6 +361,13 @@ func Load() Config {
 		SuperAdminEmails:     superAdmins,
 		AdminRequire2FA:      getenvBool("ADMIN_REQUIRE_2FA", true),
 		AppEnv:               getenv("APP_ENV", "development"),
+		HealthchecksAPIURL:     strings.TrimRight(getenv("HEALTHCHECKS_API_URL", "https://healthchecks.io"), "/"),
+		HealthchecksAPIKey:     strings.TrimSpace(getenv("HEALTHCHECKS_API_KEY", "")),
+		BackupHealthcheck:      strings.TrimSpace(getenv("BACKUP_HEALTHCHECK", "")),
+		RestoreTestHealthcheck: strings.TrimSpace(getenv("RESTORE_TEST_HEALTHCHECK", "")),
+		SentryDSN:            getenv("SENTRY_DSN", ""),
+		SentryEnvironment:    getenv("SENTRY_ENVIRONMENT", getenv("APP_ENV", "development")),
+		SentryTracesSampleRate: getenvRate("SENTRY_TRACES_SAMPLE_RATE", 0),
 		AdminEmail:           adminEmail,
 		AdminPassword:        adminPassword,
 		FirebaseServiceAccount: getenv("FIREBASE_SERVICE_ACCOUNT_JSON", ""),
@@ -359,6 +387,8 @@ func Load() Config {
 		WhatsAppOTPTemplate:   getenv("WHATSAPP_OTP_TEMPLATE", ""),
 		WhatsAppTemplateLang:  getenv("WHATSAPP_OTP_TEMPLATE_LANG", ""),
 		WhatsAppAPIVersion:    getenv("WHATSAPP_API_VERSION", ""),
+		WhatsAppAppSecret:          getenv("WHATSAPP_APP_SECRET", ""),
+		WhatsAppWebhookVerifyToken: getenv("WHATSAPP_WEBHOOK_VERIFY_TOKEN", ""),
 		DefaultLocationMirissa: getenvBool("DEFAULT_LOCATION_MIRISSA", false),
 		KafkaBrokers:           splitNonEmpty(getenv("KAFKA_BROKERS", "")),
 		KafkaClientID:          getenv("KAFKA_CLIENT_ID", "spotto-api"),
@@ -575,4 +605,13 @@ func getenvNonNegInt(key string, fallback int) int {
 		return fallback
 	}
 	return n
+}
+
+// getenvRate reads a 0..1 fraction; anything else falls back.
+func getenvRate(key string, fallback float64) float64 {
+	v, err := strconv.ParseFloat(strings.TrimSpace(os.Getenv(key)), 64)
+	if err != nil || v < 0 || v > 1 {
+		return fallback
+	}
+	return v
 }

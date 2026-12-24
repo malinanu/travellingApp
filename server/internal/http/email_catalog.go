@@ -58,6 +58,24 @@ const (
 	emailSupportTicketNew   = "support.ticket_opened"
 	emailSupportReply       = "support.ticket_reply"
 	emailVendorWeeklyReport = "vendor.weekly_report"
+
+	emailVendorApplicationReceived = "vendor.application_received"
+	emailVendorApproved            = "vendor.approved"
+	emailVendorChangesRequested    = "vendor.changes_requested"
+	emailVendorRejected            = "vendor.rejected"
+	emailVendorSuspended           = "vendor.suspended"
+	emailVendorReinstated          = "vendor.reinstated"
+	emailVendorNewBooking          = "vendor.new_booking"
+	emailVendorBookingCancelled    = "vendor.booking_cancelled"
+	emailVendorOfferTakenDown      = "vendor.offer_taken_down"
+	emailVendorPayoutPaid          = "vendor.payout_paid"
+	emailOpsVendorApplication      = "ops.vendor_application"
+	emailOpsContactMessage         = "ops.contact_message"
+
+	emailVerifyEmail     = "auth.verify_email"
+	emailAccountDeleted  = "auth.account_deleted"
+	emailRefundProcessed = "refund.processed"
+	emailPurchaseReceipt = "purchase.receipt"
 )
 
 var emailCatalog = []emailKind{
@@ -69,7 +87,7 @@ var emailCatalog = []emailKind{
 	{emailProfilePin, postgres.EmailSecurity, "vendor", "Temporary Business Profile access PIN"},
 	{emailTeamInvite, postgres.EmailTransactional, "vendor", "Invite to join a vendor team"},
 	{emailBookingConfirmed, postgres.EmailTransactional, "traveller", "Booking confirmed"},
-	{emailBookingCancelled, postgres.EmailTransactional, "traveller", "Booking cancelled by the vendor or " + brand.Name},
+	{emailBookingCancelled, postgres.EmailTransactional, "traveller", "Booking cancelled, by the traveller, the vendor or " + brand.Name + ", with what happens to the money"},
 	{emailBookingReminder, postgres.EmailTransactional, "traveller", "Upcoming booking reminder"},
 	{emailAccountStatus, postgres.EmailTransactional, "traveller", "Account suspended, closed or active again"},
 	{emailBillingPlanActive, postgres.EmailTransactional, "vendor", "Paid plan is active"},
@@ -78,6 +96,22 @@ var emailCatalog = []emailKind{
 	{emailSupportTicketNew, postgres.EmailTransactional, "admin", "New vendor support question"},
 	{emailSupportReply, postgres.EmailTransactional, "vendor", "Support replied to a ticket"},
 	{emailVendorWeeklyReport, postgres.EmailNotification, "vendor", "Weekly performance report"},
+	{emailVendorApplicationReceived, postgres.EmailTransactional, "vendor", "Business registration received, under review"},
+	{emailVendorApproved, postgres.EmailTransactional, "vendor", "Business approved"},
+	{emailVendorChangesRequested, postgres.EmailTransactional, "vendor", "Changes needed before approval, with the admin's note"},
+	{emailVendorRejected, postgres.EmailTransactional, "vendor", "Application declined, with the admin's note"},
+	{emailVendorSuspended, postgres.EmailTransactional, "vendor", "Business suspended, with the admin's note"},
+	{emailVendorReinstated, postgres.EmailTransactional, "vendor", "Business reinstated"},
+	{emailVendorNewBooking, postgres.EmailNotification, "vendor", "New booking"},
+	{emailVendorBookingCancelled, postgres.EmailNotification, "vendor", "Traveller cancelled a booking"},
+	{emailVendorOfferTakenDown, postgres.EmailTransactional, "vendor", "Offer taken down by " + brand.Name + ", with the admin's note"},
+	{emailVendorPayoutPaid, postgres.EmailNotification, "vendor", "Payout sent to the bank"},
+	{emailOpsVendorApplication, postgres.EmailTransactional, "admin", "New vendor application waiting for review"},
+	{emailOpsContactMessage, postgres.EmailTransactional, "admin", "New message from the website contact form"},
+	{emailVerifyEmail, postgres.EmailSecurity, "everyone", "Confirm-your-email link after sign-up or an email change"},
+	{emailAccountDeleted, postgres.EmailSecurity, "everyone", "Account deleted at the user's request"},
+	{emailRefundProcessed, postgres.EmailTransactional, "traveller", "Refund sent back to the card or account"},
+	{emailPurchaseReceipt, postgres.EmailTransactional, "traveller", "Receipt for paid content"},
 }
 
 var emailCatalogByKey = func() map[string]emailKind {

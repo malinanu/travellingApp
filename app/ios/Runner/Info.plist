@@ -53,6 +53,10 @@
 			</array>
 		</dict>
 	</dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>$(BRAND_NAME) uses the microphone only when you tap the mic to say what you're in the mood for.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>$(BRAND_NAME) turns what you say into text so it can find places that match your request.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>$(BRAND_NAME) needs access to your photos so you can set a profile picture and add photos to reviews and spots.</string>
 	<key>NSCameraUsageDescription</key>

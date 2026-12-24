@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calendar, CheckCircle2, Plus, Search, X, XCircle } from 'lucide-react';
 import { useState } from 'react';
 
-import Shell from '../../components/shell';
+import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 
 interface AdminEvent {
@@ -34,6 +34,8 @@ export default function AdminEventsPage() {
 
 function AdminEvents() {
   const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canPublish = hasAdminPerm(me, 'content.publish');
   const [statusFilter, setStatusFilter] = useState('');
   const [q, setQ] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -92,12 +94,14 @@ function AdminEvents() {
           <h1 className="text-2xl font-black tracking-tight">Events &amp; Community Gatherings</h1>
           <p className="text-sm text-muted">Moderate vendor events and publish city-wide community events.</p>
         </div>
-        <button
-          onClick={() => setModalOpen(true)}
-          className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-white"
-        >
-          <Plus size={16} /> New Community Event
-        </button>
+        {canPublish && (
+          <button
+            onClick={() => setModalOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-white"
+          >
+            <Plus size={16} /> New Community Event
+          </button>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -157,7 +161,7 @@ function AdminEvents() {
                     <span className="rounded-full bg-black/5 px-2.5 py-0.5 text-xs font-bold capitalize">{ev.status}</span>
                   </td>
                   <td className="px-4 py-3 text-right space-x-2">
-                    {ev.status !== 'published' && (
+                    {canPublish && ev.status !== 'published' && (
                       <button
                         onClick={() => statusMut.mutate({ id: ev.id, status: 'published' })}
                         className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 px-2.5 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-50"
@@ -165,7 +169,7 @@ function AdminEvents() {
                         <CheckCircle2 size={13} /> Publish
                       </button>
                     )}
-                    {ev.status !== 'cancelled' && (
+                    {canPublish && ev.status !== 'cancelled' && (
                       <button
                         onClick={() => statusMut.mutate({ id: ev.id, status: 'cancelled' })}
                         className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-50"

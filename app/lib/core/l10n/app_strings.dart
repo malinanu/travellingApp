@@ -158,6 +158,13 @@ abstract class AppStrings {
   String get lateCancelNoRefund;
   String get meetingPointLabel;
   String get bookedShowAtCheckIn;
+  String get reserveToUnlock;
+  String dealStartsAt(String when);
+  String get dealReserveHint;
+  String get bookingDealCode;
+  String get bookingDealPending;
+  String get bookingDealUsed;
+  String get dealReserveUnavailable;
   String partyOf(int n);
   String get payTitle;
   String payHeldUntil(String time);
@@ -235,6 +242,11 @@ abstract class AppStrings {
   String vibeNoMatches(int km);
   String vibeWithin(int km, String when);
   String vibeMatchLine(int pct, String km);
+  // Match labels on result cards (spec section 8: 85+, 70–84, 55–69, under 55).
+  String get matchLabelGreat;
+  String get matchLabelGood;
+  String get matchLabelWorthALook;
+  String get matchLabelClosest;
   String vibeTryWider(int km);
   String get vibeChangePlan;
   String get vibeBestDeal;

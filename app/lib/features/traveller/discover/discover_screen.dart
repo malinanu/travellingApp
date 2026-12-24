@@ -19,6 +19,7 @@ import 'todays_plan_ui.dart';
 import 'events_sheet.dart';
 import '../../../core/utils/required_fields.dart';
 import '../../../core/widgets/field_glow.dart';
+import '../../../core/l10n/app_language.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/maps/maps_bundle_check.dart';
 import '../../../core/theme/palette.dart';
@@ -38,6 +39,7 @@ import '../../../data/repositories/ads_repository.dart';
 import '../ads/ad_tile.dart';
 import '../group/group_sheet.dart';
 import 'for_you_card.dart';
+import '../vibe/finish_vibe.dart';
 import '../group/group_ws_provider.dart';
 import 'categories_sheet.dart';
 import 'quest_sheet.dart';
@@ -386,7 +388,13 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
 
   /// The moment bar's "Something else": a preset, typed or spoken moment.
   Future<void> _somethingElse(MomentOverrideState overrideState, String time) async {
-    final result = await showSomethingElseSheet(context, currentOverride: overrideState, timeSlot: time);
+    final result = await showSomethingElseSheet(
+      context,
+      currentOverride: overrideState,
+      timeSlot: time,
+      speechRecognizer: ref.read(speechRecognizerProvider),
+      appInSinhala: ref.read(appLanguageProvider) == AppLanguage.si,
+    );
     if (!mounted || result == null) return;
     final notifier = ref.read(momentOverrideProvider.notifier);
     if (result.isCleared) {
@@ -485,18 +493,26 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
       if (vibeOnly && match == null && _selectedPlaceId != p.id) continue;
       if (match != null) {
         _drawnPins[p.id] = LatLng(p.lat, p.lng);
-        final key = 'vibe|${match.percent}|${match.isBestDeal}|$bestDealLabel';
+        // The ranked matches never hold a sponsored spot; one that is here
+        // is the plan's separate sponsored slot and carries its label.
+        final sponsoredSlot = p.isSponsored;
+        final key = 'vibe|${match.percent}|${match.isBestDeal}|$sponsoredSlot|$bestDealLabel';
         markers.add(Marker(
           markerId: MarkerId('place_${p.id}'),
           position: LatLng(p.lat, p.lng),
           icon: _resolveBitmap(
             key: key,
-            slotSize: match.isBestDeal ? const Size(190, 46) : const Size(76, 46),
-            placeholderHue: match.isBestDeal ? BitmapDescriptor.hueYellow : BitmapDescriptor.hueAzure,
-            build: () => VibePinMarker(percent: match.percent, bestDeal: match.isBestDeal, bestDealLabel: bestDealLabel),
+            slotSize: match.isBestDeal || sponsoredSlot ? const Size(190, 46) : const Size(76, 46),
+            placeholderHue: match.isBestDeal || sponsoredSlot ? BitmapDescriptor.hueYellow : BitmapDescriptor.hueAzure,
+            build: () => VibePinMarker(
+              percent: match.percent,
+              bestDeal: match.isBestDeal,
+              bestDealLabel: bestDealLabel,
+              sponsored: sponsoredSlot,
+            ),
           ),
           anchor: const Offset(0.5, 1.0),
-          zIndexInt: match.isBestDeal ? 120 : 60 + match.percent ~/ 10,
+          zIndexInt: match.isBestDeal ? 120 : (sponsoredSlot ? 110 : 60 + match.percent ~/ 10),
           onTap: () {
             prefetchBusinessDrawer(ref, p.id);
             showBusinessDrawer(context, p);
@@ -535,7 +551,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
       if (showBanner) {
         final key =
             'banner|${p.id}|${_colorKey(color)}|${icon.codePoint}|${p.name}|'
-            '${p.deal.active}|$isFavorite|$inTripCalendar|$matchesInterest|$emphasized';
+            '${p.deal.active}|$isFavorite|$inTripCalendar|$matchesInterest|$emphasized|$isSponsoredMatch';
         icon_ = _resolveBitmap(
           key: key,
           slotSize: isSponsoredMatch ? const Size(204, 80) : _kBannerSlotSize,
@@ -558,7 +574,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
         final frame = spotlight ? _spotFrame : 1;
         String keyFor(int f) =>
             'pin|${_colorKey(color)}|${icon.codePoint}|${p.deal.active}|'
-            '$pinEmphasized|${vibeIcon?.codePoint}|$music|$f';
+            '$pinEmphasized|${vibeIcon?.codePoint}|$music|${p.isSponsored}|$f';
         icon_ = _resolveBitmap(
           key: keyFor(frame),
           fallbackKey: spotlight ? keyFor(1) : null,
@@ -570,6 +586,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
             hasDeal: p.deal.active,
             emphasized: pinEmphasized,
             vibeIcon: vibeIcon,
+            isSponsored: p.isSponsored,
             music: music,
             frame: frame,
           ),
@@ -740,7 +757,12 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
       tripCalendarPlaceNames: tripCalendarPlaceNames,
       userInterests: userInterests,
       liveLocations: liveLocations,
-      vibe: planActive ? {for (final m in vibe.matches) m.place.id: m} : const {},
+      vibe: planActive
+          ? {
+              for (final m in vibe.matches) m.place.id: m,
+              for (final s in [?vibe.sponsored]) s.place.id: s,
+            }
+          : const {},
       vibeOnly: planActive && !ref.watch(vibeShowAllProvider),
       bestDealLabel: l10n.vibeBestDeal,
     );
@@ -924,11 +946,11 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                         children: [
                           Icon(spottoIcon(weather?.now.icon ?? 'Sun'), size: 16, color: SpottoColors.sun),
                           const SizedBox(width: 6),
+                          // Current weather only. It used to add the selected
+                          // Morning/Afternoon/Evening slot, so the chip changed
+                          // when the map filter below was tapped.
                           Text(
-                            [
-                              if (weather != null) '${weather.now.temp.round()}°',
-                              data.timeSlots.firstWhere((t) => t.id == time, orElse: () => data.timeSlots.first).label,
-                            ].join(' · '),
+                            weather != null ? '${weather.now.temp.round()}°' : '--°',
                             style: text.labelMedium?.copyWith(color: SpottoColors.ink, fontWeight: FontWeight.w700),
                           ),
                         ],
@@ -1055,17 +1077,32 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                                   bestTimeSlots: [time],
                                   relevanceScore: 0.5,
                                 ));
-                      return MomentBar(
-                        activeMoment: activeMoment,
-                        alternatives: const [],
-                        isOverridden: overrideState.hasOverride,
-                        onSelectMoment: (m) => ref.read(momentOverrideProvider.notifier).applyPreset(m),
-                        onClearOverride: () => ref.read(momentOverrideProvider.notifier).clear(),
-                        onSomethingElse: () => _somethingElse(overrideState, time),
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          MomentBar(
+                            activeMoment: activeMoment,
+                            alternatives: const [],
+                            isOverridden: overrideState.hasOverride,
+                            onSelectMoment: (m) => ref.read(momentOverrideProvider.notifier).applyPreset(m),
+                            onClearOverride: () => ref.read(momentOverrideProvider.notifier).clear(),
+                            onSomethingElse: () => _somethingElse(overrideState, time),
+                          ),
+                          // Just-now chips (3 hours, ✕ to cancel) and the
+                          // "make it your usual?" banner (override_memory.dart).
+                          const JustNowOverrideChips(),
+                          const OverrideSuggestionBanner(),
+                        ],
                       );
                     },
                   ),
+                  // Skipped onboarding questions: second, so results
+                  // always come first (spec principle 1).
+                  if (ref.watch(finishVibeCardVisibleProvider)) const FinishVibeSlide(key: Key('discover_finish_vibe')),
                   if (discoverAd != null) AdTile(key: ValueKey('discover_ad_${discoverAd.campaignId}'), ad: discoverAd, compact: true),
+                  // Hidden until a real event exists nearby; no placeholder.
+                  if (ref.watch(nearbyEventsAvailableProvider))
                   ForYouSlide(
                     key: const Key('discover_events_entry'),
                     icon: Icons.celebration_outlined,
@@ -1242,7 +1279,7 @@ class _QuestChip extends ConsumerWidget {
     final questAsync = ref.watch(dailyQuestProvider);
     final quest = questAsync.value ?? ref.watch(cachedQuestProvider) ?? kDefaultQuest;
 
-    final done = quest.progress.clamp(0, quest.goal);
+    final done = quest.progress.clamp(0, quest.goal < 0 ? 0 : quest.goal);
     final complete = quest.isComplete;
     final goal = quest.goal;
 
@@ -1281,7 +1318,7 @@ class _QuestChip extends ConsumerWidget {
                       child: AnimatedFractionallySizedBox(
                         duration: const Duration(milliseconds: 400),
                         alignment: Alignment.centerLeft,
-                        widthFactor: done / goal,
+                        widthFactor: goal > 0 ? done / goal : 0,
                         child: Container(color: SpottoColors.sun),
                       ),
                     ),

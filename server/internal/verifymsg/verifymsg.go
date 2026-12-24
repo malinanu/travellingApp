@@ -33,7 +33,45 @@ var ErrChannelUnavailable = errors.New("verification channel not configured")
 
 // Sender delivers a verification code to a phone number.
 type Sender interface {
-	Send(ctx context.Context, channel, rawPhone, code string) error
+	// Send delivers code over channel. opts may override the WhatsApp
+	// template that the admin dashboard maps to phone verification.
+	Send(ctx context.Context, channel, rawPhone, code string, opts Options) (Result, error)
+	// Available reports whether Send on channel to rawPhone would be tried
+	// rather than refused: a provider is configured, or this isn't a
+	// production server (where an unset channel only logs the code).
+	Available(channel, rawPhone string, opts Options) bool
+}
+
+// Options override the configured defaults for one send.
+type Options struct {
+	WhatsAppTemplate     string
+	WhatsAppTemplateLang string
+}
+
+// Result describes a send that went out. MessageID is the provider's id
+// (WhatsApp's wamid), which delivery-status webhooks refer back to; empty
+// when the provider gives none or the code was only logged.
+type Result struct {
+	Provider  string
+	MessageID string
+}
+
+// Provider names, as stored in message_sends.
+const (
+	ProviderMeta   = "meta"
+	ProviderTextLK = "textlk"
+	ProviderTwilio = "twilio"
+	ProviderLog    = "log"
+)
+
+// WhatsAppTemplate is one business-initiated WhatsApp message: an approved
+// template, its body parameters in order, and for authentication templates
+// the code for the copy-code button.
+type WhatsAppTemplate struct {
+	Name       string
+	Lang       string
+	BodyParams []string
+	CopyCode   string
 }
 
 type Config struct {
@@ -53,6 +91,11 @@ type Config struct {
 	WhatsAppAPIVersion    string
 }
 
+// DefaultWhatsAppAPIVersion is the Graph API version used when
+// WHATSAPP_API_VERSION is unset. Meta keeps each version for about two
+// years; v25.0 is supported until July 2028.
+const DefaultWhatsAppAPIVersion = "v25.0"
+
 type Providers struct {
 	cfg    Config
 	client *http.Client
@@ -65,7 +108,7 @@ func New(cfg Config) *Providers {
 		cfg.WhatsAppTemplateLang = "en_US"
 	}
 	if cfg.WhatsAppAPIVersion == "" {
-		cfg.WhatsAppAPIVersion = "v23.0"
+		cfg.WhatsAppAPIVersion = DefaultWhatsAppAPIVersion
 	}
 	p := &Providers{
 		cfg:          cfg,
@@ -90,8 +133,52 @@ func New(cfg Config) *Providers {
 	return p
 }
 
+// whatsAppReady is the phone-verification check: credentials plus the
+// default code template. WhatsAppConfigured is the same without the
+// template, for messages that name their own.
 func (p *Providers) whatsAppReady() bool {
-	return p.cfg.WhatsAppPhoneNumberID != "" && p.cfg.WhatsAppAccessToken != "" && p.cfg.WhatsAppTemplate != ""
+	return p.WhatsAppConfigured() && p.cfg.WhatsAppTemplate != ""
+}
+
+// WhatsAppConfigured reports whether the Meta Cloud API credentials are set.
+func (p *Providers) WhatsAppConfigured() bool {
+	return p.cfg.WhatsAppPhoneNumberID != "" && p.cfg.WhatsAppAccessToken != ""
+}
+
+// SMSConfigured reports whether an SMS provider is set for rawPhone:
+// text.lk for Sri Lankan numbers, Twilio for the rest.
+func (p *Providers) SMSConfigured(rawPhone string) bool {
+	if phone.IsSriLankan(rawPhone) {
+		return p.textLKReady()
+	}
+	return p.twilioReady()
+}
+
+// Status is which providers have credentials, for the admin dashboard.
+type Status struct {
+	WhatsApp bool `json:"whatsapp"`
+	// WhatsAppDefaultTemplate is whether WHATSAPP_OTP_TEMPLATE is set.
+	WhatsAppDefaultTemplate bool `json:"whatsappDefaultTemplate"`
+	TextLK                  bool `json:"textlk"`
+	Twilio                  bool `json:"twilio"`
+}
+
+func (p *Providers) Status() Status {
+	return Status{WhatsApp: p.WhatsAppConfigured(), WhatsAppDefaultTemplate: p.cfg.WhatsAppTemplate != "",
+		TextLK: p.textLKReady(), Twilio: p.twilioReady()}
+}
+
+func (p *Providers) Available(channel, rawPhone string, opts Options) bool {
+	if !p.cfg.Production {
+		return channel == ChannelWhatsApp || channel == ChannelSMS
+	}
+	switch channel {
+	case ChannelWhatsApp:
+		return p.WhatsAppConfigured() && (opts.WhatsAppTemplate != "" || p.cfg.WhatsAppTemplate != "")
+	case ChannelSMS:
+		return p.SMSConfigured(rawPhone)
+	}
+	return false
 }
 func (p *Providers) textLKReady() bool {
 	return p.cfg.TextLKAPIToken != "" && p.cfg.TextLKSenderID != ""
@@ -105,71 +192,145 @@ func Message(code string) string {
 	return fmt.Sprintf("Your "+brand.Name+" verification code is %s. It expires in 10 minutes. Don't share it with anyone.", code)
 }
 
-func (p *Providers) Send(ctx context.Context, channel, rawPhone, code string) error {
+func (p *Providers) Send(ctx context.Context, channel, rawPhone, code string, opts Options) (Result, error) {
 	to := phone.E164(rawPhone)
 	if to == "" {
-		return errors.New("no phone number")
+		return Result{}, errors.New("no phone number")
+	}
+	tplName, tplLang := p.cfg.WhatsAppTemplate, p.cfg.WhatsAppTemplateLang
+	if opts.WhatsAppTemplate != "" {
+		tplName = opts.WhatsAppTemplate
+		if opts.WhatsAppTemplateLang != "" {
+			tplLang = opts.WhatsAppTemplateLang
+		}
 	}
 	var ready bool
-	var send func() error
+	var provider string
+	var send func() (string, error)
 	switch {
 	case channel == ChannelWhatsApp:
-		ready, send = p.whatsAppReady(), func() error { return p.sendWhatsApp(ctx, to, code) }
+		provider = ProviderMeta
+		ready = p.WhatsAppConfigured() && tplName != ""
+		send = func() (string, error) {
+			return p.sendTemplate(ctx, to, WhatsAppTemplate{Name: tplName, Lang: tplLang, BodyParams: []string{code}, CopyCode: code})
+		}
 	case channel == ChannelSMS && phone.IsSriLankan(rawPhone):
-		ready, send = p.textLKReady(), func() error { return p.sendTextLK(ctx, to, code) }
+		provider = ProviderTextLK
+		ready, send = p.textLKReady(), func() (string, error) { return "", p.sendTextLK(ctx, to, Message(code)) }
 	case channel == ChannelSMS:
-		ready, send = p.twilioReady(), func() error { return p.sendTwilio(ctx, to, code) }
+		provider = ProviderTwilio
+		ready, send = p.twilioReady(), func() (string, error) { return "", p.sendTwilio(ctx, to, Message(code)) }
 	default:
-		return fmt.Errorf("unknown channel %q", channel)
+		return Result{}, fmt.Errorf("unknown channel %q", channel)
 	}
 	if !ready {
 		if p.cfg.Production {
-			return ErrChannelUnavailable
+			return Result{}, ErrChannelUnavailable
 		}
 		log.Printf("verifymsg: (%s not configured) verification code for %s is %s", channel, phone.Masked(rawPhone), code)
-		return nil
+		return Result{Provider: ProviderLog}, nil
 	}
-	if err := send(); err != nil {
+	id, err := send()
+	if err != nil {
 		log.Printf("verifymsg: %s to %s failed: %v", channel, phone.Masked(rawPhone), err)
-		return err
+		return Result{Provider: provider}, err
 	}
-	return nil
+	return Result{Provider: provider, MessageID: id}, nil
 }
 
-// sendWhatsApp sends the copy-code authentication template: the code goes
-// in the body and again as the copy button's parameter.
-func (p *Providers) sendWhatsApp(ctx context.Context, to, code string) error {
-	param := []map[string]string{{"type": "text", "text": code}}
+// SendWhatsAppTemplate sends any approved template (utility notifications
+// as well as codes) and returns Meta's message id. Unlike Send it never
+// falls back to logging: callers check WhatsAppConfigured first.
+func (p *Providers) SendWhatsAppTemplate(ctx context.Context, rawPhone string, t WhatsAppTemplate) (string, error) {
+	to := phone.E164(rawPhone)
+	if to == "" {
+		return "", errors.New("no phone number")
+	}
+	if !p.WhatsAppConfigured() || t.Name == "" {
+		return "", ErrChannelUnavailable
+	}
+	return p.sendTemplate(ctx, to, t)
+}
+
+// SendSMS sends free text by text.lk (Sri Lankan numbers) or Twilio.
+func (p *Providers) SendSMS(ctx context.Context, rawPhone, text string) (Result, error) {
+	to := phone.E164(rawPhone)
+	if to == "" {
+		return Result{}, errors.New("no phone number")
+	}
+	if phone.IsSriLankan(rawPhone) {
+		if !p.textLKReady() {
+			return Result{}, ErrChannelUnavailable
+		}
+		return Result{Provider: ProviderTextLK}, p.sendTextLK(ctx, to, text)
+	}
+	if !p.twilioReady() {
+		return Result{}, ErrChannelUnavailable
+	}
+	return Result{Provider: ProviderTwilio}, p.sendTwilio(ctx, to, text)
+}
+
+// sendTemplate posts a template message. An authentication template's
+// code goes in the body and again as the copy-code button's parameter.
+func (p *Providers) sendTemplate(ctx context.Context, to string, t WhatsAppTemplate) (string, error) {
+	lang := t.Lang
+	if lang == "" {
+		lang = "en_US"
+	}
+	components := []map[string]any{}
+	if len(t.BodyParams) > 0 {
+		params := make([]map[string]string, 0, len(t.BodyParams))
+		for _, v := range t.BodyParams {
+			params = append(params, map[string]string{"type": "text", "text": v})
+		}
+		components = append(components, map[string]any{"type": "body", "parameters": params})
+	}
+	if t.CopyCode != "" {
+		components = append(components, map[string]any{
+			"type": "button", "sub_type": "url", "index": "0",
+			"parameters": []map[string]string{{"type": "text", "text": t.CopyCode}},
+		})
+	}
+	tpl := map[string]any{"name": t.Name, "language": map[string]string{"code": lang}}
+	if len(components) > 0 {
+		tpl["components"] = components
+	}
 	body := map[string]any{
 		"messaging_product": "whatsapp",
 		"to":                strings.TrimPrefix(to, "+"),
 		"type":              "template",
-		"template": map[string]any{
-			"name":     p.cfg.WhatsAppTemplate,
-			"language": map[string]string{"code": p.cfg.WhatsAppTemplateLang},
-			"components": []map[string]any{
-				{"type": "body", "parameters": param},
-				{"type": "button", "sub_type": "url", "index": "0", "parameters": param},
-			},
-		},
+		"template":          tpl,
 	}
 	endpoint := fmt.Sprintf("%s/%s/%s/messages", p.whatsAppBase, p.cfg.WhatsAppAPIVersion, url.PathEscape(p.cfg.WhatsAppPhoneNumberID))
-	return p.postJSON(ctx, endpoint, p.cfg.WhatsAppAccessToken, body)
+	raw, err := p.postJSON(ctx, endpoint, p.cfg.WhatsAppAccessToken, body)
+	if err != nil {
+		return "", err
+	}
+	var reply struct {
+		Messages []struct {
+			ID string `json:"id"`
+		} `json:"messages"`
+	}
+	if json.Unmarshal(raw, &reply) == nil && len(reply.Messages) > 0 {
+		return reply.Messages[0].ID, nil
+	}
+	return "", nil
 }
 
 // sendTextLK uses text.lk's v3 API, which takes the number as 94XXXXXXXXX.
-func (p *Providers) sendTextLK(ctx context.Context, to, code string) error {
+func (p *Providers) sendTextLK(ctx context.Context, to, text string) error {
 	body := map[string]string{
 		"recipient": strings.TrimPrefix(to, "+"),
 		"sender_id": p.cfg.TextLKSenderID,
 		"type":      "plain",
-		"message":   Message(code),
+		"message":   text,
 	}
-	return p.postJSON(ctx, p.textLKURL, p.cfg.TextLKAPIToken, body)
+	_, err := p.postJSON(ctx, p.textLKURL, p.cfg.TextLKAPIToken, body)
+	return err
 }
 
-func (p *Providers) sendTwilio(ctx context.Context, to, code string) error {
-	form := url.Values{"To": {to}, "From": {p.cfg.TwilioFromNumber}, "Body": {Message(code)}}
+func (p *Providers) sendTwilio(ctx context.Context, to, text string) error {
+	form := url.Values{"To": {to}, "From": {p.cfg.TwilioFromNumber}, "Body": {text}}
 	endpoint := fmt.Sprintf("%s/2010-04-01/Accounts/%s/Messages.json", p.twilioBase, url.PathEscape(p.cfg.TwilioAccountSID))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -177,17 +338,18 @@ func (p *Providers) sendTwilio(ctx context.Context, to, code string) error {
 	}
 	req.SetBasicAuth(p.cfg.TwilioAccountSID, p.cfg.TwilioAuthToken)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	return p.do(req)
+	_, err = p.do(req)
+	return err
 }
 
-func (p *Providers) postJSON(ctx context.Context, endpoint, bearer string, body any) error {
+func (p *Providers) postJSON(ctx context.Context, endpoint, bearer string, body any) ([]byte, error) {
 	b, err := json.Marshal(body)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(b))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	req.Header.Set("Content-Type", "application/json")
@@ -195,15 +357,15 @@ func (p *Providers) postJSON(ctx context.Context, endpoint, bearer string, body 
 	return p.do(req)
 }
 
-func (p *Providers) do(req *http.Request) error {
+func (p *Providers) do(req *http.Request) ([]byte, error) {
 	res, err := p.client.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer res.Body.Close()
-	respBody, _ := io.ReadAll(io.LimitReader(res.Body, 2048))
+	respBody, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
 	if res.StatusCode >= 300 {
-		return fmt.Errorf("%s: HTTP %d: %s", req.URL.Host, res.StatusCode, strings.TrimSpace(string(respBody)))
+		return nil, fmt.Errorf("%s: HTTP %d: %s", req.URL.Host, res.StatusCode, strings.TrimSpace(string(respBody)))
 	}
 	// text.lk answers 200 even for some failures, with {"status":"error"}.
 	var status struct {
@@ -211,7 +373,7 @@ func (p *Providers) do(req *http.Request) error {
 		Message string `json:"message"`
 	}
 	if json.Unmarshal(respBody, &status) == nil && status.Status == "error" {
-		return fmt.Errorf("%s: %s", req.URL.Host, status.Message)
+		return nil, fmt.Errorf("%s: %s", req.URL.Host, status.Message)
 	}
-	return nil
+	return respBody, nil
 }

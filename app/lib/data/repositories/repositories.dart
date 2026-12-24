@@ -23,7 +23,9 @@ import '../catalog/trip_catalog.dart';
 import '../models/models.dart';
 import '../vendor_categories.dart';
 import 'inspiration_repository.dart';
+import 'match_profile_repository.dart';
 import 'nearby_alerts_repository.dart';
+import 'trips_sync.dart';
 import 'package:spotto/core/brand.g.dart';
 
 /// Parses a string-list field from server JSON that may still be in an
@@ -424,7 +426,6 @@ class AuthNotifier extends Notifier<bool> {
     final user = data['user'] as Map<String, dynamic>? ?? const {};
     await store.setJson(StoreKeys.me, user);
     final styles = parseStringList(user['travelStyle']);
-    final pendingPrivacy = store.getJson(StoreKeys.pendingPrivacy);
     if (styles.isNotEmpty) {
       ref
           .read(prefsProvider.notifier)
@@ -439,13 +440,7 @@ class AuthNotifier extends Notifier<bool> {
       // in. Best effort; the answers stay on the device either way.
       final local = ref.read(prefsProvider);
       if (local != null) ref.read(prefsProvider.notifier).save(local);
-      if (pendingPrivacy != null) {
-        ref.read(apiProvider).dio.put('/me/privacy', data: pendingPrivacy).ignore();
-      }
     }
-    // A returning account keeps the privacy settings it already has, so the
-    // onboarding defaults never overwrite them.
-    if (pendingPrivacy != null) await store.remove(StoreKeys.pendingPrivacy);
     final demoOverride = resolveDemoLocation(user);
     setServerDefaultLocation(demoOverride);
     ref.invalidate(devicePositionProvider);
@@ -453,8 +448,14 @@ class AuthNotifier extends Notifier<bool> {
     ref.invalidate(weatherLocationProvider);
     ref.invalidate(currentWeatherProvider);
     state = true;
+    // Locals onboarding: keep a returning account's profile, or send the
+    // answers given before this sign-in (bounded; never fails sign-in).
+    // Awaited so the router knows straight away whether to ask the
+    // questions.
+    await ref.read(matchProfileProvider.notifier).syncAfterSignIn();
     ref.invalidate(claimsProvider);
     ref.invalidate(tripProvider);
+    ref.invalidate(savedTripsProvider); // rebuilt signed in: pulls /me/trips
     ref.invalidate(groupProvider);
     ref.invalidate(placesProvider);
     ref.invalidate(meProvider);
@@ -477,9 +478,17 @@ class AuthNotifier extends Notifier<bool> {
     store.clearToken();
     store.setBool(StoreKeys.auth, false);
     store.remove(StoreKeys.prefs);
+    ref.read(matchProfileProvider.notifier).clear();
     store.remove(StoreKeys.claims);
     store.remove(StoreKeys.redeemedDeals);
     store.remove(StoreKeys.trip);
+    // Other trips sync to the account (/me/trips), so they leave with it
+    // and come back on sign-in; never pushed into the next account.
+    store.remove(StoreKeys.allTrips);
+    store.remove(StoreKeys.tripsDirty);
+    store.remove(StoreKeys.tripsPendingDeletes);
+    store.remove(StoreKeys.tripDayPlans);
+    store.remove(StoreKeys.serverMatches);
     store.remove(StoreKeys.group);
     store.remove(StoreKeys.me);
     store.remove(StoreKeys.quest);
@@ -494,6 +503,7 @@ class AuthNotifier extends Notifier<bool> {
     ref.invalidate(claimsProvider);
     ref.invalidate(redeemedDealsProvider);
     ref.invalidate(tripProvider);
+    ref.invalidate(savedTripsProvider);
     ref.invalidate(groupProvider);
     ref.invalidate(meProvider);
   }
@@ -1061,9 +1071,15 @@ class TripNotifier extends Notifier<Trip> {
       final res = await ref.read(apiProvider).dio.get('/me/trip');
       final data = res.data;
       if (data is Map<String, dynamic> && data['days'] != null) {
+        // The server may say which of its trips (GET /me/trips) this is.
+        final rawId = data['serverId'] ?? data['id'] ?? data['tripId'];
+        final serverId = rawId is String && rawId.isNotEmpty ? rawId : null;
         if (adopt) {
-          state = cleanLegacySampleTrip(Trip.fromJson(data));
+          final pulled = cleanLegacySampleTrip(Trip.fromJson(data));
+          state = pulled.serverId == null && serverId != null ? pulled.copyWith(serverId: serverId) : pulled;
           await ref.read(localStoreProvider).setJson(StoreKeys.trip, state.toJson());
+        } else if (serverId != null && state.serverId == null && data['code'] == state.code) {
+          adoptServerLink(state.code, serverId);
         }
       } else if (!adopt) {
         _schedulePush(); // server empty, local exists — push ours up
@@ -1084,6 +1100,14 @@ class TripNotifier extends Notifier<Trip> {
     ref.read(localStoreProvider).setJson(StoreKeys.trip, trip.toJson());
     ref.read(savedTripsProvider.notifier).saveTrip(trip);
     _schedulePush();
+  }
+
+  /// Records the server's id (and updatedAt) for the current trip, found by
+  /// the trips sync. Changes nothing else and sends nothing.
+  void adoptServerLink(String code, String serverId, [String? updatedAt]) {
+    if (state.code != code) return;
+    state = state.copyWith(serverId: serverId, serverUpdatedAt: updatedAt);
+    ref.read(localStoreProvider).setJson(StoreKeys.trip, state.toJson());
   }
 
   void setDayLocation(int dayIndex, {String? location, String? regionId}) {
@@ -1297,9 +1321,49 @@ class TripNotifier extends Notifier<Trip> {
     );
   }
 
-  void addPlaceStop(int dayIndex, Place place) {
+  /// Adds an audio guide story to [dayIndex] as an `audio_guide` stop, at
+  /// [lat]/[lng] when the story has a place or region. Returns false (and
+  /// changes nothing) when that story is already on that day.
+  bool addAudioGuideStop(
+    int dayIndex, {
+    required String contentId,
+    required String title,
+    double? lat,
+    double? lng,
+  }) {
+    if (dayIndex < 0 || dayIndex >= state.days.length) return false;
     final stops = state.days[dayIndex].stops;
+    if (stops.any((s) => s.isAudioGuide && s.contentId == contentId)) return false;
     final t = stops.isEmpty ? 9 * 60 : (stops.last.time + 90).clamp(0, 23 * 60 + 30);
+    addStop(
+      dayIndex,
+      TripStop(
+        id: tripNewId('ag_'),
+        placeId: '',
+        time: t,
+        by: 'me',
+        kind: TripStop.kindAudioGuide,
+        contentId: contentId,
+        custom: CustomStopInfo(
+          name: title,
+          type: 'Audio guide',
+          icon: 'Headphones',
+          lat: lat ?? 5.9749,
+          lng: lng ?? 80.4293,
+        ),
+      ),
+    );
+    return true;
+  }
+
+  /// Adds [place] to [dayIndex], at [at] (minutes since midnight) when
+  /// given, else 90 min after the last stop. A place the trip catalog
+  /// doesn't hold (e.g. a day-planner pick from further away) keeps its own
+  /// name and position so the stop still shows.
+  void addPlaceStop(int dayIndex, Place place, {int? at}) {
+    final stops = state.days[dayIndex].stops;
+    final t = at ?? (stops.isEmpty ? 9 * 60 : (stops.last.time + 90).clamp(0, 23 * 60 + 30));
+    final inCatalog = tripCatalog.any((c) => c.id == place.id);
     addStop(
       dayIndex,
       TripStop(
@@ -1307,7 +1371,18 @@ class TripNotifier extends Notifier<Trip> {
         placeId: place.id,
         time: t,
         by: 'me',
-        custom: place.id.startsWith('gplace_') ? CustomStopInfo(name: place.name) : null,
+        custom: place.id.startsWith('gplace_')
+            ? CustomStopInfo(name: place.name)
+            : (!inCatalog && place.lat.isFinite && place.lng.isFinite && (place.lat != 0 || place.lng != 0))
+                ? CustomStopInfo(
+                    name: place.name,
+                    type: place.type.isEmpty ? 'Place' : place.type,
+                    icon: place.icon.isEmpty ? 'MapPin' : place.icon,
+                    lat: place.lat,
+                    lng: place.lng,
+                    cost: place.cost,
+                  )
+                : null,
       ),
     );
   }
@@ -1323,22 +1398,48 @@ class TripNotifier extends Notifier<Trip> {
     );
   }
 
-  void createTrip(String name, int days, String startDate) {
+  /// A new trip becomes the current one. [party], [pace] and [interests]
+  /// shape its day suggestions; [segments] (e.g. from a route idea) set
+  /// where each day is.
+  void createTrip(
+    String name,
+    int days,
+    String startDate, {
+    String? party,
+    String? pace,
+    List<String> interests = const [],
+    List<TripSegment> segments = const [],
+  }) {
+    final previous = state.code;
     update(
       Trip(
         name: name.trim().isEmpty ? '$kBrandName Trip' : name.trim(),
         code: newTripCode(),
         startDate: startDate,
         collaborators: const [],
-        days: [for (var i = 0; i < days; i++) TripDay(id: tripNewId('d'), stops: const [])],
+        days: [
+          for (var i = 0; i < days; i++)
+            () {
+              final seg = segments.where((s) => s.containsDayIndex(i)).firstOrNull;
+              return TripDay(id: tripNewId('d'), stops: const [], location: seg?.location, regionId: seg?.regionId);
+            }(),
+        ],
+        segments: segments,
+        party: party,
+        pace: pace,
+        interests: interests,
       ),
     );
+    // The trip that was current now syncs through /me/trips.
+    ref.read(savedTripsProvider.notifier).requestSync(previous);
   }
 
   void switchActiveTrip(String code) {
+    final previous = state.code;
     final all = ref.read(savedTripsProvider);
     final target = all.firstWhere((t) => t.code == code, orElse: () => state);
     update(target);
+    if (previous != target.code) ref.read(savedTripsProvider.notifier).requestSync(previous);
   }
 
   void deleteTrip(String code) {
@@ -1413,10 +1514,25 @@ class TripFocusDayNotifier extends Notifier<int?> {
 
 final tripFocusDayProvider = NotifierProvider<TripFocusDayNotifier, int?>(TripFocusDayNotifier.new);
 
-/// Saved trips collection — manages all user trips locally.
+/// Saved trips collection: every trip on the device, kept in sync with the
+/// server's trips (GET/POST/PUT/DELETE /me/trips) when signed in. The device
+/// copy stays the cache and the offline fallback; see trips_sync.dart.
 class SavedTripsNotifier extends Notifier<List<Trip>> {
+  final Map<String, Timer> _pushTimers = {};
+  bool _syncing = false;
+
+  TripsApi get _api => ref.read(tripsApiProvider);
+
   @override
   List<Trip> build() {
+    ref.onDispose(() {
+      for (final t in _pushTimers.values) {
+        t.cancel();
+      }
+      _pushTimers.clear();
+    });
+    // Read, not watched: AuthNotifier invalidates this on sign-in/out.
+    if (ref.read(authProvider)) Future.microtask(syncWithServer);
     final store = ref.read(localStoreProvider);
     final jsonList = store.getJsonList(StoreKeys.allTrips);
     if (jsonList != null && jsonList.isNotEmpty) {
@@ -1436,18 +1552,141 @@ class SavedTripsNotifier extends Notifier<List<Trip>> {
     }
     state = list;
     _persist();
+    requestSync(trip.code);
   }
 
   void deleteTrip(String code) {
+    final serverId = state.where((t) => t.code == code).firstOrNull?.serverId;
     state = state.where((t) => t.code != code).toList();
     _persist();
+    _pushTimers.remove(code)?.cancel();
+    _setDirty(code, false);
+    if (serverId != null) {
+      final pending = {..._pendingDeletes(), serverId};
+      _savePendingDeletes(pending);
+      if (ref.read(authProvider)) Future.microtask(_sendDeletes);
+    }
   }
+
+  /// Marks [code] as changed and sends it up shortly (signed in only).
+  void requestSync(String code) {
+    _setDirty(code, true);
+    if (!ref.read(authProvider)) return;
+    _pushTimers.remove(code)?.cancel();
+    _pushTimers[code] = Timer(const Duration(milliseconds: 1500), () {
+      _pushTimers.remove(code);
+      _push(code);
+    });
+  }
+
+  /// Pulls the server's trips into the device's and sends up local
+  /// changes. Best effort: offline, or before the server has the trips
+  /// API, the device copy is left as it is.
+  Future<void> syncWithServer() async {
+    if (_syncing || !ref.read(authProvider)) return;
+    _syncing = true;
+    try {
+      await _sendDeletes();
+      final server = await _api.list();
+      if (server == null || !ref.mounted) return;
+      final deleted = _pendingDeletes();
+      final current = ref.read(tripProvider);
+      final merged = mergeServerTrips(
+        state,
+        [for (final s in server) if (!deleted.contains(s['id'])) s],
+        currentCode: current.code,
+        dirty: _dirty(),
+      );
+      state = merged.trips;
+      _persist();
+      final linked = merged.trips.where((t) => t.code == current.code).firstOrNull?.serverId;
+      if (linked != null && current.serverId == null) {
+        ref.read(tripProvider.notifier).adoptServerLink(current.code, linked);
+      }
+      for (final code in merged.push) {
+        _setDirty(code, true);
+        await _push(code);
+        if (!ref.mounted) return;
+      }
+    } catch (e) {
+      debugPrint('trips sync failed: $e');
+    } finally {
+      _syncing = false;
+    }
+  }
+
+  Future<void> _push(String code) async {
+    if (!ref.mounted || !ref.read(authProvider)) return;
+    final trip = state.where((t) => t.code == code).firstOrNull;
+    final isCurrent = ref.read(tripProvider).code == code;
+    if (trip == null || (isCurrent && trip.serverId == null)) {
+      // Gone, or the current trip, which only /me/trip creates.
+      _setDirty(code, false);
+      return;
+    }
+    try {
+      final pushed = await _api.push(trip, items: !isCurrent);
+      if (pushed == null || !ref.mounted) return;
+      final ix = state.indexWhere((t) => t.code == code);
+      if (ix < 0) return;
+      final latest = state[ix];
+      final list = [...state];
+      list[ix] = latest.copyWith(serverId: pushed.serverId, serverUpdatedAt: pushed.serverUpdatedAt);
+      state = list;
+      _persist();
+      if (identical(latest, trip)) _setDirty(code, false);
+      if (isCurrent && pushed.serverId != null) {
+        ref.read(tripProvider.notifier).adoptServerLink(code, pushed.serverId!, pushed.serverUpdatedAt);
+      }
+    } catch (e) {
+      // Offline or refused: stays marked, sent on the next sync.
+      debugPrint('trip push failed: $e');
+    }
+  }
+
+  Future<void> _sendDeletes() async {
+    final pending = _pendingDeletes();
+    if (pending.isEmpty || !ref.read(authProvider)) return;
+    final left = {...pending};
+    for (final id in pending) {
+      try {
+        await _api.delete(id);
+        left.remove(id);
+      } catch (_) {
+        break;
+      }
+    }
+    if (_api.unavailable) left.clear();
+    _savePendingDeletes(left);
+  }
+
+  Set<String> _readSet(String key) => {
+        for (final v in ref.read(localStoreProvider).getJsonList(key) ?? const [])
+          if (v is String) v,
+      };
+
+  Set<String> _dirty() => _readSet(StoreKeys.tripsDirty);
+
+  void _setDirty(String code, bool dirty) {
+    final set = _dirty();
+    final changed = dirty ? set.add(code) : set.remove(code);
+    if (changed) ref.read(localStoreProvider).setJsonList(StoreKeys.tripsDirty, set.toList());
+  }
+
+  Set<String> _pendingDeletes() => _readSet(StoreKeys.tripsPendingDeletes);
+
+  void _savePendingDeletes(Set<String> ids) =>
+      ref.read(localStoreProvider).setJsonList(StoreKeys.tripsPendingDeletes, ids.toList());
 
   void _persist() {
     final store = ref.read(localStoreProvider);
     store.setJsonList(StoreKeys.allTrips, [for (final t in state) t.toJson()]);
   }
 }
+
+/// The server's trips API (trips_sync.dart), shared by the trips sync, the
+/// trip feedback and a trip day's events.
+final tripsApiProvider = Provider<TripsApi>((ref) => TripsApi(ref.watch(apiProvider).dio));
 
 final savedTripsProvider = NotifierProvider<SavedTripsNotifier, List<Trip>>(SavedTripsNotifier.new);
 
@@ -1503,6 +1742,14 @@ class ClaimsNotifier extends Notifier<Map<String, String>> {
   }
 
   String? codeFor(String placeId) => state[placeId];
+
+  /// Records a deal code the server issued some other way (a reserve-to-
+  /// unlock deal's code comes with its confirmed booking, not a claim).
+  void adopt(String placeId, String code) {
+    if (state[placeId] == code) return;
+    state = {...state, placeId: code};
+    ref.read(localStoreProvider).setJson(StoreKeys.claims, state);
+  }
 }
 
 final claimsProvider = NotifierProvider<ClaimsNotifier, Map<String, String>>(ClaimsNotifier.new);
@@ -1600,6 +1847,7 @@ class BookingsNotifier extends Notifier<List<Booking>> {
     required int partySize,
     String note = '',
     String? gateway,
+    String? offerId,
   }) async {
     final res = await ref
         .read(apiProvider)
@@ -1616,6 +1864,7 @@ class BookingsNotifier extends Notifier<List<Booking>> {
             'partySize': partySize,
             'note': note,
             'gateway': ?gateway,
+            'offerId': ?offerId,
           },
         );
     final data = (res.data as Map).cast<String, dynamic>();
@@ -2055,44 +2304,74 @@ class VibeCheckInsNotifier extends Notifier<Map<String, VibeState>> {
 
 final vibeCheckInsProvider = NotifierProvider<VibeCheckInsNotifier, Map<String, VibeState>>(VibeCheckInsNotifier.new);
 
-/// Artisan check-ins for the daily quest (optimistic, posted to the server).
+/// What happened when the traveller tapped "Check in for Daily Quest".
+enum CheckInResult { saved, alreadyToday, needsSignIn, failed }
+
+/// Today's daily-quest check-ins (optimistic, posted to the server).
 /// Persisted locally so "already checked in" survives an app restart —
 /// there's no GET to hydrate this from the server, so LocalStore is the
-/// only record of it.
+/// only record of it. Entries are "<quest day>|<placeId>", keyed by the same
+/// UTC quest day the server uses, so a place can be checked into again on a
+/// later day. (They used to be bare place ids kept forever, so after day one
+/// every place visited before showed "Checked in" and the quest stopped
+/// moving.)
 class CheckInsNotifier extends Notifier<Set<String>> {
+  static String entry(String placeId, [DateTime? now]) => '${questDay(now ?? DateTime.now())}|$placeId';
+
   @override
   Set<String> build() {
     final saved = ref.read(localStoreProvider).getJsonList(StoreKeys.checkIns);
-    return saved?.cast<String>().toSet() ?? {};
+    final today = '${questDay(DateTime.now())}|';
+    // Drops other days' entries and the old bare-id format.
+    return saved?.cast<String>().where((e) => e.startsWith(today)).toSet() ?? {};
   }
 
-  Future<void> checkIn(String placeId) async {
-    if (state.contains(placeId)) return;
-    state = {...state, placeId};
+  /// Whether [placeId] was checked into on today's quest day.
+  bool checkedInToday(String placeId) => state.contains(entry(placeId));
+
+  void _save(Set<String> next) {
+    final today = '${questDay(DateTime.now())}|';
+    state = next.where((e) => e.startsWith(today)).toSet();
     ref.read(localStoreProvider).setJsonList(StoreKeys.checkIns, state.toList());
-    if (ref.read(authProvider)) {
-      try {
-        final store = ref.read(localStoreProvider);
-        final res = await ref.read(apiProvider).dio.post('/checkins', data: {'placeId': placeId});
-        // The server returns the updated quest with the check-in (and records
-        // a completion there the moment the goal is reached). Show it right
-        // away via the saved copy while dailyQuestProvider refetches.
-        final quest = res.data is Map ? (res.data as Map)['quest'] : null;
-        if (quest is Map) {
-          _saveQuest(store, quest.cast<String, dynamic>());
-          ref.invalidate(cachedQuestProvider);
-        }
-        ref.invalidate(dailyQuestProvider);
-      } catch (_) {
-        // Optimistic, ignore errors for MVP
+  }
+
+  Future<CheckInResult> checkIn(String placeId) async {
+    final key = entry(placeId);
+    if (state.contains(key)) return CheckInResult.alreadyToday;
+    // Progress lives on the server; a guest's tap can't count, so don't
+    // pretend it was saved.
+    if (!ref.read(authProvider)) return CheckInResult.needsSignIn;
+    _save({...state, key});
+    try {
+      final store = ref.read(localStoreProvider);
+      final res = await ref.read(apiProvider).dio.post('/checkins', data: {'placeId': placeId});
+      // The server returns the updated quest with the check-in (and records
+      // a completion there the moment the goal is reached). Show it right
+      // away via the saved copy while dailyQuestProvider refetches.
+      final quest = res.data is Map ? (res.data as Map)['quest'] : null;
+      if (quest is Map) {
+        _saveQuest(store, quest.cast<String, dynamic>());
+        ref.invalidate(cachedQuestProvider);
       }
+      ref.invalidate(dailyQuestProvider);
+      return CheckInResult.saved;
+    } catch (e) {
+      // Roll back so the button can be tapped again instead of claiming
+      // progress the server never recorded.
+      debugPrint('check-in failed place=$placeId: $e');
+      _save({...state}..remove(key));
+      return CheckInResult.failed;
     }
   }
 }
 
 final checkInsProvider = NotifierProvider<CheckInsNotifier, Set<String>>(CheckInsNotifier.new);
 
-const kDefaultQuest = DailyQuest(goal: 2, progress: 0, rewardDescription: 'Free Ceylon Tea', isComplete: false);
+/// Shown before the server answers (and to guests). Matches the server's
+/// quest for a day with nothing scheduled (fallbackQuestGoal/Reward in
+/// server/internal/http/traveller.go), so the goal doesn't jump from 2 to 5
+/// once /me/quest loads.
+const kDefaultQuest = DailyQuest(goal: 5, progress: 0, rewardDescription: 'Mystery Reward', isComplete: false);
 
 /// The server's quest day for [t], in the same 'YYYY-MM-DD' (UTC) form as
 /// the `date` it returns with each quest. handleGetQuest picks the schedule

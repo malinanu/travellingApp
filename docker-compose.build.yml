@@ -39,8 +39,3 @@ services:
     build:
       context: ./website/cms
     pull_policy: build
-
-  transcriber:
-    build:
-      context: ./transcriber
-    pull_policy: build

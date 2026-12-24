@@ -65,6 +65,10 @@ type User struct {
 	// PhoneVerified is true once the account confirmed Phone with a one-time
 	// code (WhatsApp or SMS); changing the number clears it.
 	PhoneVerified bool `json:"phoneVerified"`
+	// EmailVerified is true once the user opened the confirm link mailed to
+	// Email, or Google or Apple vouched for it at sign-in; changing the
+	// email clears it.
+	EmailVerified bool `json:"emailVerified"`
 	// VendorRole distinguishes a vendor account's own owner from invited
 	// staff — staff can use the vendor's existing tools (offers, scan/
 	// redeem) but not team management. Meaningless for non-vendor roles.
@@ -369,6 +373,11 @@ type Offer struct {
 	Terms               string      `json:"terms,omitempty"`
 	Category            string      `json:"category,omitempty"`
 	ReservationRequired bool        `json:"reservationRequired"`
+	// ServiceID, on a reservation-required offer, names the bookable service
+	// the deal unlocks with: the traveller books it and gets the claim code
+	// with the booking confirmation. Nil means the vendor checks the
+	// reservation in person when the code is shown.
+	ServiceID *string `json:"serviceId,omitempty"`
 	Limit               int         `json:"limit"`
 	// Claimed/Redeemed are live-computed from the claims table (see
 	// Store.ClaimCountsByOfferIDs), not stored columns — never set these
@@ -654,6 +663,14 @@ type AIQuota struct {
 	EmbedRequestsPerDay int `json:"embedRequestsPerDay"`
 }
 
+// GuideWebSearchSettings is the admin switch and daily cap for the Local
+// Guide's public web search (Google Search grounding). Stored in
+// platform_settings under "guide_web_search".
+type GuideWebSearchSettings struct {
+	Enabled  bool `json:"enabled"`
+	DailyCap int  `json:"dailyCap"`
+}
+
 // AIQuotaUsage is today's (Pacific-time) consumption against AIQuota.
 // Embedding requests count each embedded item, as Google does for batches.
 type AIQuotaUsage struct {
@@ -747,6 +764,9 @@ type AdminNotification struct {
 	Sub    string `json:"sub"`
 	Time   string `json:"time"`
 	Unread bool   `json:"unread"`
+	// Href is the admin page that resolves this bucket, when the server
+	// knows it (the ops buckets do; older buckets map by ID in the UI).
+	Href string `json:"href,omitempty"`
 }
 
 // AdminAuditLog records a single destructive action a platform admin took

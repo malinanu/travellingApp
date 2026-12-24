@@ -484,7 +484,7 @@ func (s *Store) RevenueSummary(ctx context.Context, now time.Time) (RevenueSumma
 	yearStart := time.Date(now.In(domain.ColomboTZ).Year(), 1, 1, 0, 0, 0, 0, domain.ColomboTZ)
 	err := s.Pool.QueryRow(ctx, `
 		SELECT
-			COALESCE(sum(CASE WHEN billing_interval = 'yearly' THEN amount / 12 ELSE amount END)
+			COALESCE(sum(CASE billing_interval WHEN 'yearly' THEN amount / 12 WHEN 'six_month' THEN amount / 6 ELSE amount END)
 				FILTER (WHERE provider = 'payhere' AND status IN ('active','past_due') AND NOT cancel_at_period_end), 0),
 			count(*) FILTER (WHERE provider = 'payhere' AND status IN ('active','past_due')),
 			count(*) FILTER (WHERE provider = 'manual' AND status IN ('active','cancelled')),
@@ -585,7 +585,7 @@ func (s *Store) adminSubscriptions(ctx context.Context, where string, args ...an
 		SELECT v.id, v.name, v.town,
 		       CASE WHEN vs.vendor_id IS NULL OR vs.status = 'expired' THEN v.tier ELSE vs.package_slug END,
 		       CASE WHEN vs.provider = 'payhere' AND vs.status IN ('active','past_due') AND NOT vs.cancel_at_period_end
-		            THEN CASE WHEN vs.billing_interval = 'yearly' THEN vs.amount / 12 ELSE vs.amount END
+		            THEN CASE vs.billing_interval WHEN 'yearly' THEN vs.amount / 12 WHEN 'six_month' THEN vs.amount / 6 ELSE vs.amount END
 		            ELSE 0 END,
 		       vs.current_period_end,
 		       CASE

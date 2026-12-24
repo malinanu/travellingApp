@@ -5,6 +5,9 @@ import { Users, Store, Ticket, Star, Loader2, ArrowRight, AlertTriangle } from '
 import { useEffect, useState } from 'react';
 import { Money, type AdminGrowthPoint, type AdminPhoneCodeSettings, type FinanceSummary, type FxRatesResponse, BRAND_NAME } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../components/shell';
+import MessagingChannelsPanel from '../components/messaging-panel';
+import MatchingSettingsPanel from '../components/matching-panel';
+import OpsAttentionPanel from '../components/ops-attention';
 import { api } from '../lib/api';
 import Link from 'next/link';
 import { FieldError, fieldErrorId, useRequiredFields } from '@spotto/shared';
@@ -203,6 +206,7 @@ export default function DashboardPage() {
           </p>
         </header>
 
+        <OpsAttentionPanel />
         <MoneyStrip />
         <GrowthChartsSection />
         <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
@@ -255,6 +259,10 @@ export default function DashboardPage() {
             <SecuritySettingsPanel />
 
             <PhoneCodeLimitsPanel />
+
+            <MessagingChannelsPanel />
+
+            <MatchingSettingsPanel />
         </div>
 
       </div>

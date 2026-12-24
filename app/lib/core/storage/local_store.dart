@@ -18,13 +18,17 @@ abstract final class StoreKeys {
   static const group = 'spotto_group';
   static const trip = 'spotto_trip';
   static const allTrips = 'spotto_all_trips';
+  static const tripsDirty = 'spotto_trips_dirty'; // trip codes changed on this device, not yet sent to /me/trips
+  static const tripsPendingDeletes = 'spotto_trips_pending_deletes'; // server trip ids deleted here, DELETE not sent yet
+  static const tripDayPlans = 'spotto_trip_day_plans'; // last day-planner response per trip day, for offline
+  static const serverMatches = 'spotto_server_matches'; // last /api/v1/match response per query, for offline
   static const claims = 'spotto_claims'; // placeId -> claimed deal code
   static const redeemedDeals = 'spotto_redeemed_deals'; // placeIds of redeemed/used offers
   static const bookings = 'spotto_bookings'; // last good /me/bookings response
   static const places = 'spotto_places'; // last good /places response
   static const placesEtag = 'spotto_places_etag'; // ETag for conditional GET /places
   static const weatherPins = 'spotto_weather_pins'; // saved Weather-screen locations
-  static const checkIns = 'spotto_checkins'; // placeIds checked into (artisan quest)
+  static const checkIns = 'spotto_checkins'; // "<UTC quest day>|placeId" daily-quest check-ins (today only)
   static const favorites = 'spotto_favorites'; // bookmarked placeIds
   static const favoritesUploaded = 'spotto_favorites_uploaded'; // local bookmarks sent to /me/saved-places once
   static const boardLinks = 'spotto_board_links'; // last /me/inspirations response
@@ -36,6 +40,9 @@ abstract final class StoreKeys {
   static const signupOptions = 'spotto_signup_options'; // last good /signup-options response
   static const signupOptionsAt = 'spotto_signup_options_at'; // when it was last fetched (ms epoch)
   static const signupOptionsEtag = 'spotto_signup_options_etag'; // ETag for conditional GET /signup-options
+  static const taxonomy = 'spotto_taxonomy'; // last good /api/v1/taxonomy response (shared tag list)
+  static const taxonomyAt = 'spotto_taxonomy_at'; // when it was last fetched (ms epoch)
+  static const taxonomyEtag = 'spotto_taxonomy_etag'; // ETag for conditional GET /api/v1/taxonomy
   static const lastPosition = 'spotto_last_pos'; // {lat, lng, at} of the last device fix
   // Last good responses for the rest of the Discover screen, so it opens
   // fully populated instead of on placeholders while the network catches up.
@@ -47,9 +54,13 @@ abstract final class StoreKeys {
   static const hasSelectedLanguage = 'spotto_has_selected_lang'; // whether traveller completed initial language choice
   static const installed = 'spotto_installed'; // set on first launch, see LocalStore.init
   static const onboarded = 'spotto_onboarded'; // onboarding finished on this device; survives sign-out
-  static const pendingPrivacy = 'spotto_pending_privacy'; // privacy choices made before sign-in, pushed after it
-  static const userProfile = 'spotto_user_profile'; // Core Engine UserProfile JSON
-  static const preferredAreas = 'spotto_preferred_areas'; // selected SriLankaArea IDs from onboarding
+  static const userProfile = 'spotto_user_profile'; // Core Engine UserProfile JSON (post-visit learned tag weights)
+  // Locals onboarding (match_profile_repository.dart).
+  static const matchProfile = 'spotto_match_profile'; // last GET/PUT /me/match-profile response
+  static const pendingMatchProfile = 'spotto_pending_match_profile'; // answers given signed out/offline, sent later
+  // Finish your vibe (features/traveller/vibe/finish_vibe.dart): session
+  // count, card snooze, when each skipped question was last asked.
+  static const finishVibe = 'spotto_finish_vibe';
 }
 
 class LocalStore {
