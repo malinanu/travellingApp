@@ -9,7 +9,20 @@ import '../data/models/models.dart';
 /// [places] without the sponsored ones, in the order given.
 List<Place> organicOnly(Iterable<Place> places) => [for (final p in places) if (!p.isSponsored) p];
 
-/// The sponsored places in [places], in the order given, for the labelled
-/// slot. At most [limit].
-List<Place> sponsoredSlot(Iterable<Place> places, {int limit = 8}) =>
-    places.where((p) => p.isSponsored).take(limit).toList();
+/// Whether [p] has a vendor profile boost running at [now].
+bool isBoosted(Place p, {DateTime? now}) {
+  final until = p.boostedUntil;
+  return p.isSponsored && until != null && until.isAfter(now ?? DateTime.now());
+}
+
+/// The sponsored places in [places] for the labelled slot, at most
+/// [limit]. Places with a live profile boost come first; otherwise the
+/// order given is kept.
+List<Place> sponsoredSlot(Iterable<Place> places, {int limit = 8, DateTime? now}) {
+  final at = now ?? DateTime.now();
+  final sponsored = places.where((p) => p.isSponsored).toList();
+  return [
+    ...sponsored.where((p) => isBoosted(p, now: at)),
+    ...sponsored.where((p) => !isBoosted(p, now: at)),
+  ].take(limit).toList();
+}

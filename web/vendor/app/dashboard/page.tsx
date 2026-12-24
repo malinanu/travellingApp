@@ -186,7 +186,7 @@ export default function DashboardPage() {
           })()}
         </div>
 
-        {dash && dash.hasActivity === false && (
+        {dash && dash.analytics !== 'none' && dash.hasActivity === false && (
           <div className="card p-5 flex items-start gap-4">
             <div className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0" style={{ background: KPI_TONES.teal.bg, color: KPI_TONES.teal.fg }}>
               <MapPin size={22} />
@@ -217,7 +217,14 @@ export default function DashboardPage() {
                 <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-accent" />Redeemed</span>
               </div>
             </div>
-            <div className="mt-3">{dash?.week && <TrafficChart data={dash.week} accent={ACCENT} />}</div>
+            {dash?.analytics === 'none' ? (
+              <p className="mt-3 text-[13.5px] text-muted font-semibold">
+                Views, map appearances and direction taps come with a paid plan.{' '}
+                <Link href="/subscription" className="text-accent font-extrabold">See plans</Link>
+              </p>
+            ) : (
+              <div className="mt-3">{dash?.week && <TrafficChart data={dash.week} accent={ACCENT} />}</div>
+            )}
           </div>
 
           <div className="card p-5">

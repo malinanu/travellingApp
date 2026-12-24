@@ -529,6 +529,10 @@ func (s *Server) handleVendorSearchTrends(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	if !s.resolveVendorEntitlements(r.Context(), v).AtLeast(AnalyticsFull) {
+		writeErr(w, http.StatusPaymentRequired, "Search trends come with plans that include Advanced Analytics. See the Subscription page.")
+		return
+	}
 	t, err := s.vendorSearchTrends(r.Context(), v)
 	if err != nil {
 		storeErr(w, err)

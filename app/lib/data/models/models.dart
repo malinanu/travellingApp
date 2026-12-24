@@ -377,6 +377,9 @@ class Place {
   final String hint; // suggested time "HH:mm"
   final bool curated; // true for the 5 original Spotto business places —
   final bool isSponsored; // active vendor sponsorship or promo ad
+  // A vendor profile boost (included with the plan or paid one-off) runs
+  // until [boostedUntil]. A live boost goes first in the sponsored slot.
+  final DateTime? boostedUntil;
   // "Verified by Spotto": the field team checked this business and it is
   // live (server: setPlaceVerification). Facts staff verified are in
   // [verifiedFacts]; the amenity tags among them in [verifiedTags].
@@ -439,6 +442,7 @@ class Place {
     this.hint = '',
     this.curated = false,
     this.isSponsored = false,
+    this.boostedUntil,
     this.verified = false,
     this.verifiedFacts = const [],
     this.verifiedTags = const [],
@@ -537,6 +541,7 @@ class Place {
               (json['tags'] as List).any((t) =>
                   t.toString().toLowerCase() == 'sponsored' ||
                   t.toString().toLowerCase() == 'promoted')),
+      boostedUntil: json['isBoosted'] == true ? DateTime.tryParse(json['boostedUntil'] as String? ?? '') : null,
       verified: json['verified'] as bool? ?? false,
       verifiedFacts: _parseStringList(json['verifiedFacts']),
       verifiedTags: _parseStringList(json['verifiedTags']),

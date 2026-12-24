@@ -938,8 +938,22 @@ func (s *Server) syncVendorPlace(ctx context.Context, v domain.Vendor) error {
 	}
 
 	ent := s.resolveVendorEntitlements(ctx, v)
-	data["isSponsored"] = ent.SponsoredSlot
-	data["sponsored"] = ent.SponsoredSlot
+	// A profile boost (included in the package or paid one-off) makes the
+	// place sponsored for its days and puts it first among sponsored places.
+	boostedUntil, err := s.Store.BoostedUntil(ctx, v.ID)
+	if err != nil {
+		log.Printf("sync vendor place: boost for %s: %v", v.ID, err)
+		boostedUntil = nil
+	}
+	boosted := boostedUntil != nil
+	data["isSponsored"] = ent.SponsoredSlot || boosted
+	data["sponsored"] = ent.SponsoredSlot || boosted
+	data["isBoosted"] = boosted
+	if boosted {
+		data["boostedUntil"] = boostedUntil.UTC().Format(time.RFC3339)
+	} else {
+		delete(data, "boostedUntil")
+	}
 
 	var profile vendorProfileDoc
 	_ = json.Unmarshal(orEmpty(v.Profile), &profile)

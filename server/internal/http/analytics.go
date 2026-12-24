@@ -165,14 +165,34 @@ func (s *Server) handleVendorDashboard(w http.ResponseWriter, r *http.Request) {
 	questClaims, _ := s.Store.GetQuestClaimsCount(ctx, v.ID, dateStr)
 	questDone, _ := s.Store.QuestCompletionsCount(ctx, v.ID, dateStr)
 	subRatings, _ := s.Store.VendorSubRatings(ctx, v.ID, v.Category)
+	ent := s.resolveVendorEntitlements(ctx, v)
+	week := weekPoints(curDays)
+	kpis, week = dashboardForLevel(ent.Analytics, kpis, week)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"kpis":                  kpis,
-		"week":                  weekPoints(curDays),
+		"week":                  week,
+		"analytics":             ent.Analytics,
 		"hasActivity":           cur.Impressions+cur.ProfileViews+cur.Claims+cur.Redemptions+cur.Bookings > 0,
 		"questClaimsToday":      questClaims,
 		"questCompletionsToday": questDone,
 		"subRatings":            subRatings,
 	})
+}
+
+// dashboardForLevel trims the dashboard to what the plan's analytics level
+// shows. A plan without analytics keeps the Active Offers card (its own
+// offers, not traffic) and no traffic chart.
+func dashboardForLevel(level string, kpis []dashboardKPI, week []weekPoint) ([]dashboardKPI, []weekPoint) {
+	if level != AnalyticsNone {
+		return kpis, week
+	}
+	kept := []dashboardKPI{}
+	for _, k := range kpis {
+		if k.ID == "offers" {
+			kept = append(kept, k)
+		}
+	}
+	return kept, []weekPoint{}
 }
 
 // reportWeeks is how far back the reports trend chart goes.
@@ -186,9 +206,29 @@ func (s *Server) handleVendorReports(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	ent := s.resolveVendorEntitlements(ctx, v)
+	if ent.Analytics == AnalyticsNone {
+		// 200 with an empty report, so the page can show what the plan
+		// would add instead of an error.
+		writeJSON(w, http.StatusOK, lockedReports())
+		return
+	}
 	prevDays, curDays, err := s.lastTwoWeeks(r, v.ID)
 	if err != nil {
 		storeErr(w, err)
+		return
+	}
+	cur, prev := domain.VendorPeriod(curDays), domain.VendorPeriod(prevDays)
+	if ent.Analytics == AnalyticsBasic {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"analytics":          AnalyticsBasic,
+			"week":               weekPoints(curDays),
+			"popular":            []map[string]int{},
+			"trend":              []map[string]any{},
+			"benchmarkAvailable": false,
+			"totals":             periodTotals(cur),
+			"previousTotals":     periodTotals(prev),
+		})
 		return
 	}
 	now := time.Now()
@@ -216,8 +256,8 @@ func (s *Server) handleVendorReports(w http.ResponseWriter, r *http.Request) {
 		}
 		trend[i] = map[string]any{"wk": fmt.Sprintf("W%d", i+1), "you": you[i], "cat": c}
 	}
-	cur, prev := domain.VendorPeriod(curDays), domain.VendorPeriod(prevDays)
 	writeJSON(w, http.StatusOK, map[string]any{
+		"analytics":          AnalyticsFull,
 		"week":               weekPoints(curDays),
 		"popular":            popular,
 		"trend":              trend,
@@ -225,6 +265,50 @@ func (s *Server) handleVendorReports(w http.ResponseWriter, r *http.Request) {
 		"totals":             periodTotals(cur),
 		"previousTotals":     periodTotals(prev),
 	})
+}
+
+// lockedReports is the reports response for a plan without analytics.
+func lockedReports() map[string]any {
+	return map[string]any{
+		"analytics":          AnalyticsNone,
+		"locked":             true,
+		"week":               []weekPoint{},
+		"popular":            []map[string]int{},
+		"trend":              []map[string]any{},
+		"benchmarkAvailable": false,
+		"totals":             periodTotals(domain.VendorDay{}),
+		"previousTotals":     periodTotals(domain.VendorDay{}),
+	}
+}
+
+// handleVendorPerformance is the business performance report for the
+// vendor's own spot (unique visitors, people nearby, nearby comparison),
+// the same report staff see in the admin. Plans with full analytics only.
+func (s *Server) handleVendorPerformance(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.requireVendor(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	if !s.resolveVendorEntitlements(ctx, v).AtLeast(AnalyticsFull) {
+		writeErr(w, http.StatusPaymentRequired, "The business performance report comes with plans that include Advanced Analytics. See the Subscription page.")
+		return
+	}
+	days, ok := parsePerformanceDays(w, r)
+	if !ok {
+		return
+	}
+	place, err := s.Store.PlaceByVendorID(ctx, v.ID)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	report, err := s.placePerformanceReport(ctx, place.ID, v.Lat, v.Lng, v.Category, days)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
 }
 
 func periodTotals(p domain.VendorDay) map[string]int {

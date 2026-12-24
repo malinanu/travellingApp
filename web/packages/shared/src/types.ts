@@ -907,6 +907,10 @@ export interface VendorPeriodTotals {
  * `delta` is week-over-week %, null when last week had nothing to compare.
  */
 export interface DashboardBlob {
+  /** What the vendor's package shows: none (free), basic or full. */
+  analytics?: AnalyticsLevel;
+  /** Reports only: true when the package includes no analytics. */
+  locked?: boolean;
   kpis?: { id: string; label: string; value: number; icon: string; delta: number | null; tone: string; hint: string }[];
   week?: { day: string; views: number; redemptions: number }[];
   /** Dashboard only: false until travellers have seen or used the listing. */
@@ -1266,15 +1270,47 @@ export interface VendorPackage {
   activeOffers: number;
   flashSalesPerMonth: number;
   teamSeats: number;
+  /** Included promotions each month (a profile boost or a small ad
+   * campaign). 0 none, -1 unlimited. */
+  includedPromotionsPerMonth?: number;
   features: PackageFeature[];
   excludedFeatures?: string[];
   sortOrder: number;
 }
 
+/** One-off promotion prices, set in the package builder. */
+export interface PromotionSettings {
+  /** Whole rupees for a paid profile boost. 0 turns paid boosts off. */
+  boostPrice: number;
+  /** How long a boost lasts, 1 to 30 days. */
+  boostDays: number;
+  /** Largest ad campaign (impressions) an included promotion pays for. 0 = boosts only. */
+  campaignCreditImpressions: number;
+}
+
 export interface PackagesConfig {
   packages: VendorPackage[];
   featurePool: PackageFeature[];
+  promotions?: PromotionSettings;
+  catalogueVersion?: number;
   updatedAt: string;
+}
+
+/** How much analytics the vendor's package shows. */
+export type AnalyticsLevel = 'none' | 'basic' | 'full';
+
+/** GET /vendor/promotions */
+export interface VendorPromotions {
+  /** -1 unlimited */
+  includedPerMonth: number;
+  usedThisMonth: number;
+  /** -1 unlimited */
+  remaining: number;
+  boostedUntil?: string;
+  boostPriceLkr: number;
+  boostDays: number;
+  campaignCreditImpressions: number;
+  paymentsEnabled: boolean;
 }
 
 /** Travel content written in the Command Center (/studio/content) and read

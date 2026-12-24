@@ -25,7 +25,7 @@ func (s *Store) GetVendorPackages(ctx context.Context) (domain.PackagesConfig, e
 		pkgMemMu.RLock()
 		defer pkgMemMu.RUnlock()
 		if pkgMemCfg != nil {
-			return *pkgMemCfg, nil
+			return domain.UpgradeCatalogue(*pkgMemCfg), nil
 		}
 		return domain.DefaultPackagesConfig(), nil
 	}
@@ -40,7 +40,7 @@ func (s *Store) GetVendorPackages(ctx context.Context) (domain.PackagesConfig, e
 		pkgMemMu.RLock()
 		defer pkgMemMu.RUnlock()
 		if pkgMemCfg != nil {
-			return *pkgMemCfg, nil
+			return domain.UpgradeCatalogue(*pkgMemCfg), nil
 		}
 		return domain.DefaultPackagesConfig(), err
 	}
@@ -64,7 +64,9 @@ func (s *Store) GetVendorPackages(ctx context.Context) (domain.PackagesConfig, e
 		return domain.DefaultPackagesConfig(), nil
 	}
 
-	return cfg, nil
+	// A config saved before the analytics features and promotions existed
+	// gets them with their defaults, keeping every edit the admin made.
+	return domain.UpgradeCatalogue(cfg), nil
 }
 
 // SaveVendorPackages updates the vendor subscription packages and master feature pool in platform_settings.

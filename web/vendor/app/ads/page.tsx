@@ -5,13 +5,13 @@
 // it for review, then pay once it's approved. Results per day and per venue.
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Megaphone, Plus } from 'lucide-react';
+import { ArrowLeft, Megaphone, Plus, Rocket } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import {
   AdCampaignForm, AdCampaignRow, AdCampaignStats, AdCreativeUploader, AdPreview, AdStatusBadge, AdVenuePicker,
   categoryById, formatAdDate, formatMinor, normalizeCategories,
-  type AdCampaign, type AdCampaignDetail, type AdPricing, type Offer, type PurchaseCheckout,
+  type AdCampaign, type AdCampaignDetail, type AdPricing, type Offer, type PurchaseCheckout, type VendorPromotions,
 } from '@spotto/shared';
 import Shell, { RoleLockedCard, useBusiness, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
@@ -52,6 +52,11 @@ function Ads() {
     queryFn: () => api.get('/vendor/offers'),
     enabled: !isStaff,
   });
+  const promotions = useQuery<VendorPromotions>({
+    queryKey: ['vendor-promotions'],
+    queryFn: () => api.get('/vendor/promotions'),
+    enabled: !isStaff,
+  });
 
   if (isStaff) return <RoleLockedCard what="Ads" />;
 
@@ -78,7 +83,8 @@ function Ads() {
   if (openId) {
     return (
       <CampaignDetail id={openId} canBrand={canBrand} isOwner={me?.vendorRole === 'owner'} offers={offers.data ?? []}
-        regions={regions.data?.regions ?? []} pricing={pricing}
+        regions={regions.data?.regions ?? []} pricing={pricing} promotions={promotions.data}
+        onPromotionUsed={() => promotions.refetch()}
         onBack={() => { setOpenId(null); list.refetch(); }} />
     );
   }
@@ -97,6 +103,9 @@ function Ads() {
           <Plus size={16} /> New campaign
         </button>
       </div>
+      {promotions.data && (
+        <BoostCard p={promotions.data} isOwner={me?.vendorRole === 'owner'} onChange={() => promotions.refetch()} />
+      )}
       {list.isLoading ? (
         <div className="card p-8 text-center text-muted font-semibold">Loading…</div>
       ) : campaigns.length === 0 ? (
@@ -129,9 +138,9 @@ function BackLink({ onClick }: { onClick: () => void }) {
   );
 }
 
-function CampaignDetail({ id, canBrand, isOwner, offers, regions, pricing, onBack }: {
+function CampaignDetail({ id, canBrand, isOwner, offers, regions, pricing, promotions, onPromotionUsed, onBack }: {
   id: string; canBrand: boolean; isOwner: boolean; offers: Offer[]; regions: { id: string; name: string }[];
-  pricing?: AdPricing; onBack: () => void;
+  pricing?: AdPricing; promotions?: VendorPromotions; onPromotionUsed: () => void; onBack: () => void;
 }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
@@ -188,6 +197,9 @@ function CampaignDetail({ id, canBrand, isOwner, offers, regions, pricing, onBac
     }
   }
 
+  const canUseIncluded = !!promotions && promotions.remaining !== 0 && promotions.campaignCreditImpressions > 0 &&
+    c.totalImpressions <= promotions.campaignCreditImpressions;
+
   const first = c.creatives[0];
   const nearest = c.venues.find((v) => !v.optedOutAt);
 
@@ -213,7 +225,14 @@ function CampaignDetail({ id, canBrand, isOwner, offers, regions, pricing, onBac
           </button>
         )}
         {c.status === 'pending_payment' && (isOwner ? (
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={pay}>Pay {formatMinor(c.priceMinor)}</button>
+          canUseIncluded ? (
+            <button type="button" className="btn btn-primary" disabled={busy}
+              onClick={() => act(async () => { await api.post(`/vendor/ads/${c.id}/use-credit`, {}); onPromotionUsed(); })}>
+              Use an included promotion
+            </button>
+          ) : (
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={pay}>Pay {formatMinor(c.priceMinor)}</button>
+          )
         ) : <span className="text-[13px] font-bold text-muted self-center">The account owner can pay for this campaign.</span>)}
         {(c.status === 'live' || c.status === 'scheduled') && (
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => act(() => api.post(`/vendor/ads/${c.id}/pause`, { paused: true }))}>Pause</button>
@@ -331,5 +350,70 @@ function FeaturingMe({ campaigns, onChange }: { campaigns: AdCampaign[]; onChang
         })}
       </div>
     </section>
+  );
+}
+
+// BoostCard puts the vendor's place first among sponsored places in the app
+// for a few days: with an included promotion when the plan has one left,
+// otherwise for a one-off payment. One button either way.
+function BoostCard({ p, isOwner, onChange }: { p: VendorPromotions; isOwner: boolean; onChange: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [awaiting, setAwaiting] = useState(false);
+  useEffect(() => {
+    if (!awaiting) return;
+    const t = setInterval(onChange, 4000);
+    return () => clearInterval(t);
+  }, [awaiting, onChange]);
+  useEffect(() => {
+    if (awaiting && p.boostedUntil) setAwaiting(false);
+  }, [awaiting, p.boostedUntil]);
+
+  const included = p.remaining !== 0 && p.includedPerMonth !== 0;
+  const canPay = p.boostPriceLkr > 0 && p.paymentsEnabled;
+  const until = p.boostedUntil ? new Date(p.boostedUntil).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
+  const left = p.includedPerMonth < 0 ? 'Unlimited promotions on your plan.'
+    : p.includedPerMonth > 0 ? `${p.remaining} of ${p.includedPerMonth} included promotions left this month.` : '';
+  if (!included && !canPay && !p.boostedUntil) return null;
+
+  async function boost() {
+    setBusy(true);
+    setError('');
+    const win = included ? null : window.open('', '_blank');
+    try {
+      const res = await api.post<{ checkout?: PurchaseCheckout }>('/vendor/promotions/boost', { useIncluded: included });
+      if (res.checkout) {
+        if (win) win.location.href = res.checkout.url;
+        else window.location.href = res.checkout.url;
+        setAwaiting(true);
+      } else {
+        onChange();
+      }
+    } catch (e) {
+      win?.close();
+      setError(e instanceof Error ? e.message : 'Could not boost your profile.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card p-5 mb-6 flex flex-wrap items-center gap-4">
+      <span className="w-11 h-11 rounded-xl bg-accent-tint text-accent flex items-center justify-center shrink-0"><Rocket size={22} /></span>
+      <div className="flex-1 min-w-[220px]">
+        <h2 className="font-extrabold text-[15px]">Boost your profile</h2>
+        <p className="text-[13px] text-muted font-semibold">
+          {p.boostedUntil ? `Boosted until ${until}. ` : ''}
+          Show first among featured places nearby for {p.boostDays} days. {left}
+          {awaiting ? ' Finish the payment in the other tab.' : ''}
+        </p>
+        {error && <p className="text-[12.5px] font-bold text-rose-600 mt-1">{error}</p>}
+      </div>
+      {isOwner ? ((included || canPay) && (
+        <button type="button" className="btn btn-primary shrink-0" disabled={busy || awaiting} onClick={boost}>
+          {included ? 'Boost now' : `Boost for ${formatMinor(p.boostPriceLkr * 100)}`}
+        </button>
+      )) : <span className="text-[13px] font-bold text-muted">The account owner can boost your profile.</span>}
+    </div>
   );
 }

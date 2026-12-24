@@ -62,6 +62,12 @@ func (s *Server) sendVendorReport(ctx context.Context, v domain.Vendor, weekStar
 	if owner.Email == "" || !owner.NotifyWeeklyReport {
 		return
 	}
+	// The weekly report is analytics, so it follows the package: none on a
+	// plan without analytics.
+	ent := s.resolveVendorEntitlements(ctx, v)
+	if !ent.AtLeast(AnalyticsBasic) {
+		return
+	}
 	claimed, err := s.Store.ClaimVendorReportWeek(ctx, v.ID, weekStart)
 	if err != nil || !claimed {
 		if err != nil {
@@ -113,7 +119,9 @@ func (s *Server) buildWeeklyReport(ctx context.Context, v domain.Vendor, weekSta
 	if err != nil {
 		return rep, err
 	}
-	if t, ierr := s.vendorSearchTrends(ctx, v); ierr != nil {
+	if !s.resolveVendorEntitlements(ctx, v).AtLeast(AnalyticsFull) {
+		// "What people look for" comes with full analytics only.
+	} else if t, ierr := s.vendorSearchTrends(ctx, v); ierr != nil {
 		log.Printf("vendor report scheduler: insights vendor=%s: %v", v.ID, ierr)
 	} else {
 		rep.Insights = &t

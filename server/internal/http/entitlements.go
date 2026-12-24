@@ -18,6 +18,41 @@ type VendorEntitlements struct {
 	TeamSeats          int      `json:"teamSeats"`          // -1 = unlimited
 	SponsoredSlot      bool     `json:"sponsoredSlot"`
 	FeatureIDs         []string `json:"featureIds"`
+	// Analytics is how much of the vendor analytics the plan shows:
+	// "none", "basic" or "full" (see analyticsLevel).
+	Analytics string `json:"analytics"`
+	// IncludedPromotionsPerMonth: boosts or small campaigns the plan
+	// includes each month (-1 = unlimited).
+	IncludedPromotionsPerMonth int `json:"includedPromotionsPerMonth"`
+}
+
+// Vendor analytics levels.
+const (
+	AnalyticsNone  = "none"
+	AnalyticsBasic = "basic"
+	AnalyticsFull  = "full"
+)
+
+// analyticsLevel: the full level comes with the advanced analytics
+// feature (or the older geo demand heatmap feature Pro already had); the
+// basic level with the performance analytics feature.
+func analyticsLevel(featureIDs []string) string {
+	level := AnalyticsNone
+	for _, id := range featureIDs {
+		switch strings.ToLower(id) {
+		case domain.FeatAnalyticsFull, "feat_geo_heatmap":
+			return AnalyticsFull
+		case domain.FeatAnalyticsBasic:
+			level = AnalyticsBasic
+		}
+	}
+	return level
+}
+
+// AtLeast reports whether the plan's analytics level is level or more.
+func (e VendorEntitlements) AtLeast(level string) bool {
+	rank := map[string]int{AnalyticsNone: 0, AnalyticsBasic: 1, AnalyticsFull: 2}
+	return rank[e.Analytics] >= rank[level]
 }
 
 func (s *Server) resolveVendorEntitlements(ctx context.Context, v domain.Vendor) VendorEntitlements {
@@ -54,10 +89,12 @@ func ResolveEntitlementsForPackages(rawTier string, cfg domain.PackagesConfig) V
 		FlashSalesPerMonth: 0,
 		TeamSeats:          1,
 		SponsoredSlot:      tier == "growth" || tier == "pro",
+		Analytics:          AnalyticsNone,
 	}
 	if matched == nil {
 		return ent
 	}
+	ent.IncludedPromotionsPerMonth = matched.IncludedPromotionsPerMonth
 
 	ent.ActiveOffersLimit = matched.ActiveOffers
 	ent.FlashSalesPerMonth = matched.FlashSalesPerMonth
@@ -71,6 +108,7 @@ func ResolveEntitlementsForPackages(rawTier string, cfg domain.PackagesConfig) V
 			ent.SponsoredSlot = true
 		}
 	}
+	ent.Analytics = analyticsLevel(ent.FeatureIDs)
 	return ent
 }
 
@@ -86,12 +124,14 @@ func (s *Server) handleVendorEntitlements(w http.ResponseWriter, r *http.Request
 	activeOffers, _ := s.Store.ActiveOfferCount(ctx, v.ID)
 	flashSales, _ := s.Store.FlashSalesSince(ctx, v.ID, colomboMonthStart(time.Now()))
 	seats, _ := s.Store.VendorSeatsInUse(ctx, v.ID)
+	promos, _ := s.Store.PromotionCreditsUsedSince(ctx, v.ID, colomboMonthStart(time.Now()))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"entitlements": ent,
 		"usage": map[string]any{
 			"activeOffers":        activeOffers,
 			"flashSalesThisMonth": flashSales,
 			"teamSeats":           seats,
+			"promotionsThisMonth": promos,
 		},
 	})
 }

@@ -263,21 +263,47 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 	writeJSONWithETag(w, r, http.StatusOK, out)
 }
 
-// MarkSponsoredSlot sets sponsoredSlot=true on the first sponsored place and
+// MarkSponsoredSlot sets sponsoredSlot=true on one sponsored place and
 // leaves the order of out untouched, so a sponsored place is never mixed into
 // the ranked (distance or vibe) order. Clients render it in a separate,
-// labelled slot.
+// labelled slot. A place with a live profile boost wins the slot over other
+// sponsored places; otherwise the first sponsored place gets it.
 func MarkSponsoredSlot(out []map[string]any) {
-	for _, m := range out {
+	markSponsoredSlotAt(out, time.Now())
+}
+
+func markSponsoredSlotAt(out []map[string]any, now time.Time) {
+	first := -1
+	for i, m := range out {
 		sp, _ := m["isSponsored"].(bool)
 		if !sp {
 			sp, _ = m["sponsored"].(bool)
 		}
-		if sp {
+		if !sp {
+			continue
+		}
+		if placeBoostedAt(m, now) {
 			m["sponsoredSlot"] = true
 			return
 		}
+		if first < 0 {
+			first = i
+		}
 	}
+	if first >= 0 {
+		out[first]["sponsoredSlot"] = true
+	}
+}
+
+// placeBoostedAt reports whether the place doc carries a boost that hasn't
+// run out, so a boost whose expiry job is late never outlives its days.
+func placeBoostedAt(m map[string]any, now time.Time) bool {
+	if b, _ := m["isBoosted"].(bool); !b {
+		return false
+	}
+	until, _ := m["boostedUntil"].(string)
+	t, err := time.Parse(time.RFC3339, until)
+	return err == nil && t.After(now)
 }
 
 func (s *Server) handleSearchPlaces(w http.ResponseWriter, r *http.Request) {
