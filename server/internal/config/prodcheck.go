@@ -127,10 +127,10 @@ func CheckProduction(c Config, bin Binary, lookup func(string) string) Productio
 		r.Warnings = append(r.Warnings, "REDIS_HOST is not set: cache and rate limits are per instance, in memory")
 	} else if c.RedisHost != "" {
 		if c.RedisDB != 1 {
-			r.Warnings = append(r.Warnings, fmt.Sprintf("REDIS_DB=%d: Spotto's database on redis-central is 1", c.RedisDB))
+			r.Warnings = append(r.Warnings, fmt.Sprintf("REDIS_DB=%d: the app's database on redis-central is 1", c.RedisDB))
 		}
 		if c.RedisUsername != "spotto" {
-			r.Warnings = append(r.Warnings, fmt.Sprintf("REDIS_USERNAME=%q: Spotto's ACL user on redis-central is spotto", c.RedisUsername))
+			r.Warnings = append(r.Warnings, fmt.Sprintf("REDIS_USERNAME=%q: the app's ACL user on redis-central is spotto", c.RedisUsername))
 		}
 	}
 	return r
