@@ -123,7 +123,7 @@ func (s *Server) notifyExtractionReady(ctx context.Context, job domain.LinkExtra
 	}
 	title, body := extractionPushText(job)
 	for _, l := range links {
-		if err := s.SendUserPushNotification(ctx, l.UserID, title, body,
+		if err := s.SendTravellerPush(ctx, l.UserID, domain.PushCategoryInspiration, title, body,
 			map[string]string{"type": "inspiration_ready", "linkId": l.ID}); err != nil {
 			log.Printf("inspiration worker: push user=%s: %v", l.UserID, err)
 		}

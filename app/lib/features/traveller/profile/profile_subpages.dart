@@ -14,6 +14,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/api/api_client.dart';
+import '../../../core/api/push_settings.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/plan/plan_reminder.dart';
 import '../../../core/remote_config/remote_app_config.dart';
@@ -657,6 +658,41 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
   String? _busyField;
   bool _exporting = false;
   bool _deleting = false;
+  // Push switches from /me/push-settings; null until loaded (or if the
+  // server is too old to have them), which hides that section.
+  Map<String, bool>? _push;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPushSettings();
+  }
+
+  Future<void> _loadPushSettings() async {
+    try {
+      final res = await ref.read(apiProvider).dio.get('/me/push-settings');
+      final parsed = parsePushSettings(res.data);
+      if (mounted && parsed != null) setState(() => _push = parsed);
+    } catch (_) {
+      // Offline or an older server: leave the section out.
+    }
+  }
+
+  Future<void> _setPush(String key, bool value) async {
+    setState(() => _busyField = 'push.$key');
+    try {
+      final res = await ref.read(apiProvider).dio.put('/me/push-settings', data: {key: value});
+      final parsed = parsePushSettings(res.data);
+      if (mounted && parsed != null) setState(() => _push = parsed);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(ApiClient.errorMessage(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _busyField = null);
+    }
+  }
 
   /// Deletes the account for good (DELETE /me) after the traveller types
   /// DELETE, then signs out on this phone. Required by both app stores.
@@ -755,6 +791,13 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final me = ref.watch(meProvider) ?? const {};
+    final push = _push;
+    final pushRows = <(String, String, String, IconData)>[
+      ('bookings', 'Bookings', 'Confirmations and reminders for your bookings', Icons.event_available_outlined),
+      ('flashSales', 'Nearby flash sales', 'Short deals from places close to you', Icons.local_offer_outlined),
+      ('inspirationReady', 'Inspiration ready', 'When the places from a link you saved are ready', Icons.auto_awesome_outlined),
+      ('news', 'News', 'Updates and tips from $kBrandName', Icons.article_outlined),
+    ];
 
     Widget toggleRow(String title, String sub, IconData icon,
             {required bool value, required ValueChanged<bool> onChanged, bool busy = false}) =>
@@ -839,6 +882,22 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
           ),
         ]),
         const SizedBox(height: 22),
+        if (push != null) ...[
+          sectionCard(context, 'Push notifications', [
+            for (final row in pushRows) ...[
+              if (row != pushRows.first) const Divider(height: 1),
+              toggleRow(
+                row.$2,
+                row.$3,
+                row.$4,
+                value: push[row.$1] ?? pushSettingDefault(row.$1),
+                onChanged: (v) => _setPush(row.$1, v),
+                busy: _busyField == 'push.${row.$1}',
+              ),
+            ],
+          ]),
+          const SizedBox(height: 22),
+        ],
         sectionCard(context, 'Data', [
           toggleRow(
             'Usage analytics',

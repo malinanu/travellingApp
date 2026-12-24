@@ -112,6 +112,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final store = await LocalStore.init();
     final client = ApiClient(store);
+    client.dio.httpClientAdapter = _CustomAdapter((opts) => opts.path == '/me/push-settings'
+        ? '{"bookings":true,"flashSales":true,"inspirationReady":false,"news":false}'
+        : '{}');
 
     tester.view.physicalSize = const Size(900, 2400);
     tester.view.devicePixelRatio = 1.0;
@@ -143,6 +146,13 @@ void main() {
     expect(find.text('Usage analytics'), findsOneWidget);
     expect(find.text('Personalised offers'), findsOneWidget);
     expect(find.text('Download my data'), findsOneWidget);
+
+    // Push switches load from /me/push-settings.
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Push notifications'), findsOneWidget);
+    for (final title in ['Bookings', 'Nearby flash sales', 'Inspiration ready', 'News']) {
+      expect(find.text(title), findsOneWidget);
+    }
   });
 
   testWidgets('SecurityPage displays live sessions with THIS DEVICE · Active now and allows revocation', (tester) async {

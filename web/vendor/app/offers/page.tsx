@@ -930,7 +930,7 @@ function OffersPageInner() {
                     </p>
                     <p className="text-[13px] text-muted font-medium mt-0.5">
                       {growth?.flash?.nomads ?? 0} digital nomads · {growth?.flash?.surfers ?? 0} surfers ·{' '}
-                      <span className="font-extrabold text-ink">{growth?.flash?.reachable ?? 0} opted in to offer alerts</span>
+                      <span className="font-extrabold text-ink">{growth?.flash?.reachable ?? 0} get flash sale alerts</span>
                     </p>
                     <p className="text-[12px] text-muted font-medium mt-1">
                       Counts {BRAND_NAME} users seen around you today. 1 flash sale every 3 hours ·{' '}

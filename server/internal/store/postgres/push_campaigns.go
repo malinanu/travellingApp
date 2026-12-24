@@ -222,7 +222,7 @@ func pushAudienceWhere(a domain.PushAudience) (string, []any) {
 		roles = append(roles, string(r))
 	}
 	args := []any{roles}
-	where := []string{`u.role = ANY($1)`, `u.account_status = 'active'`}
+	where := []string{`u.role = ANY($1)`, `u.account_status = 'active'`, pushCampaignNewsSQL}
 	if len(a.Platforms) > 0 {
 		args = append(args, a.Platforms)
 		where = append(where, fmt.Sprintf(`t.platform = ANY($%d)`, len(args)))

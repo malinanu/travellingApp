@@ -125,6 +125,9 @@ type userPushWorker struct {
 func (w *userPushWorker) Timeout(*river.Job[bgjobs.UserPush]) time.Duration { return 30 * time.Second }
 
 func (w *userPushWorker) Work(ctx context.Context, job *river.Job[bgjobs.UserPush]) error {
+	if job.Args.Category != "" {
+		return w.s.SendTravellerPush(ctx, job.Args.UserID, job.Args.Category, job.Args.Title, job.Args.Body, job.Args.Data)
+	}
 	return w.s.SendUserPushNotification(ctx, job.Args.UserID, job.Args.Title, job.Args.Body, job.Args.Data)
 }
 
@@ -148,7 +151,7 @@ func (w *vendorTeamPushWorker) Work(ctx context.Context, job *river.Job[bgjobs.V
 		if !vendorPushWanted(member, job.Args.Pref) {
 			continue
 		}
-		if err := w.s.SendUserPushNotification(ctx, member.ID, job.Args.Title, job.Args.Body, job.Args.Data); err != nil {
+		if err := w.s.sendUserPush(ctx, member.ID, job.Args.VendorID, PushMessage{Title: job.Args.Title, Body: job.Args.Body, Data: job.Args.Data}); err != nil {
 			log.Printf("vendor push vendor=%s: %v", job.Args.VendorID, err)
 		}
 	}
@@ -258,6 +261,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.Store.RefreshVendorDailyStatsMV},
 		{name: "push_campaigns", every: pushSchedulerTick, timeout: pushStaleAfter,
 			run: s.runPushCampaigns},
+		{name: "push_log_retention", every: 24 * time.Hour, runOnStart: true, timeout: 15 * time.Minute,
+			run: s.runPushLogRetention},
 		{name: "vendor_insights", schedule: insightsSchedule{}, runOnStart: true, timeout: 30 * time.Minute,
 			run: s.runVendorInsights},
 		{name: "transcript_backfill", every: 10 * time.Minute, runOnStart: true, timeout: 2 * time.Minute,
@@ -408,6 +413,7 @@ func (s *Server) NewWorkerClient() (*river.Client[pgx.Tx], error) {
 	river.AddWorker(workers, &messageWorker{s: s})
 	river.AddWorker(workers, &userPushWorker{s: s})
 	river.AddWorker(workers, &vendorTeamPushWorker{s: s})
+	river.AddWorker(workers, &flashSalePushWorker{s: s})
 	river.AddWorker(workers, &payHereCancelWorker{s: s})
 	river.AddWorker(workers, &transcriptWorker{s: s})
 

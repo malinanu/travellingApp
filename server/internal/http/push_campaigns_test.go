@@ -87,7 +87,8 @@ func TestAdminPushComposer(t *testing.T) {
 	trav := mk("trav", domain.RoleTraveller)
 	trav2 := mk("trav2", domain.RoleTraveller)
 	vend := mk("vend", domain.RoleVendor)
-	ids := []string{super.ID, plain.ID, trav.ID, trav2.ID, vend.ID}
+	noNews := mk("nonews", domain.RoleTraveller) // left on the defaults: news off
+	ids := []string{super.ID, plain.ID, trav.ID, trav2.ID, vend.ID, noNews.ID}
 	t.Cleanup(func() {
 		store.Pool.Exec(ctx, `DELETE FROM push_campaigns WHERE created_by = ANY($1)`, ids)
 		store.Pool.Exec(ctx, `DELETE FROM admin_audit_log WHERE actor_id = ANY($1)`, ids)
@@ -104,7 +105,12 @@ func TestAdminPushComposer(t *testing.T) {
 	addTok(trav, tB, "ios")
 	addTok(trav2, tC, "android")
 	addTok(vend, tV, "android")
+	tN := fmt.Sprintf("tokN%d", run)
+	addTok(noNews, tN, "android")
 	fake.dead[tC] = true
+	// Campaigns are news: they reach only travellers who switched news on.
+	must(t, store.SetUserPushSettings(ctx, trav.ID, domain.PushSettings{News: true}))
+	must(t, store.SetUserPushSettings(ctx, trav2.ID, domain.PushSettings{News: true}))
 
 	tok := loginAs(t, srv, super.Email, "testpass123")
 	plainTok := loginAs(t, srv, plain.Email, "testpass123")
@@ -225,6 +231,9 @@ func TestAdminPushComposer(t *testing.T) {
 	}
 	if !fake.sentTo(tA) || fake.sentTo(tB) {
 		t.Errorf("android-only campaign reached: %v", fake.sent)
+	}
+	if fake.sentTo(tN) {
+		t.Errorf("campaign reached a traveller with news switched off")
 	}
 	if left, _ := store.UserPushTokens(ctx, trav2.ID); len(left) != 0 {
 		t.Errorf("dead token still stored: %v", left)
