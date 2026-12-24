@@ -147,11 +147,11 @@ void main() {
     expect(find.text('Personalised offers'), findsOneWidget);
     expect(find.text('Download my data'), findsOneWidget);
 
-    // Push switches load from /me/push-settings. Dio's request completes on
-    // real async work, so let it run outside the fake clock, then rebuild.
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    // Push switches load from /me/push-settings: let Dio's request finish on
+    // the test clock, then rebuild. Section titles show in capitals.
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.pump();
-    expect(find.text('Push notifications'), findsOneWidget);
+    expect(find.text('PUSH NOTIFICATIONS'), findsOneWidget);
     for (final title in ['Bookings', 'Nearby flash sales', 'Inspiration ready', 'Offers & promotions']) {
       expect(find.text(title), findsOneWidget);
     }
