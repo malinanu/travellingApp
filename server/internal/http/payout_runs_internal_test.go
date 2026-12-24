@@ -9,7 +9,7 @@ import (
 	"github.com/spotto/server/internal/store/postgres"
 )
 
-func colombo(t *testing.T, s string) time.Time {
+func colomboTime(t *testing.T, s string) time.Time {
 	t.Helper()
 	loc := time.FixedZone("SLT", 5*3600+1800)
 	v, err := time.ParseInLocation("2006-01-02 15:04", s, loc)
@@ -29,8 +29,8 @@ func TestLastPayoutSlot(t *testing.T) {
 		{"2026-12-28 03:01", "2026-12-28 03:00"}, // next Monday
 	}
 	for _, c := range cases {
-		got := lastPayoutSlot(colombo(t, c.now))
-		if !got.Equal(colombo(t, c.want)) {
+		got := lastPayoutSlot(colomboTime(t, c.now))
+		if !got.Equal(colomboTime(t, c.want)) {
 			t.Errorf("lastPayoutSlot(%s) = %s, want %s", c.now, inSriLanka(got).Format("2006-01-02 15:04"), c.want)
 		}
 	}
@@ -39,7 +39,7 @@ func TestLastPayoutSlot(t *testing.T) {
 // The catch-up leaves the scheduled run its grace period; the scheduled
 // run never waits.
 func TestPayoutRunDue(t *testing.T) {
-	slot := colombo(t, "2026-12-21 03:00")
+	slot := colomboTime(t, "2026-12-21 03:00")
 	grace := 30 * time.Minute
 	if payoutRunDue(postgres.PayoutTriggerCatchUp, slot.Add(10*time.Minute), slot, grace) {
 		t.Error("catch-up 10 minutes after the slot should wait for the scheduled run")
@@ -103,7 +103,7 @@ func TestPayoutTasksScheduled(t *testing.T) {
 }
 
 func TestPayoutAlertEmails(t *testing.T) {
-	week := colombo(t, "2026-12-21 03:00")
+	week := colomboTime(t, "2026-12-21 03:00")
 	ready := payoutDraftsReadyEmailHTML(postgres.PayoutRun{ID: "prun_1", Trigger: postgres.PayoutTriggerCatchUp, PeriodStart: &week,
 		DraftedCount: 3, DraftedTotalMinor: 4500000, NoAccountCount: 2}, "https://admin.example/payouts")
 	for _, want := range []string{"Payout drafts are ready", "LKR", "45,000", "Catch-up of a missed Monday run", "21 Dec 2026", "no verified bank details", "https://admin.example/payouts", "Nothing has been sent to any bank"} {
