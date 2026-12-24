@@ -4,9 +4,11 @@ package httpapi_test
 // real-Postgres pattern as the other integration tests.
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -209,13 +211,6 @@ func TestAdminRoutesNamePermissions(t *testing.T) {
 	store := mustConnect(t)
 	defer store.Close()
 	ctx := context.Background()
-	// The walk sends one request per admin route from one address, more
-	// than the default global limit per minute, so lift the limit while
-	// the server is built and put it back afterwards.
-	prevRPM, err := store.GetRateLimitRPM(ctx)
-	must(t, err)
-	must(t, store.SetRateLimitRPM(ctx, 100000))
-	t.Cleanup(func() { _ = store.SetRateLimitRPM(context.Background(), prevRPM) })
 	tokens := auth.NewTokens("test-secret-" + t.Name())
 	cfg := config.Config{}
 	h := httpapi.New(store, tokens, cfg).Router(cfg)
@@ -233,7 +228,7 @@ func TestAdminRoutesNamePermissions(t *testing.T) {
 		"GET /admin/kpis": true, "GET /admin/analytics": true, "GET /admin/search": true,
 		"GET /admin/content/review-count": true, "GET /admin/growth": true,
 		"GET /admin/notifications": true, "POST /admin/notifications/read": true,
-		"GET /admin/ops/attention": true,
+		"GET /admin/ops/attention":          true,
 		"GET /admin/access-control/catalog": true,
 	}
 	routes, ok := h.(chi.Routes)
@@ -241,7 +236,7 @@ func TestAdminRoutesNamePermissions(t *testing.T) {
 		t.Fatalf("router is %T, not chi.Routes", h)
 	}
 	checked := 0
-	err = chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+	err := chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if !strings.HasPrefix(route, "/admin") || anyAdmin[method+" "+route] {
 			return nil
 		}
@@ -250,7 +245,11 @@ func TestAdminRoutesNamePermissions(t *testing.T) {
 		if method != http.MethodGet && method != http.MethodDelete {
 			body = map[string]any{}
 		}
-		if code := doReq(t, srv, method, path, tok, body); code != http.StatusForbidden {
+		// One request per admin route, now past the global per-IP limit
+		// (rate_limit_rpm, 200 by default), so each request comes from its
+		// own address through the loopback proxy header; the limiter would
+		// otherwise answer 429 before the permission check runs.
+		if code := doReqFrom(t, srv, method, path, tok, body, fmt.Sprintf("198.51.%d.%d", 100+checked/250, 1+checked%250)); code != http.StatusForbidden {
 			t.Errorf("%s %s: admin without permissions got %d, want 403", method, route, code)
 		}
 		checked++
@@ -398,4 +397,27 @@ func TestAuditBatch2(t *testing.T) {
 			t.Errorf("unknown status: want 400, got %d", code)
 		}
 	})
+}
+
+// doReqFrom is doReq sent as if from client ip: srv's peer is loopback, a
+// trusted proxy, so the limiters key on X-Forwarded-For.
+func doReqFrom(t *testing.T, srv *httptest.Server, method, path, token string, body any, ip string) int {
+	t.Helper()
+	var reader *bytes.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		reader = bytes.NewReader(b)
+	} else {
+		reader = bytes.NewReader(nil)
+	}
+	req, _ := http.NewRequest(method, srv.URL+path, reader)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-For", ip)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	return res.StatusCode
 }
