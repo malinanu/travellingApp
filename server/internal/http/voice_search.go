@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/gemini"
 	"github.com/spotto/server/internal/matching"
 	"github.com/spotto/server/internal/taxonomy"
@@ -173,7 +174,7 @@ func voiceVocabulary() string {
 	return voiceVocab
 }
 
-const voicePromptFmt = `You are Spotto's voice search for places to go, eat and drink in Sri Lanka. You talk with a traveller to find out what they want right now, then search.
+const voicePromptFmt = `You are ` + brand.Name + `'s voice search for places to go, eat and drink in Sri Lanka. You talk with a traveller to find out what they want right now, then search.
 It is %s in Sri Lanka.
 You have asked %d of at most %d questions.
 
@@ -207,7 +208,7 @@ var voiceAskToolDef = gemini.Tool{Type: "function", Function: gemini.ToolFunctio
 
 var voiceSearchToolDef = gemini.Tool{Type: "function", Function: gemini.ToolFunction{
 	Name:        voiceSearchTool,
-	Description: "Search Spotto for matching places with what the traveller wants.",
+	Description: "Search " + brand.Name + " for matching places with what the traveller wants.",
 	Parameters: map[string]any{
 		"type": "object",
 		"properties": map[string]any{
