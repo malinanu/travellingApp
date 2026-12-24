@@ -271,6 +271,7 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: "settings.view", FeatureID: "settings", Name: "View system settings", Description: "Inspect platform configurations and phone-code thresholds", Risk: "low"},
 			{ID: "settings.manage_limits", FeatureID: "settings", Name: "Update verification limits", Description: "Adjust daily SMS/WhatsApp OTP verification budgets", Risk: "high"},
+			{ID: "settings.edit", FeatureID: "settings", Name: "Edit platform settings", Description: "Change trip destinations and other platform settings shown to travellers", Risk: "medium"},
 		},
 	},
 	{
