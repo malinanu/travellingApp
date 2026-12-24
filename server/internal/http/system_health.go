@@ -55,6 +55,8 @@ type httpMetrics struct {
 	recent  []recentError
 	started time.Time
 	now     func() time.Time
+	// Totals since this instance started, for GET /metrics (metrics_endpoint.go).
+	total totalCounts
 }
 
 func newHTTPMetrics() *httpMetrics {
@@ -80,6 +82,7 @@ func (m *httpMetrics) record(method, route string, status int, d time.Duration, 
 	}
 	b.requests++
 	b.latency[idx]++
+	m.total.add(status, idx, d)
 	switch {
 	case status >= 500:
 		b.s5xx++
@@ -173,7 +176,7 @@ func percentile(hist [11]int64, total int64, q float64) float64 {
 func (s *Server) observeRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/health", "/healthz", "/readyz":
+		case "/health", "/healthz", "/readyz", "/metrics":
 			next.ServeHTTP(w, r)
 			return
 		}

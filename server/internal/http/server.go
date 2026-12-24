@@ -50,6 +50,8 @@ type Server struct {
 	OutboxRelay bool
 	// jobsReady caches GET /readyz/jobs (job_health.go).
 	jobsReady jobsReadyCache
+	// jobSettings tracks admin job overrides in the worker (job_settings.go).
+	jobSettings jobSettingsState
 	// opsAttention caches the counts behind GET /admin/ops/attention and
 	// the bell's ops buckets (ops_attention.go).
 	opsAttention opsAttentionCache
@@ -68,6 +70,9 @@ type Server struct {
 	SuperAdminEmails map[string]bool
 	// OpsInbox (EMAIL_OPS_INBOX) gets new support tickets too.
 	OpsInbox string
+	// UnsubscribeMailto (EMAIL_UNSUBSCRIBE_MAILTO) adds a mailto: link to
+	// List-Unsubscribe (email_unsubscribe.go).
+	UnsubscribeMailto string
 	// ResendWebhookSecret verifies POST /webhooks/resend; empty turns the
 	// endpoint off.
 	ResendWebhookSecret string
@@ -260,6 +265,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 			ReplyTo: cfg.EmailReplyTo, Provider: cfg.EmailProvider, ResendAPIKey: cfg.ResendAPIKey,
 		}),
 		OpsInbox:             cfg.EmailOpsInbox,
+		UnsubscribeMailto:    cfg.EmailUnsubscribeMailto,
 		ResendWebhookSecret:  cfg.ResendWebhookSecret,
 		River:                newInsertOnlyClient(store),
 		VendorAppURL:         cfg.VendorAppURL,
@@ -422,6 +428,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// left alone: they are already compressed.
 	r.Use(middleware.Compress(5, "application/json", "text/html", "text/plain", "text/css", "application/javascript"))
 	r.Use(maxBytesMiddleware(10 * 1024 * 1024))
+	r.Use(s.taxonomyOverlayMiddleware) // admin edits to vibe tags / interest chips (taxonomy_lists.go)
 
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -512,6 +519,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.With(publicCORS).Get("/signup-options", s.handleSignupOptions)
 	r.Get("/readyz", s.handleReadyz)
 	r.Get("/readyz/jobs", s.handleJobsReady)
+	s.registerMetricsRoute(r, cfg.MetricsToken) // metrics_endpoint.go: off without METRICS_TOKEN
 	r.Get("/claims/{code}/status", s.handleClaimStatus)
 
 	r.Post("/auth/register", s.handleRegister)
@@ -526,6 +534,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Post("/auth/verify-email", s.handleVerifyEmail)
 	r.Get("/verify-email", s.handleVerifyEmailPage)
 	r.Post("/verify-email", s.handleVerifyEmailPage)
+	s.registerUnsubscribeRoutes(r) // email_unsubscribe.go: one-click List-Unsubscribe
 	// Browser reset page for travellers (no web app) — see reset_page.go.
 	// Payments: the gateway's signed notifications, the page that forwards
 	// a traveller to the hosted checkout, and where they come back to.
@@ -816,6 +825,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/phone-codes", s.handleAdminPhoneCodeSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/messaging", s.handleAdminMessagingSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/matching", s.handleAdminMatchSettings)
+		s.registerAdminTripRoutes(r)
 		s.registerRankingAdminRoutes(r) // unified ranking switch (ranking_unified.go)
 		s.registerTripPlanAdminRoutes(r) // trip_plan.go: visitor matching settings
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/analytics", s.handleAdminAnalyticsSettings)
@@ -828,6 +838,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission(PermJobsView)).Get("/admin/system/jobs", s.handleAdminJobs)
 		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/jobs/{id}/retry", s.handleAdminRetryJob)
 		r.With(s.RequireAdminPermission(PermJobsManage)).Post("/admin/system/scheduled/{task}/run", s.handleAdminRunTask)
+		s.registerJobSettingsAdminRoutes(r) // job_settings.go: pause/resume, interval
 		r.Get("/admin/search", s.handleAdminSearch)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors", s.handleAdminVendors)
 		r.With(s.RequireAdminPermission("queue.approve")).Post("/admin/vendors/{id}/approve", s.vendorStatusHandler(domain.VendorApproved, "vendor.approve"))
@@ -968,6 +979,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Put("/admin/signup-options/{kind}/{slug}", s.handleAdminUpdateSignupOption)
 		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/archive", s.handleAdminArchiveSignupOption)
 		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/restore", s.handleAdminRestoreSignupOption)
+		s.registerAdminTaxonomyListRoutes(r) // vibe tags and U7 interest chips (taxonomy_lists.go)
 
 		// Command Center User Access Controls
 		r.Get("/admin/access-control/catalog", s.handleAdminAccessControlCatalog)

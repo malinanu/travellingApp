@@ -203,6 +203,9 @@ const TranscriptMaxAttempts = 4
 // no-op rather than a second concurrent pass, on any number of workers.
 type Scheduled struct {
 	Task string `json:"task" river:"unique"`
+	// Manual marks an admin's Run now, which runs even while the task is
+	// paused. Not part of the unique key.
+	Manual bool `json:"manual,omitempty"`
 }
 
 func (Scheduled) Kind() string { return "scheduled" }
