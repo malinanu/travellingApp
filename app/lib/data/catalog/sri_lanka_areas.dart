@@ -480,9 +480,22 @@ class SriLankaAreas {
     ),
   ];
 
-  static final Map<String, SriLankaArea> _byId = {
+  static List<SriLankaArea> _live = all;
+  static Map<String, SriLankaArea> _byId = {
     for (final area in all) area.id: area,
   };
+
+  /// The destinations in use: the server's list once destinationsProvider
+  /// has loaded it (GET /api/v1/destinations), else the bundled [all].
+  static List<SriLankaArea> get current => _live;
+
+  /// Replaces the destinations the lookups below use. An empty list is
+  /// ignored so the bundled catalog stays as the fallback.
+  static void useRemote(List<SriLankaArea> areas) {
+    if (areas.isEmpty) return;
+    _live = List.unmodifiable(areas);
+    _byId = {for (final area in areas) area.id: area};
+  }
 
   /// All canonical areas indexed by [SriLankaArea.id].
   static Map<String, SriLankaArea> get byIdMap => Map.unmodifiable(_byId);
@@ -496,7 +509,7 @@ class SriLankaAreas {
     if (norm.isEmpty) return null;
     final direct = _byId[norm];
     if (direct != null) return direct;
-    for (final area in all) {
+    for (final area in _live) {
       if (area.name.toLowerCase() == norm) return area;
       for (final alias in area.aliases) {
         if (alias.toLowerCase() == norm) return area;
@@ -507,15 +520,15 @@ class SriLankaAreas {
 
   /// Returns all areas belonging to [region].
   static List<SriLankaArea> byRegion(SriLankaRegion region) => [
-        for (final area in all)
+        for (final area in _live)
           if (area.region == region) area,
       ];
 
   /// Returns the closest canonical area to ([lat], [lng]).
   static SriLankaArea nearest(double lat, double lng) {
-    var best = all.first;
+    var best = _live.first;
     var bestDist = distanceKm(lat, lng, best.lat, best.lng);
-    for (final area in all.skip(1)) {
+    for (final area in _live.skip(1)) {
       final d = distanceKm(lat, lng, area.lat, area.lng);
       if (d < bestDist) {
         best = area;
