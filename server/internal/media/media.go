@@ -229,3 +229,33 @@ func (r *R2) Delete(ctx context.Context, key string) error {
 func (r *R2) PublicURL(key string) string {
 	return "/media/raw/" + key
 }
+
+// StoredObject is one object in a bucket listing.
+type StoredObject struct {
+	Key      string
+	Size     int64
+	Modified time.Time
+}
+
+// List calls fn for every object in the bucket, a page at a time, until
+// the listing ends, fn returns an error, or ctx ends. Not part of
+// Uploader: only the storage orphan report lists the bucket.
+func (r *R2) List(ctx context.Context, fn func(StoredObject) error) error {
+	p := s3.NewListObjectsV2Paginator(r.client, &s3.ListObjectsV2Input{Bucket: aws.String(r.bucket)})
+	for p.HasMorePages() {
+		page, err := p.NextPage(ctx)
+		if err != nil {
+			return err
+		}
+		for _, o := range page.Contents {
+			obj := StoredObject{Key: aws.ToString(o.Key), Size: aws.ToInt64(o.Size)}
+			if o.LastModified != nil {
+				obj.Modified = *o.LastModified
+			}
+			if err := fn(obj); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
