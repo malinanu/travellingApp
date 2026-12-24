@@ -12,6 +12,12 @@ import (
 func promoVendor(t *testing.T, s *Store) string {
 	t.Helper()
 	id := fmt.Sprintf("ven_promo_%d", time.Now().UnixNano())
+	// vendors.category references vendor_categories, so make sure the row
+	// exists rather than relying on another test having added it.
+	if _, err := s.Pool.Exec(context.Background(),
+		`INSERT INTO vendor_categories (id, label, segment, icon) VALUES ('cafe', 'Café', 'hospitality', 'Coffee') ON CONFLICT (id) DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.Pool.Exec(context.Background(),
 		`INSERT INTO vendors (id, name, category, status) VALUES ($1, 'Promo', 'cafe', 'approved')`, id); err != nil {
 		t.Fatal(err)
