@@ -209,6 +209,13 @@ func TestAdminRoutesNamePermissions(t *testing.T) {
 	store := mustConnect(t)
 	defer store.Close()
 	ctx := context.Background()
+	// The walk sends one request per admin route from one address, more
+	// than the default global limit per minute, so lift the limit while
+	// the server is built and put it back afterwards.
+	prevRPM, err := store.GetRateLimitRPM(ctx)
+	must(t, err)
+	must(t, store.SetRateLimitRPM(ctx, 100000))
+	t.Cleanup(func() { _ = store.SetRateLimitRPM(context.Background(), prevRPM) })
 	tokens := auth.NewTokens("test-secret-" + t.Name())
 	cfg := config.Config{}
 	h := httpapi.New(store, tokens, cfg).Router(cfg)
@@ -234,7 +241,7 @@ func TestAdminRoutesNamePermissions(t *testing.T) {
 		t.Fatalf("router is %T, not chi.Routes", h)
 	}
 	checked := 0
-	err := chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+	err = chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if !strings.HasPrefix(route, "/admin") || anyAdmin[method+" "+route] {
 			return nil
 		}
