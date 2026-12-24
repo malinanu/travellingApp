@@ -543,6 +543,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Get("/verify-email", s.handleVerifyEmailPage)
 	r.Post("/verify-email", s.handleVerifyEmailPage)
 	s.registerUnsubscribeRoutes(r) // email_unsubscribe.go: one-click List-Unsubscribe
+	s.registerEmailPreferenceRoutes(r) // email_preferences.go: footer "Email preferences" page
 	// Browser reset page for travellers (no web app) — see reset_page.go.
 	// Payments: the gateway's signed notifications, the page that forwards
 	// a traveller to the hosted checkout, and where they come back to.
@@ -589,6 +590,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Delete("/me/sessions/{id}", s.handleDeleteMySession)
 		r.Put("/me/contact", s.handleUpdateMyContact)
 		r.Put("/me/email", s.handleChangeMyEmail)
+		s.registerMyEmailPrefsRoutes(r) // email_preferences.go: GET/PUT /me/email-prefs
 		r.Post("/me/email/verification", s.handleResendEmailVerification)
 		// Only the vendor portal verifies numbers; keeping travellers (open
 		// sign-up) out also keeps them off a paid SMS endpoint.

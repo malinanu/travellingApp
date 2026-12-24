@@ -13,7 +13,9 @@ package httpapi
 // one-click POST (or the button on the GET page) records the opt-out in
 // email_unsubscribes, and the email worker then skips that category for
 // that user. Security and transactional email never gets the headers and
-// is never skipped. The fuller preferences screen is a later task (E10).
+// is never skipped. What the token names is the email's topic
+// (email_preferences.go): its category, or the vendor toggle that gates
+// it. The page that confirms an unsubscribe can undo it.
 
 import (
 	"context"
@@ -53,7 +55,8 @@ func (s *Server) unsubscribeKey() []byte {
 	return s.Tokens.DeriveKey("email-unsubscribe")
 }
 
-// signUnsubscribeToken encodes userID and category and signs them.
+// signUnsubscribeToken encodes userID and topic (a category or a vendor
+// toggle, see email_preferences.go) and signs them.
 func signUnsubscribeToken(key []byte, userID, category string) string {
 	payload := unsubscribeTokenVersion + "|" + userID + "|" + category
 	enc := base64.RawURLEncoding
@@ -83,26 +86,33 @@ func parseUnsubscribeToken(key []byte, token string) (userID, category string, e
 		return "", "", errBadUnsubscribeToken
 	}
 	parts := strings.Split(string(raw), "|")
-	if len(parts) != 3 || parts[0] != unsubscribeTokenVersion || parts[1] == "" || !postgres.Unsubscribable(parts[2]) {
+	if len(parts) != 3 || parts[0] != unsubscribeTokenVersion || parts[1] == "" || !validEmailTopic(parts[2]) {
 		return "", "", errBadUnsubscribeToken
 	}
 	return parts[1], parts[2], nil
 }
 
-// listUnsubscribeHeaders returns the RFC 8058 headers for an email, or
-// nil when it shouldn't carry them: security or transactional mail, no
-// known recipient user, or no public https API URL to link to.
-func (s *Server) listUnsubscribeHeaders(userID, category string) map[string]string {
-	if userID == "" || !postgres.Unsubscribable(category) {
-		return nil
-	}
-	base := strings.TrimRight(s.PublicAPIURL, "/")
+// unsubscribeToken is the signed token for an email's topic, or "" when
+// it gets no unsubscribe link: security or transactional mail, no known
+// recipient user, or no public https API URL to link to (RFC 8058
+// requires https for one-click).
+func (s *Server) unsubscribeToken(userID, emailKey, category string) string {
+	topic := emailTopicFor(emailKey, category)
 	key := s.unsubscribeKey()
-	// RFC 8058 requires an https link for one-click.
-	if !strings.HasPrefix(base, "https://") || len(key) == 0 {
+	if userID == "" || topic == "" || len(key) == 0 || !strings.HasPrefix(s.PublicAPIURL, "https://") {
+		return ""
+	}
+	return signUnsubscribeToken(key, userID, topic)
+}
+
+// listUnsubscribeHeaders returns the RFC 8058 headers for an email, or
+// nil when it shouldn't carry them (see unsubscribeToken).
+func (s *Server) listUnsubscribeHeaders(userID, emailKey, category string) map[string]string {
+	tok := s.unsubscribeToken(userID, emailKey, category)
+	if tok == "" {
 		return nil
 	}
-	link := base + unsubscribePath + "?token=" + url.QueryEscape(signUnsubscribeToken(key, userID, category))
+	link := strings.TrimRight(s.PublicAPIURL, "/") + unsubscribePath + "?token=" + url.QueryEscape(tok)
 	value := "<" + link + ">"
 	if to := strings.TrimSpace(s.UnsubscribeMailto); to != "" && strings.Contains(to, "@") && !strings.ContainsAny(to, "<>,\r\n ") {
 		value += ", <mailto:" + to + "?subject=unsubscribe>"
@@ -117,7 +127,7 @@ func (s *Server) listUnsubscribeHeaders(userID, category string) map[string]stri
 // unsubscribe headers where they apply.
 func (s *Server) outgoingEmail(id string, e postgres.NewEmail) mail.Message {
 	msg := emailToMessage(id, e)
-	if h := s.listUnsubscribeHeaders(e.ToUserID, e.Category); h != nil {
+	if h := s.listUnsubscribeHeaders(e.ToUserID, e.Key, e.Category); h != nil {
 		if msg.Headers == nil {
 			msg.Headers = map[string]string{}
 		}
@@ -128,22 +138,14 @@ func (s *Server) outgoingEmail(id string, e postgres.NewEmail) mail.Message {
 	return msg
 }
 
-// emailOptedOut reports whether the recipient unsubscribed from this
-// category. Always false for security and transactional mail.
-func (s *Server) emailOptedOut(ctx context.Context, userID, category string) (bool, error) {
-	if s.Store == nil || userID == "" || !postgres.Unsubscribable(category) {
+// emailOptedOut reports whether the recipient turned off this email's
+// topic. Always false for security and transactional mail.
+func (s *Server) emailOptedOut(ctx context.Context, userID, emailKey, category string) (bool, error) {
+	topic := emailTopicFor(emailKey, category)
+	if s.Store == nil || userID == "" || topic == "" {
 		return false, nil
 	}
-	return s.Store.EmailUnsubscribed(ctx, userID, category)
-}
-
-// unsubscribeCategoryLabel says in plain words what the person stops
-// getting.
-func unsubscribeCategoryLabel(category string) string {
-	if category == postgres.EmailMarketing {
-		return "news and offers emails"
-	}
-	return "notification emails (reports and booking and payout updates)"
+	return s.emailTopicOff(ctx, userID, topic)
 }
 
 type unsubscribePageData struct {
@@ -151,13 +153,18 @@ type unsubscribePageData struct {
 	What  string
 	Error string
 	Done  bool
+	// Undone: the person pressed Undo, and the emails are back on.
+	Undone bool
+	Prefs  template.HTML
 }
 
 // handleUnsubscribe serves the List-Unsubscribe link. A POST is the
 // one-click unsubscribe (RFC 8058) from a mail client, or the page's own
 // button: it needs no sign-in, only a valid token. A GET only shows the
 // button, because mail scanners and link previews open links by
-// themselves and must not unsubscribe anyone.
+// themselves and must not unsubscribe anyone. The confirmation has an
+// Undo button, a POST with action=resubscribe, that turns the topic back
+// on.
 func (s *Server) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Query().Get("token")
 	if r.Method == http.MethodPost {
@@ -168,31 +175,30 @@ func (s *Server) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 	}
 	data := unsubscribePageData{Token: token}
 	status := http.StatusOK
-	userID, category, err := parseUnsubscribeToken(s.unsubscribeKey(), token)
+	userID, topic, err := parseUnsubscribeToken(s.unsubscribeKey(), token)
 	switch {
 	case err != nil:
 		status, data.Error = http.StatusBadRequest, "This unsubscribe link isn't valid. Open the newest email from "+brand.Name+" and use the link in it."
 	case r.Method == http.MethodPost:
-		data.What = unsubscribeCategoryLabel(category)
+		data.What, data.Prefs = emailTopicLabel(topic), prefsLinkHTML(token)
+		resubscribe := r.PostFormValue("action") == "resubscribe"
 		if s.Store == nil {
 			status, data.Error = http.StatusServiceUnavailable, "We couldn't save that just now. Please try again in a minute."
-		} else if err := s.Store.AddEmailUnsubscribe(r.Context(), userID, category, unsubscribeSource(r)); err != nil {
-			log.Printf("unsubscribe user=%s category=%s: %v", userID, category, err)
+		} else if err := s.setEmailTopic(r.Context(), userID, topic, resubscribe, unsubscribeSource(r)); err != nil {
+			log.Printf("unsubscribe user=%s topic=%s resubscribe=%v: %v", userID, topic, resubscribe, err)
 			status, data.Error = http.StatusInternalServerError, "We couldn't save that just now. Please try again in a minute."
+		} else if resubscribe {
+			log.Printf("unsubscribe: user=%s turned %s email back on", userID, topic)
+			data.Undone = true
 		} else {
-			log.Printf("unsubscribe: user=%s turned off %s email", userID, category)
+			log.Printf("unsubscribe: user=%s turned off %s email", userID, topic)
 			data.Done = true
 		}
 	default:
-		data.What = unsubscribeCategoryLabel(category)
+		data.What, data.Prefs = emailTopicLabel(topic), prefsLinkHTML(token)
 	}
 
-	h := w.Header()
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Cache-Control", "no-store")
-	h.Set("Referrer-Policy", "no-referrer") // keep the token out of Referer headers
-	h.Set("X-Robots-Tag", "noindex")
+	writeBrandPageHeaders(w) // no-referrer keeps the token out of Referer headers
 	w.WriteHeader(status)
 	if err := unsubscribePageTmpl.Execute(w, data); err != nil {
 		log.Printf("unsubscribe page render: %v", err)
@@ -231,6 +237,19 @@ var unsubscribePageTmpl = template.Must(template.New("unsubscribe").Parse(`<!doc
       <h1>You're unsubscribed</h1>
       <p class="lead">We won't send you any more {{.What}}. Emails about your account's security, bookings and payments still come, because you need those.</p>
     </div>
+    <form method="post" action="` + unsubscribePath + `">
+      <input type="hidden" name="token" value="{{.Token}}">
+      <input type="hidden" name="action" value="resubscribe">
+      <button type="submit">Undo</button>
+    </form>
+    {{.Prefs}}
+  {{else if .Undone}}
+    <div class="done">
+      <div class="badge" aria-hidden="true">&#10003;</div>
+      <h1>You're subscribed again</h1>
+      <p class="lead">We'll keep sending you {{.What}}.</p>
+    </div>
+    {{.Prefs}}
   {{else}}
     <h1>Unsubscribe</h1>
     {{with .Error}}<p class="err" role="alert">{{.}}</p>{{else}}
@@ -239,6 +258,7 @@ var unsubscribePageTmpl = template.Must(template.New("unsubscribe").Parse(`<!doc
       <input type="hidden" name="token" value="{{.Token}}">
       <button type="submit">Unsubscribe</button>
     </form>
+    {{.Prefs}}
     {{end}}
   {{end}}
   </div>

@@ -44,6 +44,31 @@ Security and transactional email never carries the headers and is never
 skipped. The headers need an `https://` `PUBLIC_API_URL`; without one they
 are left off.
 
+## Email preferences
+
+Each optional email belongs to one topic, and one switch turns it off
+(`email_preferences.go`):
+
+| Topic | Who | Emails | Stored in |
+|---|---|---|---|
+| `notification` | traveller ("Updates by email"), vendor ("Booking emails") | optional mail without its own toggle, e.g. vendor new / cancelled booking | `email_unsubscribes` |
+| `marketing` | traveller ("News and offers") | marketing mail to travellers | `email_unsubscribes` |
+| `payouts`, `weekly_report` | vendor | `vendor.payout_paid`, `vendor.weekly_report` | `users.notify_*` (the portal's toggles) |
+| `growth_tips` | vendor | marketing mail to vendors | `users.notify_growth_tips` |
+| `redemptions`, `reviews` | vendor | none yet; map them in `emailKindTopic` when those emails exist | `users.notify_*` |
+
+The List-Unsubscribe token names the topic, so a weekly report's link turns
+off only the weekly report (and the portal shows it off). The worker checks
+the topic at send time. The unsubscribe confirmation page has an **Undo**
+button (POST `action=resubscribe`).
+
+Optional email also gets visible footer links, added when the email is
+queued: "Unsubscribe from these emails" (the one-click page) and "Email
+preferences" (`GET/POST /email-preferences?token=...`, a page of switches
+that needs no sign-in, only the token from any of the user's optional
+emails). The app (Privacy page) and the vendor portal (account page) use
+`GET /me/email-prefs` and `PUT /me/email-prefs {"key": "...", "on": bool}`.
+
 ## Retention
 
 The `email_retention` task (daily) clears bodies after 30 days, since they
