@@ -26,6 +26,24 @@ logged the same way.
 | `manual`      | every email                                  |
 | `complaint`   | everything except security email (password reset, sign-in changes, setup links) |
 
+## One-click unsubscribe
+
+Notification and marketing email to a known user carries RFC 8058 headers:
+
+    List-Unsubscribe: <https://PUBLIC_API_URL/unsubscribe/one-click?token=...>
+    List-Unsubscribe-Post: List-Unsubscribe=One-Click
+
+The token is the user id and category, signed with a key derived from
+`JWT_SECRET`, so it needs no database lookup and can't be moved to another
+user or category. Gmail's and Apple Mail's unsubscribe button POSTs to the
+link; opening it in a browser (GET) only shows a page with an Unsubscribe
+button, so link scanners can't unsubscribe anyone. The opt-out goes in
+`email_unsubscribes`, and the worker then marks that user's mail of that
+category `suppressed` ("recipient unsubscribed") instead of sending it.
+Security and transactional email never carries the headers and is never
+skipped. The headers need an `https://` `PUBLIC_API_URL`; without one they
+are left off.
+
 ## Retention
 
 The `email_retention` task (daily) clears bodies after 30 days, since they
@@ -137,7 +155,8 @@ address get none of these.
 | `EMAIL_OPS_INBOX`       | Gets new vendor support tickets (as well as every super-admin), new vendor applications and website contact messages (only the inbox; every super-admin when it isn't set). |
 | `EMAIL_COPY_CACHE_SECONDS` | How long each process keeps the edited email wording before reading it again. Default 60. |
 | `EMAIL_TEMPLATE_TEST_SENDS_PER_HOUR` | Template test emails each admin may send per hour. Default 10. |
-| `PUBLIC_API_URL`        | This API's public address. The confirm-your-email and traveller password-reset links open pages here. |
+| `PUBLIC_API_URL`        | This API's public address. The confirm-your-email and traveller password-reset links open pages here, and so does the one-click unsubscribe link (needs `https://`). |
+| `EMAIL_UNSUBSCRIBE_MAILTO` | Optional. Adds `<mailto:ADDRESS?subject=unsubscribe>` to `List-Unsubscribe`. Leave empty unless someone handles that inbox; the https link works alone. |
 
 With no provider, emails are logged and their rows marked `skipped`.
 

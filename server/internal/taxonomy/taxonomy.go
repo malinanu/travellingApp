@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -186,34 +187,62 @@ type blockRange struct {
 }
 
 var (
-	once   sync.Once
-	parsed *Taxonomy
-	etag   string
+	once sync.Once
+	etag string // of raw
+	// current is what Get and Served return: the embedded taxonomy, or the
+	// embedded one with the admin's list overlay applied (overlay.go).
+	current atomic.Pointer[served]
 )
 
-// Get returns the embedded taxonomy, parsed on first use. It panics if the
-// embedded file is invalid, which the package tests rule out.
-func Get() *Taxonomy {
+// served is one immutable version of the taxonomy and its public body.
+type served struct {
+	t    *Taxonomy
+	body []byte
+	etag string
+}
+
+func loadBase() {
 	once.Do(func() {
 		t, err := Parse(raw)
 		if err != nil {
 			panic("taxonomy: " + err.Error())
 		}
-		parsed = t
-		sum := sha256.Sum256(raw)
-		etag = fmt.Sprintf(`"%x"`, sum[:16])
+		etag = bodyETag(raw)
+		current.Store(&served{t: t, body: raw, etag: etag})
 	})
-	return parsed
+}
+
+func bodyETag(b []byte) string {
+	sum := sha256.Sum256(b)
+	return fmt.Sprintf(`"%x"`, sum[:16])
+}
+
+// Get returns the taxonomy in use: the embedded one, parsed on first use,
+// with any admin list overlay applied (ApplyOverlay). It panics if the
+// embedded file is invalid, which the package tests rule out. The value
+// must not be modified; it is replaced, never changed, by ApplyOverlay.
+func Get() *Taxonomy {
+	loadBase()
+	return current.Load().t
 }
 
 // Raw returns the embedded taxonomy.json exactly as shipped. Callers must
-// not modify it.
+// not modify it. GET /api/v1/taxonomy serves Served, which equals Raw until
+// an admin overlay exists.
 func Raw() []byte { return raw }
 
 // ETag is a strong ETag for Raw (quoted hex of its SHA-256).
 func ETag() string {
-	Get()
+	loadBase()
 	return etag
+}
+
+// Served returns the public taxonomy document (hidden list items left out)
+// and its strong ETag. Callers must not modify the body.
+func Served() (body []byte, etag string) {
+	loadBase()
+	c := current.Load()
+	return c.body, c.etag
 }
 
 // Parse decodes a taxonomy document and builds its lookups.

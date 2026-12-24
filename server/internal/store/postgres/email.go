@@ -19,6 +19,7 @@ const (
 	EmailSecurity      = "security"      // password reset, sign-in changes, setup links
 	EmailTransactional = "transactional" // bookings, billing, support
 	EmailNotification  = "notification"  // reports and other optional mail
+	EmailMarketing     = "marketing"     // news and offers (none sent yet)
 )
 
 // Email statuses. queued → sent → delivered is the happy path; the
@@ -106,7 +107,7 @@ func (s *Store) QueueEmail(ctx context.Context, e NewEmail) (id string, queued b
 		return "", false, ErrNoJobQueue
 	}
 	switch e.Category {
-	case EmailSecurity, EmailTransactional, EmailNotification:
+	case EmailSecurity, EmailTransactional, EmailNotification, EmailMarketing:
 	default:
 		return "", false, fmt.Errorf("store: unknown email category %q", e.Category)
 	}
