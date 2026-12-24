@@ -964,11 +964,11 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                         children: [
                           Icon(spottoIcon(weather?.now.icon ?? 'Sun'), size: 16, color: SpottoColors.sun),
                           const SizedBox(width: 6),
+                          // Current weather only. It used to add the selected
+                          // Morning/Afternoon/Evening slot, so the chip changed
+                          // when the map filter below was tapped.
                           Text(
-                            [
-                              if (weather != null) '${weather.now.temp.round()}°',
-                              data.timeSlots.firstWhere((t) => t.id == time, orElse: () => data.timeSlots.first).label,
-                            ].join(' · '),
+                            weather != null ? '${weather.now.temp.round()}°' : '--°',
                             style: text.labelMedium?.copyWith(color: SpottoColors.ink, fontWeight: FontWeight.w700),
                           ),
                         ],
@@ -1119,6 +1119,8 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                   // always come first (spec principle 1).
                   if (ref.watch(finishVibeCardVisibleProvider)) const FinishVibeSlide(key: Key('discover_finish_vibe')),
                   if (discoverAd != null) AdTile(key: ValueKey('discover_ad_${discoverAd.campaignId}'), ad: discoverAd, compact: true),
+                  // Hidden until a real event exists nearby; no placeholder.
+                  if (ref.watch(nearbyEventsAvailableProvider))
                   ForYouSlide(
                     key: const Key('discover_events_entry'),
                     icon: Icons.celebration_outlined,
@@ -1295,7 +1297,7 @@ class _QuestChip extends ConsumerWidget {
     final questAsync = ref.watch(dailyQuestProvider);
     final quest = questAsync.value ?? ref.watch(cachedQuestProvider) ?? kDefaultQuest;
 
-    final done = quest.progress.clamp(0, quest.goal);
+    final done = quest.progress.clamp(0, quest.goal < 0 ? 0 : quest.goal);
     final complete = quest.isComplete;
     final goal = quest.goal;
 
@@ -1334,7 +1336,7 @@ class _QuestChip extends ConsumerWidget {
                       child: AnimatedFractionallySizedBox(
                         duration: const Duration(milliseconds: 400),
                         alignment: Alignment.centerLeft,
-                        widthFactor: done / goal,
+                        widthFactor: goal > 0 ? done / goal : 0,
                         child: Container(color: SpottoColors.sun),
                       ),
                     ),

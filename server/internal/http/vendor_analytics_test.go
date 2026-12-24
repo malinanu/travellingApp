@@ -88,6 +88,7 @@ func cleanupAnalytics(t *testing.T, store *postgres.Store) {
 	ctx := context.Background()
 	for _, q := range []string{
 		`DELETE FROM place_events WHERE place_id LIKE 'ana_test_%'`,
+		`DELETE FROM traveller_presence WHERE user_id LIKE 'ana_test_%'`,
 		`DELETE FROM claims WHERE id LIKE 'ana_test_%'`,
 		`DELETE FROM offers WHERE id LIKE 'ana_test_%'`,
 		`DELETE FROM places WHERE id LIKE 'ana_test_%'`,
@@ -124,7 +125,8 @@ func newAnalyticsFixture(t *testing.T, category string) *analyticsFixture {
 	t.Cleanup(func() { cleanupAnalytics(t, store) })
 	ctx := context.Background()
 
-	cfg := config.Config{CORSOrigins: []string{"http://localhost:3000"}, TOTPEncryptionKey: make([]byte, 32), VendorAppURL: "http://localhost:3000"}
+	cfg := config.Config{CORSOrigins: []string{"http://localhost:3000"}, TOTPEncryptionKey: make([]byte, 32), VendorAppURL: "http://localhost:3000",
+		SuperAdminEmails: []string{"super@" + anaPrefix + "dev"}}
 	api := httpapi.New(store, auth.NewTokens("test-secret-"+t.Name()), cfg)
 	mailer := &recordingMailer{}
 	api.Mail = mailer
