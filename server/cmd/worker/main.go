@@ -49,6 +49,7 @@ func main() {
 	domain.InitVendorCategories(cats)
 
 	srv := httpapi.New(store, auth.NewTokens(cfg.JWTSecret), cfg)
+	go srv.KeepTaxonomyListsFresh(ctx) // admin-edited interests and vibe tags (taxonomy_lists.go)
 	jobs, err := srv.NewWorkerClient()
 	if err != nil {
 		log.Fatalf("river: %v", err)
@@ -56,6 +57,7 @@ func main() {
 	if err := jobs.Start(ctx); err != nil {
 		log.Fatalf("river start: %v", err)
 	}
+	go srv.WatchJobSettings(ctx, jobs) // admin pause/interval changes, no redeploy
 
 	var wg sync.WaitGroup
 	pub := events.NewPublisher(events.Config{

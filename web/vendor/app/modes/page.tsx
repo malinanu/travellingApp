@@ -38,6 +38,7 @@ import {
 } from '@spotto/shared';
 import Shell from '../../components/shell';
 import { api } from '../../lib/api';
+import { useVibeTagLabel, useVibeTags } from '../../lib/live-vibe-tags';
 
 export default function VendorModesPage() {
   return (
@@ -633,6 +634,10 @@ function BestForStep({ draft, setDraft }: DraftProps) {
 // ---- V5 (per mode) -------------------------------------------------------
 
 function VibeStep({ draft, setDraft }: DraftProps) {
+  const vibeTags = useVibeTags();
+  const vibeLabel = useVibeTagLabel();
+  // A tag the admin has since hidden stays listed while picked, so it can be untaken.
+  const shown = [...vibeTags.map((v) => v.id), ...draft.vibeTags.filter((id) => !vibeTags.some((v) => v.id === id))];
   return (
     <div>
       <StepTitle code="V5 · Vibe" title="How does it feel in this mode?" />
@@ -663,14 +668,14 @@ function VibeStep({ draft, setDraft }: DraftProps) {
       </div>
       <h3 className="mt-6 text-base font-black">Pick up to 3 words that describe it</h3>
       <div className="mt-2 flex flex-wrap gap-2">
-        {taxonomy.vibe_tags.map((v) => (
+        {shown.map((id) => (
           <Chip
-            key={v.id}
-            on={draft.vibeTags.includes(v.id)}
+            key={id}
+            on={draft.vibeTags.includes(id)}
             disabled={draft.vibeTags.length >= MODE_LIMITS.vibeTags}
-            onClick={() => setDraft({ vibeTags: toggle(draft.vibeTags, v.id, MODE_LIMITS.vibeTags) })}
+            onClick={() => setDraft({ vibeTags: toggle(draft.vibeTags, id, MODE_LIMITS.vibeTags) })}
           >
-            {v.label}
+            {vibeLabel(id)}
           </Chip>
         ))}
       </div>
@@ -783,6 +788,7 @@ const MISSING_WORDS: Record<string, string> = {
 };
 
 function SpottoCardPreview({ mode, placeFacts, name }: { mode: VendorMode; placeFacts: VendorPlaceFacts; name: string }) {
+  const vibeLabel = useVibeTagLabel();
   const tier = taxonomy.budget_tiers.find((t) => t.tier === mode.budgetTier);
   const facts = [...placeFacts.facts, ...mode.modeFacts];
   return (
@@ -803,7 +809,7 @@ function SpottoCardPreview({ mode, placeFacts, name }: { mode: VendorMode; place
       </div>
       <p className="mt-2 text-xs text-muted">
         {[sliderWord('energy', mode.energy), sliderWord('style', mode.style), sliderWord('crowd', mode.crowd)].join(' · ')}
-        {mode.vibeTags.length > 0 && ` · ${mode.vibeTags.map((v) => taxonomyLabel(v)).join(', ')}`}
+        {mode.vibeTags.length > 0 && ` · ${mode.vibeTags.map(vibeLabel).join(', ')}`}
       </p>
       {mode.company.length > 0 && <p className="mt-1 text-xs text-muted">Great for: {mode.company.map(companyLabel).join(', ')}</p>}
       {facts.length > 0 && (

@@ -56,12 +56,12 @@ func (s *Server) recordScheduledRun(ctx context.Context, task string, started ti
 }
 
 // taskExpectedEvery is how often a scheduled task should run, or 0 for a
-// calendar schedule or a task that's turned off.
-func taskExpectedEvery(t scheduledTask) time.Duration {
-	if t.schedule != nil {
+// calendar schedule or a task that's turned off or paused.
+func taskExpectedEvery(t scheduledTask, set *postgres.JobSetting) time.Duration {
+	if t.schedule != nil || (set != nil && set.Paused) {
 		return 0
 	}
-	every, ok := taskInterval(t.name, t.every)
+	every, ok := effectiveEvery(t, set)
 	if !ok {
 		return 0
 	}
@@ -69,7 +69,8 @@ func taskExpectedEvery(t scheduledTask) time.Duration {
 }
 
 // evaluateJobHealth turns the raw readings into problems.
-func (s *Server) evaluateJobHealth(now time.Time, q postgres.JobQueueHealth, runs []postgres.ScheduledTaskRun, ex postgres.ExtractionHealth) []JobProblemReport {
+// settings are the admin overrides (nil: none).
+func (s *Server) evaluateJobHealth(now time.Time, q postgres.JobQueueHealth, runs []postgres.ScheduledTaskRun, ex postgres.ExtractionHealth, settings map[string]postgres.JobSetting) []JobProblemReport {
 	problems := []JobProblemReport{}
 	if !q.WorkerAlive {
 		problems = append(problems, JobProblemReport{problemWorkerDown, "no worker holds the job queue's leadership, so no background job or scheduled task is running"})
@@ -93,7 +94,7 @@ func (s *Server) evaluateJobHealth(now time.Time, q postgres.JobQueueHealth, run
 			problems = append(problems, JobProblemReport{problemTaskFailing,
 				fmt.Sprintf("%s failed %d times in a row: %s", t.name, r.FailuresInRow, r.LastError)})
 		}
-		every := taskExpectedEvery(t)
+		every := taskExpectedEvery(t, settingFor(settings, t.name))
 		if every == 0 {
 			continue
 		}
@@ -141,6 +142,14 @@ type scheduledTaskView struct {
 	Task      string `json:"task"`
 	EverySecs int64  `json:"everySecs,omitempty"` // 0: calendar schedule or off
 	Off       bool   `json:"off,omitempty"`
+	// Admin controls (job_settings.go). DefaultEverySecs is the env/code
+	// interval; Overridden means EverySecs comes from admin. Min/Max are
+	// the range admin may set (interval tasks only).
+	Paused           bool  `json:"paused,omitempty"`
+	Overridden       bool  `json:"overridden,omitempty"`
+	DefaultEverySecs int64 `json:"defaultEverySecs,omitempty"`
+	MinEverySecs     int64 `json:"minEverySecs,omitempty"`
+	MaxEverySecs     int64 `json:"maxEverySecs,omitempty"`
 	*postgres.ScheduledTaskRun
 }
 
@@ -162,23 +171,35 @@ func (s *Server) jobHealth(ctx context.Context) (jobHealthReport, error) {
 	if err != nil {
 		return jobHealthReport{}, fmt.Errorf("outbox: %w", err)
 	}
+	settings, err := s.Store.JobSettings(ctx)
+	if err != nil {
+		// The view still works without overrides; don't fail the check.
+		log.Printf("job health: read job settings: %v", err)
+		settings = nil
+	}
 	byName := map[string]*postgres.ScheduledTaskRun{}
 	for i := range runs {
 		byName[runs[i].Task] = &runs[i]
 	}
 	views := []scheduledTaskView{}
 	for _, t := range s.scheduledTasks() {
-		v := scheduledTaskView{Task: t.name, ScheduledTaskRun: byName[t.name]}
+		set := settingFor(settings, t.name)
+		v := scheduledTaskView{Task: t.name, ScheduledTaskRun: byName[t.name], Paused: set != nil && set.Paused}
 		if t.schedule == nil {
-			if every, ok := taskInterval(t.name, t.every); ok {
+			if def, ok := taskInterval(t.name, t.every); ok {
+				every, _ := effectiveEvery(t, set)
+				b := taskBounds(t)
 				v.EverySecs = int64(every / time.Second)
+				v.DefaultEverySecs = int64(def / time.Second)
+				v.Overridden = set != nil && set.IntervalSecs != nil
+				v.MinEverySecs, v.MaxEverySecs = int64(b.min/time.Second), int64(b.max/time.Second)
 			} else {
 				v.Off = true
 			}
 		}
 		views = append(views, v)
 	}
-	problems := s.evaluateJobHealth(now, q, runs, ex)
+	problems := s.evaluateJobHealth(now, q, runs, ex, settings)
 	return jobHealthReport{
 		OK: len(problems) == 0, Problems: problems, Queue: q, Scheduled: views,
 		Extraction: ex, Outbox: outbox, CheckedAt: now,

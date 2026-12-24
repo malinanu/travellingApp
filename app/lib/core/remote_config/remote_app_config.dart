@@ -22,6 +22,7 @@ abstract final class AppFlags {
   static const inspirationBoard = 'inspiration_board';
   static const bookings = 'bookings';
   static const postVisitFeedback = 'post_visit_feedback';
+  static const voiceSearch = 'voice_search';
 }
 
 class PlatformVersions {
