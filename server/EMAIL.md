@@ -49,6 +49,32 @@ Security emails (reset and setup links, PINs) are listed but never shown
 or resent, and their bodies are dropped from the log as soon as the send
 finishes, so nobody can read a live link back out of the database.
 
+## Templates (editable wording)
+
+The Templates tab on the Emails page changes the wording of the emails in
+`internal/http/email_templates.go` without a deploy. Each email's layout,
+links, codes and tables stay in code; the text around them is a set of
+named blocks (subject, inbox preview, heading, main text, button label,
+small print, footer, and per-case blocks such as "main text when the
+business cancelled"). Blocks may use the email's placeholders
+(`{brand}`, `{business}`, `{service}`, ...); typed links and unknown
+placeholders are refused, and a subject can only use the placeholders its
+default has.
+
+- `email.view` (or `email.templates`) can look and preview with made-up data.
+- `email.templates` can save, send a test to their own address (capped per
+  hour), reset to the default wording and restore an older version.
+
+Every save, reset and restore adds a row to `email_template_versions`
+(only blocks that differ from the default are stored, so an untouched
+block follows the code). Saves, resets, restores and test sends go in the
+admin audit log with the text before and after. Two admins saving at once
+can't overwrite each other: the second gets "reload to see their version".
+The API and the worker re-read the wording every `EMAIL_COPY_CACHE_SECONDS`.
+
+To make another email editable: add a definition to `email_templates.go`
+and build its body with `copyOf(...).T/P` instead of literal text.
+
 ## Vendor and ops emails
 
 `internal/http/email_vendor_ops.go` holds the vendor lifecycle emails and
@@ -109,6 +135,8 @@ address get none of these.
 | `EMAIL_FROM`            | `Spotto <no-reply@mail.spotto.app>` once the sending domain is verified. |
 | `EMAIL_REPLY_TO`        | Where replies go, e.g. `support@spotto.app`. |
 | `EMAIL_OPS_INBOX`       | Gets new vendor support tickets (as well as every super-admin), new vendor applications and website contact messages (only the inbox; every super-admin when it isn't set). |
+| `EMAIL_COPY_CACHE_SECONDS` | How long each process keeps the edited email wording before reading it again. Default 60. |
+| `EMAIL_TEMPLATE_TEST_SENDS_PER_HOUR` | Template test emails each admin may send per hour. Default 10. |
 | `PUBLIC_API_URL`        | This API's public address. The confirm-your-email and traveller password-reset links open pages here. |
 
 With no provider, emails are logged and their rows marked `skipped`.

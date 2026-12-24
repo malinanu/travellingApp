@@ -112,6 +112,7 @@ var emailCatalog = []emailKind{
 	{emailAccountDeleted, postgres.EmailSecurity, "everyone", "Account deleted at the user's request"},
 	{emailRefundProcessed, postgres.EmailTransactional, "traveller", "Refund sent back to the card or account"},
 	{emailPurchaseReceipt, postgres.EmailTransactional, "traveller", "Receipt for paid content"},
+	{emailTemplateTest, postgres.EmailTransactional, "admin", "Test send from the email template manager"},
 }
 
 var emailCatalogByKey = func() map[string]emailKind {
@@ -144,6 +145,7 @@ type outEmail struct {
 }
 
 func (e outEmail) record() postgres.NewEmail {
+	e.Subject = applySubjectCopy(liveEmailCopy, e.Key, e.Subject) // edited subject (email_copy.go)
 	return postgres.NewEmail{
 		Key: e.Key, Category: emailCategory(e.Key), To: e.To, ToUserID: e.ToUserID,
 		Subject: e.Subject, HTML: e.HTML, Text: mail.HTMLToText(e.HTML), IdempotencyKey: e.IdempotencyKey,

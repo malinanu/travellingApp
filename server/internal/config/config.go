@@ -41,6 +41,12 @@ type Config struct {
 	// EmailOpsInbox gets new vendor support tickets, beside every
 	// super-admin.
 	EmailOpsInbox      string
+	// EmailCopyCacheTTL is how long a process keeps the edited email copy
+	// before reading it again (EMAIL_COPY_CACHE_SECONDS, default 60).
+	EmailCopyCacheTTL time.Duration
+	// EmailTemplateTestSendsPerHour caps template-manager test emails per
+	// admin (EMAIL_TEMPLATE_TEST_SENDS_PER_HOUR, default 10).
+	EmailTemplateTestSendsPerHour int
 	GoogleClientID     string
 	GoogleClientSecret string
 	GoogleRedirectURL  string
@@ -316,6 +322,8 @@ func Load() Config {
 		ResendAPIKey:         getenv("RESEND_API_KEY", ""),
 		ResendWebhookSecret:  getenv("RESEND_WEBHOOK_SECRET", ""),
 		EmailOpsInbox:        getenv("EMAIL_OPS_INBOX", ""),
+		EmailCopyCacheTTL:    time.Duration(getenvInt("EMAIL_COPY_CACHE_SECONDS", 60)) * time.Second,
+		EmailTemplateTestSendsPerHour: getenvInt("EMAIL_TEMPLATE_TEST_SENDS_PER_HOUR", 10),
 		GoogleClientID:       getenv("GOOGLE_CLIENT_ID", ""),
 		GoogleClientSecret:   getenv("GOOGLE_CLIENT_SECRET", ""),
 		GoogleRedirectURL:    getenv("GOOGLE_REDIRECT_URL", ""),
