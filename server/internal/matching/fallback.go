@@ -42,6 +42,17 @@ var visitorFallbackOccasions = map[string][]string{
 	"wild-camping":    {"occ_nature_hike"},
 }
 
+// visitorFallbackOccasion reports whether occ is one of the visitor
+// occasions guessed for some category.
+func visitorFallbackOccasion(occ string) bool {
+	for _, occs := range visitorFallbackOccasions {
+		if slices.Contains(occs, occ) {
+			return true
+		}
+	}
+	return false
+}
+
 // FallbackOccasions returns the guessed occasions for a category: its
 // local occasions first, then its visitor occasions.
 func FallbackOccasions(category string) []string {

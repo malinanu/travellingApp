@@ -107,6 +107,9 @@ type TripContext struct {
 	ExcludePlaceIDs  []string
 	BoostTags        []string
 	AvoidTags        []string
+	// PickedTags are the top tags of the places the traveller picked on
+	// this trip (TopPickedTags); places sharing them get Weights.Picked.
+	PickedTags []string
 
 	// Set per slot by PlanDay (or by a caller scoring one slot).
 	Slot string

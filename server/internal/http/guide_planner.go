@@ -150,6 +150,9 @@ type guideTurn struct {
 	avoidIDs      []string
 	interests     []string
 	travelStyles  []string
+	// travellerID is the signed-in traveller ("" for none), for the day
+	// planner's match profile.
+	travellerID string
 }
 
 func newGuideTurn(history []domain.GuideMessage, loc guideLocation) *guideTurn {
@@ -424,6 +427,7 @@ func (s *Server) runPlannerTool(ctx context.Context, tc gemini.ToolCall, turn *g
 		if len(plan.Days) == 0 {
 			return `{"error":"none of the refs were real places — call find_places and use the refs it returns"}`, true
 		}
+		s.fillPlanFromDayPlanner(ctx, turn, &plan)
 		if plan.Title == "" {
 			plan.Title = "Your trip"
 		}
