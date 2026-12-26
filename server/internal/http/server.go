@@ -1102,6 +1102,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		s.mountEmailTemplateRoutes(r) // admin_email_templates.go
 		// Email automation switches and timings (email_automation.go).
 		s.registerEmailAutomationRoutes(r)
+		s.registerLeadsAdminRoutes(r) // admin_leads.go: website contact messages and newsletter subscribers
 
 		// Handing a business account over to its real owner. Super-admins
 		// can always; other admins only once a super-admin grants it.
