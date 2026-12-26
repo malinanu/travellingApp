@@ -2365,7 +2365,8 @@ const BookingHoldDuration = 15 * time.Minute
 var ErrInvalidTransition = errors.New("booking status change not allowed")
 
 const serviceCols = `id, vendor_id, type, name, description, duration_mins, capacity, capacity_unit, party_size_min, party_size_max, guests_per_room, price_label, availability, active, archived_at, created_at, updated_at,
-	price_minor, currency, pricing_mode, free_cancel_hours, late_cancel_refund_pct, scheduling, blackout_dates, meeting_point`
+	price_minor, currency, pricing_mode, free_cancel_hours, late_cancel_refund_pct, scheduling, blackout_dates, meeting_point,
+	taken_down_at, takedown_reason`
 
 func scanBookableService(row pgx.Row) (domain.BookableService, error) {
 	var svc domain.BookableService
@@ -2374,7 +2375,8 @@ func scanBookableService(row pgx.Row) (domain.BookableService, error) {
 		&svc.DurationMins, &svc.Capacity, &svc.CapacityUnit, &svc.PartySizeMin, &svc.PartySizeMax, &svc.GuestsPerRoom,
 		&svc.PriceLabel, &availability, &svc.Active, &svc.ArchivedAt, &svc.CreatedAt, &svc.UpdatedAt,
 		&svc.PriceMinor, &svc.Currency, &svc.PricingMode, &svc.FreeCancelHours, &svc.LateCancelRefundPct,
-		&svc.Scheduling, &svc.BlackoutDates, &meetingPoint)
+		&svc.Scheduling, &svc.BlackoutDates, &meetingPoint,
+		&svc.TakenDownAt, &svc.TakedownReason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return svc, ErrNotFound
 	}
@@ -2419,7 +2421,12 @@ func (s *Store) UpsertBookableService(ctx context.Context, svc domain.BookableSe
 			duration_mins=EXCLUDED.duration_mins, capacity=EXCLUDED.capacity, capacity_unit=EXCLUDED.capacity_unit,
 			party_size_min=EXCLUDED.party_size_min, party_size_max=EXCLUDED.party_size_max,
 			guests_per_room=EXCLUDED.guests_per_room, price_label=EXCLUDED.price_label,
-			availability=EXCLUDED.availability, active=EXCLUDED.active,
+			availability=EXCLUDED.availability,
+			-- A service an admin took down stays off until reinstated; the
+			-- vendor's on/off choice meanwhile is kept for the reinstate.
+			active=EXCLUDED.active AND bookable_services.taken_down_at IS NULL,
+			active_before_takedown=CASE WHEN bookable_services.taken_down_at IS NULL
+				THEN bookable_services.active_before_takedown ELSE EXCLUDED.active END,
 			price_minor=EXCLUDED.price_minor, currency=EXCLUDED.currency, pricing_mode=EXCLUDED.pricing_mode,
 			free_cancel_hours=EXCLUDED.free_cancel_hours, late_cancel_refund_pct=EXCLUDED.late_cancel_refund_pct,
 			scheduling=EXCLUDED.scheduling, blackout_dates=EXCLUDED.blackout_dates, meeting_point=EXCLUDED.meeting_point,

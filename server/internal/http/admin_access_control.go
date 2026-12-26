@@ -138,6 +138,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "services",
+		Name:        "Experiences & bookable services",
+		Description: "See every vendor's bookable experiences, events, tables, rooms and rentals with their bookings, and take a listing down or reinstate it.",
+		Category:    "operations",
+		Icon:        "Store",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermServicesView, FeatureID: "services", Name: "View experiences", Description: "Browse every bookable listing with its dates, bookings and reports", Risk: "low"},
+			{ID: PermServicesTakedown, FeatureID: "services", Name: "Take down / reinstate listings", Description: "Pull a listing from travellers at once and email the business the reason, or bring it back", Risk: "critical"},
+		},
+	},
+	{
 		ID:          "finance",
 		Name:        "Finance: commission, refunds & payouts",
 		Description: brand.Name + "'s booking revenue, the vendor ledger, refunds that need a person, weekly payouts and commission rates.",

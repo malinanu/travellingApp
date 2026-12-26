@@ -9,7 +9,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, Banknote, Bell, CalendarCheck, CreditCard, Flag, History, KeyRound, Landmark, LayoutDashboard, Layers, Mail, Map, MapPin, Megaphone, MessageSquare, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, Tag, UserCheck, Users, LucideIcon,
-  ListChecks, BellRing, Compass, MapPinCheck, Route,
+  ListChecks, BellRing, Compass, MapPinCheck, Route, Ticket,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -30,6 +30,7 @@ const NAV: NavItem[] = [
   { group: 'Vendors & hosts', href: '/queue', label: 'Approval queue', icon: UserCheck, perm: 'queue.view' },
   { group: 'Vendors & hosts', href: '/vendors', label: 'Vendors & hosts', icon: Store, perm: ['vendors.view', 'queue.view'] },
   { group: 'Vendors & hosts', href: '/offers', label: 'Live offers', icon: Tag, perm: 'vendors.view' },
+  { group: 'Vendors & hosts', href: '/experiences', label: 'Experiences', icon: Ticket, perm: 'services.view' },
   { group: 'Vendors & hosts', href: '/spots', label: 'Spots', icon: MapPin, perm: 'spots.view' },
   { group: 'Vendors & hosts', href: '/attraction-review', label: 'Attraction review', icon: MapPinCheck, perm: 'spots.view' },
   { group: 'Vendors & hosts', href: '/reports', label: 'User reports', icon: Flag, perm: ['vendors.moderate_reviews', 'content.unpublish'] },
