@@ -1091,6 +1091,7 @@ func (s *Server) handleExportData(w http.ResponseWriter, r *http.Request) {
 		"user":                u,
 		"saved_places":        savedPlaces,
 		"savedPlaces":         savedPlaces,
+		"saved_guides":        s.savedGuidesExport(ctx, c.Subject),
 		"inspiration_links":   inspirationLinks,
 		"inspirationLinks":    inspirationLinks,
 		"trips":               trips,
