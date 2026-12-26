@@ -1,18 +1,26 @@
 'use client';
 
-// Trip destinations: the places visitors base themselves on a trip
-// (Kandy, Ella, Mirissa, ...). The app reads the active ones from
-// GET /api/v1/destinations (within about 5 minutes, no app update) and
-// trip ideas build routes from their best months and tags. IDs are stored
-// on trips, so they never change; a destination is switched off rather
-// than deleted.
+// Settings > Areas: the one list of areas (Kandy, Ella, Mirissa, ...). The
+// app reads the active ones from GET /api/v1/destinations (within about 5
+// minutes, no app update) for trip destinations, its Core Engine (other
+// names, signature tags, best months) and its weather picker; trip ideas
+// build routes from best months and tags; each area's ads & analytics
+// region is the one ads targeting and geo analytics use. IDs are stored on
+// trips, so they never change; an area is switched off rather than deleted.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Pencil, X } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
+
+// Leaflet touches `window` at import time, so the maps stay out of the
+// server-rendered bundle.
+const mapLoading = () => <div className="h-full flex items-center justify-center text-muted text-sm">Loading map…</div>;
+const AreasOverviewMap = dynamic(() => import('../../components/areas-map').then((m) => m.AreasOverviewMap), { ssr: false, loading: mapLoading });
+const AreaPickMap = dynamic(() => import('../../components/areas-map').then((m) => m.AreaPickMap), { ssr: false, loading: mapLoading });
 
 type Destination = {
   id: string;
@@ -29,8 +37,13 @@ type Destination = {
   sort: number;
   active: boolean;
   updatedAt: string;
+  aliases: string[];
+  signatureTags: string[];
+  showInWeather: boolean;
+  regionId: string;
 };
-type AdminPayload = { destinations: Destination[]; regions: string[] };
+type AdRegion = { id: string; name: string };
+type AdminPayload = { destinations: Destination[]; regions: string[]; adRegions: AdRegion[] };
 
 const QUERY_KEY = ['admin_destinations'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -45,7 +58,7 @@ const splitList = (s: string) => s.split(',').map((x) => x.trim().toLowerCase())
 export default function DestinationsPage() {
   const qc = useQueryClient();
   const { data: me } = useMe();
-  const canEdit = hasAdminPerm(me, 'settings.edit');
+  const canEdit = hasAdminPerm(me, ['settings.edit', 'areas.manage']);
   const { data, error, isLoading } = useQuery<AdminPayload>({
     queryKey: QUERY_KEY,
     queryFn: () => api.get<AdminPayload>('/admin/destinations'),
@@ -54,21 +67,31 @@ export default function DestinationsPage() {
 
   return (
     <Shell>
-      {error && <InlineErrorBanner message="Couldn't load the destinations." />}
+      {error && <InlineErrorBanner message="Couldn't load the areas." />}
       <div className="flex flex-wrap items-start justify-between gap-4 mb-5">
         <div>
-          <h1 className="text-xl font-bold">Destinations</h1>
+          <h1 className="text-xl font-bold">Areas</h1>
           <p className="text-[13px] text-muted mt-1 max-w-2xl">
-            Places visitors base themselves on a trip. Trip ideas use the best months and tags. Changes reach the app
-            within about 5 minutes. Switched-off destinations stay on trips that already use them.
+            The places the app knows: trip destinations, the areas For You matches on, and the weather picker. Ads
+            targeting and geo analytics use each area&apos;s region. Changes reach the app within about 5 minutes, no
+            update needed. Switched-off areas stay on trips that already use them.
           </p>
         </div>
         {canEdit && (
           <button className="btn btn-primary text-sm px-4 py-2" onClick={() => setEditing('new')}>
-            + New destination
+            + New area
           </button>
         )}
       </div>
+
+      {data && data.destinations.length > 0 && (
+        <div className="panel p-2 mb-5">
+          <AreasOverviewMap
+            areas={data.destinations}
+            onSelect={canEdit ? (id) => setEditing(data.destinations.find((d) => d.id === id) ?? null) : undefined}
+          />
+        </div>
+      )}
 
       {isLoading ? (
         <div className="flex justify-center p-10"><Loader2 className="animate-spin text-muted" size={24} /></div>
@@ -81,6 +104,7 @@ export default function DestinationsPage() {
                 <th className="p-3">Region</th>
                 <th className="p-3">Best months</th>
                 <th className="p-3">Tags</th>
+                <th className="p-3">Weather</th>
                 <th className="p-3">Status</th>
                 <th className="p-3" />
               </tr>
@@ -95,6 +119,7 @@ export default function DestinationsPage() {
                   <td className="p-3">{REGION_LABELS[d.region] ?? d.region}</td>
                   <td className="p-3">{monthsLabel(d.bestMonths)}</td>
                   <td className="p-3 text-muted">{d.tags.join(', ')}</td>
+                  <td className="p-3">{d.showInWeather ? 'Listed' : '—'}</td>
                   <td className="p-3">{d.active ? 'Live' : 'Off'}</td>
                   <td className="p-3 text-right">
                     {canEdit && (
@@ -112,7 +137,7 @@ export default function DestinationsPage() {
                 </tr>
               ))}
               {data && data.destinations.length === 0 && (
-                <tr><td colSpan={6} className="p-6 text-muted">No destinations yet.</td></tr>
+                <tr><td colSpan={7} className="p-6 text-muted">No areas yet.</td></tr>
               )}
             </tbody>
           </table>
@@ -123,6 +148,8 @@ export default function DestinationsPage() {
         <DestinationModal
           destination={editing === 'new' ? undefined : editing}
           regions={data.regions}
+          adRegions={data.adRegions ?? []}
+          takenRegions={new Map(data.destinations.map((d) => [d.regionId, d.name]))}
           onClose={() => setEditing(null)}
           onSaved={() => { setEditing(null); qc.invalidateQueries({ queryKey: QUERY_KEY }); }}
         />
@@ -142,10 +169,13 @@ function Field({ label, htmlFor, hint, children }: { label: string; htmlFor?: st
 }
 
 function DestinationModal({
-  destination, regions, onClose, onSaved,
+  destination, regions, adRegions, takenRegions, onClose, onSaved,
 }: {
   destination?: Destination;
   regions: string[];
+  adRegions: AdRegion[];
+  /** regionId -> the area already using it. */
+  takenRegions: Map<string, string>;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -163,6 +193,11 @@ function DestinationModal({
   const [imageUrl, setImageUrl] = useState(destination?.imageUrl ?? '');
   const [sort, setSort] = useState(destination ? String(destination.sort) : '');
   const [active, setActive] = useState(destination?.active ?? true);
+  const [aliases, setAliases] = useState((destination?.aliases ?? []).join(', '));
+  const [signatureTags, setSignatureTags] = useState((destination?.signatureTags ?? []).join(', '));
+  const [showInWeather, setShowInWeather] = useState(destination?.showInWeather ?? true);
+  // '' = the area's own region (its id), created on save.
+  const [regionId, setRegionId] = useState(destination && destination.regionId !== destination.id ? destination.regionId : '');
   const [formError, setFormError] = useState<string | null>(null);
 
   const mutation = useMutation({
@@ -172,6 +207,8 @@ function DestinationModal({
         lat: Number(lat), lng: Number(lng), radiusKm: Number(radiusKm),
         bestMonths: [...months].sort((a, b) => a - b), tags: splitList(tags), areaIds: splitList(areaIds),
         blurb: blurb.trim(), imageUrl: imageUrl.trim(), active,
+        aliases: splitList(aliases), signatureTags: splitList(signatureTags), showInWeather,
+        regionId: regionId || (isNew ? id.trim().toLowerCase() : destination!.id),
         ...(sort.trim() !== '' ? { sort: Number(sort) } : {}),
       };
       return isNew
@@ -181,13 +218,18 @@ function DestinationModal({
     onSuccess: () => onSaved(),
   });
 
+  const latNum = lat.trim() !== '' && Number.isFinite(Number(lat)) ? Number(lat) : null;
+  const lngNum = lng.trim() !== '' && Number.isFinite(Number(lng)) ? Number(lng) : null;
+  const ownId = isNew ? id.trim().toLowerCase() : destination!.id;
+  // Regions another area already uses can't be picked (one area per region).
+  const regionChoices = adRegions.filter((r) => r.id !== ownId && (!takenRegions.has(r.id) || r.id === destination?.regionId));
   const toggleMonth = (m: number) => setMonths((cur) => (cur.includes(m) ? cur.filter((x) => x !== m) : [...cur, m]));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
       <div className="bg-surface w-full max-w-lg rounded-xl shadow-2xl border border-line flex flex-col max-h-full">
         <div className="flex items-center justify-between p-5 border-b border-line shrink-0">
-          <h2 className="text-lg font-bold">{isNew ? 'New destination' : `Edit ${destination!.name}`}</h2>
+          <h2 className="text-lg font-bold">{isNew ? 'New area' : `Edit ${destination!.name}`}</h2>
           <button onClick={onClose} className="text-muted hover:text-ink" aria-label="Close"><X size={20} /></button>
         </div>
         <form
@@ -226,6 +268,16 @@ function DestinationModal({
               {regions.map((r) => <option key={r} value={r}>{REGION_LABELS[r] ?? r}</option>)}
             </select>
           </Field>
+          <Field label="Location" hint="Click the map to set the centre, or type the coordinates below.">
+            <div className="h-[220px] border border-line rounded-lg overflow-hidden">
+              <AreaPickMap
+                lat={latNum}
+                lng={lngNum}
+                radiusKm={Number(radiusKm) || 0}
+                onPick={(la, ln) => { setLat(String(la)); setLng(String(ln)); }}
+              />
+            </div>
+          </Field>
           <div className="grid grid-cols-3 gap-3">
             <Field label="Latitude" htmlFor="dest-lat">
               <input id="dest-lat" className="input" inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} />
@@ -258,6 +310,18 @@ function DestinationModal({
           <Field label="Tags" htmlFor="dest-tags" hint="Comma-separated, e.g. beach, surf, heritage, hill_country, tea, hiking, wildlife.">
             <input id="dest-tags" className="input" value={tags} onChange={(e) => setTags(e.target.value)} />
           </Field>
+          <Field label="Other names" htmlFor="dest-aliases" hint="Comma-separated names the app also recognises, e.g. galle fort, fort.">
+            <input id="dest-aliases" className="input" value={aliases} onChange={(e) => setAliases(e.target.value)} />
+          </Field>
+          <Field label="Signature tags" htmlFor="dest-sig" hint="Comma-separated For You tags the area is known for, e.g. surf, specialty-coffee, whale-watching.">
+            <input id="dest-sig" className="input" value={signatureTags} onChange={(e) => setSignatureTags(e.target.value)} />
+          </Field>
+          <Field label="Ads & analytics region" htmlFor="dest-adregion" hint="The region ads target and geo analytics count this area under. Saving copies the area's name and centre onto it.">
+            <select id="dest-adregion" className="input" value={regionId} onChange={(e) => setRegionId(e.target.value)}>
+              <option value="">Its own ({ownId || 'the ID above'})</option>
+              {regionChoices.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.id})</option>)}
+            </select>
+          </Field>
           <Field label="Area IDs" htmlFor="dest-areas" hint="Optional. Comma-separated area IDs from the shared tag list, e.g. area_kandy.">
             <input id="dest-areas" className="input font-mono" value={areaIds} onChange={(e) => setAreaIds(e.target.value)} />
           </Field>
@@ -271,17 +335,23 @@ function DestinationModal({
             <Field label="Order" htmlFor="dest-sort" hint={isNew ? 'Left empty, it goes last.' : 'Lower comes first.'}>
               <input id="dest-sort" className="input" inputMode="numeric" value={sort} onChange={(e) => setSort(e.target.value)} />
             </Field>
-            <label className="flex items-center gap-2 text-[13px] font-semibold pb-2">
-              <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
-              Live in the app
-            </label>
+            <div className="flex flex-col gap-2 pb-2">
+              <label className="flex items-center gap-2 text-[13px] font-semibold">
+                <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
+                Live in the app
+              </label>
+              <label className="flex items-center gap-2 text-[13px] font-semibold">
+                <input type="checkbox" checked={showInWeather} onChange={(e) => setShowInWeather(e.target.checked)} />
+                Show in weather picker
+              </label>
+            </div>
           </div>
 
           <div className="flex justify-end gap-3 mt-2 pt-4 border-t border-line">
             <button type="button" onClick={onClose} className="btn bg-accent text-accent-foreground px-4 py-2 hover:bg-accent/80">Cancel</button>
             <button type="submit" disabled={mutation.isPending} className="btn btn-primary px-4 py-2 flex items-center gap-2">
               {mutation.isPending && <Loader2 size={14} className="animate-spin" />}
-              {isNew ? 'Add destination' : 'Save changes'}
+              {isNew ? 'Add area' : 'Save changes'}
             </button>
           </div>
         </form>

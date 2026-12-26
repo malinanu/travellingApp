@@ -282,6 +282,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runRetentionEmails},
 		{name: growthTipsBroadcastTask, every: growthTipsTaskInterval, timeout: 25 * time.Minute, // growth_tips_broadcast.go
 			run: s.RunGrowthTipsBroadcasts},
+		{name: textLKBalanceTask, every: textLKBalanceInterval, runOnStart: true, timeout: 2 * time.Minute,
+			run: s.runTextLKBalanceCheck}, // sms_health.go
 	}
 }
 

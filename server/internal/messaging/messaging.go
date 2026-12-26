@@ -94,11 +94,23 @@ type Settings struct {
 	// whatever the routes say.
 	WhatsAppEnabled bool                   `json:"whatsappEnabled"`
 	Kinds           map[string]KindSetting `json:"kinds"`
+	// CodeDefaultChannel is the channel a verification code goes by when
+	// the person doesn't pick one, and the one offered first: sms or
+	// whatsapp. WhatsApp is used only while it is available for codes
+	// (switched on, routed, keys and template set); otherwise SMS.
+	CodeDefaultChannel string `json:"codeDefaultChannel"`
+	// TextLKLowBalance is the text.lk balance below which admins are
+	// alerted. Nil uses TEXTLK_LOW_BALANCE (default 1000); 0 turns the
+	// alert off.
+	TextLKLowBalance *float64 `json:"textlkLowBalance,omitempty"`
 }
+
+// MaxTextLKLowBalance bounds the low-balance threshold an admin may set.
+const MaxTextLKLowBalance = 10_000_000
 
 // DefaultSettings is WhatsApp off and every kind on SMS.
 func DefaultSettings() Settings {
-	s := Settings{Kinds: map[string]KindSetting{}}
+	s := Settings{Kinds: map[string]KindSetting{}, CodeDefaultChannel: ChannelSMS}
 	for _, k := range Kinds {
 		s.Kinds[k.ID] = KindSetting{Route: RouteSMS}
 	}
@@ -107,7 +119,11 @@ func DefaultSettings() Settings {
 
 // Normalize fills in missing kinds with SMS and drops unknown ones.
 func (s Settings) Normalize() Settings {
-	out := Settings{WhatsAppEnabled: s.WhatsAppEnabled, Kinds: map[string]KindSetting{}}
+	out := Settings{WhatsAppEnabled: s.WhatsAppEnabled, Kinds: map[string]KindSetting{},
+		CodeDefaultChannel: s.CodeDefaultChannel, TextLKLowBalance: s.TextLKLowBalance}
+	if out.CodeDefaultChannel != ChannelWhatsApp {
+		out.CodeDefaultChannel = ChannelSMS
+	}
 	for _, k := range Kinds {
 		ks, ok := s.Kinds[k.ID]
 		if !ok || (ks.Route != RouteSMS && ks.Route != RouteWhatsApp) {
@@ -139,8 +155,24 @@ var (
 	templateLangRe = regexp.MustCompile(`^[a-z]{2,3}(_[A-Z]{2})?$`)
 )
 
+// CodeChannel is the channel a verification code goes by when none is
+// picked: the admin's default when it can be used, else SMS.
+// whatsAppUsable says whether WhatsApp can send codes right now.
+func (s Settings) CodeChannel(whatsAppUsable bool) string {
+	if s.CodeDefaultChannel == ChannelWhatsApp && whatsAppUsable && s.WantsWhatsApp(KindPhoneVerification) {
+		return ChannelWhatsApp
+	}
+	return ChannelSMS
+}
+
 // Validate checks settings an admin submitted.
 func (s Settings) Validate() error {
+	if c := s.CodeDefaultChannel; c != "" && c != ChannelSMS && c != ChannelWhatsApp {
+		return fmt.Errorf("default channel for codes must be sms or whatsapp")
+	}
+	if t := s.TextLKLowBalance; t != nil && (*t < 0 || *t > MaxTextLKLowBalance || *t != *t) {
+		return fmt.Errorf("the text.lk low-balance alert must be between 0 and %d", MaxTextLKLowBalance)
+	}
 	for id, ks := range s.Kinds {
 		k, ok := KindByID(id)
 		if !ok {

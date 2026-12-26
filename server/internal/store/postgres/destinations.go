@@ -11,13 +11,13 @@ import (
 
 // Trip destinations (migration 141_destinations.sql).
 
-const destinationCols = `id, name, region, lat, lng, radius_km, best_months, tags, area_ids, blurb, image_url, sort, active, updated_at`
+const destinationCols = `id, name, region, lat, lng, radius_km, best_months, tags, area_ids, blurb, image_url, sort, active, updated_at, aliases, signature_tags, show_in_weather, region_id`
 
 func scanDestination(row pgx.Row) (domain.Destination, error) {
 	var d domain.Destination
 	var months []int32
 	err := row.Scan(&d.ID, &d.Name, &d.Region, &d.Lat, &d.Lng, &d.RadiusKm, &months, &d.Tags, &d.AreaIDs,
-		&d.Blurb, &d.ImageURL, &d.Sort, &d.Active, &d.UpdatedAt)
+		&d.Blurb, &d.ImageURL, &d.Sort, &d.Active, &d.UpdatedAt, &d.Aliases, &d.SignatureTags, &d.ShowInWeather, &d.RegionID)
 	if err != nil {
 		return d, err
 	}
@@ -30,6 +30,12 @@ func scanDestination(row pgx.Row) (domain.Destination, error) {
 	}
 	if d.AreaIDs == nil {
 		d.AreaIDs = []string{}
+	}
+	if d.Aliases == nil {
+		d.Aliases = []string{}
+	}
+	if d.SignatureTags == nil {
+		d.SignatureTags = []string{}
 	}
 	return d, nil
 }
@@ -80,13 +86,14 @@ func (s *Store) GetDestination(ctx context.Context, id string) (domain.Destinati
 // taken, inactive destinations included.
 func (s *Store) CreateDestination(ctx context.Context, d domain.Destination) (domain.Destination, error) {
 	return scanDestination(s.Pool.QueryRow(ctx, `
-		INSERT INTO destinations (id, name, region, lat, lng, radius_km, best_months, tags, area_ids, blurb, image_url, sort, active)
+		INSERT INTO destinations (id, name, region, lat, lng, radius_km, best_months, tags, area_ids, blurb, image_url, sort, active,
+		                          aliases, signature_tags, show_in_weather, region_id)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
 		        CASE WHEN $12::int = 0 THEN COALESCE((SELECT MAX(sort) FROM destinations), 0) + 10 ELSE $12::int END,
-		        $13)
+		        $13, $14, $15, $16, $17)
 		RETURNING `+destinationCols,
 		d.ID, d.Name, d.Region, d.Lat, d.Lng, d.RadiusKm, int32s(d.BestMonths), d.Tags, d.AreaIDs,
-		d.Blurb, d.ImageURL, d.Sort, d.Active))
+		d.Blurb, d.ImageURL, d.Sort, d.Active, nonNilStrings(d.Aliases), nonNilStrings(d.SignatureTags), d.ShowInWeather, d.RegionID))
 }
 
 // UpdateDestination replaces every editable field of the destination with
@@ -95,11 +102,12 @@ func (s *Store) UpdateDestination(ctx context.Context, d domain.Destination) (do
 	out, err := scanDestination(s.Pool.QueryRow(ctx, `
 		UPDATE destinations
 		   SET name=$2, region=$3, lat=$4, lng=$5, radius_km=$6, best_months=$7, tags=$8, area_ids=$9,
-		       blurb=$10, image_url=$11, sort=$12, active=$13, updated_at=now()
+		       blurb=$10, image_url=$11, sort=$12, active=$13,
+		       aliases=$14, signature_tags=$15, show_in_weather=$16, region_id=$17, updated_at=now()
 		 WHERE id=$1
 		RETURNING `+destinationCols,
 		d.ID, d.Name, d.Region, d.Lat, d.Lng, d.RadiusKm, int32s(d.BestMonths), d.Tags, d.AreaIDs,
-		d.Blurb, d.ImageURL, d.Sort, d.Active))
+		d.Blurb, d.ImageURL, d.Sort, d.Active, nonNilStrings(d.Aliases), nonNilStrings(d.SignatureTags), d.ShowInWeather, d.RegionID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrNotFound
 	}
@@ -116,4 +124,26 @@ func (s *Store) DeactivateDestination(ctx context.Context, id string) (domain.De
 		return out, ErrNotFound
 	}
 	return out, err
+}
+
+func nonNilStrings(in []string) []string {
+	if in == nil {
+		return []string{}
+	}
+	return in
+}
+
+// SyncDestinationRegion makes the area's regions row (d.RegionID) carry its
+// name and coordinates, creating it when missing, so ads targeting, geo
+// analytics and content regions list the same areas as the app. Counters
+// (travelers, vendors) and the old x/y map position are left alone.
+func (s *Store) SyncDestinationRegion(ctx context.Context, d domain.Destination) error {
+	if d.RegionID == "" {
+		return nil
+	}
+	_, err := s.Pool.Exec(ctx, `
+		INSERT INTO regions (id, name, lat, lng) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, lat = EXCLUDED.lat, lng = EXCLUDED.lng`,
+		d.RegionID, d.Name, d.Lat, d.Lng)
+	return err
 }

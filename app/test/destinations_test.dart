@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spotto/data/catalog/sri_lanka_areas.dart';
+import 'package:spotto/data/catalog/sri_lanka_locations.dart';
 import 'package:spotto/data/repositories/destinations_repository.dart';
 
 void main() {
@@ -73,5 +74,56 @@ void main() {
     // An empty list never replaces what's loaded.
     SriLankaAreas.useRemote(const []);
     expect(SriLankaAreas.current.length, 2);
+  });
+
+  test('server aliases, signature tags and weather flag win over the bundled ones', () {
+    final list = parseDestinations({
+      'destinations': [
+        {
+          'id': 'galle',
+          'name': 'Galle',
+          'region': 'south_coast',
+          'lat': 6.05,
+          'lng': 80.22,
+          'aliases': ['old town'],
+          'signatureTags': ['walkable'],
+          'showInWeather': false,
+        },
+        {
+          'id': 'knuckles',
+          'name': 'Knuckles',
+          'region': 'hill_country',
+          'lat': 7.45,
+          'lng': 80.79,
+          'aliases': ['riverston'],
+          'signatureTags': ['hiking', 'eco-lodge'],
+          'showInWeather': true,
+        },
+      ],
+    })!;
+    expect(list.first.aliases, ['old town']);
+    expect(list.first.signatureTags, ['walkable']);
+    expect(list.first.showInWeather, isFalse);
+    expect(list.last.signatureTags, ['hiking', 'eco-lodge']);
+
+    SriLankaAreas.useRemote(list);
+    expect(SriLankaAreas.resolve('riverston')?.id, 'knuckles');
+    final pins = sriLankaWeatherLocations();
+    expect(pins.map((p) => p.name), ['Knuckles']);
+    expect(pins.single.id, 'loc_knuckles');
+  });
+
+  test('weather picker keeps bundled ids and skips areas not marked for it', () {
+    final pins = weatherLocationsFor(SriLankaAreas.all);
+    final names = pins.map((p) => p.name).toSet();
+    expect(names, contains('Arugam Bay'));
+    expect(names, isNot(contains('Haputale')));
+    expect(names, isNot(contains('Ahangama')));
+    expect(pins.firstWhere((p) => p.name == 'Arugam Bay').id, 'loc_arugambay');
+    expect(pins.firstWhere((p) => p.name == 'Nuwara Eliya').id, 'loc_nuwara_eliya');
+  });
+
+  test('an empty area list falls back to the bundled weather list', () {
+    expect(weatherLocationsFor(const []), kSriLankaWeatherLocations);
   });
 }
