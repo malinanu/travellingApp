@@ -13,6 +13,7 @@ import {
   categoryById, formatAdDate, formatMinor, normalizeCategories,
   type AdCampaign, type AdCampaignDetail, type AdPricing, type Offer, type PurchaseCheckout, type VendorPromotions, useCategoryTaxonomy,
 } from '@spotto/shared';
+import { LoadError } from '../../components/load-error';
 import Shell, { RoleLockedCard, useBusiness, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 
@@ -109,6 +110,8 @@ function Ads() {
       )}
       {list.isLoading ? (
         <div className="card p-8 text-center text-muted font-semibold">Loading…</div>
+      ) : list.isError && !list.data ? (
+        <LoadError what="your ads" onRetry={() => list.refetch()} retrying={list.isFetching} />
       ) : campaigns.length === 0 ? (
         <div className="card p-10 text-center">
           <Megaphone className="mx-auto mb-3 text-accent" size={32} />
@@ -162,7 +165,16 @@ function CampaignDetail({ id, canBrand, isOwner, offers, regions, pricing, promo
   }, [awaitingPayment, c?.paidAt]);
 
   if (!detail || !c) {
-    return <div className="max-w-4xl"><BackLink onClick={onBack} /><div className="card p-8 text-center text-muted font-semibold">Loading…</div></div>;
+    return (
+      <div className="max-w-4xl">
+        <BackLink onClick={onBack} />
+        {q.isError ? (
+          <LoadError what="this campaign" onRetry={() => q.refetch()} retrying={q.isFetching} />
+        ) : (
+          <div className="card p-8 text-center text-muted font-semibold">Loading…</div>
+        )}
+      </div>
+    );
   }
   const refresh = () => { q.refetch(); qc.invalidateQueries({ queryKey: ['vendor-ads'] }); };
   const editable = c.status === 'draft' || c.status === 'rejected';

@@ -33,7 +33,10 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 
 import type { BookableService, GrowthBlob, Offer, OfferStatus } from '@spotto/shared';
-import { FieldError, fieldErrorId, requiredRule, useAutoSave, useRequiredFields, type FieldRules, BRAND_NAME } from '@spotto/shared';
+import {
+  EmptyState, FieldError, fieldErrorId, requiredRule, useAutoSave, useConfirm, useRequiredFields, type FieldRules, BRAND_NAME,
+} from '@spotto/shared';
+import { LoadError } from '../../components/load-error';
 import Shell, { useBusiness, useMe } from '../../components/shell';
 import OfferDetailDrawer from '../../components/offer-detail-drawer';
 import { api } from '../../lib/api';
@@ -125,10 +128,13 @@ function OffersPageInner() {
   const { data: business } = useBusiness();
 
   // Offers Query
-  const { data: offers = [] } = useQuery<Offer[]>({
+  const {
+    data: offers = [], isLoading: offersLoading, isError: offersError, refetch: refetchOffers, isFetching: offersFetching,
+  } = useQuery<Offer[]>({
     queryKey: ['offers'],
     queryFn: () => api.get<Offer[]>('/vendor/offers'),
   });
+  const [confirm, confirmDialog] = useConfirm();
 
   // Growth & Flash Tools Query
   const { data: growth } = useQuery<GrowthBlob>({
@@ -346,6 +352,15 @@ function OffersPageInner() {
     mutationFn: (id: string) => api.del(`/vendor/offers/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['offers'] }),
   });
+  const askDelete = async (o: Offer) => {
+    const ok = await confirm({
+      title: `Delete “${o.title}”?`,
+      body: 'Travellers stop seeing it and its stats are removed. This can’t be undone.',
+      confirmLabel: 'Delete offer',
+      tone: 'danger',
+    });
+    if (ok) remove.mutate(o.id);
+  };
 
   const counts = {
     all: offers.length,
@@ -368,6 +383,7 @@ function OffersPageInner() {
 
   return (
     <Shell>
+      {confirmDialog}
       {/* Top Header & Tabs */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-7">
         <div>
@@ -861,6 +877,26 @@ function OffersPageInner() {
             Live offers show on every traveler&rsquo;s map and spots feed · drafts stay private · ended offers keep stats.
           </p>
 
+          {offersLoading ? (
+            <div className="card p-8 text-center text-muted font-semibold">Loading offers…</div>
+          ) : offersError && offers.length === 0 ? (
+            <LoadError what="your offers" onRetry={() => refetchOffers()} retrying={offersFetching} />
+          ) : visible.length === 0 ? (
+            <div className="card">
+              {offers.length === 0 ? (
+                <EmptyState
+                  icon={<Tag size={30} />}
+                  title="No offers yet"
+                  body="Once you publish an offer, it shows on travellers’ maps nearby."
+                />
+              ) : (
+                <EmptyState
+                  title="Nothing matches"
+                  body={q ? 'No offers match your search in this filter.' : 'No offers with this status.'}
+                />
+              )}
+            </div>
+          ) : (
           <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
             {visible.map((o) => (
               <OfferCard
@@ -869,11 +905,12 @@ function OffersPageInner() {
                 onEdit={() => startEdit(o)}
                 readOnly={isStaff}
                 onSetStatus={(status) => setStatus.mutate({ id: o.id, status })}
-                onDelete={() => remove.mutate(o.id)}
+                onDelete={() => askDelete(o)}
                 onOpenDetail={() => setDetailOfferId(o.id)}
               />
             ))}
           </div>
+          )}
         </div>
       )}
 

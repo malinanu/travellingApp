@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Eye, EyeOff, Plus, Repeat, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 
-import { BRAND_NAME } from '@spotto/shared';
+import { BRAND_NAME, useConfirm } from '@spotto/shared';
+import { LoadError } from '../../components/load-error';
 import Shell from '../../components/shell';
 import { api } from '../../lib/api';
 
@@ -48,6 +49,25 @@ function toDatetimeLocal(iso?: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+// The update endpoint treats recurrenceRule and priceMinor (and endsAt,
+// whenever startsAt is sent) as always present, so a partial body would
+// wipe them. Anything that PUTs an event sends this full shape — the same
+// one the edit form sends.
+function eventBody(ev: VendorEvent, status: VendorEvent['status']) {
+  return {
+    title: ev.title,
+    description: ev.description,
+    category: ev.category,
+    startsAt: ev.startsAt,
+    endsAt: ev.endsAt ?? '',
+    recurrenceRule: ev.recurrenceRule ?? '',
+    priceMinor: ev.priceMinor ?? 0,
+    currency: ev.currency || 'LKR',
+    coverUrl: ev.coverUrl ?? '',
+    status,
+  };
+}
+
 function VendorEvents() {
   const qc = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
@@ -65,7 +85,9 @@ function VendorEvents() {
   // Errors from the card's publish toggle (e.g. the plan's event allowance).
   const [listErr, setListErr] = useState('');
 
-  const { data: events = [], isLoading } = useQuery({
+  const [confirm, confirmDialog] = useConfirm();
+
+  const { data: events = [], isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ['vendor-events'],
     queryFn: () => api.get<VendorEvent[]>('/vendor/events'),
   });
@@ -132,9 +154,7 @@ function VendorEvents() {
 
   const toggleStatusMut = useMutation({
     mutationFn: (ev: VendorEvent) =>
-      api.put(`/vendor/events/${ev.id}`, {
-        status: ev.status === 'published' ? 'draft' : 'published',
-      }),
+      api.put(`/vendor/events/${ev.id}`, eventBody(ev, ev.status === 'published' ? 'draft' : 'published')),
     onMutate: () => setListErr(''),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['vendor-events'] }),
     onError: (e: unknown) => setListErr(e instanceof Error ? e.message : 'Failed to update event'),
@@ -142,11 +162,24 @@ function VendorEvents() {
 
   const deleteMut = useMutation({
     mutationFn: (id: string) => api.del(`/vendor/events/${id}`),
+    onMutate: () => setListErr(''),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['vendor-events'] }),
+    onError: (e: unknown) => setListErr(e instanceof Error ? e.message : 'Failed to delete event'),
   });
+
+  const askDelete = async (ev: VendorEvent) => {
+    const ok = await confirm({
+      title: `Delete “${ev.title}”?`,
+      body: 'It comes off the Events feed and anyone who saved it stops seeing it. This can’t be undone.',
+      confirmLabel: 'Delete event',
+      tone: 'danger',
+    });
+    if (ok) deleteMut.mutate(ev.id);
+  };
 
   return (
     <div className="space-y-6">
+      {confirmDialog}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-black tracking-tight">Events</h1>
@@ -164,6 +197,8 @@ function VendorEvents() {
 
       {isLoading ? (
         <div className="rounded-2xl border border-line bg-surface p-8 text-center text-sm text-muted">Loading events...</div>
+      ) : isError && events.length === 0 ? (
+        <LoadError what="your events" onRetry={() => refetch()} retrying={isFetching} />
       ) : events.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-line bg-surface p-10 text-center">
           <Calendar className="mx-auto mb-2 text-muted" size={28} />
@@ -223,7 +258,7 @@ function VendorEvents() {
                   Edit
                 </button>
                 <button
-                  onClick={() => deleteMut.mutate(ev.id)}
+                  onClick={() => askDelete(ev)}
                   aria-label="Delete event"
                   title="Delete event"
                   className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50"

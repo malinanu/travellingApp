@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { HelpCircle, Send } from 'lucide-react';
 import { useState } from 'react';
 import type { SupportTicket } from '@spotto/shared';
+import { LoadError } from '../../components/load-error';
 import Shell from '../../components/shell';
 import VendorFaq from '../../components/vendor-faq';
 import { api } from '../../lib/api';
@@ -15,7 +16,7 @@ export default function VendorSupportPage() {
   const [message, setMessage] = useState('');
   const [sent, setSent] = useState(false);
 
-  const { data: tickets = [], isLoading } = useQuery<SupportTicket[]>({
+  const { data: tickets = [], isLoading, isError, refetch, isFetching } = useQuery<SupportTicket[]>({
     queryKey: ['vendor-support'],
     queryFn: () => api.get<SupportTicket[]>('/vendor/support'),
   });
@@ -80,6 +81,11 @@ export default function VendorSupportPage() {
             />
           </label>
           {sent && <p className="text-[13px] font-bold text-[#16a34a]">Ticket sent! Our team will reply soon.</p>}
+          {submit.isError && (
+            <p className="text-[13px] font-bold text-rose-600" role="alert">
+              Couldn&apos;t send your question: {submit.error instanceof Error ? submit.error.message : 'please try again.'}
+            </p>
+          )}
           <button
             type="submit"
             disabled={submit.isPending || !subject.trim() || !message.trim()}
@@ -92,7 +98,10 @@ export default function VendorSupportPage() {
         <div className="card p-6 space-y-3">
           <h2 className="font-extrabold text-[16px]">Your tickets</h2>
           {isLoading && <p className="text-[13px] text-muted">Loading…</p>}
-          {!isLoading && tickets.length === 0 && (
+          {isError && tickets.length === 0 && (
+            <LoadError what="your tickets" onRetry={() => refetch()} retrying={isFetching} />
+          )}
+          {!isLoading && !isError && tickets.length === 0 && (
             <p className="text-[13px] text-muted font-semibold">No support tickets yet.</p>
           )}
           {tickets.map((t) => (

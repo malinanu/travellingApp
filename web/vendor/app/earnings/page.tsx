@@ -11,6 +11,7 @@ import { useState } from 'react';
 import {
   DataTable, EmptyState, Money, StatusPill, downloadAuthed, formatLocalDate, formatLocalDateTime, formatMinor,
   type LedgerEntry, type PayoutAccount, type VendorEarnings, BRAND_NAME } from '@spotto/shared';
+import { LoadError } from '../../components/load-error';
 import Shell, { RoleLockedCard, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { colomboToday } from '../../lib/booking-ui';
@@ -30,12 +31,15 @@ export default function EarningsPage() {
   const [to, setTo] = useState(colomboToday());
   const [downloading, setDownloading] = useState(false);
 
-  const { data: earnings, isLoading } = useQuery<VendorEarnings>({
+  const { data: earnings, isLoading, isError: earningsError, refetch: refetchEarnings, isFetching: earningsFetching } = useQuery<VendorEarnings>({
     queryKey: ['vendor-earnings'],
     queryFn: () => api.get<VendorEarnings>('/vendor/earnings'),
     enabled: !isStaff,
   });
-  const { data: statement, isLoading: loadingStatement } = useQuery<{ entries: LedgerEntry[] }>({
+  const {
+    data: statement, isLoading: loadingStatement, isError: statementError,
+    refetch: refetchStatement, isFetching: statementFetching,
+  } = useQuery<{ entries: LedgerEntry[] }>({
     queryKey: ['vendor-statement', from, to],
     queryFn: () => api.get(`/vendor/statement?from=${from}&to=${to}`),
     enabled: !isStaff,
@@ -44,24 +48,32 @@ export default function EarningsPage() {
   if (isStaff) return <Shell><RoleLockedCard what="Earnings" /></Shell>;
 
   const owed = earnings?.owedToSpottoMinor ?? 0;
+  // A failed load shows "—", never a real-looking Rs 0.
+  const earningsFailed = earningsError && !earnings;
   return (
     <Shell>
       <div className="mb-5">
         <h2 className="font-display font-extrabold text-[24px]">Earnings & payouts</h2>
         <p className="text-muted font-semibold text-[13.5px] max-w-2xl">
           Travellers pay in the {BRAND_NAME} app. Once a booking has taken place, your share becomes payable and is paid to your bank every Monday
-          (from {formatMinor(earnings?.minPayoutMinor ?? 100000)}). Per-guest fees on free table bookings are taken off the same payout.
+          (from {earnings ? formatMinor(earnings.minPayoutMinor) : '—'}). Per-guest fees on free table bookings are taken off the same payout.
         </p>
       </div>
 
+      {earningsFailed && (
+        <div className="mb-4">
+          <LoadError what="your earnings" onRetry={() => refetchEarnings()} retrying={earningsFetching} />
+        </div>
+      )}
+
       <div className="grid sm:grid-cols-3 gap-3 mb-5">
         <Stat icon={<Banknote size={18} />} label={owed > 0 ? `You owe ${BRAND_NAME}` : 'Ready to pay out'} loading={isLoading}
-          value={<Money minor={owed > 0 ? owed : earnings?.payableMinor} className={owed > 0 ? 'text-rose-600' : ''} />}
+          value={earningsFailed ? '—' : <Money minor={owed > 0 ? owed : earnings?.payableMinor} className={owed > 0 ? 'text-rose-600' : ''} />}
           hint={owed > 0 ? 'Per-guest fees or refunds are larger than what’s due to you; they come off future payouts.' : 'From bookings that have already happened.'} />
-        <Stat icon={<CalendarClock size={18} />} label="Upcoming" loading={isLoading} value={<Money minor={earnings?.pendingMinor} />}
+        <Stat icon={<CalendarClock size={18} />} label="Upcoming" loading={isLoading} value={earningsFailed ? '—' : <Money minor={earnings?.pendingMinor} />}
           hint="From paid bookings still to come." />
         <Stat icon={<Landmark size={18} />} label="Next payout" loading={isLoading}
-          value={earnings ? formatLocalDate(earnings.nextPayoutAt) : ''}
+          value={earnings ? formatLocalDate(earnings.nextPayoutAt) : earningsFailed ? '—' : ''}
           hint={earnings?.payoutAccount.set ? (earnings.payoutAccount.verified ? `To ${earnings.payoutAccount.bankName} ••${earnings.payoutAccount.accountLast4}` : `Bank details waiting for ${BRAND_NAME} to verify.`) : 'Add your bank details to get paid.'} />
       </div>
 
@@ -84,7 +96,11 @@ export default function EarningsPage() {
               loading={loadingStatement}
               rows={statement?.entries ?? []}
               rowKey={(e) => e.id}
-              empty={<EmptyState title="Nothing in this period" body="Paid bookings, fees and refunds show up here." />}
+              empty={statementError ? (
+                <div className="p-4"><LoadError what="your statement" onRetry={() => refetchStatement()} retrying={statementFetching} /></div>
+              ) : (
+                <EmptyState title="Nothing in this period" body="Paid bookings, fees and refunds show up here." />
+              )}
               columns={[
                 { key: 'date', header: 'Date', sortValue: (e) => e.createdAt, render: (e) => <span className="whitespace-nowrap">{formatLocalDateTime(e.createdAt)}</span> },
                 { key: 'kind', header: 'What', render: (e) => <span><span className="font-bold">{KIND_LABEL[e.kind]}</span>{e.serviceName ? <span className="text-muted"> · {e.serviceName}</span> : null}</span> },
@@ -101,7 +117,9 @@ export default function EarningsPage() {
               loading={isLoading}
               rows={earnings?.payouts ?? []}
               rowKey={(p) => p.id}
-              empty={<EmptyState title="No payouts yet" body="Your first payout is drafted on the Monday after your first booking takes place." />}
+              empty={earningsFailed ? (
+                <p className="p-4 text-[13px] text-muted font-semibold">Payouts show once your earnings load.</p>
+              ) : <EmptyState title="No payouts yet" body="Your first payout is drafted on the Monday after your first booking takes place." />}
               columns={[
                 { key: 'date', header: 'Created', render: (p) => formatLocalDate(p.createdAt) },
                 { key: 'amount', header: 'Amount', align: 'right', render: (p) => <Money minor={p.amountMinor} /> },
