@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { AlertTriangle, ArrowRight, CheckCircle2, Info, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, Info, RotateCw, ShieldAlert } from 'lucide-react';
 import type { AdminOpsAttentionItem } from '@spotto/shared';
 import { useOpsAttention } from './shell';
 
@@ -19,11 +19,23 @@ function when(at?: string) {
 }
 
 /** Dashboard "Needs attention": one tile per ops problem the admin can act
- * on, linking to the page that resolves it. Hidden while loading or when
- * the call fails, so the rest of the dashboard isn't held up by it. */
+ * on, linking to the page that resolves it. Hidden while loading, so the
+ * rest of the dashboard isn't held up by it; a failed call shows one small
+ * line, never "Nothing needs attention". */
 export default function OpsAttentionPanel() {
-  const { data, isError } = useOpsAttention(true);
-  if (!data || isError) return null;
+  const { data, isError, refetch } = useOpsAttention(true);
+  if (isError) {
+    return (
+      <div className="mb-6 flex items-center gap-2 rounded-xl border border-line px-4 py-3 text-[13px] text-rose-600" role="alert">
+        <AlertTriangle className="h-4 w-4 shrink-0" />
+        <span className="flex-1 min-w-0">Couldn&apos;t load what needs attention.</span>
+        <button type="button" onClick={() => refetch()} className="shrink-0 inline-flex items-center gap-1 font-bold text-[12.5px] underline underline-offset-2">
+          <RotateCw className="h-3 w-3" /> Retry
+        </button>
+      </div>
+    );
+  }
+  if (!data) return null;
   const items = data.items ?? [];
   if (items.length === 0) {
     return (

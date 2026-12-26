@@ -4,8 +4,8 @@
 // trip (platform_settings "matching_visitor", GET/PUT
 // /admin/settings/matching-visitor) and how trips are being used
 // (GET /admin/trips/analytics). Locals' matching stays on the Dashboard's
-// Matching panel. Either half says "not available yet" until the server
-// has the day planner and the trip tables.
+// Matching panel. Either half says "not available" if this server has no
+// day planner or trip tables.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@spotto/shared';
@@ -43,7 +43,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function NotYet({ what }: { what: string }) {
-  return <p className="text-[13px] text-muted font-semibold">{what} isn&apos;t available yet. It shows here once the server update with trips is live.</p>;
+  return <p className="text-[13px] text-muted font-semibold">{what} isn&apos;t available on this server.</p>;
 }
 
 const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
@@ -60,16 +60,25 @@ function Stat({ label, value }: { label: string; value: number }) {
 }
 
 function TripAnalyticsPanel() {
-  const { data, error, isLoading } = useQuery<AdminTripAnalytics>({
+  const { data, error, isLoading, refetch } = useQuery<AdminTripAnalytics>({
     queryKey: ['admin-trip-analytics'],
     queryFn: () => api.get<AdminTripAnalytics>('/admin/trips/analytics'),
     retry: (n, e) => !is404(e) && n < 2,
   });
+  // Destination names for the top-destinations table, from the app's public
+  // destination list; an id with no match (or if this fails) shows as is.
+  const destinations = useQuery<{ destinations: { id: string; name: string }[] }>({
+    queryKey: ['destination-names'],
+    queryFn: () => api.get<{ destinations: { id: string; name: string }[] }>('/api/v1/destinations'),
+    enabled: !!data?.available && data.topDestinations.length > 0,
+    staleTime: 3600_000,
+  });
+  const destinationName = (id: string) => destinations.data?.destinations.find((d) => d.id === id)?.name || id;
 
   return (
     <Section title="Trip activity">
       {isLoading && <p className="text-[13px] text-muted font-semibold">Loading…</p>}
-      {error && (is404(error) ? <NotYet what="Trip activity" /> : <InlineErrorBanner message="Couldn't load trip activity. Try refreshing." />)}
+      {error && (is404(error) ? <NotYet what="Trip activity" /> : <InlineErrorBanner message="Couldn't load trip activity." onRetry={() => refetch()} />)}
       {data && !data.available && <NotYet what="Trip activity" />}
       {data?.available && (
         <>
@@ -88,7 +97,7 @@ function TripAnalyticsPanel() {
                   <tbody>
                     {data.topDestinations.map((d) => (
                       <tr key={d.destinationId} className="border-t border-black/[0.06]">
-                        <td className="py-1.5 font-semibold">{d.destinationId}</td>
+                        <td className="py-1.5 font-semibold">{destinationName(d.destinationId)}</td>
                         <td className="py-1.5 text-right tabular-nums">{d.stops}</td>
                       </tr>
                     ))}

@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Flag, CheckCircle2, XCircle, Trash2, UserX } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import type { ContentReport } from '@spotto/shared';
+import { useConfirm, type ContentReport } from '@spotto/shared';
+import { InlineErrorBanner } from '../../components/route-status';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 
@@ -21,8 +22,9 @@ export default function ReportsQueuePage() {
   const canAct = hasAdminPerm(me, ['vendors.moderate_reviews', 'content.unpublish']);
   const [status, setStatus] = useState<string>('open');
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [confirm, dialog] = useConfirm();
 
-  const { data: reports = [], isLoading } = useQuery<ReportWithAuthor[]>({
+  const { data: reports = [], isLoading, isError, refetch } = useQuery<ReportWithAuthor[]>({
     queryKey: ['admin-reports', status],
     queryFn: () => api.get<ReportWithAuthor[]>(`/admin/reports?status=${status}`),
   });
@@ -35,6 +37,7 @@ export default function ReportsQueuePage() {
 
   return (
     <Shell>
+      {dialog}
       <div className="p-6 md:p-8 max-w-6xl mx-auto w-full space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -62,6 +65,11 @@ export default function ReportsQueuePage() {
           </div>
         </div>
 
+        {act.isError && (
+          <InlineErrorBanner className="" message={`Couldn't save that action: ${act.error instanceof Error ? act.error.message : 'please try again.'}`} />
+        )}
+
+        {isError ? <InlineErrorBanner className="" message="Couldn't load reports." onRetry={() => refetch()} /> : (
         <div className="panel divide-y divide-[var(--line)]">
           {isLoading && <p className="p-6 text-sm text-[var(--muted)]">Loading reports…</p>}
           {!isLoading && reports.length === 0 && (
@@ -116,7 +124,17 @@ export default function ReportsQueuePage() {
                   </button>
                   <button
                     disabled={act.isPending}
-                    onClick={() => act.mutate({ id: rep.id, action: 'takedown', note: notes[rep.id] ?? '' })}
+                    onClick={async () => {
+                      const ok = await confirm({
+                        title: `Take down this ${rep.targetType}?`,
+                        body: rep.targetType === 'place'
+                          ? 'The vendor who runs this place is rejected and drops out of discovery.'
+                          : `The ${rep.targetType} is deleted. This can't be undone.`,
+                        confirmLabel: 'Take down',
+                        tone: 'danger',
+                      });
+                      if (ok) act.mutate({ id: rep.id, action: 'takedown', note: notes[rep.id] ?? '' });
+                    }}
                     className="btn px-3 py-1.5 text-xs font-bold bg-rose-600 text-white rounded-lg flex items-center gap-1"
                   >
                     <Trash2 className="h-3.5 w-3.5" /> Take down
@@ -130,6 +148,7 @@ export default function ReportsQueuePage() {
             </div>
           ))}
         </div>
+        )}
       </div>
     </Shell>
   );

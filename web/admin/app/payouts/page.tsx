@@ -15,6 +15,7 @@ import {
   DataTable, DetailList, Drawer, EmptyState, Money, StatusPill, downloadAuthed, formatLocalDate, formatLocalDateTime, formatMinor, useConfirm,
   type LedgerEntry, type Payout, type PayoutAccount, type PayoutStatus, BRAND_NAME } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
+import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 import { PageHeader, Tabs } from '../../lib/money-ui';
 
@@ -42,7 +43,7 @@ export default function PayoutsPage() {
   const [selected, setSelected] = useState<Payout | null>(null);
   const [lastRun, setLastRun] = useState<RunResult | null>(null);
   const [confirm, dialog] = useConfirm();
-  const { data = [], isLoading } = useQuery<Payout[]>({
+  const { data = [], isLoading, isError, refetch } = useQuery<Payout[]>({
     queryKey: ['admin-payouts', status],
     queryFn: () => api.get<Payout[]>(`/admin/payouts${status ? `?status=${status}` : ''}`),
     enabled: status !== 'runs',
@@ -84,7 +85,7 @@ export default function PayoutsPage() {
           { id: 'failed', label: 'Failed' }, { id: '', label: 'All' }, { id: 'runs', label: 'Run history' },
         ]} />
       </div>
-      {status === 'runs' ? <RunHistory /> : (
+      {status === 'runs' ? <RunHistory /> : isError ? <InlineErrorBanner message="Couldn't load payouts." onRetry={() => refetch()} /> : (
       <div className="panel overflow-hidden">
         <DataTable
           loading={isLoading}
@@ -109,7 +110,7 @@ export default function PayoutsPage() {
 }
 
 function RunHistory() {
-  const { data, isLoading } = useQuery<PayoutRunsResponse>({
+  const { data, isLoading, isError, refetch } = useQuery<PayoutRunsResponse>({
     queryKey: ['admin-payout-runs'],
     queryFn: () => api.get<PayoutRunsResponse>('/admin/payout-runs'),
   });
@@ -123,7 +124,7 @@ function RunHistory() {
             : 'Catch-up of missed Monday runs is switched off.'}
         </p>
       )}
-      <div className="panel overflow-hidden">
+      {isError ? <InlineErrorBanner message="Couldn't load the payout run history." onRetry={() => refetch()} /> : <div className="panel overflow-hidden">
         <DataTable
           loading={isLoading}
           rows={data?.runs ?? []}
@@ -143,7 +144,7 @@ function RunHistory() {
             { key: 'error', header: 'Error', render: (r) => (r.error ? <span className="text-[12.5px] text-rose-600" title={r.error}>{r.error.length > 80 ? `${r.error.slice(0, 80)}…` : r.error}</span> : '—') },
           ]}
         />
-      </div>
+      </div>}
     </>
   );
 }
