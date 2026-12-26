@@ -36,6 +36,7 @@ import (
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/store/postgres"
+	"github.com/spotto/server/internal/brand"
 )
 
 // PermMetricsView opens the Metrics page and its exports.
@@ -385,7 +386,7 @@ func marketplaceTiles(cur, prev postgres.MetricsMarketplace) []metricTile {
 		{ID: "gmv", Label: "GMV", Value: float64(cur.GMVMinor), Previous: ptr(float64(prev.GMVMinor)), Format: "lkr",
 			Definition: "Total paid for bookings made in the period (LKR, before refunds)."},
 		{ID: "commission", Label: "Booking commission", Value: float64(cur.CommissionMinor), Previous: ptr(float64(prev.CommissionMinor)), Format: "lkr",
-			Definition: "Spotto's commission on those paid bookings, as fixed when each was made."},
+			Definition: brand.Name + "'s commission on those paid bookings, as fixed when each was made."},
 		{ID: "take_rate", Label: "Take rate", Value: take(cur), Previous: ptr(take(prev)), Format: "percent",
 			Definition: "Booking commission divided by GMV."},
 		{ID: "per_guest_fees", Label: "Per-guest fees", Value: float64(cur.PerGuestFeeMinor), Previous: ptr(float64(prev.PerGuestFeeMinor)), Format: "lkr",
