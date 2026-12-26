@@ -15,8 +15,8 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { Suspense, useMemo, type ReactNode } from 'react';
 
 import {
-  PIN_TONE_COLORS, VENDOR_CATEGORIES, VENDOR_SEGMENTS, timeAgo,
-  type AdminGeoArea, type AdminGeoFilters, type AdminGeoHeat, type AdminGeoTown, type Vendor, type VendorCategory, BRAND_NAME } from '@spotto/shared';
+  segmentPinColor, VENDOR_CATEGORIES, VENDOR_SEGMENTS, timeAgo,
+  type AdminGeoArea, type AdminGeoFilters, type AdminGeoHeat, type AdminGeoTown, type Vendor, type VendorCategory, BRAND_NAME, useCategoryTaxonomy } from '@spotto/shared';
 import Shell from '../../components/shell';
 import { OTHER_PIN_COLOR, pinColor } from '../../components/category-pin';
 import type { TownCircle } from '../../components/geo-map';
@@ -162,6 +162,7 @@ function useGeoFilters() {
 }
 
 function GeoAnalytics() {
+  useCategoryTaxonomy(api); // live categories and segments over the built-in lists
   const { filters: f, set } = useGeoFilters();
   const apiLayer = f.layer === 'gaps' ? f.gap : f.layer;
   const view = VIEWS[apiLayer];
@@ -428,7 +429,7 @@ function MapLegend({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {VENDOR_SEGMENTS.map((s) => (
             <span key={s.id} className="flex items-center gap-1.5 text-[11.5px] font-semibold">
-              <span className="w-2.5 h-2.5 rounded-full" style={{ background: PIN_TONE_COLORS[s.id] }} /> {s.label}
+              <span className="w-2.5 h-2.5 rounded-full" style={{ background: segmentPinColor(s.id) }} /> {s.label}
             </span>
           ))}
           {hasOther && (

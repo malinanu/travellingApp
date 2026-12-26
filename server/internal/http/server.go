@@ -524,6 +524,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 
 	r.Get("/healthz", s.handleHealthz)
 	r.Get("/categories", s.handleAdminCategories)
+	s.registerCategoryMetaRoute(r) // segments + review questions (category_taxonomy.go)
 	// Onboarding travel styles and interests (see signup_options.go).
 	r.With(publicCORS).Get("/signup-options", s.handleSignupOptions)
 	// Trip destinations and trip ideas (see destinations.go).
@@ -995,6 +996,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("categories.manage")).Post("/admin/categories", s.handleAdminCreateCategory)
 		r.With(s.RequireAdminPermission("categories.manage")).Put("/admin/categories/{id}", s.handleAdminUpdateCategory)
 		r.With(s.RequireAdminPermission("categories.manage")).Delete("/admin/categories/{id}", s.handleAdminDeleteCategory)
+		s.registerAdminCategorySegmentRoutes(r) // category segments (category_taxonomy.go)
 
 		// Sign-up options: onboarding travel styles and interests.
 		r.With(s.RequireAdminPermission(PermSignupOptionsView, PermSignupOptionsManage)).Get("/admin/signup-options", s.handleAdminSignupOptions)
