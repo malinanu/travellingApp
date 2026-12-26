@@ -26,6 +26,9 @@ import (
 	"context"
 	"log"
 	"time"
+
+	"github.com/spotto/server/internal/store/postgres"
+	"github.com/spotto/server/internal/weather"
 )
 
 // weatherSchedulerInterval is kept comfortably under weather.TTL so a cell
@@ -44,6 +47,13 @@ func (s *Server) runWeatherWarm(ctx context.Context) {
 	if err != nil {
 		log.Printf("weather scheduler: list vendor cells: %v", err)
 		return
+	}
+	// The app's weather picker areas (Settings > Areas, see areas.go), so a
+	// traveller browsing the picker hits a warm cell too.
+	if areas, err := s.activeDestinations(ctx); err != nil {
+		log.Printf("weather scheduler: list weather picker areas: %v", err)
+	} else {
+		cells = mergeWeatherCells(cells, weatherPickerPoints(areas))
 	}
 
 	fetched, skipped, failed := 0, 0, 0
@@ -64,4 +74,19 @@ func (s *Server) runWeatherWarm(ctx context.Context) {
 	}
 	log.Printf("weather scheduler: %d/%d cells already warm, %d fetched, %d failed",
 		skipped, len(cells), fetched, failed)
+}
+
+// mergeWeatherCells appends the points in extra whose weather cache cell
+// (weather.CellKey) none of the points so far is in, so the sweep never
+// checks one cell twice.
+func mergeWeatherCells(cells, extra []postgres.CellCoord) []postgres.CellCoord {
+	seen := make(map[string]bool, len(cells)+len(extra))
+	out := make([]postgres.CellCoord, 0, len(cells)+len(extra))
+	for _, c := range append(append([]postgres.CellCoord{}, cells...), extra...) {
+		if k := weather.CellKey(c.Lat, c.Lng); !seen[k] {
+			seen[k] = true
+			out = append(out, c)
+		}
+	}
+	return out
 }

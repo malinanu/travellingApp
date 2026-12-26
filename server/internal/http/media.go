@@ -134,6 +134,9 @@ func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "file is too large")
 		return
 	}
+	if !s.vendorMediaWithinPlan(w, r, c, req.OwnerType, req.OwnerID, req.Role) {
+		return
+	}
 	key := fmt.Sprintf("%s/%s/%s%s", mediaKeyPrefix(req.OwnerType), req.OwnerID, newID("m"), ext)
 	url, err := s.Media.PresignPut(r.Context(), key, req.ContentType, uploadTTL)
 	if err != nil {
@@ -205,6 +208,12 @@ func (s *Server) handleMediaConfirm(w http.ResponseWriter, r *http.Request) {
 	if !ok || size > maxSize || !roleAllowsKind(req.Role, kind) {
 		_ = s.Media.Delete(r.Context(), req.Key)
 		writeErr(w, http.StatusBadRequest, "uploaded file was rejected")
+		return
+	}
+	// Re-check the plan: parallel presigns or a downgrade since presign
+	// could otherwise push a vendor past their allowance.
+	if !s.vendorMediaWithinPlan(w, r, c, req.OwnerType, req.OwnerID, req.Role) {
+		_ = s.Media.Delete(r.Context(), req.Key)
 		return
 	}
 

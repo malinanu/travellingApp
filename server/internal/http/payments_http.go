@@ -438,8 +438,9 @@ func (s *Server) notifyBookingConfirmed(ctx context.Context, b domain.Booking) {
 	}
 	paid := s.paidLabel(ctx, b)
 	if me, err := s.Store.UserByID(ctx, b.TravellerID); err == nil && me.Email != "" {
+		receipt := s.documentEmailLink("Download your receipt (PDF)", func() (postgres.Document, error) { return s.issueBookingReceipt(ctx, b) })
 		_ = s.queueEmail(ctx, outEmail{Key: emailBookingConfirmed, To: me.Email, ToUserID: me.ID,
-			Subject: "Your " + brand.Name + " booking is confirmed", HTML: bookingConfirmedEmailHTML(b, serviceName, paid),
+			Subject: "Your " + brand.Name + " booking is confirmed", HTML: bookingConfirmedEmailHTML(b, serviceName, paid, receipt),
 			IdempotencyKey: emailBookingConfirmed + ":" + b.ID})
 	}
 	s.emailVendorOwner(ctx, b.VendorID, outEmail{Key: emailVendorNewBooking,

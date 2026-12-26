@@ -6,7 +6,7 @@
 // saved as a whole; every save is in the audit log with what changed.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Headphones, LifeBuoy, Mic, Power, Smartphone, ToggleLeft } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Headphones, LifeBuoy, MessageCircle, Mic, Power, Smartphone, ToggleLeft } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { BRAND_NAME } from '@spotto/shared';
 
@@ -22,6 +22,13 @@ const GREEN = '#059669';
 const VOICE_MIN_QUESTIONS = 1;
 const VOICE_MAX_QUESTIONS = 5;
 const VOICE_DEFAULT_QUESTIONS = 3;
+// Keep in step with AskAgain* in server/internal/domain/app_config.go.
+const ASK_SNOOZE_MIN = 1;
+const ASK_SNOOZE_MAX = 90;
+const ASK_SNOOZE_DEFAULT = 14;
+const ASK_MAX_NOT_NOW_MIN = 1;
+const ASK_MAX_NOT_NOW_MAX = 10;
+const ASK_MAX_NOT_NOW_DEFAULT = 3;
 
 // Keep in step with Guide* in server/internal/domain/guide_proximity.go.
 interface GuideProximity { placeRadiusMeters: number; regionRadiusMeters: number; maxWatched: number; cooldownHours: number }
@@ -43,6 +50,7 @@ interface AppConfig {
   links: { supportEmail: string; supportWhatsApp: string; supportUrl: string; privacyUrl: string; termsUrl: string };
   voiceSearch?: { maxQuestions: number };
   guideProximity?: GuideProximity;
+  askAgain?: { notNowSnoozeDays: number; maxNotNow: number };
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -231,6 +239,24 @@ function AppConfigEditor() {
           ))}
         </div>
         <p className="text-[11.5px] text-muted font-semibold mt-2">Closed-app guides share the phone&rsquo;s limit with saved places (20 on iPhone). Switch the whole feature off under Feature switches.</p>
+      </Section>
+
+      <Section icon={<MessageCircle size={15} />} title="Asking skipped questions again">
+        <p className="text-[12px] text-muted font-semibold mb-3">
+          Travellers who skipped onboarding questions are asked again later, one small prompt at a time (never in their first session, at most one per session).
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <Field label={`"Not now" hides a prompt for (days, ${ASK_SNOOZE_MIN} to ${ASK_SNOOZE_MAX})`}>
+            <input className="input py-1.5 w-32" type="number" min={ASK_SNOOZE_MIN} max={ASK_SNOOZE_MAX} disabled={!canManage}
+              value={draft.askAgain?.notNowSnoozeDays || ASK_SNOOZE_DEFAULT}
+              onChange={(e) => set((c) => { c.askAgain = { notNowSnoozeDays: Number(e.target.value), maxNotNow: c.askAgain?.maxNotNow || ASK_MAX_NOT_NOW_DEFAULT }; })} />
+          </Field>
+          <Field label={`Stop asking after this many "Not now" taps (${ASK_MAX_NOT_NOW_MIN} to ${ASK_MAX_NOT_NOW_MAX})`}>
+            <input className="input py-1.5 w-32" type="number" min={ASK_MAX_NOT_NOW_MIN} max={ASK_MAX_NOT_NOW_MAX} disabled={!canManage}
+              value={draft.askAgain?.maxNotNow || ASK_MAX_NOT_NOW_DEFAULT}
+              onChange={(e) => set((c) => { c.askAgain = { notNowSnoozeDays: c.askAgain?.notNowSnoozeDays || ASK_SNOOZE_DEFAULT, maxNotNow: Number(e.target.value) }; })} />
+          </Field>
+        </div>
       </Section>
 
       <Section icon={<LifeBuoy size={15} />} title="Support and legal links">

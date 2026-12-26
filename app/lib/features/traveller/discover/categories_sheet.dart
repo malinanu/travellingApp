@@ -72,14 +72,22 @@ class _CategoriesSheetState extends State<_CategoriesSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final grouped = <VendorSegment, List<VendorCategory>>{};
-    for (final seg in vendorSegments) {
+    // Groups, their order and labels come from the server's category list.
+    final segments = segmentsFor(widget.availableCategories);
+    final grouped = <String, List<VendorCategory>>{};
+    for (final seg in segments) {
       grouped[seg.id] = [];
     }
     for (final cat in widget.availableCategories) {
-      if (grouped.containsKey(cat.segment)) {
+      if (cat.isListed && grouped.containsKey(cat.segment)) {
         grouped[cat.segment]!.add(cat);
       }
+    }
+    for (final list in grouped.values) {
+      list.sort((a, b) {
+        final bySort = a.sort.compareTo(b.sort);
+        return bySort != 0 ? bySort : a.label.compareTo(b.label);
+      });
     }
     grouped.removeWhere((key, value) => value.isEmpty);
 
@@ -128,7 +136,7 @@ class _CategoriesSheetState extends State<_CategoriesSheet> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               children: grouped.keys.map((segment) {
-                final label = vendorSegments.firstWhere((s) => s.id == segment).label;
+                final label = segmentLabelFor(segment, widget.availableCategories);
                 final isSelectedSegment = grouped.keys.first == segment; // Simplistic active tab
                 return Padding(
                   padding: const EdgeInsets.only(right: 8),
@@ -198,8 +206,8 @@ class _CategoriesSheetState extends State<_CategoriesSheet> {
     );
   }
 
-  Widget _buildSegmentGroup(VendorSegment segment, List<VendorCategory> categories) {
-    final label = vendorSegments.firstWhere((s) => s.id == segment).label;
+  Widget _buildSegmentGroup(String segment, List<VendorCategory> categories) {
+    final label = segmentLabelFor(segment, widget.availableCategories);
     
     return Padding(
       padding: const EdgeInsets.only(bottom: 32),

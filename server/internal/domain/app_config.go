@@ -13,6 +13,7 @@ type AppConfig struct {
 	Flags         map[string]bool   `json:"flags"`
 	Links         AppLinks          `json:"links"`
 	VoiceSearch   AppVoiceSearch    `json:"voiceSearch"`
+	AskAgain      AppAskAgain       `json:"askAgain"`
 	UpdatedAt     *time.Time        `json:"updatedAt,omitempty"`
 	UpdatedBy     string            `json:"updatedBy,omitempty"`
 
@@ -71,6 +72,40 @@ func (c AppConfig) VoiceMaxQuestions() int {
 		return VoiceMaxQuestionsDefault
 	}
 	return n
+}
+
+// AppAskAgain tunes how the app asks skipped onboarding questions again
+// later (the "Want more nights like this?" style prompts). Zero means the
+// default.
+type AppAskAgain struct {
+	// NotNowSnoozeDays is how long "Not now" hides a prompt.
+	NotNowSnoozeDays int `json:"notNowSnoozeDays"`
+	// MaxNotNow is how many "Not now" taps stop a prompt for good.
+	MaxNotNow int `json:"maxNotNow"`
+}
+
+// Ask-again limits (spec section 4: "Not now hides a prompt for 14 days;
+// after 3 Not now taps it never shows again").
+const (
+	AskAgainSnoozeDaysDefault = 14
+	AskAgainSnoozeDaysMin     = 1
+	AskAgainSnoozeDaysMax     = 90
+	AskAgainMaxNotNowDefault  = 3
+	AskAgainMaxNotNowMin      = 1
+	AskAgainMaxNotNowMax      = 10
+)
+
+// AskAgainLimits is the saved ask-again settings, each falling back to its
+// default when unset or out of range.
+func (c AppConfig) AskAgainLimits() AppAskAgain {
+	out := c.AskAgain
+	if out.NotNowSnoozeDays < AskAgainSnoozeDaysMin || out.NotNowSnoozeDays > AskAgainSnoozeDaysMax {
+		out.NotNowSnoozeDays = AskAgainSnoozeDaysDefault
+	}
+	if out.MaxNotNow < AskAgainMaxNotNowMin || out.MaxNotNow > AskAgainMaxNotNowMax {
+		out.MaxNotNow = AskAgainMaxNotNowDefault
+	}
+	return out
 }
 
 // AppFeatureFlag is one switch admins can turn off without a release. The

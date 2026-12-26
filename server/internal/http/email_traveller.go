@@ -237,8 +237,9 @@ func (s *Server) emailRefundProcessed(ctx context.Context, refundID string) {
 	if err != nil || me.Email == "" {
 		return
 	}
+	note := s.documentEmailLink("Download your refund note (PDF)", func() (postgres.Document, error) { return s.issueRefundNote(ctx, rf, b) })
 	_ = s.queueEmail(ctx, outEmail{Key: emailRefundProcessed, To: me.Email, ToUserID: me.ID,
-		Subject: "Your " + brand.Name + " refund is on its way", HTML: refundProcessedEmailHTML(rf, b),
+		Subject: "Your " + brand.Name + " refund is on its way", HTML: refundProcessedEmailHTML(rf, b, note),
 		IdempotencyKey: emailRefundProcessed + ":" + rf.ID})
 }
 
@@ -253,8 +254,11 @@ func refundReasonLine(reason string) string {
 	return ""
 }
 
-func refundProcessedEmailHTML(rf postgres.Refund, b domain.Booking) string {
-	return renderEmail(refundProcessedMail(liveEmailCopy, rf, b))
+// note links the PDF refund note (documents.go), empty for none.
+func refundProcessedEmailHTML(rf postgres.Refund, b domain.Booking, note mail.Button) string {
+	e := refundProcessedMail(liveEmailCopy, rf, b)
+	e.Document = note
+	return renderEmail(e)
 }
 
 func refundProcessedMail(src copySource, rf postgres.Refund, b domain.Booking) mail.Email {
@@ -299,14 +303,18 @@ func (s *Server) emailPurchaseReceipt(ctx context.Context, p postgres.Purchase) 
 	if err != nil || noRealInbox(me.Email) {
 		return
 	}
+	receipt := s.documentEmailLink("Download your receipt (PDF)", func() (postgres.Document, error) { return s.issuePurchaseReceipt(ctx, p) })
 	_ = s.queueEmail(ctx, outEmail{Key: emailPurchaseReceipt, To: me.Email, ToUserID: me.ID,
-		Subject: "Your " + brand.Name + " receipt", HTML: purchaseReceiptEmailHTML(p, s.gatewayLabel(p.Gateway)),
+		Subject: "Your " + brand.Name + " receipt", HTML: purchaseReceiptEmailHTML(p, s.gatewayLabel(p.Gateway), receipt),
 		IdempotencyKey: emailPurchaseReceipt + ":" + p.ID})
 }
 
-// paidWith is the gateway's display name ("" to leave it out).
-func purchaseReceiptEmailHTML(p postgres.Purchase, paidWith string) string {
-	return renderEmail(purchaseReceiptMail(liveEmailCopy, p, paidWith))
+// paidWith is the gateway's display name ("" to leave it out); receipt
+// links the PDF receipt (documents.go), empty for none.
+func purchaseReceiptEmailHTML(p postgres.Purchase, paidWith string, receipt mail.Button) string {
+	e := purchaseReceiptMail(liveEmailCopy, p, paidWith)
+	e.Document = receipt
+	return renderEmail(e)
 }
 
 func purchaseReceiptMail(src copySource, p postgres.Purchase, paidWith string) mail.Email {

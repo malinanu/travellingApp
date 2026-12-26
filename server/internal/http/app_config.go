@@ -101,6 +101,7 @@ func publicAppConfig(cfg domain.AppConfig) map[string]any {
 		"voiceSearch":   domain.AppVoiceSearch{MaxQuestions: cfg.VoiceMaxQuestions()},
 
 		"guideProximity": cfg.GuideProximitySettings(),
+		"askAgain":       cfg.AskAgainLimits(),
 	}
 }
 
@@ -272,6 +273,9 @@ func normalizeAppConfig(cfg *domain.AppConfig) string {
 	if msg := domain.ValidateGuideProximity(&cfg.GuideProximity); msg != "" {
 		return msg
 	}
+	if msg := normalizeAskAgain(&cfg.AskAgain); msg != "" {
+		return msg
+	}
 	cfg.UpdatedAt, cfg.UpdatedBy = nil, ""
 	return ""
 }
@@ -309,6 +313,9 @@ func appConfigChanges(a, b domain.AppConfig) map[string]any {
 	}
 	if ga, gb := a.GuideProximitySettings(), b.GuideProximitySettings(); ga != gb {
 		out["guideProximity"] = map[string]any{"from": ga, "to": gb}
+	}
+	if a.AskAgainLimits() != b.AskAgainLimits() {
+		out["askAgain"] = map[string]any{"from": a.AskAgainLimits(), "to": b.AskAgainLimits()}
 	}
 	return out
 }

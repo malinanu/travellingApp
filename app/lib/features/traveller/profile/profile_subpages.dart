@@ -995,6 +995,11 @@ class HelpPage extends ConsumerWidget {
         ]),
         const SizedBox(height: 22),
         sectionCard(context, 'Contact us', [
+          if (ref.watch(authProvider)) ...[
+            profRow(context, Icons.support_agent, 'Contact support', sub: 'Send us a request and follow our replies',
+                onTap: () => context.push('/t/support')),
+            const Divider(height: 1),
+          ],
           profRow(context, Icons.mail_outline, 'Email support', sub: links.supportEmail,
               onTap: () => openExternalLink(context, Uri(
                     scheme: 'mailto',
