@@ -53,7 +53,7 @@ func parseEventTimes(startsStr, endsStr string) (time.Time, *time.Time, string) 
 }
 
 // handlePublicEvents returns published upcoming events, filtered by optional
-// category, region, placeId, query (q), from/to dates, and lat/lng/radiusKm.
+// category, region, placeId, query (q), tag, from/to dates, and lat/lng/radiusKm.
 func (s *Server) handlePublicEvents(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	from := time.Now().Add(-2 * time.Hour)
@@ -74,6 +74,7 @@ func (s *Server) handlePublicEvents(w http.ResponseWriter, r *http.Request) {
 		RegionID: strings.TrimSpace(q.Get("region")),
 		PlaceID:  strings.TrimSpace(q.Get("placeId")),
 		Query:    strings.TrimSpace(q.Get("q")),
+		Tag:      strings.TrimSpace(q.Get("tag")),
 		From:     &from,
 		To:       to,
 		Limit:    100,
@@ -224,6 +225,7 @@ func (s *Server) handleVendorUpdateEvent(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusNotFound, "event not found")
 		return
 	}
+	before := existing
 	var req eventUpsertReq
 	if !readJSON(w, r, &req) {
 		return
@@ -266,6 +268,7 @@ func (s *Server) handleVendorUpdateEvent(w http.ResponseWriter, r *http.Request)
 		storeErr(w, err)
 		return
 	}
+	s.notifyEventSavers(r.Context(), updated, eventChangeNotice(before, updated, time.Now()))
 	writeJSON(w, http.StatusOK, updated)
 }
 
@@ -288,6 +291,7 @@ func (s *Server) handleAdminListEvents(w http.ResponseWriter, r *http.Request) {
 		Category: strings.TrimSpace(q.Get("category")),
 		RegionID: strings.TrimSpace(q.Get("region")),
 		Query:    strings.TrimSpace(q.Get("q")),
+		Tag:      strings.TrimSpace(q.Get("tag")),
 		Limit:    200,
 	})
 	if err != nil {
@@ -298,50 +302,34 @@ func (s *Server) handleAdminListEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminCreateEvent(w http.ResponseWriter, r *http.Request) {
-	var req eventUpsertReq
+	var req adminEventEditReq
 	if !readJSON(w, r, &req) {
 		return
 	}
-	title := strings.TrimSpace(req.Title)
-	if title == "" {
-		writeErr(w, http.StatusBadRequest, "title is required")
-		return
+	// New events are published unless the admin asks for a draft.
+	if req.Status != string(domain.EventDraft) {
+		req.Status = string(domain.EventPublished)
 	}
-	startsAt, endsAt, errMsg := parseEventTimes(req.StartsAt, req.EndsAt)
+	ev, errMsg := applyAdminEventEdit(domain.Event{Category: "general", Currency: "LKR", IsCommunity: true}, req, eventMaxTagsSetting())
 	if errMsg != "" {
 		writeErr(w, http.StatusBadRequest, errMsg)
 		return
 	}
-	status := domain.EventPublished
-	if req.Status == string(domain.EventDraft) {
-		status = domain.EventDraft
+	if !s.validateEventPlace(w, r, ev.PlaceID) {
+		return
 	}
 	c := auth.FromContext(r.Context())
-	ev, err := s.Store.CreateEvent(r.Context(), domain.Event{
-		ID:             newID("evt_"),
-		PlaceID:        strings.TrimSpace(req.PlaceID),
-		Title:          title,
-		Description:    strings.TrimSpace(req.Description),
-		Category:       strings.TrimSpace(req.Category),
-		StartsAt:       startsAt,
-		EndsAt:         endsAt,
-		RecurrenceRule: strings.TrimSpace(req.RecurrenceRule),
-		PriceMinor:     req.PriceMinor,
-		Currency:       strings.TrimSpace(req.Currency),
-		CoverURL:       strings.TrimSpace(req.CoverURL),
-		Status:         status,
-		IsCommunity:    true,
-		Lat:            req.Lat,
-		Lng:            req.Lng,
-		RegionID:       strings.TrimSpace(req.RegionID),
-		VenueName:      strings.TrimSpace(req.VenueName),
-		CreatedBy:      c.Subject,
-	})
+	ev.ID = newID("evt_")
+	ev.CreatedBy = c.Subject
+	created, err := s.Store.CreateEvent(r.Context(), ev)
 	if err != nil {
 		storeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, ev)
+	s.logAdminAction(r.Context(), "event.create", "event", created.ID, map[string]any{
+		"title": created.Title, "status": created.Status, "startsAt": created.StartsAt,
+	})
+	writeJSON(w, http.StatusCreated, created)
 }
 
 func (s *Server) handleAdminSetEventStatus(w http.ResponseWriter, r *http.Request) {
@@ -356,10 +344,19 @@ func (s *Server) handleAdminSetEventStatus(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusBadRequest, "invalid status")
 		return
 	}
-	ev, err := s.Store.SetEventStatus(r.Context(), chi.URLParam(r, "id"), st)
+	before, err := s.Store.EventByID(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		storeErr(w, err)
 		return
 	}
+	ev, err := s.Store.SetEventStatus(r.Context(), before.ID, st)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	notified := s.notifyEventSavers(r.Context(), ev, eventChangeNotice(before, ev, time.Now()))
+	s.logAdminAction(r.Context(), "event.status", "event", ev.ID, map[string]any{
+		"from": before.Status, "to": ev.Status, "saversNotified": notified,
+	})
 	writeJSON(w, http.StatusOK, ev)
 }
