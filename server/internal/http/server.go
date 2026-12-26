@@ -525,6 +525,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Get("/categories", s.handleAdminCategories)
 	// Onboarding travel styles and interests (see signup_options.go).
 	r.With(publicCORS).Get("/signup-options", s.handleSignupOptions)
+	s.registerHelpLegalRoutes(r) // help_legal.go: public FAQ and legal documents
 	// Trip destinations and trip ideas (see destinations.go).
 	s.registerDestinationRoutes(r)
 	r.Get("/readyz", s.handleReadyz)
@@ -575,6 +576,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Use(s.Authenticated)
 		r.Get("/ws/group", s.handleGroupWS)
 		r.Get("/me", s.handleMe)
+		s.registerMyLegalRoutes(r) // help_legal.go: accept a new Terms version
 		r.Put("/me/demo-location", s.handleUpdateDemoLocation)
 		r.Delete("/me", s.handleDeleteAccount)
 		r.Get("/me/export", s.handleExportData)
@@ -895,6 +897,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("spots.hide")).Post("/admin/places/{id}/show", s.handleAdminSetPlaceHidden(false))
 		r.With(s.RequireAdminPermission("spots.merge")).Post("/admin/places/{id}/merge", s.handleAdminMergePlace)
 		s.registerAttractionImportRoutes(r)
+		s.registerAdminHelpLegalRoutes(r) // help_legal.go: FAQ and legal editor
 		r.With(s.RequireAdminPermission("geo.view_heat")).Get("/admin/geo/heat", s.handleAdminGeoHeat)
 		r.With(s.RequireAdminPermission("geo.view_heat", "geo.filter")).Get("/admin/geo/filters", s.handleAdminGeoFilters)
 		r.With(s.RequireAdminPermission("geo.view_heat", "geo.filter")).Get("/admin/geo/area", s.handleAdminGeoArea)
