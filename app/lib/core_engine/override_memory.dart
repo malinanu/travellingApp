@@ -26,6 +26,8 @@ import '../data/repositories/match_profile_repository.dart';
 import '../data/repositories/repositories.dart';
 import '../data/repositories/spotto_taxonomy_repository.dart';
 import 'engine_events.dart';
+import '../features/traveller/vibe/ask_again_prompts.dart';
+import '../features/traveller/vibe/finish_vibe.dart';
 import 'moment_override.dart';
 
 /// How long a Just-now override lasts.
@@ -285,6 +287,10 @@ class OverrideSuggestionNotifier extends Notifier<OverrideSuggestion?> {
     }
   }
 
+  /// Hidden on this device only, without telling the server (the ask-again
+  /// "Not now", which has its own snooze on the device).
+  void hideHere() => state = null;
+
   /// "No thanks": hidden now; the server doesn't ask about that field for
   /// 30 days.
   Future<void> decline() async {
@@ -528,6 +534,16 @@ class _OverrideSuggestionBannerState extends ConsumerState<OverrideSuggestionBan
   late final AppLifecycleListener _lifecycle;
   bool _busy = false;
 
+  // P4 (ask-again, finish_vibe.dart): the suggestion the rules were last
+  // checked for ("key=value"), and whether it may show.
+  String? _askAgainFor;
+  bool _askAgainAllowed = false;
+
+  /// A company suggestion while U2 (company) is still skipped is the P4
+  /// ask-again prompt.
+  bool _isUsualCompanyPrompt(OverrideSuggestion s) =>
+      s.key == OverrideKey.company && VibePrompt.usualCompany.openIn(ref.read(matchProfileProvider).skippedQuestions);
+
   @override
   void initState() {
     super.initState();
@@ -556,6 +572,15 @@ class _OverrideSuggestionBannerState extends ConsumerState<OverrideSuggestionBan
     super.dispose();
   }
 
+  /// P4 "Not now": hidden on this device for the ask-again snooze (14 days
+  /// by default) and counted towards its cap, instead of the server's
+  /// 30-day "No thanks".
+  void _usualCompanyNotNow() {
+    ref.read(finishVibeProvider.notifier).notNow(VibePrompt.usualCompany);
+    setState(() => _askAgainAllowed = false); // also if it comes back this session
+    ref.read(overrideSuggestionProvider.notifier).hideHere();
+  }
+
   Future<void> _accept() async {
     setState(() => _busy = true);
     final ok = await ref.read(overrideSuggestionProvider.notifier).accept();
@@ -571,6 +596,28 @@ class _OverrideSuggestionBannerState extends ConsumerState<OverrideSuggestionBan
     if (!ref.watch(authProvider)) return const SizedBox.shrink();
     final s = ref.watch(overrideSuggestionProvider);
     if (s == null) return const SizedBox.shrink();
+    ref.watch(matchProfileProvider);
+    final usualCompany = _isUsualCompanyPrompt(s);
+    if (usualCompany) {
+      final id = '${s.key}=${s.value}';
+      if (_askAgainFor != id) {
+        // Checked once per suggestion, after this frame (claiming it updates
+        // finishVibeProvider, which can't change during a build).
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _askAgainFor == id) return;
+          final allowed = ref
+              .read(finishVibeProvider.notifier)
+              .claim(VibePrompt.usualCompany, ref.read(matchProfileProvider).skippedQuestions);
+          setState(() {
+            _askAgainFor = id;
+            _askAgainAllowed = allowed;
+          });
+        });
+        return const SizedBox.shrink();
+      }
+      if (!_askAgainAllowed) return const SizedBox.shrink();
+    }
+    final labels = OverrideLabels.of(ref);
     final text = Theme.of(context).textTheme;
     return Container(
       key: const Key('override_suggestion_banner'),
@@ -586,7 +633,7 @@ class _OverrideSuggestionBannerState extends ConsumerState<OverrideSuggestionBan
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            overrideSuggestionText(s, OverrideLabels.of(ref)),
+            usualCompany ? usualCompanyPromptText(s.value, labels.label(s.value)) : overrideSuggestionText(s, labels),
             style: text.bodyMedium?.copyWith(color: SpottoColors.ink, fontWeight: FontWeight.w600),
           ),
           Row(
@@ -594,15 +641,19 @@ class _OverrideSuggestionBannerState extends ConsumerState<OverrideSuggestionBan
             children: [
               TextButton(
                 key: const Key('override_suggestion_decline'),
-                onPressed: _busy ? null : () => ref.read(overrideSuggestionProvider.notifier).decline(),
-                child: const Text('No thanks'),
+                onPressed: _busy
+                    ? null
+                    : usualCompany
+                    ? _usualCompanyNotNow
+                    : () => ref.read(overrideSuggestionProvider.notifier).decline(),
+                child: Text(usualCompany ? 'Not now' : 'No thanks'),
               ),
               const SizedBox(width: 4),
               FilledButton(
                 key: const Key('override_suggestion_accept'),
                 onPressed: _busy ? null : _accept,
                 style: FilledButton.styleFrom(backgroundColor: SpottoColors.accent),
-                child: const Text('Yes, update'),
+                child: Text(usualCompany ? 'Make it default' : 'Yes, update'),
               ),
             ],
           ),

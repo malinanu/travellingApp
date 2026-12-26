@@ -210,6 +210,7 @@ func (s *Server) jobHealth(ctx context.Context) (jobHealthReport, error) {
 		views = append(views, v)
 	}
 	problems := s.evaluateJobHealth(now, q, runs, ex, settings)
+	problems = append(problems, s.smsJobProblems(ctx, now)...) // sms_health.go
 	return jobHealthReport{
 		OK: len(problems) == 0, Problems: problems, Queue: q, Scheduled: views,
 		Extraction: ex, Outbox: outbox, CheckedAt: now,

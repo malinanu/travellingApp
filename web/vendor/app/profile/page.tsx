@@ -23,7 +23,7 @@ import type {
 } from '@spotto/shared';
 import {
   ApiError, FieldError, VENDOR_BUSINESS_MODES, VENDOR_FACT_VERIFICATION_ITEMS,
-  fieldErrorId, requiredRule, useAutoSave, useRequiredFields, WEEKDAYS, BRAND_NAME, BRAND_PARTNERS_EMAIL } from '@spotto/shared';
+  fieldErrorId, requiredRule, useAutoSave, useRequiredFields, WEEKDAYS, BRAND_NAME, BRAND_PARTNERS_EMAIL, useCategoryTaxonomy } from '@spotto/shared';
 import AddressSearchField from '../../components/address-search-field';
 import LocationPicker from '../../components/location-picker-auto';
 import Shell, { isFoodCategory, useBusiness, useMe } from '../../components/shell';
@@ -184,6 +184,7 @@ function LockedProfileCard({ grantId }: { grantId?: string }) {
 }
 
 export default function ProfilePage() {
+  useCategoryTaxonomy(api); // live categories and segments over the built-in lists
   const qc = useQueryClient();
   const { data: me } = useMe();
   const { data: business } = useBusiness();

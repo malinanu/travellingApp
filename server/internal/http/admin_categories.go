@@ -18,7 +18,19 @@ const categoriesCacheTTL = 60 * time.Second
 func (s *Server) invalidateCategoriesCache(ctx context.Context) {
 	if s.Cache != nil {
 		_ = s.Cache.Del(ctx, rkeys.K("categories", "all"))
+		_ = s.Cache.Del(ctx, rkeys.K("categories", "meta"))
 	}
+}
+
+// reloadCategories refreshes the in-memory category list after a write, so
+// it carries the stored segment label and sort; on a read error it keeps
+// the given category in place instead.
+func (s *Server) reloadCategories(ctx context.Context, fallback domain.VendorCategory) {
+	if cats, err := s.Store.GetVendorCategories(ctx); err == nil {
+		domain.InitVendorCategories(cats)
+		return
+	}
+	domain.AddVendorCategory(fallback)
 }
 
 func (s *Server) handleAdminCategories(w http.ResponseWriter, r *http.Request) {
@@ -63,6 +75,16 @@ func (s *Server) handleAdminCreateCategory(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
+	if req.ReviewDimensions == nil {
+		req.ReviewDimensions = append([]string(nil), domain.DefaultReviewDimensions...)
+	}
+	if msg, err := s.validateCategoryTaxonomy(r.Context(), &req); err != nil {
+		storeErr(w, err)
+		return
+	} else if msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
 
 	if err := s.Store.CreateVendorCategory(r.Context(), req); err != nil {
 		storeErr(w, err)
@@ -70,8 +92,11 @@ func (s *Server) handleAdminCreateCategory(w http.ResponseWriter, r *http.Reques
 	}
 
 	// Update in-memory cache
-	domain.AddVendorCategory(req)
+	s.reloadCategories(r.Context(), req)
 	s.invalidateCategoriesCache(r.Context())
+	s.logAdminAction(r.Context(), "category.create", "categories", req.ID, map[string]any{
+		"segment": req.Segment, "reviewDimensions": req.ReviewDimensions, "active": !req.Inactive,
+	})
 
 	writeJSON(w, http.StatusCreated, req)
 }
@@ -93,6 +118,22 @@ func (s *Server) handleAdminUpdateCategory(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
+	// An older client that doesn't send the review questions keeps them.
+	if req.ReviewDimensions == nil {
+		if cur, ok := domain.CategoryByID(id); ok && cur.ID == id {
+			req.ReviewDimensions = cur.ReviewDimensions
+		}
+		if req.ReviewDimensions == nil {
+			req.ReviewDimensions = []string{}
+		}
+	}
+	if msg, err := s.validateCategoryTaxonomy(r.Context(), &req); err != nil {
+		storeErr(w, err)
+		return
+	} else if msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
 
 	if err := s.Store.UpdateVendorCategoryRecord(r.Context(), req); err != nil {
 		storeErr(w, err)
@@ -100,7 +141,7 @@ func (s *Server) handleAdminUpdateCategory(w http.ResponseWriter, r *http.Reques
 	}
 
 	// Update in-memory cache
-	domain.AddVendorCategory(req)
+	s.reloadCategories(r.Context(), req)
 	s.invalidateCategoriesCache(r.Context())
 
 	writeJSON(w, http.StatusOK, req)

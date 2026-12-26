@@ -1733,7 +1733,7 @@ class _DeveloperLocationSheetState extends State<_DeveloperLocationSheet> with R
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    for (final loc in kSriLankaWeatherLocations)
+                    for (final loc in sriLankaWeatherLocations())
                       ActionChip(
                         avatar: loc.name.toLowerCase() == widget.currentLocationName.toLowerCase()
                             ? const Icon(Icons.check_circle, size: 16, color: SpottoColors.accent)

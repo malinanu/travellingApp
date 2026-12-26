@@ -96,13 +96,18 @@ class IncomingLinks {
       WidgetsBinding.instance.addPostFrameCallback((_) => container.read(routerProvider).go(target));
       return;
     }
-    final route = switch (data['type']) {
-      'inspiration_ready' when data['linkId'] is String => '/t/inspiration/${data['linkId']}',
-      _ => null,
-    };
+    final route = notificationRoute(data);
     if (route == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => container.read(routerProvider).push(route));
   }
+
+  /// The screen a non-campaign push opens (pushed on top), or null.
+  static String? notificationRoute(Map<String, dynamic> data) => switch (data['type']) {
+        'inspiration_ready' when data['linkId'] is String => '/t/inspiration/${data['linkId']}',
+        'support_reply' when data['ticketId'] is String && _idPattern.hasMatch(data['ticketId'] as String) =>
+          '/t/support/${data['ticketId']}',
+        _ => null,
+      };
 
   /// The screen a campaign push opens, or null to just open the app. Only
   /// in-app paths under /t or /v pass; the server checks the same pattern.
@@ -112,6 +117,8 @@ class IncomingLinks {
     if (route.contains('..')) return null;
     return route;
   }
+
+  static final _idPattern = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
 
   static final _campaignRoutePattern = RegExp(r'^/(t|v)(/[A-Za-z0-9_\-./]*)?(\?[A-Za-z0-9_\-=&.%]*)?$');
 }

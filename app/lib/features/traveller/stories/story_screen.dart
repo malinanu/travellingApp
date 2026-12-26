@@ -9,19 +9,27 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/api/api_client.dart';
+import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/theme/palette.dart';
 import '../../../data/catalog/itinerary_import.dart';
 import '../../../data/catalog/trip_catalog.dart';
 import '../../../data/models/content.dart';
 import '../../../data/repositories/content_repository.dart';
 import '../../../data/repositories/repositories.dart';
+import '../../../data/repositories/saved_guides_repository.dart';
+import 'guide_track_defaults.dart';
 import 'story_paywall.dart';
 import 'story_player.dart';
 import 'story_widgets.dart';
 
 class StoryScreen extends ConsumerWidget {
-  const StoryScreen({super.key, required this.storyId});
+  const StoryScreen({super.key, required this.storyId, this.language, this.depth});
   final String storyId;
+
+  /// The track to open on (a guide saved to read later); otherwise the app
+  /// language and the depth last picked.
+  final String? language;
+  final String? depth;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -29,7 +37,7 @@ class StoryScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: SpottoColors.sand,
       body: switch (story) {
-        AsyncData(:final value) => _StoryBody(item: value),
+        AsyncData(:final value) => _StoryBody(item: value, language: language, depth: depth),
         AsyncError(:final error) => _StoryError(
             gone: error is DioException && error.response?.statusCode == 404,
             message: ApiClient.errorMessage(error),
@@ -42,8 +50,10 @@ class StoryScreen extends ConsumerWidget {
 }
 
 class _StoryBody extends ConsumerStatefulWidget {
-  const _StoryBody({required this.item});
+  const _StoryBody({required this.item, this.language, this.depth});
   final ContentItem item;
+  final String? language;
+  final String? depth;
 
   @override
   ConsumerState<_StoryBody> createState() => _StoryBodyState();
@@ -53,14 +63,52 @@ class _StoryBodyState extends ConsumerState<_StoryBody> {
   late String _lang;
   late String _depth;
   bool _showReadLater = false;
+  bool _saving = false;
+
+  String? get _lastDepth => ref.read(localStoreProvider).getString(lastGuideDepthStoreKey);
 
   @override
   void initState() {
     super.initState();
-    final langs = widget.item.availableLanguages;
-    _lang = langs.isNotEmpty ? langs.first : widget.item.language;
-    final depths = widget.item.availableDepthsFor(_lang);
-    _depth = depths.contains('standard') ? 'standard' : (depths.isNotEmpty ? depths.first : 'standard');
+    _lang = pickGuideLanguage(
+      widget.item.availableLanguages,
+      requested: widget.language,
+      appLanguage: ref.read(appLanguageProvider).code,
+      fallback: widget.item.language,
+    );
+    _depth = pickGuideDepth(widget.item.availableDepthsFor(_lang), requested: widget.depth, lastPicked: _lastDepth);
+  }
+
+  void _pickDepth(String d) {
+    setState(() => _depth = d);
+    // The next guide opens at this depth too.
+    ref.read(localStoreProvider).setString(lastGuideDepthStoreKey, d);
+  }
+
+  Future<void> _toggleSaved(bool saved) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final notifier = ref.read(savedGuidesProvider.notifier);
+    final hasTracks = widget.item.kind == ContentKind.audio && widget.item.availableLanguages.isNotEmpty;
+    try {
+      if (saved) {
+        await notifier.remove(widget.item.id);
+        messenger.showSnackBar(const SnackBar(content: Text('Removed from read later'), duration: Duration(seconds: 2)));
+      } else {
+        await notifier.save(widget.item.id, language: hasTracks ? _lang : '', depth: hasTracks ? _depth : '');
+        messenger.showSnackBar(SnackBar(
+          content: const Text('Saved to read later on your Inspiration Board'),
+          persist: false,
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(label: 'Open', onPressed: () => context.push('/t/inspiration?tab=saved')),
+        ));
+      }
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(ApiClient.errorMessage(e))));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   static String _depthLabel(String d) => switch (d) {
@@ -96,6 +144,8 @@ class _StoryBodyState extends ConsumerState<_StoryBody> {
     final readLaterText = (activeVariant?.readLaterText ?? '').trim().isNotEmpty
         ? activeVariant!.readLaterText.trim()
         : item.body.trim();
+    final signedIn = ref.watch(authProvider);
+    final saved = signedIn && ref.watch(savedGuidesProvider).any((g) => g.guide.id == item.id);
 
     return CustomScrollView(slivers: [
       SliverAppBar(
@@ -114,6 +164,22 @@ class _StoryBodyState extends ConsumerState<_StoryBody> {
             ),
           ),
         ),
+        actions: [
+          if (signedIn)
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: CircleAvatar(
+                backgroundColor: Colors.white,
+                child: IconButton(
+                  key: const ValueKey('story-read-later'),
+                  tooltip: saved ? 'Remove from read later' : 'Save to read later',
+                  icon: Icon(saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                      color: saved ? SpottoColors.accent : SpottoColors.ink, size: 20),
+                  onPressed: _saving ? null : () => _toggleSaved(saved),
+                ),
+              ),
+            ),
+        ],
         flexibleSpace: FlexibleSpaceBar(
           background: StoryCover(item: item, iconSize: 56),
         ),
@@ -153,11 +219,7 @@ class _StoryBodyState extends ConsumerState<_StoryBody> {
                           final nextDepths = item.availableDepthsFor(l);
                           setState(() {
                             _lang = l;
-                            if (!nextDepths.contains(_depth)) {
-                              _depth = nextDepths.contains('standard')
-                                  ? 'standard'
-                                  : (nextDepths.isNotEmpty ? nextDepths.first : 'standard');
-                            }
+                            _depth = pickGuideDepth(nextDepths, requested: _depth, lastPicked: _lastDepth);
                           });
                         },
                       ),
@@ -166,7 +228,7 @@ class _StoryBodyState extends ConsumerState<_StoryBody> {
                       ChoiceChip(
                         label: Text(_depthLabel(d)),
                         selected: _depth == d,
-                        onSelected: (_) => setState(() => _depth = d),
+                        onSelected: (_) => _pickDepth(d),
                       ),
                 ],
               ),
