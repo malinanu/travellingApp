@@ -53,6 +53,7 @@ import React, { useMemo, useState } from 'react';
 import type { PackageFeature, PackagesConfig, VendorPackage } from '@spotto/shared';
 import { api } from '../lib/api';
 import { hasAdminPerm, useMe } from './shell';
+import PackageLimitTile from './package-limit-tile';
 import { FieldError, fieldErrorId, formatCurrency, sixMonthDeal, useRequiredFields } from '@spotto/shared';
 
 const FEATURE_ICONS: Record<string, LucideIcon> = {
@@ -1088,6 +1089,19 @@ export default function PackageBuilder() {
                           )}
                         </div>
                       </div>
+
+                      <PackageLimitTile
+                        label="Events"
+                        value={pkg.activeEvents}
+                        fallback={3}
+                        onChange={(v) => updatePackageField(pkg.slug, 'activeEvents', v)}
+                      />
+                      <PackageLimitTile
+                        label="Photos"
+                        value={pkg.galleryPhotos}
+                        fallback={15}
+                        onChange={(v) => updatePackageField(pkg.slug, 'galleryPhotos', v)}
+                      />
                     </div>
                   </div>
 

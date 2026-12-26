@@ -62,6 +62,8 @@ function VendorEvents() {
   const [coverUrl, setCoverUrl] = useState('');
   const [status, setStatus] = useState<'draft' | 'published'>('published');
   const [err, setErr] = useState('');
+  // Errors from the card's publish toggle (e.g. the plan's event allowance).
+  const [listErr, setListErr] = useState('');
 
   const { data: events = [], isLoading } = useQuery({
     queryKey: ['vendor-events'],
@@ -133,7 +135,9 @@ function VendorEvents() {
       api.put(`/vendor/events/${ev.id}`, {
         status: ev.status === 'published' ? 'draft' : 'published',
       }),
+    onMutate: () => setListErr(''),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['vendor-events'] }),
+    onError: (e: unknown) => setListErr(e instanceof Error ? e.message : 'Failed to update event'),
   });
 
   const deleteMut = useMutation({
@@ -155,6 +159,8 @@ function VendorEvents() {
           <Plus size={16} /> Create Event
         </button>
       </div>
+
+      {listErr && <div className="rounded-xl bg-rose-50 p-3 text-xs font-bold text-rose-700">{listErr}</div>}
 
       {isLoading ? (
         <div className="rounded-2xl border border-line bg-surface p-8 text-center text-sm text-muted">Loading events...</div>

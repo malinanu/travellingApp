@@ -1321,6 +1321,10 @@ export interface VendorPackage {
   activeOffers: number;
   flashSalesPerMonth: number;
   teamSeats: number;
+  /** Upcoming published events allowed, -1 = unlimited. The server fills a missing value with the tier default. */
+  activeEvents?: number;
+  /** Listing gallery photos allowed, -1 = unlimited. */
+  galleryPhotos?: number;
   features: PackageFeature[];
   excludedFeatures?: string[];
   sortOrder: number;
