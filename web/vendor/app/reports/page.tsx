@@ -13,6 +13,7 @@ import { Award, Clock, Download, Eye, MapPin, Navigation, Sparkles, Ticket, Luci
 
 import { PopularTimes, TrafficChart, TrendChart } from '@spotto/charts';
 import type { DashboardBlob } from '@spotto/shared';
+import { LoadError } from '../../components/load-error';
 import Shell, { RoleLockedCard, useBusiness, useMe } from '../../components/shell';
 import WhatPeopleLookFor from '../../components/what-people-look-for';
 import { api } from '../../lib/api';
@@ -36,7 +37,7 @@ export default function ReportsPage() {
   const { data: me } = useMe();
   const isStaff = me?.vendorRole === 'staff';
   const { data: business } = useBusiness();
-  const { data: r } = useQuery<DashboardBlob>({
+  const { data: r, isError, refetch, isFetching } = useQuery<DashboardBlob>({
     queryKey: ['reports'],
     queryFn: () => api.get<DashboardBlob>('/vendor/reports'),
     enabled: !isStaff,
@@ -53,6 +54,8 @@ export default function ReportsPage() {
     );
   }
 
+  // Until the report has loaded, KPIs read "—" rather than a real-looking 0.
+  const count = (n?: number) => (r ? (n ?? 0).toLocaleString() : '—');
   const totals = r?.totals;
   const previous = r?.previousTotals;
   const wow = (cur?: number, prev?: number) => {
@@ -115,18 +118,24 @@ export default function ReportsPage() {
         </div>
       </div>
 
+      {isError && !r && (
+        <div className="mb-4">
+          <LoadError what="your report" onRetry={() => refetch()} retrying={isFetching} />
+        </div>
+      )}
+
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
-        <StatCard icon={MapPin} label="Map appearances" value={(totals?.impressions ?? 0).toLocaleString()}
+        <StatCard icon={MapPin} label="Map appearances" value={count(totals?.impressions)}
           delta={wow(totals?.impressions, previous?.impressions)} />
-        <StatCard icon={Eye} label="Profile views" value={(totals?.profileViews ?? 0).toLocaleString()}
+        <StatCard icon={Eye} label="Profile views" value={count(totals?.profileViews)}
           delta={wow(totals?.profileViews, previous?.profileViews)} />
-        <StatCard icon={Navigation} label="Direction taps" value={(totals?.directions ?? 0).toLocaleString()}
+        <StatCard icon={Navigation} label="Direction taps" value={count(totals?.directions)}
           delta={wow(totals?.directions, previous?.directions)} />
-        <StatCard icon={Ticket} label="Redemptions" value={(totals?.redemptions ?? 0).toLocaleString()}
+        <StatCard icon={Ticket} label="Redemptions" value={count(totals?.redemptions)}
           delta={wow(totals?.redemptions, previous?.redemptions)} />
-        <StatCard icon={Clock} label="Peak hour" value={peakLabel} delta={peak ? 'busiest hour, last 30 days' : 'not enough visits yet'} />
+        <StatCard icon={Clock} label="Peak hour" value={peakLabel} delta={!r ? undefined : peak ? 'busiest hour, last 30 days' : 'not enough visits yet'} />
         <StatCard icon={Award} label="vs category" value={vsCategoryPct == null ? '—' : `${vsCategoryPct > 0 ? '+' : ''}${vsCategoryPct}%`}
-          delta={vsCategoryPct == null ? 'needs 5+ businesses in your category' : `profile views vs the median ${category.toLowerCase()}`} />
+          delta={!r ? undefined : vsCategoryPct == null ? 'needs 5+ businesses in your category' : `profile views vs the median ${category.toLowerCase()}`} />
       </div>
 
       <div className="space-y-4">

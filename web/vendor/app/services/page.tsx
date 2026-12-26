@@ -14,6 +14,7 @@ import {
   DataTable, Drawer, EmptyState, StatusPill, allowedBookingTypes, formatLocalDateTime, formatMinor, parseMajorToMinor, useConfirm,
   type BookableService, type BookingServiceType, type CapacityUnit, type PricingMode, type Scheduling,
   type ServiceAvailabilityDoc, type ServiceAvailabilityWindow, type ServiceOccurrence, BRAND_NAME } from '@spotto/shared';
+import { LoadError } from '../../components/load-error';
 import Shell, { RoleLockedCard, useBusiness, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { BOOKING_TYPE_INFO, WEEKDAYS, colomboLocalToISO, colomboToday } from '../../lib/booking-ui';
@@ -81,7 +82,7 @@ export default function ServicesPage() {
   const { data: business } = useBusiness();
   const isHost = business?.kind === 'host';
   const types = allowedBookingTypes(business?.category) as BookingServiceType[];
-  const { data: services = [], isLoading } = useQuery<BookableService[]>({
+  const { data: services = [], isLoading, isError, refetch, isFetching } = useQuery<BookableService[]>({
     queryKey: ['vendor-services'],
     queryFn: () => api.get<BookableService[]>('/vendor/services'),
     enabled: !isStaff,
@@ -134,7 +135,9 @@ export default function ServicesPage() {
           rows={services}
           rowKey={(s) => s.id}
           onRowClick={(s) => setForm(formFromService(s))}
-          empty={
+          empty={isError ? (
+            <div className="p-4"><LoadError what="your services" onRetry={() => refetch()} retrying={isFetching} /></div>
+          ) : (
             <EmptyState
               icon={<CalendarCheck size={34} />}
               title={types.length ? 'Nothing bookable yet' : 'Your category doesn’t take bookings'}
@@ -147,7 +150,7 @@ export default function ServicesPage() {
                 </button>
               ) : undefined}
             />
-          }
+          )}
           columns={[
             {
               key: 'name', header: 'Name', sortValue: (s) => s.name.toLowerCase(),

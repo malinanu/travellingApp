@@ -14,8 +14,9 @@ import {
 } from 'lucide-react';
 
 import { Donut } from '@spotto/charts';
-import { timeAgo, type Claim, type Offer, type OfferStatus } from '@spotto/shared';
+import { timeAgo, useConfirm, type Claim, type Offer, type OfferStatus } from '@spotto/shared';
 import { api } from '../lib/api';
+import { LoadError } from './load-error';
 import { StatusPill, TYPE_ICON } from '../lib/offer-ui';
 
 const STYLE_DOT: Record<string, string> = {
@@ -60,11 +61,12 @@ export default function OfferDetailDrawer({
   onSetStatus?: (status: OfferStatus) => void;
   onDelete?: () => void;
 }) {
-  const { data: claims = [] } = useQuery<Claim[]>({
+  const { data: claims = [], isLoading: claimsLoading, isError: claimsError, refetch: refetchClaims, isFetching: claimsFetching } = useQuery<Claim[]>({
     queryKey: ['offer-claims', offer?.id],
     queryFn: () => api.get<Claim[]>(`/vendor/offers/${offer!.id}/claims`),
     enabled: !!offer,
   });
+  const [confirm, confirmDialog] = useConfirm();
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -81,6 +83,7 @@ export default function OfferDetailDrawer({
 
   return (
     <div className="fixed inset-0 z-50 bg-cream flex flex-col">
+      {confirmDialog}
       <header className="bg-white border-b border-line shrink-0">
         <div className="max-w-5xl mx-auto px-6 py-3 flex items-center justify-between">
           <button onClick={onClose}
@@ -109,7 +112,16 @@ export default function OfferDetailDrawer({
                   </button>
                 )}
                 {onDelete && (
-                  <button onClick={onDelete}
+                  <button
+                    onClick={async () => {
+                      const ok = await confirm({
+                        title: `Delete “${offer.title}”?`,
+                        body: 'Travellers stop seeing it and its stats are removed. This can’t be undone.',
+                        confirmLabel: 'Delete offer',
+                        tone: 'danger',
+                      });
+                      if (ok) onDelete();
+                    }}
                     className="btn btn-danger-outline px-3 py-1.5 text-[12.5px] font-extrabold">
                     <Trash2 size={13} /> Delete
                   </button>
@@ -181,7 +193,11 @@ export default function OfferDetailDrawer({
               {claims.length > 0 && <span className="text-[12px] text-muted font-semibold">{claims.length} total</span>}
             </div>
 
-            {claims.length === 0 ? (
+            {claimsLoading ? (
+              <p className="text-[13px] text-muted font-semibold py-12 text-center">Loading activity…</p>
+            ) : claimsError && claims.length === 0 ? (
+              <LoadError what="this offer’s activity" onRetry={() => refetchClaims()} retrying={claimsFetching} />
+            ) : claims.length === 0 ? (
               <div className="flex flex-col items-center text-center py-12">
                 <span className="w-11 h-11 rounded-full bg-sand text-muted flex items-center justify-center mb-3">
                   <Ticket size={19} />

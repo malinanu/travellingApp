@@ -17,6 +17,7 @@ import {
   FieldError, fieldErrorId, resolveMediaUrl, uploadMedia, useAutoSave, useRequiredFields, validateFile, WEEKDAYS,
   type FieldRules, type MenuPreset, type MenuSection, type StoredMenuDoc, type Weekday,
 } from '@spotto/shared';
+import { LoadError } from '../../components/load-error';
 import Shell, { RoleLockedCard, useBusiness, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 
@@ -91,11 +92,15 @@ export default function MenuPage() {
   const { data: me } = useMe();
   const isStaff = me?.vendorRole === 'staff';
   const { data: business } = useBusiness();
-  const { data } = useQuery<StoredMenuDoc>({
+  const { data, isError, refetch, isFetching } = useQuery<StoredMenuDoc>({
     queryKey: ['menu'],
     queryFn: () => api.get<StoredMenuDoc>('/vendor/menu'),
     enabled: !isStaff,
   });
+  // The editor (and its autosave, which PUTs the whole document) stays
+  // locked until the real menu has loaded, so a failed or slow GET can
+  // never be saved over the vendor's menu as an empty one.
+  const menuReady = data !== undefined;
 
   const [presets, setPresets] = useState<MenuPreset[]>([]);
   const [activePresetId, setActivePresetId] = useState('');
@@ -158,6 +163,7 @@ export default function MenuPage() {
     deps: [presets, activePresetId],
     dirty,
     onSave: () => {
+      if (!menuReady) return;
       const { rules, firstBadPreset } = menuRules();
       if (firstBadPreset && firstBadPreset !== editingPresetId) setEditingPresetId(firstBadPreset);
       if (!check(rules)) return;
@@ -277,6 +283,23 @@ export default function MenuPage() {
           <h1 className="text-2xl font-extrabold font-display">Your menu</h1>
         </div>
         <RoleLockedCard what="Menu" />
+      </Shell>
+    );
+  }
+
+  if (!menuReady) {
+    return (
+      <Shell>
+        <div className="mb-5">
+          <h1 className="text-2xl font-extrabold font-display">Your menu</h1>
+        </div>
+        {isError ? (
+          <LoadError what="your menu" onRetry={() => refetch()} retrying={isFetching} />
+        ) : (
+          <div className="flex items-center gap-2 text-muted font-bold text-[13px] py-8">
+            <Loader2 size={16} className="animate-spin" /> Loading your menu…
+          </div>
+        )}
       </Shell>
     );
   }

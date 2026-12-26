@@ -30,13 +30,17 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   FieldError, fieldErrorId, requiredRule, timeAgo, useRequiredFields,
   type QuestCompletion, type QuestSchedule, type VendorSponsorship, BRAND_NAME } from '@spotto/shared';
+import { LoadError } from '../../components/load-error';
 import Shell from '../../components/shell';
 import { api } from '../../lib/api';
 
 export default function SponsorshipPage() {
   const qc = useQueryClient();
 
-  const { data: sponsorships = [], isLoading: sponsorshipsLoading } = useQuery<VendorSponsorship[]>({
+  const {
+    data: sponsorships = [], isLoading: sponsorshipsLoading, isError: sponsorshipsError,
+    refetch: refetchSponsorships, isFetching: sponsorshipsFetching,
+  } = useQuery<VendorSponsorship[]>({
     queryKey: ['vendor-sponsorships'],
     queryFn: async () => {
       try {
@@ -50,7 +54,10 @@ export default function SponsorshipPage() {
     },
   });
 
-  const { data: schedules = [], isLoading: schedulesLoading } = useQuery<QuestSchedule[]>({
+  const {
+    data: schedules = [], isLoading: schedulesLoading, isError: schedulesError,
+    refetch: refetchSchedules, isFetching: schedulesFetching,
+  } = useQuery<QuestSchedule[]>({
     queryKey: ['vendor-quest-schedules'],
     queryFn: () => api.get<QuestSchedule[]>('/vendor/quest/schedules'),
   });
@@ -319,6 +326,8 @@ export default function SponsorshipPage() {
               <Clock className="w-7 h-7 text-accent animate-spin mx-auto mb-2" />
               <span>Loading quest rewards...</span>
             </div>
+          ) : sponsorshipsError && sponsorships.length === 0 ? (
+            <LoadError what="your quest rewards" onRetry={() => refetchSponsorships()} retrying={sponsorshipsFetching} />
           ) : sponsorships.length === 0 ? (
             <div className="card p-10 text-center space-y-3 bg-sand/20 border-dashed">
               <div className="w-12 h-12 rounded-2xl bg-accent/10 text-accent flex items-center justify-center mx-auto">
@@ -509,6 +518,8 @@ export default function SponsorshipPage() {
 
           {schedulesLoading ? (
             <p className="text-muted font-bold text-[13px] py-4">Loading quest schedules...</p>
+          ) : schedulesError && schedules.length === 0 ? (
+            <LoadError what="your quest schedule" onRetry={() => refetchSchedules()} retrying={schedulesFetching} />
           ) : schedules.length === 0 ? (
             <div className="p-6 rounded-xl bg-sand/30 border border-line text-center space-y-1">
               <p className="font-extrabold text-[14px] text-ink">No scheduled dates yet</p>

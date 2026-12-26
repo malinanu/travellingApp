@@ -12,6 +12,7 @@ import { useState } from 'react';
 
 import { Donut, TrafficChart } from '@spotto/charts';
 import { timeAgo, type Claim, type DashboardBlob, type Offer, type OfferStatus, BRAND_NAME, BRAND_SUPPORT_EMAIL } from '@spotto/shared';
+import { LoadError } from '../../components/load-error';
 import Shell, { useBusiness, useMe } from '../../components/shell';
 import OfferDetailDrawer from '../../components/offer-detail-drawer';
 import { api } from '../../lib/api';
@@ -52,7 +53,7 @@ export default function DashboardPage() {
   // otherwise an account the server won't serve vendor data to polls a 403
   // every 3 seconds.
   const vendorReady = !!business;
-  const { data: dash } = useQuery<DashboardBlob>({
+  const { data: dash, isError: dashError, refetch: refetchDash, isFetching: dashFetching } = useQuery<DashboardBlob>({
     queryKey: ['dashboard'],
     queryFn: () => api.get<DashboardBlob>('/vendor/dashboard'),
     enabled: vendorReady,
@@ -132,7 +133,18 @@ export default function DashboardPage() {
           </div>
         )}
 
+        {dashError && !dash && (
+          <LoadError what="your numbers" onRetry={() => refetchDash()} retrying={dashFetching} />
+        )}
+
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
+          {!dash && !dashError && [0, 1, 2, 3].map((i) => (
+            <div key={i} className="card p-5 animate-pulse" aria-hidden>
+              <div className="w-11 h-11 rounded-xl bg-sand" />
+              <div className="h-8 w-20 rounded-lg bg-sand mt-4" />
+              <div className="h-3.5 w-32 rounded bg-sand mt-2.5" />
+            </div>
+          ))}
           {(() => {
             const kpis = [...(dash?.kpis ?? [])];
             if (dash?.questClaimsToday !== undefined) {
@@ -217,7 +229,15 @@ export default function DashboardPage() {
                 <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-accent" />Redeemed</span>
               </div>
             </div>
-            <div className="mt-3">{dash?.week && <TrafficChart data={dash.week} accent={ACCENT} />}</div>
+            <div className="mt-3">
+              {dash?.week ? (
+                <TrafficChart data={dash.week} accent={ACCENT} />
+              ) : dashError ? (
+                <p className="text-[13px] text-muted font-semibold py-8 text-center">Chart unavailable until your numbers load.</p>
+              ) : (
+                <div className="h-48 rounded-xl bg-sand animate-pulse" aria-hidden />
+              )}
+            </div>
           </div>
 
           <div className="card p-5">

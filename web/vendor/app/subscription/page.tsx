@@ -12,6 +12,7 @@ import { AlertTriangle, Check, CreditCard, Crown, Loader2, ShieldCheck, Sparkles
 
 import { formatCurrency, BRAND_NAME, INTERVAL_NOUN, packagePrice, sixMonthDeal } from '@spotto/shared';
 import type { BillingInterval, CheckoutForm, VendorBilling, VendorPackage } from '@spotto/shared';
+import { LoadError } from '../../components/load-error';
 import Shell, { RoleLockedCard, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 
@@ -56,7 +57,7 @@ export default function SubscriptionPage() {
     !!returned && !!b?.transactions.some((t) => t.orderId === returned.orderId && t.status !== 'pending');
   const waiting = !!returned && !returned.cancelled && waitedMs < 90_000;
 
-  const { data: billing, isLoading } = useQuery<VendorBilling>({
+  const { data: billing, isLoading, isError, refetch, isFetching } = useQuery<VendorBilling>({
     queryKey: ['billing'],
     queryFn: () => api.get<VendorBilling>('/vendor/billing'),
     enabled: isOwner,
@@ -96,6 +97,8 @@ export default function SubscriptionPage() {
     );
   }
 
+  // A failed load must not read as "you're on Free".
+  const billingFailed = isError && !billing;
   const sub = billing?.subscription;
   const paidActive = !!sub && ['active', 'past_due', 'cancelled'].includes(sub.status);
   const current = billing?.packages.find((p) => p.slug === billing.currentPackage);
@@ -151,16 +154,22 @@ export default function SubscriptionPage() {
         </Banner>
       )}
 
+      {billingFailed && (
+        <div className="mb-5">
+          <LoadError what="your plan" onRetry={() => refetch()} retrying={isFetching} />
+        </div>
+      )}
+
       {/* Current plan */}
       <div className="card p-5 mb-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-[12px] font-extrabold text-muted uppercase tracking-wider">Current plan</p>
           <p className="text-[20px] font-extrabold mt-0.5">
-            {isLoading ? '…' : current?.name ?? billing?.currentPackage ?? 'Free'}
+            {isLoading ? '…' : billingFailed ? '—' : current?.name ?? billing?.currentPackage ?? 'Free'}
             {sub?.provider === 'manual' && paidActive && <span className="ml-2 text-[12px] font-bold text-muted">(complimentary)</span>}
           </p>
           <p className="text-[13px] text-muted font-semibold mt-0.5">
-            {!paidActive && 'Free forever. Upgrade any time.'}
+            {billing && !paidActive && 'Free forever. Upgrade any time.'}
             {paidActive && sub?.status === 'past_due' &&
               `Last payment failed. Your plan stays active until ${fmtDate(new Date(new Date(sub.currentPeriodEnd ?? Date.now()).getTime() + 7 * 86_400_000).toISOString())}; please update your card at PayHere.`}
             {paidActive && sub?.status !== 'past_due' && sub?.cancelAtPeriodEnd &&
@@ -225,7 +234,9 @@ export default function SubscriptionPage() {
       {/* Payment history */}
       <div className="card p-5">
         <h2 className="font-extrabold text-[15px] mb-3">Payment history</h2>
-        {(billing?.transactions ?? []).length === 0 ? (
+        {billingFailed ? (
+          <p className="text-[13px] text-muted font-semibold">Your payments show once your plan loads.</p>
+        ) : (billing?.transactions ?? []).length === 0 ? (
           <p className="text-[13px] text-muted font-semibold">No payments yet.</p>
         ) : (
           <div className="overflow-x-auto">
