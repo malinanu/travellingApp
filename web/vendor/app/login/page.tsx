@@ -12,7 +12,7 @@ import {
   API_URL, ApiError, FieldError, VENDOR_BUSINESS_MODES, VENDOR_FACT_VERIFICATION_ITEMS,
   codeRule, emailRule, fieldErrorId, isTwoFactorRequired, minLengthRule, requiredRule,
   useRequiredFields, type AuthResponse, type FieldProps, type TwoFactorRequiredResponse,
-  type VendorBusinessMode, type VendorFactVerification, type VendorFactVerificationKey, BRAND_NAME, BRAND_PARTNERS_EMAIL } from '@spotto/shared';
+  type VendorBusinessMode, type VendorFactVerification, type VendorFactVerificationKey, BRAND_NAME, BRAND_PARTNERS_EMAIL, useCategoryTaxonomy } from '@spotto/shared';
 import {
   ArrowLeft, ArrowRight, Check, ChevronDown, Clock, Eye, EyeOff, Lock, Mail, MapPin,
   MailCheck, PartyPopper, Phone, QrCode, Search, Send, Store, Tag,
@@ -195,6 +195,7 @@ export default function LoginPage() {
 }
 
 function LoginPageInner() {
+  useCategoryTaxonomy(api); // live categories and segments over the built-in lists
   const router = useRouter();
   const searchParams = useSearchParams();
 

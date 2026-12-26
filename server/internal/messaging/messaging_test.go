@@ -194,3 +194,45 @@ func TestParseWebhook(t *testing.T) {
 		t.Fatal("other objects ignored")
 	}
 }
+
+func TestCodeDefaultChannel(t *testing.T) {
+	s := DefaultSettings()
+	if s.CodeDefaultChannel != ChannelSMS || s.CodeChannel(true) != ChannelSMS {
+		t.Fatalf("default should be SMS: %+v", s)
+	}
+	s.CodeDefaultChannel = ChannelWhatsApp
+	if s.CodeChannel(true) != ChannelSMS {
+		t.Fatal("WhatsApp off for codes: default must stay SMS")
+	}
+	s.WhatsAppEnabled = true
+	s.Kinds[KindPhoneVerification] = KindSetting{Route: RouteWhatsApp}
+	if s.CodeChannel(true) != ChannelWhatsApp {
+		t.Fatal("WhatsApp usable: default should be WhatsApp")
+	}
+	if s.CodeChannel(false) != ChannelSMS {
+		t.Fatal("WhatsApp not usable (no keys): fall back to SMS")
+	}
+	if got := (Settings{CodeDefaultChannel: "fax"}).Normalize().CodeDefaultChannel; got != ChannelSMS {
+		t.Fatalf("normalize: %q", got)
+	}
+}
+
+func TestValidateDefaultChannelAndBalance(t *testing.T) {
+	bad := []Settings{
+		{CodeDefaultChannel: "fax"},
+		{TextLKLowBalance: ptrF(-1)},
+		{TextLKLowBalance: ptrF(MaxTextLKLowBalance + 1)},
+	}
+	for _, s := range bad {
+		if s.Validate() == nil {
+			t.Fatalf("want error for %+v", s)
+		}
+	}
+	for _, s := range []Settings{{CodeDefaultChannel: ChannelWhatsApp, TextLKLowBalance: ptrF(0)}, {TextLKLowBalance: ptrF(2500)}} {
+		if err := s.Validate(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func ptrF(f float64) *float64 { return &f }

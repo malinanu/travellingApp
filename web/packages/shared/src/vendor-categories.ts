@@ -1,15 +1,11 @@
-// Canonical vendor-category taxonomy — the single source of truth for both
-// web/vendor and web/admin, mirroring server/internal/seed/data.go (the
-// real, DB-backed taxonomy served at GET /categories) and
-// app/lib/data/vendor_categories.dart exactly (id/label/segment/icon name/
-// relevantVibeDimensions/bookingType) — keep all three in sync if any
-// change. This file previously held an entirely different, disjoint
-// taxonomy (hospitality/activity/independent/events/brand ids like
-// "cafe"/"coworking-cafe") that vendor onboarding and admin vendor editing
-// wrote into vendors.category — a value the app's own category lookup
-// (populated at runtime from GET /categories) could never resolve, so
-// those vendors' map pins always fell back to the generic pin. Replaced
-// 2026-09-23 to close that gap.
+// Vendor-category taxonomy for web/vendor and web/admin. The server is the
+// single source: GET /categories (every category with its segment label,
+// review questions, sort and active flag) and GET /categories/meta (the
+// segments and the review-question catalogue). useCategoryTaxonomy
+// (category-taxonomy.ts) loads both and swaps them into VENDOR_CATEGORIES
+// and VENDOR_SEGMENTS below, so every helper in this file reads live data.
+// The lists below are only the fallback until that load finishes (or if it
+// fails); server/internal/seed/data.go seeds a fresh database.
 //
 // This package has no UI-framework dependency, so `icon` is a Lucide icon
 // *name* (string), not a component — each app resolves it locally
@@ -21,16 +17,45 @@ export type VendorSegment =
   | 'shopping'
   | 'services'
   | 'brand'
-  | 'future';
+  | 'future'
+  // Admins can add segments (vendor_segments table).
+  | (string & {});
+
+export type PinTone = 'coral' | 'sun' | 'plum' | 'clay' | 'teal';
 
 export interface VendorSegmentInfo {
   id: VendorSegment;
   label: string;
+  /** From GET /categories/meta; absent in the built-in fallback. */
+  pinTone?: PinTone;
+  sort?: number;
+  /** false for the affiliate-only "future" group. */
+  onboardable?: boolean;
+  active?: boolean;
 }
 
-// "future" (accommodation/flight/insurance/transfer/booking platforms) is
-// deliberately excluded — affiliate-only per the business plan, not an
-// active onboarding type. See onboardableCategories().
+/** One review sub-rating question (GET /categories/meta). */
+export interface ReviewDimension {
+  id: string;
+  label: string;
+  /** Lucide icon name. */
+  icon: string;
+  sort: number;
+  active: boolean;
+}
+
+export interface CategoryMeta {
+  /** Every segment, hidden and non-onboardable ones included. */
+  segments: VendorSegmentInfo[];
+  reviewDimensions: ReviewDimension[];
+  vibeDimensions: string[];
+  pinTones: PinTone[];
+}
+
+// The segments a business can sign up under: active and onboardable ones,
+// in the server's order. "future" (accommodation/flight/insurance/transfer/
+// booking platforms) is never among them. Replaced in place by
+// applyCategoryTaxonomy.
 export const VENDOR_SEGMENTS: VendorSegmentInfo[] = [
   { id: 'food_and_drink', label: 'Food & Drink' },
   { id: 'things_to_do', label: 'Things to do' },
@@ -43,13 +68,22 @@ export const VENDOR_SEGMENTS: VendorSegmentInfo[] = [
  * server/internal/domain/vendor_category.go's PinColorForSegment and
  * app/lib/core/theme/palette.dart's pinTones exactly. Keep all three in
  * sync if either changes. */
-export const PIN_TONE_COLORS: Record<VendorSegment, string> = {
+export const PIN_TONE_COLORS: Record<string, string> = {
   food_and_drink: '#F0682F', // coral
   things_to_do: '#EAA200', // sun
   shopping: '#7C5CFF', // plum
   services: '#C2683F', // clay
   brand: '#0B6F86', // teal
   future: '#0B6F86', // teal
+};
+
+/** Hex colour per pin tone key (app/lib/core/theme/palette.dart). */
+export const PIN_TONE_HEX: Record<PinTone, string> = {
+  coral: '#F0682F',
+  sun: '#EAA200',
+  plum: '#7C5CFF',
+  clay: '#C2683F',
+  teal: '#0B6F86',
 };
 
 export type BookingType = 'session' | 'table' | 'stay' | 'rental' | 'experience' | 'event';
@@ -71,6 +105,18 @@ export interface VendorCategory {
   /** Every booking type the category's vendors may offer (a bar takes
    * tables and sells event tickets); absent means just bookingType. */
   allowedBookingTypes?: BookingType[];
+  /** Review sub-rating question ids (ReviewDimension.id), in order; empty
+   * means the review form asks none. Absent in the built-in fallback. */
+  reviewDimensions?: string[];
+  /** Order within the segment (lower first, then label). */
+  sort?: number;
+  /** false hides it from filters and sign-up pickers; existing businesses
+   * keep it. Absent means active. */
+  active?: boolean;
+  /** Read-only copies of the segment's label, order and hidden switch. */
+  segmentLabel?: string;
+  segmentSort?: number;
+  segmentHidden?: boolean;
 }
 
 export const VENDOR_CATEGORIES: VendorCategory[] = [
@@ -139,19 +185,68 @@ export const VENDOR_CATEGORIES: VendorCategory[] = [
   // "future" segment deliberately has no categories — see VENDOR_SEGMENTS.
 ];
 
+// Every segment from the server (hidden ones too), for labels and pin tones.
+let allSegments: VendorSegmentInfo[] = [];
+
+/** Swaps the server's lists into VENDOR_CATEGORIES and VENDOR_SEGMENTS (in
+ * place, so existing imports see them). An empty or missing list keeps the
+ * current one. */
+export function applyCategoryTaxonomy(categories?: VendorCategory[] | null, segments?: VendorSegmentInfo[] | null) {
+  if (segments?.length) {
+    allSegments = [...segments].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.label.localeCompare(b.label));
+    VENDOR_SEGMENTS.splice(0, VENDOR_SEGMENTS.length,
+      ...allSegments.filter((sg) => sg.active !== false && sg.onboardable !== false));
+  }
+  if (categories?.length) {
+    VENDOR_CATEGORIES.splice(0, VENDOR_CATEGORIES.length, ...categories);
+  }
+}
+
+/** Every segment the server knows (hidden ones too), falling back to
+ * VENDOR_SEGMENTS before the server's list has loaded. */
+export function allVendorSegments(): VendorSegmentInfo[] {
+  return allSegments.length ? allSegments : VENDOR_SEGMENTS;
+}
+
+/** A segment's label, for any segment id. */
+export function segmentLabel(segment: string | undefined): string {
+  const sg = allVendorSegments().find((s) => s.id === segment);
+  if (sg) return sg.label;
+  const fromCategory = VENDOR_CATEGORIES.find((c) => c.segment === segment && c.segmentLabel)?.segmentLabel;
+  return fromCategory || (segment ?? '');
+}
+
+/** A segment's pin colour (hex): its admin-set tone, else the built-in one. */
+export function segmentPinColor(segment: string | undefined): string {
+  const tone = allVendorSegments().find((s) => s.id === segment)?.pinTone;
+  if (tone && PIN_TONE_HEX[tone]) return PIN_TONE_HEX[tone];
+  return PIN_TONE_COLORS[segment ?? ''] ?? PIN_TONE_HEX.teal;
+}
+
+/** Whether a category is offered in filters and pickers. */
+export function isActiveCategory(c: VendorCategory): boolean {
+  return c.active !== false && !c.segmentHidden;
+}
+
+function bySortThenLabel(a: VendorCategory, b: VendorCategory): number {
+  return (a.sort ?? 0) - (b.sort ?? 0) || a.label.localeCompare(b.label);
+}
+
 export function categoryById(id: string | undefined): VendorCategory | undefined {
   const norm = (id ?? '').toLowerCase().trim();
   return VENDOR_CATEGORIES.find((c) => c.id.toLowerCase() === norm);
 }
 
+/** Active categories of a segment, in their admin-set order. */
 export function categoriesBySegment(segment: VendorSegment): VendorCategory[] {
-  return VENDOR_CATEGORIES.filter((c) => c.segment === segment);
+  return VENDOR_CATEGORIES.filter((c) => c.segment === segment && isActiveCategory(c)).sort(bySortThenLabel);
 }
 
-/** Every category outside "future" — what a registration/profile picker or
- * admin dropdown should offer. */
+/** Every active category in an onboardable segment — what a
+ * registration/profile picker or admin dropdown should offer. */
 export function onboardableCategories(): VendorCategory[] {
-  return VENDOR_CATEGORIES.filter((c) => c.segment !== 'future');
+  const onboardable = new Set(VENDOR_SEGMENTS.map((s) => s.id));
+  return VENDOR_CATEGORIES.filter((c) => isActiveCategory(c) && onboardable.has(c.segment));
 }
 
 /** Whether this category's vendors can take real bookings through the
@@ -229,7 +324,8 @@ export function segmentsForKind(kind: 'venue' | 'host'): VendorSegmentInfo[] {
   if (kind === 'host') {
     return [{ id: 'things_to_do', label: 'Experiences & Events' }];
   }
-  return VENDOR_SEGMENTS;
+  // Only segments that have something to pick.
+  return VENDOR_SEGMENTS.filter((s) => categoriesBySegment(s.id).length > 0);
 }
 
 /** Categories shown for a segment during onboarding, tailored to venue vs host. */
