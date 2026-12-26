@@ -69,7 +69,7 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		Icon:        "Users",
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: "users.view", FeatureID: "users", Name: "View accounts & devices", Description: "Search users and inspect signed-in devices and quest history", Risk: "low"},
-			{ID: "users.support_reply", FeatureID: "users", Name: "Answer support tickets", Description: "Reply to vendor support tickets; the reply is emailed to the vendor", Risk: "medium"},
+			{ID: "users.support_reply", FeatureID: "users", Name: "Answer support tickets", Description: "Reply to traveller and vendor support tickets, assign them, add internal notes and manage saved replies", Risk: "medium"},
 			{ID: "users.revoke_sessions", FeatureID: "users", Name: "Revoke active sessions", Description: "Sign user out of all devices and terminate session tokens", Risk: "high"},
 			{ID: "users.suspend", FeatureID: "users", Name: "Suspend, ban and reinstate accounts", Description: "Block a traveller from signing in and posting, for a set time or for good, and hide what they posted", Risk: "high"},
 			{ID: "users.manage_publisher", FeatureID: "users", Name: "Manage publisher access", Description: "Grant or revoke travel story and guide writing permissions", Risk: "medium"},
@@ -220,6 +220,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "tags",
+		Name:        "Core Engine Tags",
+		Description: "The activity, vibe, food, stay and transport tags the app matches places and searches against, with their synonyms.",
+		Category:    "operations",
+		Icon:        "Tag",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermTagsView, FeatureID: "tags", Name: "View tags", Description: "See the tags, their synonyms and how many places carry each", Risk: "low"},
+			{ID: PermTagsManage, FeatureID: "tags", Name: "Manage tags", Description: "Add and edit tags and synonyms, turn tags off, and merge tags (rewrites places' tags and travellers' interests)", Risk: "medium"},
+		},
+	},
+	{
 		ID:          "access_grants",
 		Name:        "Access Grants PIN Manager",
 		Description: "Audit temporary manager PIN delegations across vendors, extend durations, or revoke immediately.",
@@ -284,6 +295,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: PermEmailAutomationView, FeatureID: "email_automation", Name: "View email automations", Description: "See which emails are on and their timings", Risk: "low"},
 			{ID: PermEmailAutomationManage, FeatureID: "email_automation", Name: "Change email automations", Description: "Turn emails on or off (not security emails), change their timings and quiet hours", Risk: "high"},
+		},
+	},
+	{
+		ID:          "leads",
+		Name:        "Website Leads",
+		Description: "Contact form messages and newsletter sign-ups from the marketing website.",
+		Category:    "operations",
+		Icon:        "Mail",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermLeadsView, FeatureID: "leads", Name: "View website leads", Description: "Read contact messages and the newsletter list, and export them as CSV", Risk: "medium"},
+			{ID: PermLeadsManage, FeatureID: "leads", Name: "Manage website leads", Description: "Mark contact messages new, replied or closed, and unsubscribe a newsletter subscriber", Risk: "medium"},
 		},
 	},
 	{

@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/remote_config/remote_app_config.dart';
 import '../data/repositories/repositories.dart';
+import '../features/traveller/vibe/ask_again_prompts.dart';
 import 'post_visit_feedback.dart';
 
 /// A visit the server says can be asked about.
@@ -166,6 +167,8 @@ class _PostVisitFeedbackPromptState extends ConsumerState<PostVisitFeedbackPromp
         // Not sent (offline, or already answered elsewhere); not asked again.
       }
       if (result != null && mounted) await ref.read(learnedTagWeightsProvider.notifier).learn(result, next.tags);
+      // Ask-again P3: the skipped this-or-that pairs, right after an answer.
+      if (result != null && mounted) await maybeAskThisOrThat(context, ref);
     } catch (e) {
       debugPrint('post-visit feedback: $e');
     } finally {

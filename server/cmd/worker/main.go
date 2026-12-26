@@ -48,6 +48,11 @@ func main() {
 		log.Fatalf("failed to load vendor categories: %v", err)
 	}
 	domain.InitVendorCategories(cats)
+	if segs, err := store.GetVendorSegments(ctx); err != nil {
+		log.Printf("load vendor segments (using built-in segment rules): %v", err)
+	} else {
+		domain.InitVendorSegments(segs)
+	}
 
 	srv := httpapi.New(store, auth.NewTokens(cfg.JWTSecret), cfg)
 	go srv.KeepTaxonomyListsFresh(ctx) // admin-edited interests and vibe tags (taxonomy_lists.go)
