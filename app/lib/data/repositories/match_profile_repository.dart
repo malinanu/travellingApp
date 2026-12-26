@@ -113,6 +113,7 @@ class MatchAnswers {
   /// question; Finish your vibe).
   MatchAnswers copyWith({
     List<String>? company,
+    Map<String, String>? thisOrThat,
     int? budgetTier,
     List<String>? dietary,
     String? alcohol,
@@ -122,7 +123,7 @@ class MatchAnswers {
     workArea: workArea,
     company: company ?? this.company,
     photoTiles: photoTiles,
-    thisOrThat: thisOrThat,
+    thisOrThat: thisOrThat ?? this.thisOrThat,
     budgetTier: budgetTier ?? this.budgetTier,
     dietary: dietary ?? this.dietary,
     alcohol: alcohol ?? this.alcohol,

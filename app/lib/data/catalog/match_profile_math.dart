@@ -15,6 +15,13 @@ const kPairLeft = 'left';
 const kPairRight = 'right';
 const kPairBoth = 'both';
 
+/// The U4 "Which sounds more like you?" pairs: slider, left, right.
+const kThisOrThatPairs = [
+  ('energy', 'A quiet corner', 'A buzzing crowd'),
+  ('style', 'Rice & curry spot', 'Fancy restaurant'),
+  ('crowd', 'Local favourite', 'International crowd'),
+];
+
 /// Skip defaults (spec section 2 and the "skipped all of onboarding" case).
 const kDefaultSlider = 3.0;
 const kDefaultBudgetTier = 2;
