@@ -43,6 +43,9 @@ class SriLankaArea {
   final List<int> bestMonths;
   final List<String> signatureTags;
 
+  /// Listed in the weather location picker (admin: Settings > Areas).
+  final bool showInWeather;
+
   const SriLankaArea({
     required this.id,
     required this.name,
@@ -53,6 +56,7 @@ class SriLankaArea {
     this.aliases = const [],
     this.bestMonths = const [],
     this.signatureTags = const [],
+    this.showInWeather = true,
   });
 
   factory SriLankaArea.fromJson(Map<String, dynamic> json) {
@@ -69,6 +73,7 @@ class SriLankaArea {
               .toList() ??
           const [],
       signatureTags: (json['signatureTags'] as List?)?.cast<String>() ?? const [],
+      showInWeather: json['showInWeather'] as bool? ?? true,
     );
   }
 
@@ -82,6 +87,7 @@ class SriLankaArea {
         'aliases': aliases,
         'bestMonths': bestMonths,
         'signatureTags': signatureTags,
+        'showInWeather': showInWeather,
       };
 
   /// Converts this area to a [PinnedLocation] for weather/location pickers.
@@ -182,6 +188,7 @@ class SriLankaAreas {
       aliases: ['palk bay'],
       bestMonths: [5, 6, 7, 8, 9, 12, 1, 2],
       signatureTags: ['kayaking-sup', 'eco-lodge', 'hidden-gem', 'whale-watching'],
+      showInWeather: false,
     ),
 
     // ── South Coast ──────────────────────────────────────────────────────────
@@ -228,6 +235,7 @@ class SriLankaAreas {
       aliases: ['kabalana', 'midigama'],
       bestMonths: _westSouthPeak,
       signatureTags: ['surf', 'specialty-coffee', 'coworking', 'coliving', 'scooter-rental'],
+      showInWeather: false,
     ),
     SriLankaArea(
       id: 'weligama',
@@ -329,6 +337,7 @@ class SriLankaAreas {
       aliases: ['lipton seat'],
       bestMonths: _hillPeak,
       signatureTags: ['tea-trail', 'hidden-gem', 'quiet', 'tea-bungalow'],
+      showInWeather: false,
     ),
     SriLankaArea(
       id: 'badulla',
@@ -481,6 +490,7 @@ class SriLankaAreas {
   ];
 
   static List<SriLankaArea> _live = all;
+  static bool _remote = false;
   static Map<String, SriLankaArea> _byId = {
     for (final area in all) area.id: area,
   };
@@ -489,12 +499,16 @@ class SriLankaAreas {
   /// has loaded it (GET /api/v1/destinations), else the bundled [all].
   static List<SriLankaArea> get current => _live;
 
+  /// Whether [current] is the server's list rather than the bundled one.
+  static bool get isRemote => _remote;
+
   /// Replaces the destinations the lookups below use. An empty list is
   /// ignored so the bundled catalog stays as the fallback.
   static void useRemote(List<SriLankaArea> areas) {
     if (areas.isEmpty) return;
     _live = List.unmodifiable(areas);
     _byId = {for (final area in areas) area.id: area};
+    _remote = true;
   }
 
   /// All canonical areas indexed by [SriLankaArea.id].

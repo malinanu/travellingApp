@@ -93,11 +93,7 @@ List<InterestChip> visitorInterestChips(List<InterestChip> chips) {
 }
 
 /// U4 pairs: slider, left label, right label (spec copy).
-const _pairQuestions = [
-  ('energy', 'A quiet corner', 'A buzzing crowd'),
-  ('style', 'Rice & curry spot', 'Fancy restaurant'),
-  ('crowd', 'Local favourite', 'International crowd'),
-];
+const _pairQuestions = kThisOrThatPairs;
 
 /// Placeholder gradients for the U3 tiles until real photos exist.
 const _tileGradients = [

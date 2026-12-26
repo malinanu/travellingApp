@@ -31,6 +31,9 @@ type Event struct {
 	Lng            float64     `json:"lng"`
 	RegionID       string      `json:"regionId,omitempty"`
 	VenueName      string      `json:"venueName,omitempty"`
+	TicketURL      string      `json:"ticketUrl,omitempty"`
+	Tags           []string    `json:"tags"`
+	Featured       bool        `json:"featured"`
 	CreatedBy      string      `json:"createdBy,omitempty"`
 	CreatedAt      time.Time   `json:"createdAt"`
 	UpdatedAt      time.Time   `json:"updatedAt"`

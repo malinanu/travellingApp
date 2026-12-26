@@ -21,7 +21,7 @@ import {
   FieldError, emailRule, fieldErrorId, minLengthRule, requiredRule, useRequiredFields, type AdminVendorProfileGrant,
   type AdminVendorStats, type AdminVendorSummary, type AdminVendorTeam, type Claim, type Media,
   type MediaRole, type Offer, type Review, type User, type Vendor, type VendorLoginHandoverResult, type VendorProfile,
-  type VendorStatus, type VibeAggregate, type VibeFeedbackResponse, useConfirm,
+  type VendorStatus, type VibeAggregate, type VibeFeedbackResponse, useConfirm, useCategoryTaxonomy,
 } from '@spotto/shared';
 import { BookingsTable } from '../../components/bookings-table';
 import { FIELD_VERIFY_PERM, FieldCheckPill, FieldVerificationTab, useFieldCheck } from '../../components/field-verification';
@@ -51,6 +51,7 @@ function StatusBadge({ status }: { status: VendorStatus }) {
 }
 
 export default function VendorsPage() {
+  useCategoryTaxonomy(api); // live categories and segments over the built-in lists
   const qc = useQueryClient();
   // No status param — this is the only admin surface that lists them all.
   const { data: vendors = [], isError, isSuccess } = useQuery<Vendor[]>({
@@ -1017,6 +1018,7 @@ function HistoryTab({ vendorId }: { vendorId: string }) {
 }
 
 function EditForm({ vendor, onDone, onSaved }: { vendor: Vendor; onDone: () => void; onSaved: () => void }) {
+  useCategoryTaxonomy(api); // live categories and segments over the built-in lists
   // Lazy per-vendor detail, same convention as VendorMonitor's stats query —
   // not attached to the bulk vendor list, so opening the edit form is the
   // only thing that fetches it.
