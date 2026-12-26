@@ -157,6 +157,7 @@ func (s *Server) opsAttentionItems(ctx context.Context, userID, email string) ([
 				Detail: "Open the email log to see who missed a message and resend it.",
 				Href:   "/emails", At: atPtr(c.Latest), Bell: true, icon: "Mail"})
 		}
+		out = append(out, s.emailHealthAttention(ctx)...) // email_health.go
 	}
 	if can("users.view") {
 		if c := counts.OpenSupportTickets; c.Count > 0 {
