@@ -9,7 +9,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, Banknote, Bell, CalendarCheck, CreditCard, Flag, History, KeyRound, Landmark, LayoutDashboard, Layers, Mail, Map, MapPin, Megaphone, MessageSquare, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, Tag, UserCheck, Users, LucideIcon,
-  ListChecks, BellRing, Compass, MapPinCheck, Route, Wrench, Inbox, Lightbulb, Ticket,
+  ListChecks, BellRing, Compass, MapPinCheck, Route, Wrench, Inbox, Lightbulb, Ticket, LifeBuoy,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -59,6 +59,7 @@ const NAV: NavItem[] = [
   { group: 'People & access', href: '/leads', label: 'Website leads', icon: Inbox, perm: ['leads.view', 'leads.manage'] },
   { group: 'Settings', href: '/categories', label: 'Categories', icon: Shapes, perm: 'categories' },
   { group: 'Settings', href: '/signup-options', label: 'Sign-up options', icon: ListChecks, perm: 'signup_options.view' },
+  { group: 'Settings', href: '/help-centre', label: 'Help centre & legal', icon: LifeBuoy, perm: ['content.view', 'content.publish'] },
   { group: 'Settings', href: '/destinations', label: 'Areas', icon: Compass, perm: ['settings.view', 'areas.view', 'areas.manage'] },
   { group: 'Settings', href: '/taxonomy-lists', label: 'Interests & vibe tags', icon: Tag, perm: 'signup_options.view' },
   { group: 'Settings', href: '/tags', label: 'Core Engine tags', icon: Tag, perm: 'tags.view' },

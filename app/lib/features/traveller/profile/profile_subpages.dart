@@ -1,5 +1,5 @@
 // Profile sub-pages. Security and Privacy are wired to the real API; Help
-// has static FAQs plus the support and legal links admins set in App config. Saved cards live on PaymentMethodsScreen.
+// has the admin-edited FAQ (built-in list offline) plus the support and legal links admins set in App config. Saved cards live on PaymentMethodsScreen.
 
 import 'dart:convert';
 import 'dart:io';
@@ -21,10 +21,12 @@ import '../../../core/remote_config/remote_app_config.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/utils/required_fields.dart';
 import '../../../data/repositories/ads_repository.dart';
+import '../../../data/repositories/help_legal_repository.dart';
 import '../../../data/repositories/nearby_alerts_repository.dart';
 import '../../../data/repositories/repositories.dart';
 import '../inspiration/nearby_alerts_ui.dart';
 import 'email_prefs_section.dart';
+import 'legal_pages.dart';
 import 'profile_screen.dart';
 import 'package:spotto/core/brand.g.dart';
 
@@ -938,7 +940,8 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
           ),
           const Divider(height: 1),
           profRow(context, Icons.policy_outlined, 'Privacy policy',
-              onTap: () => openExternalLink(context, ref.read(remoteAppConfigProvider).links.privacyUrl)),
+              onTap: () => openLegalDoc(context, ref, 'privacy',
+                  fallbackUrl: ref.read(remoteAppConfigProvider).links.privacyUrl, openExternal: openExternalLink)),
           const Divider(height: 1),
           profRow(
             context,
@@ -952,6 +955,15 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
     );
   }
 }
+
+/// The FAQ shown offline or before the admin-edited one loads (the same
+/// entries migration 181 seeds).
+const builtInHelpArticles = [
+  HelpArticle(id: 'deals', question: 'How do deal codes work?', answer: 'Claim a deal in the app, then show the SPOTTO code at the counter. The vendor validates it on their side — no printouts needed.'),
+  HelpArticle(id: 'quest', question: 'What is the Daily Quest?', answer: "Check in at the day's number of spots to unlock its reward, then show the quest screen at the sponsor to claim it."),
+  HelpArticle(id: 'trips', question: 'Can friends edit my trip?', answer: 'Yes — invite them from the trip planner. Collaborators can add and reorder stops; only you can confirm deletions.'),
+  HelpArticle(id: 'offline', question: 'Does $kBrandName work offline?', answer: 'The map and your claimed codes are cached on your phone. Live features like group location need a connection.'),
+];
 
 class HelpPage extends ConsumerWidget {
   final VoidCallback onBack;
@@ -967,27 +979,20 @@ class HelpPage extends ConsumerWidget {
       onBack: onBack,
       children: [
         sectionCard(context, 'FAQ', [
-          for (final (i, f) in const [
-            (q: 'How do deal codes work?', a: 'Claim a deal in the app, then show the SPOTTO code at the counter. The vendor validates it on their side — no printouts needed.'),
-            (q: 'What is the Daily Quest?', a: "Check in at the day's number of spots to unlock its reward, then show the quest screen at the sponsor to claim it."),
-            (q: 'Can friends edit my trip?', a: 'Yes — invite them from the trip planner. Collaborators can add and reorder stops; only you can confirm deletions.'),
-            (q: 'Does $kBrandName work offline?', a: 'The map and your claimed codes are cached on your phone. Live features like group location need a connection.'),
-          ].indexed) ...[
+          // Admins edit the FAQ in the admin panel (Help centre & legal);
+          // the built-in list shows offline or until it loads.
+          for (final (i, f) in (ref.watch(helpArticlesProvider).value ?? builtInHelpArticles).indexed) ...[
             if (i > 0) const Divider(height: 1),
             Theme(
               data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
               child: ExpansionTile(
                 tilePadding: EdgeInsets.zero,
                 childrenPadding: const EdgeInsets.only(bottom: 12),
-                title: Text(f.q, style: text.titleSmall),
+                title: Text(f.question, style: text.titleSmall),
                 iconColor: SpottoColors.accent,
                 collapsedIconColor: SpottoColors.muted,
                 children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(f.a,
-                        style: text.bodyMedium?.copyWith(color: SpottoColors.inkSoft)),
-                  ),
+                  Align(alignment: Alignment.centerLeft, child: HelpMarkdown(f.answer)),
                 ],
               ),
             ),
@@ -1020,10 +1025,10 @@ class HelpPage extends ConsumerWidget {
         const SizedBox(height: 22),
         sectionCard(context, 'Legal', [
           profRow(context, Icons.policy_outlined, 'Privacy policy',
-              onTap: () => openExternalLink(context, links.privacyUrl)),
+              onTap: () => openLegalDoc(context, ref, 'privacy', fallbackUrl: links.privacyUrl, openExternal: openExternalLink)),
           const Divider(height: 1),
           profRow(context, Icons.description_outlined, 'Terms of use',
-              onTap: () => openExternalLink(context, links.termsUrl)),
+              onTap: () => openLegalDoc(context, ref, 'terms', fallbackUrl: links.termsUrl, openExternal: openExternalLink)),
         ]),
         if (version != null) ...[
           const SizedBox(height: 16),

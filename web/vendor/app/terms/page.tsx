@@ -2,13 +2,16 @@ import { BRAND_NAME, BRAND_PARTNERS_EMAIL } from '@spotto/shared/brand';
 import type { Metadata } from 'next';
 
 import LegalPage from '../../components/legal-page';
+import PublishedLegal from '../../components/published-legal';
 
 export const metadata: Metadata = {
   title: `Terms of Service · ${BRAND_NAME} Vendor Portal`,
   description: `The terms for listing a business on ${BRAND_NAME} and using the vendor portal.`,
 };
 
-export default function TermsPage() {
+// The built-in copy, shown until a version is published from the admin
+// panel (Help centre & legal).
+function BuiltInTermsPage() {
   return (
     <LegalPage
       title="Terms of Service"
@@ -125,4 +128,8 @@ export default function TermsPage() {
       ]}
     />
   );
+}
+
+export default function TermsPage() {
+  return <PublishedLegal type="vendor_terms"><BuiltInTermsPage /></PublishedLegal>;
 }
