@@ -250,10 +250,11 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Mark the first sponsored place for the labelled sponsored slot. The list
-	// itself stays in organic order: sponsorship never moves a place up a
-	// ranked list; clients show the slot apart from it (build spec section 8).
-	MarkSponsoredSlot(out)
+	// Label the paid places that pass the relevance floor for the sponsored
+	// slot (sponsored_slot.go). The list itself stays in organic order:
+	// sponsorship never moves a place up a ranked list; clients show the slot
+	// apart from it (build spec section 8).
+	ApplySponsoredSlot(out, s.sponsoredSlotConfig(r.Context()))
 
 	if offsetStr := r.URL.Query().Get("offset"); offsetStr != "" {
 		if offset, err := strconv.Atoi(offsetStr); err == nil && offset > 0 {
@@ -271,23 +272,6 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSONWithETag(w, r, http.StatusOK, out)
-}
-
-// MarkSponsoredSlot sets sponsoredSlot=true on the first sponsored place and
-// leaves the order of out untouched, so a sponsored place is never mixed into
-// the ranked (distance or vibe) order. Clients render it in a separate,
-// labelled slot.
-func MarkSponsoredSlot(out []map[string]any) {
-	for _, m := range out {
-		sp, _ := m["isSponsored"].(bool)
-		if !sp {
-			sp, _ = m["sponsored"].(bool)
-		}
-		if sp {
-			m["sponsoredSlot"] = true
-			return
-		}
-	}
 }
 
 func (s *Server) handleSearchPlaces(w http.ResponseWriter, r *http.Request) {

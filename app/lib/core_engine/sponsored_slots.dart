@@ -13,3 +13,9 @@ List<Place> organicOnly(Iterable<Place> places) => [for (final p in places) if (
 /// slot. At most [limit].
 List<Place> sponsoredSlot(Iterable<Place> places, {int limit = 8}) =>
     places.where((p) => p.isSponsored).take(limit).toList();
+
+/// Where the labelled slot goes in a feed whose sections run from
+/// [sectionsStart] to [sectionsEnd]: [position] sections above it, or last
+/// when fewer are shown.
+int sponsoredSectionIndex({required int sectionsStart, required int sectionsEnd, required int position}) =>
+    sectionsStart + position.clamp(0, sectionsEnd - sectionsStart);

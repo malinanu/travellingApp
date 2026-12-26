@@ -52,7 +52,7 @@ func TestEntitlementsMarkSponsoredSlotKeepsOrganicOrderUnit(t *testing.T) {
 		{"id": "p5", "name": "Second Sponsor", "sponsored": true},
 	}
 
-	httpapi.MarkSponsoredSlot(places)
+	httpapi.ApplySponsoredSlot(places, domain.SponsoredSlotConfig{Slots: 1})
 
 	for i, want := range []string{"p1", "p2", "p3", "p4", "p5"} {
 		if places[i]["id"] != want {
