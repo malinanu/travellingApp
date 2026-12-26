@@ -50,7 +50,7 @@ import {
 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 
-import type { PackageFeature, PackagesConfig, VendorPackage } from '@spotto/shared';
+import type { PackageFeature, PackagesConfig, PromotionSettings, VendorPackage } from '@spotto/shared';
 import { api } from '../lib/api';
 import { InlineErrorBanner } from './route-status';
 import { hasAdminPerm, useMe } from './shell';
@@ -136,7 +136,10 @@ export default function PackageBuilder() {
 
   const isDirty = useMemo(() => {
     if (!remoteConfig || !draftConfig) return false;
-    return JSON.stringify(remoteConfig.packages) !== JSON.stringify(draftConfig.packages);
+    return (
+      JSON.stringify(remoteConfig.packages) !== JSON.stringify(draftConfig.packages) ||
+      JSON.stringify(remoteConfig.promotions ?? null) !== JSON.stringify(draftConfig.promotions ?? null)
+    );
   }, [remoteConfig, draftConfig]);
 
   const saveMutation = useMutation({
@@ -311,6 +314,13 @@ export default function PackageBuilder() {
     });
   };
 
+  const updatePromotion = (field: keyof PromotionSettings, value: number) => {
+    const base = draftConfig || remoteConfig;
+    if (!base) return;
+    const cur = base.promotions ?? { boostPrice: 1500, boostDays: 7, campaignCreditImpressions: 5000 };
+    setDraftConfig({ ...base, promotions: { ...cur, [field]: value } });
+  };
+
   const updatePackageField = (pkgSlug: string, field: keyof VendorPackage, value: any) => {
     const base = draftConfig || remoteConfig;
     if (!base) return;
@@ -359,6 +369,7 @@ export default function PackageBuilder() {
       activeOffers: newPkgOffers,
       flashSalesPerMonth: newPkgFlash,
       teamSeats: newPkgSeats,
+      includedPromotionsPerMonth: 0,
       features: initialFeatures,
       excludedFeatures: [],
       sortOrder: base.packages.length + 1,
@@ -622,6 +633,34 @@ export default function PackageBuilder() {
         </div>
       )}
 
+      {/* One-off promotion prices. Each package's included promotions are
+          set on its card (Promos/mo). */}
+      <div className="panel p-4 flex flex-wrap items-end gap-4">
+        <div className="min-w-[220px] flex-1">
+          <span className="text-[12px] font-bold uppercase tracking-wider text-muted">Promotions</span>
+          <p className="text-[11.5px] text-muted mt-1">
+            A boost shows a vendor first among featured places. Any vendor can buy one; an included promotion
+            (Promos/mo on each package) pays for a boost or a campaign up to the size below. Price 0 stops paid boosts.
+          </p>
+        </div>
+        {([
+          ['boostPrice', 'Boost price (LKR)', 0],
+          ['boostDays', 'Boost days', 1],
+          ['campaignCreditImpressions', 'Included campaign views', 0],
+        ] as [keyof PromotionSettings, string, number][]).map(([field, label, min]) => (
+          <label key={field} className="text-[11px] font-bold text-muted">
+            {label}
+            <input
+              type="number"
+              min={min}
+              value={current.promotions?.[field] ?? ''}
+              onChange={(e) => updatePromotion(field, parseInt(e.target.value, 10) || 0)}
+              className="mt-1 block w-28 rounded-md border border-line bg-transparent px-2 py-1 text-[13px] font-bold text-ink outline-none focus:border-accent"
+            />
+          </label>
+        ))}
+      </div>
+
       {/* Main Kanban Workspace: Master Pool on Left, Dynamic Package Columns on Right */}
       <div className="flex flex-col xl:flex-row gap-5 items-start">
         {/* Left Column: Master Feature Pool (fixed width, sticky on desktop) */}
@@ -726,7 +765,7 @@ export default function PackageBuilder() {
                       </div>
 
                       {/* Quick-add buttons to all active packages */}
-                      <div className="mt-2 pt-2 border-t border-line/50 flex flex-wrap items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="mt-2 pt-2 border-t border-line/50 flex flex-wrap items-center justify-end gap-1 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                         <span className="text-[10px] text-muted mr-auto font-medium">Add to:</span>
                         {current.packages.map((pkg) => {
                           const alreadyInPkg = pkg.features.some((f) => f.id === feat.id);
@@ -983,7 +1022,7 @@ export default function PackageBuilder() {
                     />
 
                     {/* System Feature Limits (Editable) */}
-                    <div className="mt-3 grid grid-cols-3 gap-1.5 text-center">
+                    <div className="mt-3 grid grid-cols-2 gap-1.5 text-center">
                       {/* Offers limit */}
                       <div className="p-1.5 rounded bg-black/5 dark:bg-white/5">
                         <span className="text-[9px] font-bold uppercase tracking-wider text-muted block">Offers</span>
@@ -1095,6 +1134,43 @@ export default function PackageBuilder() {
                         </div>
                       </div>
 
+                      {/* Included promotions (boosts or small campaigns) each month */}
+                      <div className="p-1.5 rounded bg-black/5 dark:bg-white/5">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-muted block">Promos/mo</span>
+                        <div className="mt-1 flex items-center justify-center gap-1">
+                          {(pkg.includedPromotionsPerMonth ?? 0) === -1 ? (
+                            <button
+                              type="button"
+                              onClick={() => updatePackageField(pkg.slug, 'includedPromotionsPerMonth', 2)}
+                              className="text-[11px] font-bold text-accent bg-accent/10 px-1.5 py-0.5 rounded"
+                              title="Click to set numerical limit"
+                            >
+                              Unlimited
+                            </button>
+                          ) : (
+                            <div className="flex items-center gap-0.5">
+                              <input
+                                type="number"
+                                min="0"
+                                max="100"
+                                value={pkg.includedPromotionsPerMonth ?? 0}
+                                onChange={(e) =>
+                                  updatePackageField(pkg.slug, 'includedPromotionsPerMonth', parseInt(e.target.value, 10) || 0)
+                                }
+                                className="w-8 text-center text-[11px] font-bold bg-transparent outline-none border-b border-line"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => updatePackageField(pkg.slug, 'includedPromotionsPerMonth', -1)}
+                                className="text-[10px] text-muted hover:text-accent font-bold"
+                                title="Set unlimited"
+                              >
+                                ∞
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
                       <PackageLimitTile
                         label="Events"
                         value={pkg.activeEvents}
@@ -1171,7 +1247,7 @@ export default function PackageBuilder() {
                                   <span className="text-[12.5px] font-bold text-ink truncate">{feat.name}</span>
                                   <button
                                     onClick={() => removeFeatureFromTier(pkg.slug, feat.id)}
-                                    className="text-muted hover:text-rose-600 opacity-0 group-hover:opacity-100 transition-opacity p-0.5"
+                                    className="text-muted hover:text-rose-600 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 transition-opacity p-0.5"
                                     title="Remove from tier"
                                   >
                                     <X size={13} />

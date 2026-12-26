@@ -72,7 +72,7 @@ function Inbox() {
   });
 
   return (
-    <div className="p-6 md:p-8 max-w-7xl mx-auto w-full space-y-5">
+    <div className="md:p-8 max-w-7xl mx-auto w-full space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-[color:var(--ink)] flex items-center gap-2">

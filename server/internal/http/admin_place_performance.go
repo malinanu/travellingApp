@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"time"
@@ -22,34 +23,11 @@ const defaultPerformanceDays = 30
 
 func (s *Server) handleAdminPlacePerformance(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	days := defaultPerformanceDays
-	if raw := r.URL.Query().Get("days"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || !performanceDays[n] {
-			writeErr(w, http.StatusBadRequest, "days must be 7, 30 or 90")
-			return
-		}
-		days = n
+	days, ok := parsePerformanceDays(w, r)
+	if !ok {
+		return
 	}
 	p, err := s.Store.AdminPlaceByID(ctx, chi.URLParam(r, "id"))
-	if err != nil {
-		storeErr(w, err)
-		return
-	}
-	period := postgres.NewReportPeriod(time.Now(), days)
-	prev := period.Previous()
-
-	cur, err := s.Store.PlaceEventTotalsBetween(ctx, p.ID, period.From, period.To)
-	if err != nil {
-		storeErr(w, err)
-		return
-	}
-	before, err := s.Store.PlaceEventTotalsBetween(ctx, p.ID, prev.From, prev.To)
-	if err != nil {
-		storeErr(w, err)
-		return
-	}
-	daily, err := s.Store.PlaceDailySeries(ctx, p.ID, period.From, period.To)
 	if err != nil {
 		storeErr(w, err)
 		return
@@ -58,19 +36,10 @@ func (s *Server) handleAdminPlacePerformance(w http.ResponseWriter, r *http.Requ
 	if category == "" {
 		category = p.Type
 	}
-	peers, err := s.Store.PlacePeerComparison(ctx, p.ID, p.Lat, p.Lng, category, cur.ProfileViews, cur.Actions(), period.From, period.To)
+	report, err := s.placePerformanceReport(ctx, p.ID, p.Lat, p.Lng, category, days)
 	if err != nil {
 		storeErr(w, err)
 		return
-	}
-	area, err := s.Store.PlaceAreaAudience(ctx, p.Lat, p.Lng, period.From, period.LastDay())
-	if err != nil {
-		storeErr(w, err)
-		return
-	}
-	dedupe, err := s.Store.DedupeMinutes(ctx)
-	if err != nil {
-		dedupe = postgres.DefaultDedupeMinutes
 	}
 
 	var vendor any // null for a spot no business has claimed
@@ -91,13 +60,62 @@ func (s *Server) handleAdminPlacePerformance(w http.ResponseWriter, r *http.Requ
 		hasOwner, _ = s.Store.PlaceHasBusinessOwner(ctx, *p.VendorID)
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"place": map[string]any{
-			"id": p.ID, "name": p.Name, "category": category, "town": p.Town, "address": p.Address,
-			"lat": p.Lat, "lng": p.Lng, "hidden": p.HiddenAt != nil, "merged": p.MergedInto != nil,
-		},
-		"vendor":     vendor,
-		"registered": hasOwner,
+	report["place"] = map[string]any{
+		"id": p.ID, "name": p.Name, "category": category, "town": p.Town, "address": p.Address,
+		"lat": p.Lat, "lng": p.Lng, "hidden": p.HiddenAt != nil, "merged": p.MergedInto != nil,
+	}
+	report["vendor"] = vendor
+	report["registered"] = hasOwner
+	writeJSON(w, http.StatusOK, report)
+}
+
+// parsePerformanceDays reads ?days= (7, 30 or 90; 30 when absent).
+func parsePerformanceDays(w http.ResponseWriter, r *http.Request) (int, bool) {
+	days := defaultPerformanceDays
+	if raw := r.URL.Query().Get("days"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || !performanceDays[n] {
+			writeErr(w, http.StatusBadRequest, "days must be 7, 30 or 90")
+			return 0, false
+		}
+		days = n
+	}
+	return days, true
+}
+
+// placePerformanceReport is the body of the business performance report
+// for one spot: this period's and the previous period's deduped totals,
+// the daily chart, the comparison with nearby spots of its category and
+// the people around it. The admin report and the vendor's own report
+// (full analytics plans) both use it.
+func (s *Server) placePerformanceReport(ctx context.Context, placeID string, lat, lng float64, category string, days int) (map[string]any, error) {
+	period := postgres.NewReportPeriod(time.Now(), days)
+	prev := period.Previous()
+	cur, err := s.Store.PlaceEventTotalsBetween(ctx, placeID, period.From, period.To)
+	if err != nil {
+		return nil, err
+	}
+	before, err := s.Store.PlaceEventTotalsBetween(ctx, placeID, prev.From, prev.To)
+	if err != nil {
+		return nil, err
+	}
+	daily, err := s.Store.PlaceDailySeries(ctx, placeID, period.From, period.To)
+	if err != nil {
+		return nil, err
+	}
+	peers, err := s.Store.PlacePeerComparison(ctx, placeID, lat, lng, category, cur.ProfileViews, cur.Actions(), period.From, period.To)
+	if err != nil {
+		return nil, err
+	}
+	area, err := s.Store.PlaceAreaAudience(ctx, lat, lng, period.From, period.LastDay())
+	if err != nil {
+		return nil, err
+	}
+	dedupe, err := s.Store.DedupeMinutes(ctx)
+	if err != nil {
+		dedupe = postgres.DefaultDedupeMinutes
+	}
+	return map[string]any{
 		"period": map[string]any{
 			"days": days,
 			"from": period.From.Format("2006-01-02"),
@@ -110,7 +128,7 @@ func (s *Server) handleAdminPlacePerformance(w http.ResponseWriter, r *http.Requ
 		"area":           area,
 		"dedupeMinutes":  dedupe,
 		"generatedAt":    time.Now().UTC(),
-	})
+	}, nil
 }
 
 func totalsJSON(t postgres.PlaceEventTotals) map[string]int {

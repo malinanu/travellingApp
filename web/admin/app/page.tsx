@@ -206,7 +206,7 @@ export default function DashboardPage() {
 
   return (
     <Shell>
-      <div className="p-6 md:p-8 max-w-7xl mx-auto w-full">
+      <div className="md:p-8 max-w-7xl mx-auto w-full">
         <header className="mb-10">
           <h1 className="text-3xl font-bold tracking-tight text-[color:var(--ink)] mb-2">{BRAND_NAME} HQ</h1>
           <p className="text-[var(--muted)] text-sm md:text-base max-w-2xl">

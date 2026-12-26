@@ -232,7 +232,7 @@ function AdminEvents() {
         </select>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+      <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-line bg-black/[0.02] text-xs font-extrabold uppercase text-muted">
             <tr>
@@ -345,7 +345,7 @@ function AdminEvents() {
                 <input value={form.regionId} onChange={(e) => set('regionId', e.target.value)} placeholder="Region ID (e.g. galle)" className="w-full rounded-xl border border-line px-3 py-2 text-sm" />
               </div>
               <input value={form.venueName} onChange={(e) => set('venueName', e.target.value)} placeholder="Venue / Location name" className="w-full rounded-xl border border-line px-3 py-2 text-sm" />
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <input value={form.placeId} onChange={(e) => set('placeId', e.target.value)} placeholder="Place ID (optional)" className="w-full rounded-xl border border-line px-3 py-2 text-sm" />
                 <input value={form.lat} onChange={(e) => set('lat', e.target.value)} inputMode="decimal" placeholder="Latitude" className="w-full rounded-xl border border-line px-3 py-2 text-sm" />
                 <input value={form.lng} onChange={(e) => set('lng', e.target.value)} inputMode="decimal" placeholder="Longitude" className="w-full rounded-xl border border-line px-3 py-2 text-sm" />
