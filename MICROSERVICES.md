@@ -53,6 +53,11 @@ queues jobs (`internal/http/river_jobs.go`); it never runs them.
   weeks are retried up to `PAYOUT_RUN_MAX_ATTEMPTS` (default 5), and a run still marked running
   after `PAYOUT_RUN_STALE_AFTER` (default 1h) counts as interrupted. Finance admins are emailed
   when drafts are ready or a run fails. Runs only draft payouts; no money moves without finance.
+- **Internal alerts**: `ops_alerts` (every 5 minutes) emails the ops recipients and posts to a
+  Telegram chat when jobs fail or stop, outbox events fail, payment webhooks are refused in a
+  spike, a payout run needs finance, an exchange rate is about to go stale, SMS/WhatsApp sends
+  fail or the Instagram reel cookies die. Each alert and channel has an on/off switch on the admin
+  Background jobs page; settings are the `OPS_ALERT_*` env vars (see `ops_alerts.go`).
 - **Event jobs** (emails, pushes, the PayHere cancel on a plan switch) are queued where the event
   happens. The PayHere cancel is queued inside the payment's own transaction, so it exists
   exactly when the payment commits.
