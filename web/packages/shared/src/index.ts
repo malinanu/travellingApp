@@ -5,6 +5,7 @@ export * from './upload';
 export * from './use-auto-save';
 export * from './required-fields';
 export * from './vendor-categories';
+export * from './category-taxonomy';
 export * from './supported-icons';
 export * from './markdown';
 export * from './ui';

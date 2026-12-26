@@ -7,12 +7,16 @@ import (
 	"github.com/spotto/server/internal/domain"
 )
 
-// GetVendorCategories retrieves all vendor categories ordered by segment and label.
+// GetVendorCategories retrieves all vendor categories, ordered by their
+// segment's sort, then their own sort, then label. Each carries its
+// segment's label and sort (empty/0 for a segment vendor_segments lacks).
 func (s *Store) GetVendorCategories(ctx context.Context) ([]domain.VendorCategory, error) {
 	const q = `
-		SELECT id, label, segment, icon, relevant_vibe_dimensions, booking_type, allowed_booking_types
-		FROM vendor_categories
-		ORDER BY segment, label
+		SELECT c.id, c.label, c.segment, c.icon, c.relevant_vibe_dimensions, c.booking_type, c.allowed_booking_types,
+		       c.review_dimensions, c.sort_order, c.active, COALESCE(sg.label, ''), COALESCE(sg.sort_order, 0), NOT COALESCE(sg.active, TRUE)
+		FROM vendor_categories c
+		LEFT JOIN vendor_segments sg ON sg.id = c.segment
+		ORDER BY COALESCE(sg.sort_order, 1000), c.segment, c.sort_order, c.label
 	`
 	rows, err := s.Pool.Query(ctx, q)
 	if err != nil {
@@ -25,8 +29,14 @@ func (s *Store) GetVendorCategories(ctx context.Context) ([]domain.VendorCategor
 		var c domain.VendorCategory
 		var bookingType *string
 		var allowed []string
-		if err := rows.Scan(&c.ID, &c.Label, &c.Segment, &c.Icon, &c.RelevantVibeDimensions, &bookingType, &allowed); err != nil {
+		var active bool
+		if err := rows.Scan(&c.ID, &c.Label, &c.Segment, &c.Icon, &c.RelevantVibeDimensions, &bookingType, &allowed,
+			&c.ReviewDimensions, &c.Sort, &active, &c.SegmentLabel, &c.SegmentSort, &c.SegmentHidden); err != nil {
 			return nil, err
+		}
+		c.Inactive = !active
+		if c.ReviewDimensions == nil {
+			c.ReviewDimensions = []string{}
 		}
 		for _, a := range allowed {
 			c.AllowedBookingTypes = append(c.AllowedBookingTypes, domain.BookingType(a))
@@ -45,26 +55,35 @@ func (s *Store) GetVendorCategories(ctx context.Context) ([]domain.VendorCategor
 // CreateVendorCategory inserts a new category.
 func (s *Store) CreateVendorCategory(ctx context.Context, c domain.VendorCategory) error {
 	const q = `
-		INSERT INTO vendor_categories (id, label, segment, icon, relevant_vibe_dimensions, booking_type, allowed_booking_types)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO vendor_categories (id, label, segment, icon, relevant_vibe_dimensions, booking_type, allowed_booking_types,
+		                               review_dimensions, sort_order, active)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 	`
 	var bt *string
 	if c.BookingType != "" {
 		s := string(c.BookingType)
 		bt = &s
 	}
-	_, err := s.Pool.Exec(ctx, q, c.ID, c.Label, string(c.Segment), c.Icon, c.RelevantVibeDimensions, bt, allowedTypesArg(c))
+	review := c.ReviewDimensions // nil (not sent) -> default questions; empty -> none
+	if review == nil {
+		review = domain.DefaultReviewDimensions
+	}
+	_, err := s.Pool.Exec(ctx, q, c.ID, c.Label, string(c.Segment), c.Icon, c.RelevantVibeDimensions, bt, allowedTypesArg(c),
+		review, c.Sort, !c.Inactive)
 	return err
 }
 
 // EnsureVendorCategories inserts any of cats that don't exist yet and leaves
 // existing rows untouched, so an admin's label/icon edits survive restarts.
+// A seed category with no review questions gets the column default
+// (domain.DefaultReviewDimensions).
 // Run on API startup so a database that never had the full taxonomy seeded
 // (only the legacy migration rows) still gets every category.
 func (s *Store) EnsureVendorCategories(ctx context.Context, cats []domain.VendorCategory) (int, error) {
 	const q = `
-		INSERT INTO vendor_categories (id, label, segment, icon, relevant_vibe_dimensions, booking_type, allowed_booking_types)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO vendor_categories (id, label, segment, icon, relevant_vibe_dimensions, booking_type, allowed_booking_types,
+		                               review_dimensions)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::text[], $9::text[]))
 		ON CONFLICT (id) DO NOTHING
 	`
 	added := 0
@@ -74,7 +93,12 @@ func (s *Store) EnsureVendorCategories(ctx context.Context, cats []domain.Vendor
 			b := string(c.BookingType)
 			bt = &b
 		}
-		tag, err := s.Pool.Exec(ctx, q, c.ID, c.Label, string(c.Segment), c.Icon, c.RelevantVibeDimensions, bt, allowedTypesArg(c))
+		var review []string // nil -> NULL -> default list
+		if len(c.ReviewDimensions) > 0 {
+			review = c.ReviewDimensions
+		}
+		tag, err := s.Pool.Exec(ctx, q, c.ID, c.Label, string(c.Segment), c.Icon, c.RelevantVibeDimensions, bt, allowedTypesArg(c),
+			review, domain.DefaultReviewDimensions)
 		if err != nil {
 			return added, err
 		}
@@ -87,7 +111,8 @@ func (s *Store) EnsureVendorCategories(ctx context.Context, cats []domain.Vendor
 func (s *Store) UpdateVendorCategoryRecord(ctx context.Context, c domain.VendorCategory) error {
 	const q = `
 		UPDATE vendor_categories
-		SET label = $2, segment = $3, icon = $4, relevant_vibe_dimensions = $5, booking_type = $6, allowed_booking_types = $7, updated_at = NOW()
+		SET label = $2, segment = $3, icon = $4, relevant_vibe_dimensions = $5, booking_type = $6, allowed_booking_types = $7,
+		    review_dimensions = $8, sort_order = $9, active = $10, updated_at = NOW()
 		WHERE id = $1
 	`
 	var bt *string
@@ -95,7 +120,8 @@ func (s *Store) UpdateVendorCategoryRecord(ctx context.Context, c domain.VendorC
 		s := string(c.BookingType)
 		bt = &s
 	}
-	cmd, err := s.Pool.Exec(ctx, q, c.ID, c.Label, string(c.Segment), c.Icon, c.RelevantVibeDimensions, bt, allowedTypesArg(c))
+	cmd, err := s.Pool.Exec(ctx, q, c.ID, c.Label, string(c.Segment), c.Icon, c.RelevantVibeDimensions, bt, allowedTypesArg(c),
+		textArray(c.ReviewDimensions), c.Sort, !c.Inactive)
 	if err != nil {
 		return err
 	}

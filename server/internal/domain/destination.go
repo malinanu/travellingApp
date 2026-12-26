@@ -29,6 +29,14 @@ type Destination struct {
 	Sort       int       `json:"sort"`
 	Active     bool      `json:"active"`
 	UpdatedAt  time.Time `json:"updatedAt"`
+	// Areas manager (migration 185). Aliases are other names the app
+	// resolves to the area; SignatureTags are the Core Engine's taxonomy
+	// tags; ShowInWeather lists it in the app's weather picker; RegionID is
+	// the regions.id used for ads targeting, geo analytics and content.
+	Aliases       []string `json:"aliases"`
+	SignatureTags []string `json:"signatureTags"`
+	ShowInWeather bool     `json:"showInWeather"`
+	RegionID      string   `json:"regionId"`
 }
 
 // DestinationRegions are the travel regions a destination belongs to. They
@@ -41,6 +49,7 @@ var DestinationRegions = []string{
 var (
 	destinationIDRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
 	destinationTagRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+	regionIDRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
 )
 
 // ValidDestinationID reports whether id is a usable destination id:
@@ -57,6 +66,12 @@ func (d *Destination) Normalize() {
 	d.ImageURL = strings.TrimSpace(d.ImageURL)
 	d.Tags = normalizeIDList(d.Tags)
 	d.AreaIDs = normalizeIDList(d.AreaIDs)
+	d.Aliases = normalizeIDList(d.Aliases)
+	d.SignatureTags = normalizeIDList(d.SignatureTags)
+	d.RegionID = strings.TrimSpace(strings.ToLower(d.RegionID))
+	if d.RegionID == "" {
+		d.RegionID = d.ID
+	}
 	months := []int{}
 	for _, m := range d.BestMonths {
 		if !slices.Contains(months, m) {
@@ -99,6 +114,22 @@ func (d Destination) Validate(knownArea func(string) bool) string {
 		return "Use at most 20 tags."
 	case len(d.AreaIDs) > 40:
 		return "Use at most 40 area IDs."
+	case len(d.Aliases) > 20:
+		return "Use at most 20 other names."
+	case len(d.SignatureTags) > 20:
+		return "Use at most 20 signature tags."
+	case !regionIDRe.MatchString(d.RegionID):
+		return "The ads and analytics region ID can use lowercase letters, numbers, hyphens and underscores (up to 48)."
+	}
+	for _, a := range d.Aliases {
+		if len([]rune(a)) > 40 {
+			return "Keep each other name under 40 characters."
+		}
+	}
+	for _, t := range d.SignatureTags {
+		if !destinationTagRe.MatchString(t) {
+			return "Signature tags use lowercase letters, numbers, hyphens and underscores (up to 32)."
+		}
 	}
 	for _, m := range d.BestMonths {
 		if m < 1 || m > 12 {

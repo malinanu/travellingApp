@@ -20,6 +20,9 @@ type Email struct {
 	Code    string
 	Button  Button
 	Details []Detail
+	// Document links a PDF (a receipt, invoice or statement) as a quiet
+	// text link under the details, so it never competes with Button.
+	Document Button
 	// Note is small muted text under the main content (expiry, "if this
 	// wasn't you", ...).
 	Note string
@@ -98,6 +101,9 @@ var layoutTmpl = template.Must(template.New("email").Parse(`<!doctype html>
         </tr>
         {{- end}}
       </table>
+      {{- end}}
+      {{- if .Document.URL}}
+      <p style="margin:0 0 16px;font-size:14px;line-height:1.5;"><a href="{{.Document.URL}}" target="_blank" style="color:#0B6F86;font-weight:700;">{{.Document.Label}}</a></p>
       {{- end}}
       {{- with .Note}}
       <p style="margin:4px 0 0;font-size:13px;line-height:1.55;color:#6C8582;">{{.}}</p>

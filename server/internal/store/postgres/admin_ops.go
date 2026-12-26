@@ -87,21 +87,10 @@ func (s *Store) ResolveContentReport(ctx context.Context, id, adminID, status, n
 	return item, err
 }
 
-// CreateSupportTicket creates a vendor support ticket.
+// CreateSupportTicket creates a vendor support ticket (and its thread; see
+// CreateSupportTicketThread).
 func (s *Store) CreateSupportTicket(ctx context.Context, t domain.SupportTicket) (domain.SupportTicket, error) {
-	if t.ID == "" {
-		t.ID = opsID("tkt")
-	}
-	err := s.Pool.QueryRow(ctx, `
-		INSERT INTO support_tickets (id, vendor_id, user_id, subject, message)
-		VALUES ($1, $2, $3, $4, $5)
-		RETURNING id, vendor_id, user_id, subject, message, status, admin_reply, replied_by, replied_at, created_at, updated_at`,
-		t.ID, t.VendorID, t.UserID, t.Subject, t.Message,
-	).Scan(
-		&t.ID, &t.VendorID, &t.UserID, &t.Subject, &t.Message, &t.Status,
-		&t.AdminReply, &t.RepliedBy, &t.RepliedAt, &t.CreatedAt, &t.UpdatedAt,
-	)
-	return t, err
+	return s.CreateSupportTicketThread(ctx, t, "")
 }
 
 // ListVendorSupportTickets returns support tickets submitted by a vendor.
@@ -128,66 +117,6 @@ func (s *Store) ListVendorSupportTickets(ctx context.Context, vendorID string) (
 		out = append(out, t)
 	}
 	return out, rows.Err()
-}
-
-// ListAdminSupportTickets returns all support tickets for the admin inbox.
-func (s *Store) ListAdminSupportTickets(ctx context.Context, status string, limit int) ([]domain.SupportTicket, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 100
-	}
-	rows, err := s.Pool.Query(ctx, `
-		SELECT t.id, t.vendor_id, COALESCE(v.name, ''), t.user_id, COALESCE(u.email, ''),
-		       t.subject, t.message, t.status, t.admin_reply, t.replied_by, t.replied_at, t.created_at, t.updated_at
-		FROM support_tickets t
-		LEFT JOIN vendors v ON v.id = t.vendor_id
-		LEFT JOIN users u ON u.id = t.user_id
-		WHERE ($1 = '' OR t.status = $1)
-		ORDER BY (t.status = 'open') DESC, t.updated_at DESC
-		LIMIT $2`, status, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.SupportTicket{}
-	for rows.Next() {
-		var t domain.SupportTicket
-		if err := rows.Scan(
-			&t.ID, &t.VendorID, &t.VendorName, &t.UserID, &t.UserEmail,
-			&t.Subject, &t.Message, &t.Status, &t.AdminReply, &t.RepliedBy, &t.RepliedAt, &t.CreatedAt, &t.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
-}
-
-// ReplySupportTicket saves an admin reply and marks the ticket answered.
-func (s *Store) ReplySupportTicket(ctx context.Context, id, adminID, reply, status string) (domain.SupportTicket, error) {
-	if status == "" {
-		status = "answered"
-	}
-	var t domain.SupportTicket
-	err := s.Pool.QueryRow(ctx, `
-		UPDATE support_tickets
-		SET admin_reply=$2, replied_by=$3, replied_at=now(), status=$4, updated_at=now()
-		WHERE id=$1
-		RETURNING id, vendor_id, user_id, subject, message, status, admin_reply, replied_by, replied_at, created_at, updated_at`,
-		id, reply, adminID, status,
-	).Scan(
-		&t.ID, &t.VendorID, &t.UserID, &t.Subject, &t.Message, &t.Status,
-		&t.AdminReply, &t.RepliedBy, &t.RepliedAt, &t.CreatedAt, &t.UpdatedAt,
-	)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return t, ErrNotFound
-	}
-	if err == nil && t.UserID != "" {
-		_ = s.Pool.QueryRow(ctx, `SELECT COALESCE(email, '') FROM users WHERE id=$1`, t.UserID).Scan(&t.UserEmail)
-	}
-	if err == nil && t.VendorID != nil {
-		_ = s.Pool.QueryRow(ctx, `SELECT COALESCE(name, '') FROM vendors WHERE id=$1`, *t.VendorID).Scan(&t.VendorName)
-	}
-	return t, err
 }
 
 // AdminGrowthSeries returns daily or weekly growth time-series across users,

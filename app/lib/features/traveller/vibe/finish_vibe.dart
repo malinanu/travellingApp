@@ -12,6 +12,15 @@
 //    (VibeQuestionPrompt): dietary on a food place, interests on a
 //    live-music place, company on a Friday evening, budget once the user
 //    has opened [kPromptAfterPlacesViewed] places in a session.
+//  * two asked after something happens (ask_again_prompts.dart): the U4
+//    pairs right after a post-visit feedback answer (P3), and "Usually out
+//    with Friends? Make it your default." when the same company was picked
+//    in 3 of the last 5 sessions (P4, the server's override suggestion).
+//
+// All of them share the rules: never in the first session, at most one per
+// session and per Sri Lanka day, "Not now" hides a question for
+// [AskAgainLimits.notNowSnooze] (14 days) and [AskAgainLimits.maxNotNow]
+// (3) taps stop it for good; both numbers come from the admin App config.
 //
 // The server owns skipped_questions and profile_completion (computed from
 // the answers on every PUT /me/match-profile), so answering simply sends
@@ -23,6 +32,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/remote_config/remote_app_config.dart';
 import '../../../core/storage/local_store.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/widgets/pill.dart';
@@ -38,8 +48,29 @@ import '../../../data/vendor_categories.dart';
 const kFinishVibeSnooze = Duration(days: 7);
 
 /// After this many "Not now" taps a question is never asked in context
-/// again (product scope 3A). The Home card still offers it.
+/// again (product scope 3A). The Home card still offers it. The default;
+/// admins can change it ([AskAgainLimits]).
 const kMaxNotNow = 3;
+
+/// How long "Not now" hides a question (spec section 4). The default;
+/// admins can change it ([AskAgainLimits]).
+const kNotNowSnooze = Duration(days: 14);
+
+/// The ask-again numbers admins can tune on the App config page.
+@immutable
+class AskAgainLimits {
+  final Duration notNowSnooze;
+  final int maxNotNow;
+
+  const AskAgainLimits({this.notNowSnooze = kNotNowSnooze, this.maxNotNow = kMaxNotNow});
+
+  factory AskAgainLimits.fromConfig(AskAgainConfig c) =>
+      AskAgainLimits(notNowSnooze: Duration(days: c.notNowSnoozeDays), maxNotNow: c.maxNotNow);
+}
+
+final askAgainLimitsProvider = Provider<AskAgainLimits>(
+  (ref) => AskAgainLimits.fromConfig(ref.watch(remoteAppConfigProvider).askAgain),
+);
 
 /// The budget question waits until the user has opened this many places in
 /// one session.
@@ -94,7 +125,14 @@ enum VibePrompt {
   dietary('U6.dietary', {'U6', 'U6.dietary'}),
   interests('U7', {'U7'}),
   company('U2', {'U2'}),
-  budget('U5', {'U5'});
+  budget('U5', {'U5'}),
+
+  /// P3: the U4 pairs, after a post-visit feedback answer.
+  thisOrThat('U4', {'U4', 'U4.energy', 'U4.style', 'U4.crowd'}),
+
+  /// P4: make the company picked in 3 of the last 5 sessions the default.
+  /// Shares the company question's "Not now" count.
+  usualCompany('U2', {'U2'});
 
   /// The key its "Not now" count is stored under.
   final String key;
@@ -145,6 +183,9 @@ class FinishVibeState {
   /// VibePrompt.key -> when it was last shown (ms epoch).
   final Map<String, int> lastAsked;
 
+  /// VibePrompt.key -> when "Not now" was last tapped (ms epoch).
+  final Map<String, int> notNowAt;
+
   /// The prompt already shown this session (at most one per session).
   final VibePrompt? shownThisSession;
 
@@ -158,6 +199,7 @@ class FinishVibeState {
     this.lastPromptDay,
     this.notNow = const {},
     this.lastAsked = const {},
+    this.notNowAt = const {},
     this.shownThisSession,
     this.placesViewed = 0,
   });
@@ -169,6 +211,7 @@ class FinishVibeState {
     String? lastPromptDay,
     Map<String, int>? notNow,
     Map<String, int>? lastAsked,
+    Map<String, int>? notNowAt,
     VibePrompt? shownThisSession,
     int? placesViewed,
   }) => FinishVibeState(
@@ -178,6 +221,7 @@ class FinishVibeState {
     lastPromptDay: lastPromptDay ?? this.lastPromptDay,
     notNow: notNow ?? this.notNow,
     lastAsked: lastAsked ?? this.lastAsked,
+    notNowAt: notNowAt ?? this.notNowAt,
     shownThisSession: shownThisSession ?? this.shownThisSession,
     placesViewed: placesViewed ?? this.placesViewed,
   );
@@ -189,6 +233,7 @@ class FinishVibeState {
     'last_prompt_day': ?lastPromptDay,
     'not_now': notNow,
     'last_asked': lastAsked,
+    'not_now_at': notNowAt,
   };
 }
 
@@ -202,19 +247,48 @@ bool showFinishVibeCard(MatchProfileState profile, FinishVibeState s, DateTime n
   return until == null || !now.isBefore(until);
 }
 
-/// Which skipped question to ask now, if any: not in the first session, at
-/// most one per session and one per Sri Lanka day, never one that got
-/// [kMaxNotNow] "Not now" taps, and only when its trigger fits.
-VibePrompt? pickVibePrompt(List<String> skipped, FinishVibeState s, VibePromptContext c) {
-  if (skipped.isEmpty || s.firstSessionNow || s.shownThisSession != null) return null;
-  if (s.lastPromptDay == _colomboDay(c.now)) return null;
+/// Whether any skipped question may be asked right now: not in the first
+/// session, at most one per session and one per Sri Lanka day.
+bool _askingAllowed(List<String> skipped, FinishVibeState s, DateTime now) =>
+    skipped.isNotEmpty && !s.firstSessionNow && s.shownThisSession == null && s.lastPromptDay != _colomboDay(now);
+
+/// Whether [p] itself may be asked: still skipped, under the "Not now" cap
+/// and not hidden by a recent "Not now".
+bool _promptAllowed(VibePrompt p, List<String> skipped, FinishVibeState s, DateTime now, AskAgainLimits limits) {
+  if (!p.openIn(skipped) || (s.notNow[p.key] ?? 0) >= limits.maxNotNow) return false;
+  final at = s.notNowAt[p.key];
+  return at == null || !now.isBefore(DateTime.fromMillisecondsSinceEpoch(at).add(limits.notNowSnooze));
+}
+
+/// Whether an event-triggered prompt (P3, P4) may show now.
+bool canAskVibePrompt(
+  VibePrompt p,
+  List<String> skipped,
+  FinishVibeState s,
+  DateTime now, {
+  AskAgainLimits limits = const AskAgainLimits(),
+}) => _askingAllowed(skipped, s, now) && _promptAllowed(p, skipped, s, now, limits);
+
+/// Which skipped question to ask in a place's sheet now, if any: not in the
+/// first session, at most one per session and one per Sri Lanka day, never
+/// one hidden by "Not now" or past the "Not now" cap, and only when its
+/// trigger fits.
+VibePrompt? pickVibePrompt(
+  List<String> skipped,
+  FinishVibeState s,
+  VibePromptContext c, {
+  AskAgainLimits limits = const AskAgainLimits(),
+}) {
+  if (!_askingAllowed(skipped, s, c.now)) return null;
   for (final p in VibePrompt.values) {
-    if (!p.openIn(skipped) || (s.notNow[p.key] ?? 0) >= kMaxNotNow) continue;
+    if (!_promptAllowed(p, skipped, s, c.now, limits)) continue;
     final fits = switch (p) {
       VibePrompt.dietary => c.foodPlace,
       VibePrompt.interests => c.liveMusicPlace,
       VibePrompt.company => isFridayEvening(c.now),
       VibePrompt.budget => c.placesViewedThisSession >= kPromptAfterPlacesViewed,
+      // Asked after their own events, never from a place's sheet.
+      VibePrompt.thisOrThat || VibePrompt.usualCompany => false,
     };
     if (fits) return p;
   }
@@ -247,12 +321,32 @@ class FinishVibeNotifier extends Notifier<FinishVibeState> {
       lastPromptDay: j['last_prompt_day'] as String?,
       notNow: ints(j['not_now']),
       lastAsked: ints(j['last_asked']),
+      notNowAt: ints(j['not_now_at']),
     );
     store.setJson(_key, s.toJson());
     return s;
   }
 
   DateTime get _now => ref.read(finishVibeClockProvider)();
+
+  AskAgainLimits get _limits => ref.read(askAgainLimitsProvider);
+
+  void _markShown(VibePrompt p, DateTime now) => _set(
+    state.copyWith(
+      shownThisSession: p,
+      lastPromptDay: _colomboDay(now),
+      lastAsked: {...state.lastAsked, p.key: now.millisecondsSinceEpoch},
+    ),
+  );
+
+  /// An event-triggered prompt (P3, P4) wants to show. True when the rules
+  /// allow it now; it then counts as this session's (and today's) prompt.
+  bool claim(VibePrompt p, List<String> skipped) {
+    final now = _now;
+    if (!canAskVibePrompt(p, skipped, state, now, limits: _limits)) return false;
+    _markShown(p, now);
+    return true;
+  }
 
   Future<void> _set(FinishVibeState s) async {
     state = s;
@@ -276,25 +370,25 @@ class FinishVibeNotifier extends Notifier<FinishVibeState> {
         liveMusicPlace: isLiveMusicPlace(place),
         placesViewedThisSession: viewed,
       ),
+      limits: _limits,
     );
     if (p == null) {
       state = state.copyWith(placesViewed: viewed);
       return null;
     }
-    _set(
-      state.copyWith(
-        placesViewed: viewed,
-        shownThisSession: p,
-        lastPromptDay: _colomboDay(now),
-        lastAsked: {...state.lastAsked, p.key: now.millisecondsSinceEpoch},
-      ),
-    );
+    state = state.copyWith(placesViewed: viewed);
+    _markShown(p, now);
     return p;
   }
 
-  /// "Not now" on an in-context prompt.
-  Future<void> notNow(VibePrompt p) =>
-      _set(state.copyWith(notNow: {...state.notNow, p.key: (state.notNow[p.key] ?? 0) + 1}));
+  /// "Not now" on a prompt: hides that question for a while and counts
+  /// towards the cap.
+  Future<void> notNow(VibePrompt p) => _set(
+    state.copyWith(
+      notNow: {...state.notNow, p.key: (state.notNow[p.key] ?? 0) + 1},
+      notNowAt: {...state.notNowAt, p.key: _now.millisecondsSinceEpoch},
+    ),
+  );
 }
 
 final finishVibeProvider = NotifierProvider<FinishVibeNotifier, FinishVibeState>(FinishVibeNotifier.new);
@@ -470,6 +564,8 @@ class _VibeQuestionPromptState extends ConsumerState<VibeQuestionPrompt> {
         'Food plus a drink. You can splurge any time.',
         _budget(tx),
       ),
+      // Never picked for a place's sheet (pickVibePrompt).
+      VibePrompt.thisOrThat || VibePrompt.usualCompany => ('', '', const SizedBox.shrink()),
     };
     return _frame(
       Column(
