@@ -183,7 +183,7 @@ func (s *Server) handleVendorCreateEvent(w http.ResponseWriter, r *http.Request)
 		venueName = v.Name
 	}
 	c := auth.FromContext(r.Context())
-	ev, err := s.Store.CreateEvent(r.Context(), domain.Event{
+	newEv := domain.Event{
 		ID:             newID("evt_"),
 		VendorID:       v.ID,
 		PlaceID:        placeID,
@@ -202,7 +202,11 @@ func (s *Server) handleVendorCreateEvent(w http.ResponseWriter, r *http.Request)
 		RegionID:       regionID,
 		VenueName:      venueName,
 		CreatedBy:      c.Subject,
-	})
+	}
+	if !s.eventWithinPlan(w, r, v, newEv, "") {
+		return
+	}
+	ev, err := s.Store.CreateEvent(r.Context(), newEv)
 	if err != nil {
 		storeErr(w, err)
 		return
@@ -228,6 +232,10 @@ func (s *Server) handleVendorUpdateEvent(w http.ResponseWriter, r *http.Request)
 	if !readJSON(w, r, &req) {
 		return
 	}
+	// Only an edit that makes the event take a plan slot (publishing a
+	// draft, moving a past event forward) is checked, so a vendor over
+	// their allowance after a downgrade can still fix a typo.
+	wasCounting := eventCountsTowardLimit(existing, time.Now())
 	if t := strings.TrimSpace(req.Title); t != "" {
 		existing.Title = t
 	}
@@ -260,6 +268,9 @@ func (s *Server) handleVendorUpdateEvent(w http.ResponseWriter, r *http.Request)
 	}
 	if req.VenueName != "" {
 		existing.VenueName = strings.TrimSpace(req.VenueName)
+	}
+	if !wasCounting && !s.eventWithinPlan(w, r, v, existing, existing.ID) {
+		return
 	}
 	updated, err := s.Store.UpdateEvent(r.Context(), existing)
 	if err != nil {
