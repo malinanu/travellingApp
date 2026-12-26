@@ -26,7 +26,6 @@ package httpapi
 import (
 	"context"
 	"log"
-	"strings"
 	"time"
 
 	"github.com/spotto/server/internal/brand"
@@ -128,13 +127,7 @@ func winbackTemplate() *emailTemplateDef {
 // winbackLink opens the website, which hands over to the app.
 func winbackLink() string { return "https://" + brand.Domain + "/" }
 
-// firstNameOr is the first word of name, or fallback when it's empty.
-func firstNameOr(name, fallback string) string {
-	if f := strings.Fields(name); len(f) > 0 {
-		return f[0]
-	}
-	return fallback
-}
+// firstNameOr lives in email_lifecycle.go.
 
 func winbackMail(src copySource, name, link string) mail.Email {
 	c := copyOf(src, emailTravellerWinback, copyVars{"name": firstNameOr(name, "there")})

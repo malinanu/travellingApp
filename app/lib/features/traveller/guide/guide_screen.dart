@@ -18,6 +18,8 @@ import '../../../core/api/api_client.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/widgets/press_scale.dart';
+import '../../../core_engine/discovery_slots.dart';
+import '../../../data/catalog/discovery.dart';
 import '../../../data/repositories/signup_options_repository.dart';
 import '../../../data/repositories/repositories.dart';
 import 'guide_cards.dart';
@@ -177,7 +179,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
     }
     if (mounted) {
       final rainy = ref.read(weatherConditionProvider) == 'rainy';
-      final initialSuggestions = rainy ? _guideSuggestionsRainy : _guideSuggestions;
+      final initialSuggestions = _initialSuggestions(rainy);
       setState(() {
         _messages.add(_Msg(false, _guideGreeting(_styleLabel, ref.read(weatherConditionProvider))));
         _activeSuggestions = initialSuggestions;
@@ -192,6 +194,15 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
     super.dispose();
   }
 
+
+  /// The opening prompt chips: the admin's list (discovery) when it has
+  /// arrived, else the bundled one.
+  List<String> _initialSuggestions(bool rainy) {
+    final managed = ref.read(discoverySlotProvider(rainy ? DiscoverySlot.guidePromptRainy : DiscoverySlot.guidePrompt));
+    if (managed == null) return rainy ? _guideSuggestionsRainy : _guideSuggestions;
+    final lang = ref.read(discoveryLanguageProvider);
+    return [for (final it in managed) it.labelFor(lang)];
+  }
 
   void _scrollDown() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -356,7 +367,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
     } catch (_) {}
     if (!mounted) return;
     final rainy = ref.read(weatherConditionProvider) == 'rainy';
-    final initialSuggestions = rainy ? _guideSuggestionsRainy : _guideSuggestions;
+    final initialSuggestions = _initialSuggestions(rainy);
     setState(() {
       _conversationId = null;
       _messages.clear();
