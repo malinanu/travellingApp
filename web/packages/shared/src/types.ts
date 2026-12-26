@@ -603,8 +603,50 @@ export interface BookableService {
    * own hours apply). */
   availability?: ServiceAvailabilityDoc;
   active: boolean;
+  /** Set while an admin has taken the service down: it stays off, whatever
+   * the vendor does, until an admin reinstates it. */
+  takenDownAt?: string;
+  /** The admin's note to the vendor about the takedown. */
+  takedownReason?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Admin Experiences page: status of a service. */
+export type AdminServiceStatus = 'live' | 'paused' | 'taken_down' | 'archived';
+
+/** One service in the admin Experiences list. */
+export interface AdminServiceRow {
+  service: BookableService;
+  status: AdminServiceStatus;
+  vendorName: string;
+  vendorCategory: string;
+  vendorTown: string;
+  vendorRegion: string;
+  vendorStatus: string;
+  bookingsTotal: number;
+  upcomingBookings: number;
+  nextOccurrenceAt?: string;
+}
+
+export interface AdminServicesPage {
+  items: AdminServiceRow[];
+  total: number;
+  counts: Partial<Record<AdminServiceStatus, number>>;
+}
+
+/** GET /admin/services/{id}. */
+export interface AdminServiceDetail {
+  service: BookableService;
+  status: AdminServiceStatus;
+  vendor: { id: string; name: string; category: string; town: string; status: string };
+  photos: Media[];
+  occurrences: ServiceOccurrence[];
+  bookingCounts: Partial<Record<BookingStatus, number>>;
+  upcomingBookings: number;
+  recentBookings: Booking[];
+  reports: { id: string; reason: string; details: string; createdAt: string }[];
+  takenDownBy: string;
 }
 
 /** One dated run of a service: a departure, an event night. */

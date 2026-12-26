@@ -68,6 +68,8 @@ const (
 	emailVendorNewBooking          = "vendor.new_booking"
 	emailVendorBookingCancelled    = "vendor.booking_cancelled"
 	emailVendorOfferTakenDown      = "vendor.offer_taken_down"
+	emailVendorServiceTakenDown    = "vendor.service_taken_down"
+	emailVendorServiceReinstated   = "vendor.service_reinstated"
 	emailVendorPayoutPaid          = "vendor.payout_paid"
 	emailOpsVendorApplication      = "ops.vendor_application"
 	emailOpsContactMessage         = "ops.contact_message"
@@ -105,6 +107,8 @@ var emailCatalog = []emailKind{
 	{emailVendorNewBooking, postgres.EmailNotification, "vendor", "New booking"},
 	{emailVendorBookingCancelled, postgres.EmailNotification, "vendor", "Traveller cancelled a booking"},
 	{emailVendorOfferTakenDown, postgres.EmailTransactional, "vendor", "Offer taken down by " + brand.Name + ", with the admin's note"},
+	{emailVendorServiceTakenDown, postgres.EmailTransactional, "vendor", "Bookable listing taken down by " + brand.Name + ", with the admin's note"},
+	{emailVendorServiceReinstated, postgres.EmailTransactional, "vendor", "Taken-down bookable listing reinstated"},
 	{emailVendorPayoutPaid, postgres.EmailNotification, "vendor", "Payout sent to the bank"},
 	{emailOpsVendorApplication, postgres.EmailTransactional, "admin", "New vendor application waiting for review"},
 	{emailOpsContactMessage, postgres.EmailTransactional, "admin", "New message from the website contact form"},
