@@ -108,14 +108,14 @@ export default function ReportsPage() {
 
   return (
     <Shell>
-      <div className="flex items-start justify-between mb-5">
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
         <div>
           <h1 className="text-2xl font-extrabold font-display">Weekly report</h1>
           <p className="text-muted font-semibold mt-0.5">
             {dateRangeLabel()} · {town} {category.toLowerCase()} category
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             className="rounded-xl border border-line bg-white px-3.5 py-2.5 font-extrabold text-[13.5px] flex items-center gap-1.5 hover:border-accent transition-colors"
             onClick={downloadCSV}
@@ -160,7 +160,7 @@ export default function ReportsPage() {
         {full && <>
         <BusinessPerformance />
         <div className="card p-5">
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
               <h2 className="font-extrabold text-[15px]">Profile views vs your category</h2>
               <p className="text-[12.5px] text-muted font-semibold">Weekly profile views · last 6 weeks</p>
@@ -190,7 +190,7 @@ export default function ReportsPage() {
           )}
         </div>
         <WhatPeopleLookFor />
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="card p-5">
             <h2 className="font-extrabold text-[15px]">Daily traffic</h2>
             <p className="text-[12.5px] text-muted font-semibold mb-3">Profile views with redemptions · last 7 days</p>
