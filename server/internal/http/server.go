@@ -139,6 +139,10 @@ type Server struct {
 	// today; an HTTP client for a separate extraction service can replace it.
 	Reels                 reelextract.Interface
 	InspirationDailyLimit int
+	// FlashSaleRadiusKm and FlashSaleCooldown come from config; zero (as in
+	// tests that build a bare config) means the defaults in analytics.go.
+	FlashSaleRadiusKm float64
+	FlashSaleCooldown time.Duration
 	// TranscribeModel writes audio guide transcripts (transcript_job.go);
 	// transcripts are off without GeminiAPIKey.
 	TranscribeModel string
@@ -294,6 +298,8 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		placesCache:           &placesCache{ttl: cfg.PlacesCacheTTL},
 		Cache:                 sharedCache,
 		InspirationDailyLimit: cfg.InspirationDailyLimit,
+		FlashSaleRadiusKm:     cfg.FlashSaleRadiusKm,
+		FlashSaleCooldown:     cfg.FlashSaleCooldown,
 		TranscribeModel:       cfg.GeminiTranscribeModel,
 		PayHere: payhere.New(payhere.Config{
 			MerchantID: cfg.PayHereMerchantID, MerchantSecret: cfg.PayHereMerchantSecret,
@@ -797,6 +803,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Post("/vendor/growth/flash-sale", s.handleVendorFlashSale)
 			r.Get("/vendor/reports", s.handleVendorReports)
 			r.Get("/vendor/insights/search-trends", s.handleVendorSearchTrends)
+			r.Get("/vendor/performance", s.handleVendorPerformance)
+			r.Get("/vendor/promotions", s.handleVendorPromotions)
 			r.Post("/vendor/ads", s.handleVendorCreateAdCampaign)
 			r.Get("/vendor/ads-venues/search", s.handleVendorAdVenueSearch)
 			r.Put("/vendor/ads/{id}", s.handleVendorUpdateAdCampaign)
@@ -822,6 +830,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Post("/vendor/billing/checkout", s.handleVendorCheckout)
 			r.Post("/vendor/billing/cancel", s.handleVendorCancel)
 			r.Post("/vendor/ads/{id}/checkout", s.handleVendorAdCheckout)
+			r.Post("/vendor/ads/{id}/use-credit", s.handleVendorAdUseCredit)
+			r.Post("/vendor/promotions/boost", s.handleVendorBoost)
 			r.Post("/vendor/team/invite", s.handleCreateVendorInvite)
 			r.Put("/vendor/payout-account", s.handlePutPayoutAccount)
 			r.Delete("/vendor/team/members/{userId}", s.handleRemoveVendorTeamMember)

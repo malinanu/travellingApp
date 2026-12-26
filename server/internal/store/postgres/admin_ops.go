@@ -120,7 +120,10 @@ func (s *Store) ListVendorSupportTickets(ctx context.Context, vendorID string) (
 }
 
 // AdminGrowthSeries returns daily or weekly growth time-series across users,
-// vendors, claims, redemptions, bookings, and payment revenue.
+// vendors, claims, redemptions, bookings, and payment revenue. Weekly
+// buckets start on Mondays (Sri Lanka time). The vendors table keeps no
+// approval time, so approved vendors are counted in the bucket they signed
+// up in (submitted_at).
 func (s *Store) AdminGrowthSeries(ctx context.Context, granularity string, days int) ([]domain.AdminGrowthPoint, error) {
 	if days <= 0 || days > 365 {
 		days = 30
@@ -128,6 +131,10 @@ func (s *Store) AdminGrowthSeries(ctx context.Context, granularity string, days 
 	step := "1 day"
 	trunc := "day"
 	labelFmt := "Mon 2"
+	// offsetDays is how far before the current bucket the first one starts.
+	// It has to be a whole number of steps, or the generated buckets fall
+	// between the date_trunc values they are joined to.
+	offsetDays := days - 1
 	if granularity == "weekly" {
 		step = "1 week"
 		trunc = "week"
@@ -135,12 +142,14 @@ func (s *Store) AdminGrowthSeries(ctx context.Context, granularity string, days 
 		if days < 56 {
 			days = 84
 		}
+		weeks := (days + 6) / 7
+		offsetDays = (weeks - 1) * 7
 	}
 
 	rows, err := s.Pool.Query(ctx, `
 		WITH buckets AS (
 			SELECT generate_series(
-				date_trunc($1, now() AT TIME ZONE 'Asia/Colombo') - (($2 - 1) || ' days')::interval,
+				date_trunc($1, now() AT TIME ZONE 'Asia/Colombo') - make_interval(days => $2::int),
 				date_trunc($1, now() AT TIME ZONE 'Asia/Colombo'),
 				$3::interval
 			) AS b
@@ -154,7 +163,7 @@ func (s *Store) AdminGrowthSeries(ctx context.Context, granularity string, days 
 			FROM place_events WHERE user_id IS NOT NULL GROUP BY 1
 		),
 		v AS (
-			SELECT date_trunc($1, created_at AT TIME ZONE 'Asia/Colombo') AS b, count(*)::int AS c
+			SELECT date_trunc($1, submitted_at AT TIME ZONE 'Asia/Colombo') AS b, count(*)::int AS c
 			FROM vendors WHERE status='approved' GROUP BY 1
 		),
 		cl AS (
@@ -185,7 +194,7 @@ func (s *Store) AdminGrowthSeries(ctx context.Context, granularity string, days 
 		LEFT JOIN bk ON bk.b = buckets.b
 		LEFT JOIN rev ON rev.b = buckets.b
 		ORDER BY buckets.b ASC`,
-		trunc, days, step)
+		trunc, offsetDays, step)
 	if err != nil {
 		return nil, err
 	}

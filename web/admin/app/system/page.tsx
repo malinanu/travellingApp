@@ -199,7 +199,7 @@ export default function SystemHealthPage() {
           </div>
 
           <div className="grid gap-3 lg:grid-cols-3">
-            <div className="panel overflow-hidden lg:col-span-2">
+            <div className="panel overflow-x-auto lg:col-span-2">
               <div className="px-4 py-3 font-bold border-b border-line">Recent failed requests</div>
               <table className="w-full text-[13px]">
                 <tbody>

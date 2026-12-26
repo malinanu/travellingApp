@@ -14,6 +14,7 @@ import {
   DataTable, Drawer, EmptyState, VENDOR_CATEGORIES, formatLocalDate, formatMinor, parseMajorToMinor, useConfirm,
   type CommissionRule, type CommissionScope, BRAND_NAME, useCategoryTaxonomy } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
+import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 import { PageHeader } from '../../lib/money-ui';
 
@@ -26,7 +27,7 @@ export default function CommissionRulesPage() {
   const canEdit = hasAdminPerm(me, 'finance.commission');
   const [adding, setAdding] = useState(false);
   const [confirm, dialog] = useConfirm();
-  const { data = [], isLoading } = useQuery<CommissionRule[]>({
+  const { data = [], isLoading, isError, refetch } = useQuery<CommissionRule[]>({
     queryKey: ['commission-rules'],
     queryFn: () => api.get<CommissionRule[]>('/admin/commission-rules'),
   });
@@ -54,7 +55,7 @@ export default function CommissionRulesPage() {
         sub="The most specific rule wins: vendor, then category, then booking type, then default. Percent applies to paid bookings; per-guest fees to free bookings, charged at check-in. To change a rate, add a new rule; past bookings keep their rate."
         actions={canEdit && <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={14} /> Add rule</button>}
       />
-      <div className="panel overflow-hidden">
+      {isError ? <InlineErrorBanner message="Couldn't load commission rules." onRetry={() => refetch()} /> : <div className="panel overflow-hidden">
         <DataTable
           loading={isLoading}
           rows={data}
@@ -82,7 +83,7 @@ export default function CommissionRulesPage() {
             },
           ]}
         />
-      </div>
+      </div>}
       {adding && <AddRule onClose={() => setAdding(false)} onDone={() => { setAdding(false); qc.invalidateQueries({ queryKey: ['commission-rules'] }); }} />}
     </Shell>
   );

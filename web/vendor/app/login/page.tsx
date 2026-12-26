@@ -17,7 +17,7 @@ import {
 import {
   ArrowLeft, ArrowRight, Check, ChevronDown, Clock, Eye, EyeOff, Lock, Mail, MapPin,
   MailCheck, PartyPopper, Phone, QrCode, Search, Send, Store, Tag,
-  TrendingUp, User as UserIcon, Users, X, LucideIcon,
+  User as UserIcon, Users, X, LucideIcon,
 } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
@@ -1204,7 +1204,7 @@ function LoginPageInner() {
 
 function AuthShell({ children, wide }: { children: React.ReactNode; wide?: boolean }) {
   const features = [
-    { icon: Users, t: 'Reach travelers near you', s: 'Get discovered by nomads, surfers & explorers in the bay.' },
+    { icon: Users, t: 'Reach travelers near you', s: `Get discovered by travelers and locals exploring nearby on the ${BRAND_NAME} map.` },
     { icon: Tag, t: 'Run offers in seconds', s: 'Launch perks, discounts and bundles — live instantly.' },
     { icon: QrCode, t: 'Validate with a scan', s: 'Redeem codes at the counter, track every claim.' },
   ];
@@ -1236,8 +1236,8 @@ function AuthShell({ children, wide }: { children: React.ReactNode; wide?: boole
           </div>
         </div>
         <div className="relative rounded-2xl px-4 py-3.5 flex items-center gap-3 bg-white/15">
-          <TrendingUp size={20} className="text-white shrink-0" />
-          <p className="text-[13px] font-bold text-white leading-snug">Partners see <span className="font-extrabold">+18% redemptions</span> in their first month.</p>
+          <MapPin size={20} className="text-white shrink-0" />
+          <p className="text-[13px] font-bold text-white leading-snug">Show up on the {BRAND_NAME} map when people nearby are looking for somewhere to go.</p>
         </div>
       </div>
 

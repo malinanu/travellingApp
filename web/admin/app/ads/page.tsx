@@ -14,6 +14,7 @@ import {
   AdVenuePicker, formatAdDate, formatMinor,
   type AdCampaign, type AdCampaignDetail, type AdPlacement, type AdPricing, type AdStatus,
 } from '@spotto/shared';
+import { InlineErrorBanner } from '../../components/route-status';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 
@@ -91,7 +92,7 @@ function AdsAdmin() {
           </button>
         )}
       </div>
-      <div className="flex gap-1.5 mb-4">
+      <div className="flex flex-wrap gap-1.5 mb-4">
         {([['review', 'Needs review'], ['running', 'Running'], ['all', 'All'], ['pricing', 'Pricing'], ['slot', 'Sponsored slot']] as [Tab, string][]).map(([t, l]) => (
           <button key={t} type="button" onClick={() => setTab(t)}
             className={`px-3.5 py-1.5 rounded-lg text-[13px] font-semibold border ${tab === t ? 'bg-accent text-white border-accent' : 'border-line text-ink-soft'}`}>
@@ -100,11 +101,13 @@ function AdsAdmin() {
         ))}
       </div>
       {tab === 'pricing' ? (
-        <PricingForm pricing={pricing.data} canEdit={canManage} onSaved={() => pricing.refetch()} />
+        <PricingForm pricing={pricing.data} failed={pricing.isError} canEdit={canManage} onSaved={() => pricing.refetch()} />
       ) : tab === 'slot' ? (
         <SponsoredSlotForm canEdit={canManage} />
       ) : list.isLoading ? (
         <div className={`${panel} p-8 text-center text-muted`}>Loading…</div>
+      ) : list.isError ? (
+        <InlineErrorBanner className="" message="Couldn't load campaigns." onRetry={() => list.refetch()} />
       ) : campaigns.length === 0 ? (
         <div className={`${panel} p-10 text-center`}>
           <Megaphone className="mx-auto mb-2 text-accent" size={28} />
@@ -139,7 +142,16 @@ function CampaignDetail({ id, canManage, canReview, regions, pricing, onBack }: 
   const [rejectReason, setRejectReason] = useState('');
   const detail = q.data;
   const c = detail?.campaign;
-  if (!detail || !c) return <div className="max-w-5xl"><Back onClick={onBack} /><div className={`${panel} p-8 text-center text-muted`}>Loading…</div></div>;
+  if (!detail || !c) {
+    return (
+      <div className="max-w-5xl">
+        <Back onClick={onBack} />
+        {q.isError
+          ? <InlineErrorBanner className="" message="Couldn't load this campaign." onRetry={() => q.refetch()} />
+          : <div className={`${panel} p-8 text-center text-muted`}>Loading…</div>}
+      </div>
+    );
+  }
 
   const refresh = () => { q.refetch(); qc.invalidateQueries({ queryKey: ['admin-ads'] }); };
   const editable = c.status === 'draft' || c.status === 'rejected';
@@ -192,7 +204,7 @@ function CampaignDetail({ id, canManage, canReview, regions, pricing, onBack }: 
               onClick={() => act(() => api.post(`/admin/ads/${c.id}/approve`, { invoiceRef }))}>Approve</button>
           </div>
           {c.status === 'pending_review' && <div className="flex flex-wrap gap-2 items-center">
-            <input className="input w-80" placeholder="Reason shown to the advertiser" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
+            <input className="input w-full sm:w-80" placeholder="Reason shown to the advertiser" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
             <button type="button" className="btn btn-danger-outline" disabled={busy || !rejectReason.trim()}
               onClick={() => act(() => api.post(`/admin/ads/${c.id}/reject`, { reason: rejectReason }))}>Reject</button>
           </div>}
@@ -282,11 +294,12 @@ function VenueList({ c }: { c: AdCampaign }) {
 
 const PLACEMENTS: AdPlacement[] = ['spots_feed', 'search', 'discover'];
 
-function PricingForm({ pricing, canEdit, onSaved }: { pricing?: AdPricing; canEdit: boolean; onSaved: () => void }) {
+function PricingForm({ pricing, failed, canEdit, onSaved }: { pricing?: AdPricing; failed: boolean; canEdit: boolean; onSaved: () => void }) {
   const [p, setP] = useState<AdPricing | undefined>(pricing);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   useEffect(() => { setP(pricing); }, [pricing]);
+  if (!p && failed) return <InlineErrorBanner className="" message="Couldn't load ad pricing." onRetry={onSaved} />;
   if (!p) return <div className={`${panel} p-8 text-center text-muted`}>Loading…</div>;
 
   // Prices are edited in rupees and stored in cents.
@@ -355,6 +368,7 @@ function SponsoredSlotForm({ canEdit }: { canEdit: boolean }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   useEffect(() => { setC(q.data?.config); }, [q.data]);
+  if (!c && q.isError) return <InlineErrorBanner className="" message="Couldn't load the sponsored slot settings." onRetry={() => q.refetch()} />;
   if (!c) return <div className={`${panel} p-8 text-center text-muted`}>Loading…</div>;
 
   async function save() {

@@ -1,13 +1,12 @@
 'use client';
 
-// Promotions Hub — unified destination for all vendor customer acquisition & loyalty tools:
+// Promotions Hub — vendor customer acquisition tools:
 // 1. Store Deals (Always-on vouchers, discounts, bundles on profile & map)
-// 2. Flash Beacon (Live 3km radius push blast for slow dead hours)
-// 3. Loyalty & Stamps (Digital stamp cards & repeat visitor tracking)
+// 2. Flash Beacon (Live push blast to travellers nearby for slow dead hours;
+//    radius and cooldown come from the API)
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowRight,
   BadgeDollarSign,
   Calendar,
   Check,
@@ -24,15 +23,13 @@ import {
   Rocket,
   RotateCcw,
   Sparkles,
-  Star,
   Tag,
   Trash2,
-  UserPlus,
   X,
   Zap,
   LucideIcon,
 } from 'lucide-react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 
 import type { BookableService, GrowthBlob, Offer, OfferStatus } from '@spotto/shared';
@@ -68,6 +65,12 @@ const FILTERS: { id: FilterId; label: string }[] = [
 ];
 
 const FLASH_DISCOUNTS = [20, 30, 50];
+
+// "3 hours" / "1 hour" / "90 minutes" for the flash-sale cooldown the API sends.
+function cooldownLabel(mins: number) {
+  if (mins > 0 && mins % 60 === 0) return mins === 60 ? '1 hour' : `${mins / 60} hours`;
+  return mins === 1 ? '1 minute' : `${mins} minutes`;
+}
 
 function nowHHMM(offsetMin = 0) {
   const d = new Date(Date.now() + offsetMin * 60_000);
@@ -109,13 +112,12 @@ export default function OffersPage() {
 }
 
 function OffersPageInner() {
-  const router = useRouter();
   const qc = useQueryClient();
   const searchParams = useSearchParams();
   const q = (searchParams.get('q') ?? '').trim().toLowerCase();
   const initialTab = searchParams.get('tab');
-  const [activeTab, setActiveTab] = useState<'deals' | 'flash' | 'loyalty'>(
-    initialTab === 'flash' || initialTab === 'loyalty' ? initialTab : 'deals'
+  const [activeTab, setActiveTab] = useState<'deals' | 'flash'>(
+    initialTab === 'flash' ? initialTab : 'deals'
   );
 
   const { data: me } = useMe();
@@ -199,13 +201,17 @@ function OffersPageInner() {
 
   // Flash Sale State
   const [flashDiscount, setFlashDiscount] = useState(20);
-  const [nudged, setNudged] = useState(false);
 
   const sendFlashSale = useMutation({
     mutationFn: () => api.post<{ sent: boolean; recipients: number }>('/vendor/growth/flash-sale', { discountPct: flashDiscount }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['growth'] }),
   });
   const flashCooldownMins = growth?.flash?.cooldownMins ?? 180;
+  // Radius and cooldown come from the API (server config); until it loads,
+  // the copy leaves the numbers out rather than guessing them.
+  const flashRadiusKm = growth?.flash?.radiusKm;
+  const apiCooldownMins = growth?.flash?.cooldownMins;
+  const flashCooldownText = apiCooldownMins != null ? cooldownLabel(apiCooldownMins) : null;
   const flashLastSent = growth?.flash?.lastSentMins ?? null;
   const flashCoolingDown = flashLastSent != null && flashLastSent < flashCooldownMins;
   const flashMonthlyLimit = growth?.flash?.monthlyLimit;
@@ -352,7 +358,7 @@ function OffersPageInner() {
     .filter((o) => filter === 'all' || o.status === filter || (filter === 'live' && o.status === 'ending'))
     .filter((o) => !q || o.title.toLowerCase().includes(q) || o.value.toLowerCase().includes(q));
 
-  const handleTabChange = (tab: 'deals' | 'flash' | 'loyalty') => {
+  const handleTabChange = (tab: 'deals' | 'flash') => {
     setActiveTab(tab);
     const url = new URL(window.location.href);
     if (tab === 'deals') url.searchParams.delete('tab');
@@ -362,21 +368,21 @@ function OffersPageInner() {
 
   return (
     <Shell>
-      {/* Top Header & Consolidated 3-Pillar Tabs */}
+      {/* Top Header & Tabs */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-7">
         <div>
           <div className="flex items-center gap-2.5">
             <h1 className="text-2xl font-black font-display tracking-tight text-ink">Promotions Hub</h1>
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-accent/10 text-accent border border-accent/20">
-              <Sparkles size={11} /> Foot Traffic &amp; Loyalty
+              <Sparkles size={11} /> Foot Traffic
             </span>
           </div>
           <p className="text-muted font-medium text-[13.5px] mt-1 max-w-2xl">
-            Acquire new guests, broadcast urgent flash beacons during dead hours, and turn first-time visitors into loyal regulars.
+            Acquire new guests with always-on deals, and broadcast urgent flash beacons during dead hours.
           </p>
         </div>
 
-        {/* 3 Unified Operational Tabs */}
+        {/* Operational Tabs */}
         <div className="flex items-center p-1 rounded-2xl bg-sand/80 border border-line shrink-0 self-start md:self-auto max-w-full overflow-x-auto">
           <button
             type="button"
@@ -401,16 +407,6 @@ function OffersPageInner() {
             <Zap size={14} />
             <span>Flash<span className="hidden sm:inline"> Beacon</span></span>
           </button>
-          <button
-            type="button"
-            onClick={() => handleTabChange('loyalty')}
-            className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-[13px] font-extrabold whitespace-nowrap shrink-0 transition-all ${
-              activeTab === 'loyalty' ? 'bg-white text-ink shadow-xs' : 'text-muted hover:text-ink'
-            }`}
-          >
-            <Star size={14} className={activeTab === 'loyalty' ? 'text-sun' : ''} />
-            <span>Loyalty Stamps</span>
-          </button>
         </div>
       </div>
 
@@ -427,7 +423,7 @@ function OffersPageInner() {
                   <div className="flex items-center gap-2">
                     <Zap size={15} className="text-amber-600 shrink-0" />
                     <span className="text-[12.5px] font-semibold text-amber-900">
-                      Empty seats right now? Broadcast an instant deal to all travellers within 3km.
+                      Empty seats right now? Broadcast an instant deal to travellers {flashRadiusKm != null ? `within ${flashRadiusKm} km` : 'nearby'}.
                     </span>
                   </div>
                   <button
@@ -882,7 +878,7 @@ function OffersPageInner() {
       )}
 
       {/* ───────────────────────────────────────────────────────────── */}
-      {/* TAB 2: FLASH BEACON (Real-time 3km dead-hour push blast)      */}
+      {/* TAB 2: FLASH BEACON (Real-time dead-hour push blast)          */}
       {/* ───────────────────────────────────────────────────────────── */}
       {activeTab === 'flash' && (
         <div className="space-y-6">
@@ -926,14 +922,15 @@ function OffersPageInner() {
                   </span>
                   <div>
                     <p className="font-extrabold text-[15px] text-ink">
-                      {growth?.flash?.inRange ?? '—'} active travelers within {growth?.flash?.radiusKm ?? 3} km
+                      {growth?.flash?.inRange ?? '—'} active travelers {flashRadiusKm != null ? `within ${flashRadiusKm} km` : 'nearby'}
                     </p>
                     <p className="text-[13px] text-muted font-medium mt-0.5">
                       {growth?.flash?.nomads ?? 0} digital nomads · {growth?.flash?.surfers ?? 0} surfers ·{' '}
                       <span className="font-extrabold text-ink">{growth?.flash?.reachable ?? 0} get flash sale alerts</span>
                     </p>
                     <p className="text-[12px] text-muted font-medium mt-1">
-                      Counts {BRAND_NAME} users seen around you today. 1 flash sale every 3 hours ·{' '}
+                      Counts {BRAND_NAME} users seen around you today.{' '}
+                      {flashCooldownText && `1 flash sale every ${flashCooldownText} · `}
                       {flashLastSent == null
                         ? 'never sent'
                         : flashCoolingDown
@@ -962,7 +959,7 @@ function OffersPageInner() {
                     {sendFlashSale.isPending ? 'Broadcasting…' : 'Broadcast Now'}
                   </span>
                   <span className="text-[11px] font-bold opacity-90">
-                    {flashDiscount}% OFF · {growth?.flash?.radiusKm ?? 3}km
+                    {flashDiscount}% OFF{flashRadiusKm != null ? ` · ${flashRadiusKm} km` : ''}
                   </span>
                 </button>
                 <p className="text-[11.5px] text-muted font-semibold mt-2.5">Push to opted-in travellers nearby</p>
@@ -998,7 +995,7 @@ function OffersPageInner() {
               <span className="w-8 h-8 rounded-lg bg-accent/15 text-accent flex items-center justify-center mb-3">
                 <Radio size={16} />
               </span>
-              <h3 className="font-extrabold text-[14px]">{growth?.flash?.radiusKm ?? 2} km push</h3>
+              <h3 className="font-extrabold text-[14px]">{flashRadiusKm != null ? `${flashRadiusKm} km push` : 'Nearby push'}</h3>
               <p className="text-[12.5px] text-muted font-medium mt-1 leading-relaxed">
                 Goes to travellers seen near you today who switched on offer alerts in the app, so it reaches people who are nearby and want deals.
               </p>
@@ -1016,124 +1013,10 @@ function OffersPageInner() {
               <span className="w-8 h-8 rounded-lg bg-accent/15 text-accent flex items-center justify-center mb-3">
                 <Calendar size={16} />
               </span>
-              <h3 className="font-extrabold text-[14px]">Anti-Spam 3h Cooldown</h3>
+              <h3 className="font-extrabold text-[14px]">Anti-Spam Cooldown</h3>
               <p className="text-[12.5px] text-muted font-medium mt-1 leading-relaxed">
-                A built-in 3-hour cooldown maintains authenticity so travelers take flash beacons seriously when they pop up.
+                A built-in cooldown{flashCooldownText ? ` of ${flashCooldownText}` : ''} between flash sales maintains authenticity so travelers take flash beacons seriously when they pop up.
               </p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ───────────────────────────────────────────────────────────── */}
-      {/* TAB 3: LOYALTY & STAMPS (Digital customer retention)          */}
-      {/* ───────────────────────────────────────────────────────────── */}
-      {activeTab === 'loyalty' && !growth?.stampCard && (
-        <div className="card p-8 text-center">
-          <span className="w-12 h-12 rounded-2xl bg-accent-tint text-accent flex items-center justify-center mx-auto mb-3">
-            <Star size={22} />
-          </span>
-          <h2 className="font-extrabold text-[18px]">Digital stamp cards are coming soon</h2>
-          <p className="text-[13.5px] text-muted font-semibold mt-1.5 max-w-md mx-auto">
-            Travellers will collect a stamp each time they redeem at your place and earn a reward you choose. We'll let you know when it's ready.
-          </p>
-        </div>
-      )}
-      {activeTab === 'loyalty' && growth?.stampCard && (
-        <div className="space-y-6">
-          <div className="card p-6">
-            <div className="flex items-center gap-3 mb-5">
-              <span className="w-10 h-10 rounded-2xl bg-accent-tint text-accent flex items-center justify-center shrink-0">
-                <Star size={20} />
-              </span>
-              <div>
-                <h2 className="font-extrabold text-[18px]">Digital Stamp Cards</h2>
-                <p className="text-[13px] text-muted font-semibold">
-                  Reward repeat visits automatically — {growth?.stampCard?.stampsNeeded ?? 6} stamps earns a {growth?.stampCard?.reward ?? 'reward'}.
-                </p>
-              </div>
-            </div>
-
-            <div className="rounded-2xl bg-accent-tint/60 border border-accent/20 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-              <div>
-                <p className="font-extrabold text-[26px] text-ink leading-tight">
-                  {growth?.stampCard?.buckets?.[0]?.count ?? 0}
-                </p>
-                <p className="text-[13.5px] font-extrabold text-ink mt-0.5">
-                  travelers in town are just ONE stamp away from their reward
-                </p>
-                <p className="text-[12px] text-muted font-medium mt-0.5">
-                  Send a gentle nudge notification reminding them to complete their card before leaving town.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setNudged(true);
-                  setTimeout(() => setNudged(false), 2500);
-                }}
-                disabled={nudged}
-                className="btn btn-accent px-4 py-2.5 text-[13px] font-extrabold flex items-center gap-2 shrink-0 self-start sm:self-auto shadow-xs"
-              >
-                <UserPlus size={15} />
-                <span>{nudged ? '✓ Nudge Broadcasted!' : 'Nudge 1-Stamp Travelers'}</span>
-              </button>
-            </div>
-
-            <h3 className="font-extrabold text-[14px] text-ink mb-3">Active Guest Progress</h3>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-              {(growth?.stampCard?.buckets ?? []).map((b) => (
-                <div key={b.away} className="rounded-xl border border-line bg-white p-3.5 text-center">
-                  <div className="flex justify-center gap-1 mb-2">
-                    {Array.from({ length: 6 }).map((_, i) => (
-                      <span
-                        key={i}
-                        className="w-1.5 h-1.5 rounded-full"
-                        style={{ background: i < 6 - b.away ? 'var(--accent)' : 'var(--line)' }}
-                      />
-                    ))}
-                  </div>
-                  <p className="font-extrabold text-[18px] text-ink">{b.count}</p>
-                  <p className="text-[11px] text-muted font-semibold mt-0.5">{b.label}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid md:grid-cols-2 gap-4">
-            <div className="card p-5">
-              <h3 className="font-extrabold text-[14.5px] text-ink">How Digital Stamps Build Loyalty</h3>
-              <ul className="space-y-2.5 mt-3 text-[13px] text-muted font-medium">
-                <li className="flex items-start gap-2">
-                  <Check size={15} className="text-accent shrink-0 mt-0.5" />
-                  <span>Guests scan your counter QR on every purchase to collect a stamp.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <Check size={15} className="text-accent shrink-0 mt-0.5" />
-                  <span>No paper cards to lose — stamps stay securely saved in their {BRAND_NAME} digital wallet.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <Check size={15} className="text-accent shrink-0 mt-0.5" />
-                  <span>{BRAND_NAME} notifies travelers when they are close to completing a card while still in town.</span>
-                </li>
-              </ul>
-            </div>
-
-            <div className="card p-5 flex flex-col justify-between">
-              <div>
-                <h3 className="font-extrabold text-[14.5px] text-ink">Sponsor the Town's Grand Prize?</h3>
-                <p className="text-[13px] text-muted font-medium mt-1 leading-relaxed">
-                  Looking for town-wide spotlight beyond your regulars? Sponsor the Daily Quest to be featured as today's official destination for all travelers.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => router.push('/sponsorship')}
-                className="btn btn-secondary text-[12.5px] font-extrabold py-2 px-3 mt-4 flex items-center justify-between"
-              >
-                <span>View Daily Quest Sponsorship</span>
-                <ArrowRight size={14} />
-              </button>
             </div>
           </div>
         </div>

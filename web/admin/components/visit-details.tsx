@@ -99,7 +99,7 @@ export function VisitFields({ value, onChange }: { value: VisitDraft; onChange: 
         <input type="checkbox" checked={value.highlight} onChange={(e) => set({ highlight: e.target.checked })} />
         Must-see for visitors
       </label>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <label className="block text-[12px] font-bold text-muted">Best time
           <select value={value.bestTime} onChange={(e) => set({ bestTime: e.target.value })} className="input w-full py-1.5 mt-1 text-ink font-normal">
             {BEST_TIMES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}

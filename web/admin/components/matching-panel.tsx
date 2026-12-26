@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { AdminMatchSettings, MatchConfig, MatchWeights } from '@spotto/shared';
+import { InlineErrorBanner } from './route-status';
 import { useMe } from './shell';
 import { api } from '../lib/api';
 
@@ -108,7 +109,7 @@ function configFrom(d: Draft): { config?: MatchConfig; error?: string } {
 export default function MatchingSettingsPanel() {
   const qc = useQueryClient();
   const { data: me } = useMe();
-  const { data } = useQuery<AdminMatchSettings>({
+  const { data, isError, refetch } = useQuery<AdminMatchSettings>({
     queryKey: ['admin-matching'],
     queryFn: () => api.get<AdminMatchSettings>('/admin/settings/matching'),
   });
@@ -124,7 +125,9 @@ export default function MatchingSettingsPanel() {
 
   if (!data || !draft) return (
     <div className="md:col-span-2 rounded-2xl panel p-6 flex items-center justify-center">
-      <Loader2 className="h-6 w-6 animate-spin text-[var(--muted)]" />
+      {isError && !data
+        ? <InlineErrorBanner className="w-full" message="Couldn't load the matching settings." onRetry={() => refetch()} />
+        : <Loader2 className="h-6 w-6 animate-spin text-[var(--muted)]" />}
     </div>
   );
 
