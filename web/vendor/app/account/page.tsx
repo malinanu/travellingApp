@@ -407,13 +407,14 @@ function PhoneVerification({ me, typed, saved }: { me?: User; typed: string; sav
     enabled: checkFor.replace(/\D/g, '').length >= 7,
   });
   // WhatsApp shows only once a super-admin has switched it on for codes
-  // and the server has its keys; SMS is the default.
-  const { data: channels } = useQuery<{ whatsapp: boolean; sms: boolean }>({
+  // and the server has its keys. default is the admin's pick, offered first.
+  const { data: channels } = useQuery<{ whatsapp: boolean; sms: boolean; default?: 'sms' | 'whatsapp' }>({
     queryKey: ['phone-verify-channels', me?.phone],
     queryFn: () => api.get('/me/phone/verify/channels'),
     enabled: !!me?.phone && saved && !me?.phoneVerified,
   });
   const whatsappOn = !!channels?.whatsapp;
+  const whatsappFirst = whatsappOn && channels?.default === 'whatsapp';
   const [sent, setSent] = useState<(PhoneCodeSent & { resendAt: number }) | null>(null);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -479,14 +480,17 @@ function PhoneVerification({ me, typed, saved }: { me?: User; typed: string; sav
                 Not verified yet — get a 6-digit code to confirm this number is yours.
               </p>
               <div className="flex flex-wrap gap-2">
-                {whatsappOn && (
-                  <button className={sendButton} disabled={send.isPending} onClick={() => send.mutate('whatsapp')}>
-                    <MessageCircle size={15} /> Code on WhatsApp
+                {(whatsappFirst ? ['whatsapp', 'sms'] as const : ['sms', 'whatsapp'] as const).map((ch) => ch === 'whatsapp' ? (
+                  whatsappOn && (
+                    <button key={ch} className={sendButton} disabled={send.isPending} onClick={() => send.mutate('whatsapp')}>
+                      <MessageCircle size={15} /> Code on WhatsApp
+                    </button>
+                  )
+                ) : (
+                  <button key={ch} className={sendButton} disabled={send.isPending} onClick={() => send.mutate('sms')}>
+                    <MessageSquare size={15} /> Code by SMS
                   </button>
-                )}
-                <button className={sendButton} disabled={send.isPending} onClick={() => send.mutate('sms')}>
-                  <MessageSquare size={15} /> Code by SMS
-                </button>
+                ))}
               </div>
             </>
           ) : (

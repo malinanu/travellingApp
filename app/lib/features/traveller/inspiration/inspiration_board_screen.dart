@@ -15,6 +15,8 @@ import '../../../core/theme/palette.dart';
 import '../../../core/widgets/press_scale.dart';
 import '../../../data/models/inspiration.dart';
 import '../../../data/repositories/inspiration_repository.dart';
+import '../../../data/repositories/saved_guides_repository.dart';
+import '../stories/story_paywall.dart' show StoryResultRow;
 import 'board_widgets.dart';
 import 'nearby_alerts_ui.dart';
 import 'package:spotto/core/brand.g.dart';
@@ -45,6 +47,7 @@ class _InspirationBoardScreenState extends ConsumerState<InspirationBoardScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(boardLinksProvider.notifier).refresh();
       ref.read(savedPlacesProvider.notifier).refresh();
+      ref.read(savedGuidesProvider.notifier).refresh();
       if (widget.sharedUrl != null) {
         _add(widget.sharedUrl!);
       } else {
@@ -112,7 +115,7 @@ class _InspirationBoardScreenState extends ConsumerState<InspirationBoardScreen>
   @override
   Widget build(BuildContext context) {
     final links = ref.watch(boardLinksProvider);
-    final saved = ref.watch(savedPlacesProvider);
+    final savedCount = ref.watch(savedPlacesProvider).length + ref.watch(savedGuidesProvider).length;
     return Scaffold(
       backgroundColor: SpottoColors.sand,
       appBar: AppBar(
@@ -128,7 +131,7 @@ class _InspirationBoardScreenState extends ConsumerState<InspirationBoardScreen>
           labelStyle: const TextStyle(fontWeight: FontWeight.w800),
           tabs: [
             Tab(text: links.isEmpty ? 'Reels' : 'Reels · ${links.length}'),
-            Tab(text: saved.isEmpty ? 'Saved' : 'Saved · ${saved.length}'),
+            Tab(text: savedCount == 0 ? 'Saved' : 'Saved · $savedCount'),
           ],
         ),
       ),
@@ -452,14 +455,16 @@ class _LinkCard extends ConsumerWidget {
   }
 }
 
-/// Everything saved for later, grouped by city, with a map.
+/// Everything saved for later: guides to read or listen to, then places
+/// grouped by city, with a map.
 class SavedPlacesTab extends ConsumerWidget {
   const SavedPlacesTab({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final saved = ref.watch(savedPlacesProvider);
-    if (saved.isEmpty) {
+    final guides = ref.watch(savedGuidesProvider);
+    if (saved.isEmpty && guides.isEmpty) {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(32),
@@ -470,7 +475,7 @@ class SavedPlacesTab extends ConsumerWidget {
               SizedBox(height: 12),
               Text('Nothing saved yet', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
               SizedBox(height: 6),
-              Text('Save places from a reel, or bookmark any spot on the map, and they show up here.',
+              Text('Save places from a reel, bookmark any spot on the map, or save a guide to read later, and they show up here.',
                   textAlign: TextAlign.center, style: TextStyle(color: SpottoColors.muted, height: 1.4)),
             ],
           ),
@@ -483,13 +488,20 @@ class SavedPlacesTab extends ConsumerWidget {
     }
     final refs = [for (final s in saved) BoardPlaceRef.fromSaved(s)];
     return RefreshIndicator(
-      onRefresh: () => ref.read(savedPlacesProvider.notifier).refresh(),
+      onRefresh: () => Future.wait([
+        ref.read(savedPlacesProvider.notifier).refresh(),
+        ref.read(savedGuidesProvider.notifier).refresh(),
+      ]),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
           const NearbyAlertsCard(),
           const SizedBox(height: 14),
-          BoardPlacesMap(places: refs, height: 200),
+          if (guides.isNotEmpty) ...[
+            _ReadLaterSection(guides: guides),
+            const SizedBox(height: 14),
+          ],
+          if (refs.isNotEmpty) BoardPlacesMap(places: refs, height: 200),
           for (final entry in groups.entries) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
@@ -503,6 +515,47 @@ class SavedPlacesTab extends ConsumerWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Guides saved to read later. Tap opens the guide on the track it was
+/// saved with; swipe removes it.
+class _ReadLaterSection extends ConsumerWidget {
+  final List<SavedGuide> guides;
+  const _ReadLaterSection({required this.guides});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
+          child: Text('Read later · ${guides.length}',
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: SpottoColors.ink)),
+        ),
+        for (final g in guides)
+          Dismissible(
+            key: ValueKey('read_later_${g.guide.id}'),
+            direction: DismissDirection.endToStart,
+            background: Container(
+              alignment: Alignment.centerRight,
+              padding: const EdgeInsets.only(right: 20),
+              decoration: BoxDecoration(color: SpottoColors.coral, borderRadius: BorderRadius.circular(14)),
+              child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
+            ),
+            onDismissed: (_) async {
+              final messenger = ScaffoldMessenger.of(context);
+              try {
+                await ref.read(savedGuidesProvider.notifier).remove(g.guide.id);
+              } catch (e) {
+                messenger.showSnackBar(SnackBar(content: Text(ApiClient.errorMessage(e))));
+              }
+            },
+            child: StoryResultRow(item: g.guide, onTap: () => context.push(g.route)),
+          ),
+      ],
     );
   }
 }

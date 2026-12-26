@@ -673,8 +673,9 @@ func (s *Server) applyReconciledPlanPayment(ctx context.Context, o domain.Paymen
 	}
 	if out.Activated {
 		s.resyncVendorPlaceByID(ctx, *o.VendorID)
+		invoice := s.documentEmailLink("Download your invoice (PDF)", func() (postgres.Document, error) { return s.issueSubscriptionInvoice(ctx, ev) })
 		s.emailVendorOwner(ctx, *o.VendorID, outEmail{Key: emailBillingPlanActive,
-			Subject: "Your " + brand.Name + " plan is active", HTML: billingActiveEmail(ev),
+			Subject: "Your " + brand.Name + " plan is active", HTML: billingActiveEmail(ev, invoice),
 			IdempotencyKey: billingEmailKey(emailBillingPlanActive, ev)})
 	}
 	return out, nil

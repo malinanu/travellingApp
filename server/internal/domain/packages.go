@@ -35,6 +35,13 @@ type VendorPackage struct {
 	Features           []PackageFeature `json:"features"`
 	ExcludedFeatures   []string         `json:"excludedFeatures,omitempty"`
 	SortOrder          int              `json:"sortOrder"`
+
+	// ActiveEvents caps upcoming published events and GalleryPhotos caps
+	// listing gallery photos (-1 unlimited). nil means "not set yet" (a
+	// catalogue saved before these existed) and resolves to the tier's
+	// default; see package_limits.go.
+	ActiveEvents  *int `json:"activeEvents,omitempty"`
+	GalleryPhotos *int `json:"galleryPhotos,omitempty"`
 }
 
 // PackagesConfig represents the complete package configuration stored in platform_settings.
@@ -257,7 +264,7 @@ func DefaultPackagesConfig() PackagesConfig {
 		fMap["feat_team_seats_unlimited"],
 	}
 
-	return PackagesConfig{
+	cfg := PackagesConfig{
 		Packages: []VendorPackage{
 			{
 				ID:                 "pkg_starter",
@@ -325,4 +332,6 @@ func DefaultPackagesConfig() PackagesConfig {
 		FeaturePool: features,
 		UpdatedAt:   time.Now(),
 	}
+	FillPackageLimitDefaults(&cfg)
+	return cfg
 }
