@@ -14,11 +14,13 @@ import 'core/plan/plan_reminder.dart';
 import 'core/remote_config/app_gate.dart';
 import 'core/utils/analytics_service.dart';
 import 'core/utils/crash_reporting.dart';
+import 'data/repositories/core_tag_taxonomy_repository.dart';
 import 'data/repositories/destinations_repository.dart';
 import 'data/repositories/inspiration_repository.dart';
 import 'data/repositories/nearby_alerts_repository.dart';
 import 'core/api/api_client.dart';
 import 'data/repositories/repositories.dart';
+import 'data/repositories/support_repository.dart';
 import 'package:spotto/core/brand.g.dart';
 
 Future<void> main() async {
@@ -57,6 +59,8 @@ Future<void> main() async {
   runApp(UncontrolledProviderScope(container: container, child: const SpottoApp()));
   // Trip destinations: cached or bundled now, refreshed from the server.
   container.read(destinationsProvider);
+  // Core Engine tags and synonyms: device copy or bundled now, refreshed from the server.
+  container.read(coreTagTaxonomyProvider);
   // Crash reporting starts after the first frame too; errors caught before
   // it's up are held and sent once it is.
   unawaited(CrashReporting.start());
@@ -67,6 +71,10 @@ Future<void> main() async {
     onOpen: (data) => IncomingLinks.openNotification(container, data),
     onForeground: (data) {
       if (data['type'] == 'inspiration_ready') container.read(boardLinksProvider.notifier).refresh();
+      if (data['type'] == 'support_reply' && data['ticketId'] is String) {
+        container.invalidate(supportThreadProvider(data['ticketId'] as String));
+        container.invalidate(supportTicketsProvider);
+      }
     },
   ));
   IncomingLinks.start(container);

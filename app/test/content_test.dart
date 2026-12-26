@@ -17,6 +17,7 @@ import 'package:spotto/data/catalog/trip_catalog.dart';
 import 'package:spotto/data/models/content.dart';
 import 'package:spotto/data/repositories/content_repository.dart';
 import 'package:spotto/data/repositories/repositories.dart';
+import 'package:spotto/data/repositories/saved_guides_repository.dart';
 import 'package:spotto/features/traveller/stories/story_player.dart';
 import 'package:spotto/features/traveller/stories/story_screen.dart';
 
@@ -360,8 +361,54 @@ void main() {
     expect(find.text('Show less'), findsOneWidget);
   });
 
-  testWidgets('an audio story shows its transcript under the player', (tester) async {
+  testWidgets('an audio guide opens in the app language at the depth last picked', (tester) async {
+    SharedPreferences.setMockInitialValues({StoreKeys.appLanguage: 'si', lastGuideDepthStoreKey: 'quick'});
+    _mockSecureStorage();
+    final store = await LocalStore.init();
     final container = ProviderContainer(overrides: [
+      localStoreProvider.overrideWithValue(store),
+      storyProvider.overrideWith((ref, id) async => ContentItem.fromJson({
+            'id': 'cnt_v',
+            'type': 'audio',
+            'title': 'Fort walk',
+            'language': 'en',
+            'audioUrl': '/media/raw/content/cnt_v/en.mp3?token=t',
+            'audioSeconds': 30,
+            'audioVariants': [
+              {'id': 'v1', 'language': 'si', 'depth': 'standard', 'audioUrl': '/media/raw/si-std.mp3'},
+              {'id': 'v2', 'language': 'si', 'depth': 'quick', 'audioUrl': '/media/raw/si-quick.mp3'},
+              {'id': 'v3', 'language': 'en', 'depth': 'in_depth', 'audioUrl': '/media/raw/en-deep.mp3'},
+            ],
+          })),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(home: StoryScreen(storyId: 'cnt_v')),
+    ));
+    await tester.pumpAndSettle();
+
+    bool selected(String label) => tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, label)).selected;
+    expect(selected('සිංහල'), isTrue);
+    expect(selected('Quick'), isTrue);
+
+    // English has no Quick track: Standard, and picking In-depth is remembered.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'English'));
+    await tester.pumpAndSettle();
+    expect(selected('Standard'), isTrue);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'In-depth'));
+    await tester.pumpAndSettle();
+    expect(store.getString(lastGuideDepthStoreKey), 'in_depth');
+    // Signed out: no read-later bookmark.
+    expect(find.byKey(const ValueKey('story-read-later')), findsNothing);
+  });
+
+  testWidgets('an audio story shows its transcript under the player', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    _mockSecureStorage();
+    final store = await LocalStore.init();
+    final container = ProviderContainer(overrides: [
+      localStoreProvider.overrideWithValue(store),
       storyProvider.overrideWith((ref, id) async => ContentItem.fromJson({
             'id': 'cnt_a',
             'type': 'audio',

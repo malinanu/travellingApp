@@ -66,12 +66,15 @@ func (s *Store) GetVendorPackages(ctx context.Context) (domain.PackagesConfig, e
 
 	// A config saved before the analytics features and promotions existed
 	// gets them with their defaults, keeping every edit the admin made.
-	return domain.UpgradeCatalogue(cfg), nil
+	cfg = domain.UpgradeCatalogue(cfg)
+	domain.FillPackageLimitDefaults(&cfg)
+	return cfg, nil
 }
 
 // SaveVendorPackages updates the vendor subscription packages and master feature pool in platform_settings.
 func (s *Store) SaveVendorPackages(ctx context.Context, cfg domain.PackagesConfig) error {
 	cfg.UpdatedAt = time.Now()
+	domain.FillPackageLimitDefaults(&cfg)
 
 	pkgMemMu.Lock()
 	pkgMemCfg = &cfg

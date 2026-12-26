@@ -1328,6 +1328,10 @@ export interface VendorPackage {
   /** Included promotions each month (a profile boost or a small ad
    * campaign). 0 none, -1 unlimited. */
   includedPromotionsPerMonth?: number;
+  /** Upcoming published events allowed, -1 = unlimited. The server fills a missing value with the tier default. */
+  activeEvents?: number;
+  /** Listing gallery photos allowed, -1 = unlimited. */
+  galleryPhotos?: number;
   features: PackageFeature[];
   excludedFeatures?: string[];
   sortOrder: number;
@@ -1712,6 +1716,55 @@ export interface AdminMessagingSettings {
   };
   /** Sends in the last 24 hours: channel -> status -> count. */
   last24h: Record<string, Record<string, number>>;
+  /** Channel a verification code goes by when none is picked: sms | whatsapp. */
+  codeDefaultChannel: 'sms' | 'whatsapp';
+  /** text.lk balance alert level; null uses the server default (health.textlkLowBalanceDefault). 0 = off. */
+  textlkLowBalance: number | null;
+  health: AdminMessagingHealth;
+}
+
+/** Sends and failures through one provider and channel. */
+export interface AdminMessageProviderStat {
+  provider: string;
+  channel: string;
+  total: number;
+  failed: number;
+  lastFailedAt?: string;
+  lastError?: string;
+}
+
+export interface AdminSMSBalance {
+  provider: string;
+  state: 'ok' | 'low' | 'error' | 'not_configured';
+  balance?: number;
+  balanceText?: string;
+  threshold: number;
+  detail?: string;
+  checkedAt: string;
+  stateSince: string;
+}
+
+export interface AdminMessagingHealth {
+  last24h: AdminMessageProviderStat[];
+  last7d: AdminMessageProviderStat[];
+  textlkBalance?: AdminSMSBalance;
+  textlkLowBalanceDefault: number;
+  /** Channel codes go by right now when none is picked. */
+  codeChannel: 'sms' | 'whatsapp';
+}
+
+/** GET /admin/settings/messaging/sends: one WhatsApp/SMS send (never the code). */
+export interface AdminMessageSend {
+  id: number;
+  kind: string;
+  channel: string;
+  provider: string;
+  /** Last four digits only. */
+  phone: string;
+  status: string;
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface AdminKPIs {
@@ -2058,12 +2111,17 @@ export interface ContentReport {
   createdAt: string;
 }
 
+export type SupportAudience = 'traveller' | 'vendor';
+export type SupportCategory = 'booking' | 'payment' | 'account' | 'place_info' | 'other';
+
+/** open = waiting on staff, answered = waiting on the user, closed = resolved. */
 export interface SupportTicket {
   id: string;
   vendorId?: string | null;
   vendorName?: string;
   userId: string;
   userEmail?: string;
+  userName?: string;
   subject: string;
   message: string;
   status: 'open' | 'answered' | 'closed';
@@ -2071,6 +2129,71 @@ export interface SupportTicket {
   repliedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+  audience?: SupportAudience;
+  category?: SupportCategory;
+  bookingId?: string | null;
+  bookingCode?: string;
+  placeId?: string;
+  placeName?: string;
+  assigneeId?: string | null;
+  assigneeName?: string;
+  awaitingSince?: string | null;
+  /** Open and waiting on staff longer than the SLA. */
+  overdue?: boolean;
+}
+
+export interface SupportMessage {
+  id: string;
+  ticketId: string;
+  authorId?: string | null;
+  authorName?: string;
+  authorKind: 'user' | 'staff';
+  body: string;
+  /** Staff-only note, never shown to the user. */
+  internal: boolean;
+  attachmentUrl?: string;
+  createdAt: string;
+}
+
+export interface SupportCannedReply {
+  id: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupportBookingSummary {
+  id: string;
+  code: string;
+  status: string;
+  paymentStatus: string;
+  amountMinor: number;
+  refundedMinor: number;
+  currency: string;
+  startAt: string;
+  vendorId: string;
+  vendorName: string;
+  placeId: string;
+  cancelledAt?: string | null;
+}
+
+export interface SupportAssignee {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface SupportInboxMeta {
+  slaHours: number;
+  categories: SupportCategory[];
+  assignees: SupportAssignee[];
+}
+
+export interface SupportTicketDetail {
+  ticket: SupportTicket;
+  messages: SupportMessage[];
+  booking?: SupportBookingSummary;
 }
 
 export interface AdminGrowthPoint {

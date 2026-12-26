@@ -11,7 +11,7 @@ import { useEffect, useState } from 'react';
 import {
   AdCampaignForm, AdCampaignRow, AdCampaignStats, AdCreativeUploader, AdPreview, AdStatusBadge, AdVenuePicker,
   categoryById, formatAdDate, formatMinor, normalizeCategories,
-  type AdCampaign, type AdCampaignDetail, type AdPricing, type Offer, type PurchaseCheckout, type VendorPromotions,
+  type AdCampaign, type AdCampaignDetail, type AdPricing, type Offer, type PurchaseCheckout, type VendorPromotions, useCategoryTaxonomy,
 } from '@spotto/shared';
 import Shell, { RoleLockedCard, useBusiness, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
@@ -25,6 +25,7 @@ export default function AdsPage() {
 }
 
 function Ads() {
+  useCategoryTaxonomy(api); // live categories and segments over the built-in lists
   const { data: me } = useMe();
   const { data: business } = useBusiness();
   const isStaff = me?.vendorRole === 'staff';

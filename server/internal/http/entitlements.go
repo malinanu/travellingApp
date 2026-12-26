@@ -16,6 +16,9 @@ type VendorEntitlements struct {
 	ActiveOffersLimit  int      `json:"activeOffersLimit"`  // -1 = unlimited
 	FlashSalesPerMonth int      `json:"flashSalesPerMonth"` // -1 = unlimited
 	TeamSeats          int      `json:"teamSeats"`          // -1 = unlimited
+	ActiveEventsLimit  int      `json:"activeEventsLimit"`  // upcoming published events, -1 = unlimited
+	GalleryPhotosLimit int      `json:"galleryPhotosLimit"` // -1 = unlimited
+	PromoReel          bool     `json:"promoReel"`          // may upload a promo video
 	SponsoredSlot      bool     `json:"sponsoredSlot"`
 	FeatureIDs         []string `json:"featureIds"`
 	// Analytics is how much of the vendor analytics the plan shows:
@@ -88,6 +91,8 @@ func ResolveEntitlementsForPackages(rawTier string, cfg domain.PackagesConfig) V
 		ActiveOffersLimit:  1,
 		FlashSalesPerMonth: 0,
 		TeamSeats:          1,
+		ActiveEventsLimit:  domain.DefaultActiveEvents(tier),
+		GalleryPhotosLimit: domain.DefaultGalleryPhotos(tier),
 		SponsoredSlot:      tier == "growth" || tier == "pro",
 		Analytics:          AnalyticsNone,
 	}
@@ -99,6 +104,8 @@ func ResolveEntitlementsForPackages(rawTier string, cfg domain.PackagesConfig) V
 	ent.ActiveOffersLimit = matched.ActiveOffers
 	ent.FlashSalesPerMonth = matched.FlashSalesPerMonth
 	ent.TeamSeats = matched.TeamSeats
+	ent.ActiveEventsLimit = matched.EventsLimit()
+	ent.GalleryPhotosLimit = matched.GalleryLimit()
 	// The sponsored slot follows the package's features, so an admin who
 	// edits the catalogue controls it (it used to be hardcoded to growth/pro).
 	ent.SponsoredSlot = false
@@ -106,6 +113,9 @@ func ResolveEntitlementsForPackages(rawTier string, cfg domain.PackagesConfig) V
 		ent.FeatureIDs = append(ent.FeatureIDs, f.ID)
 		if sponsoredFeature(f.ID) {
 			ent.SponsoredSlot = true
+		}
+		if strings.EqualFold(f.ID, featPromoReel) {
+			ent.PromoReel = true
 		}
 	}
 	ent.Analytics = analyticsLevel(ent.FeatureIDs)
@@ -125,6 +135,8 @@ func (s *Server) handleVendorEntitlements(w http.ResponseWriter, r *http.Request
 	flashSales, _ := s.Store.FlashSalesSince(ctx, v.ID, colomboMonthStart(time.Now()))
 	seats, _ := s.Store.VendorSeatsInUse(ctx, v.ID)
 	promos, _ := s.Store.PromotionCreditsUsedSince(ctx, v.ID, colomboMonthStart(time.Now()))
+	events, _ := s.Store.UpcomingPublishedEventCount(ctx, v.ID, "", time.Now())
+	gallery, _ := s.Store.VendorMediaCount(ctx, v.ID, mediaRoleGallery)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"entitlements": ent,
 		"usage": map[string]any{
@@ -132,6 +144,8 @@ func (s *Server) handleVendorEntitlements(w http.ResponseWriter, r *http.Request
 			"flashSalesThisMonth": flashSales,
 			"teamSeats":           seats,
 			"promotionsThisMonth": promos,
+			"activeEvents":        events,
+			"galleryPhotos":       gallery,
 		},
 	})
 }

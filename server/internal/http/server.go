@@ -217,6 +217,9 @@ type Server struct {
 	// PayoutKey encrypts vendors' bank account numbers (nil: payout
 	// accounts can't be saved).
 	PayoutKey []byte
+	// documentSettingsOverride replaces the env document settings in
+	// tests (documents.go).
+	documentSettingsOverride *documentSettings
 }
 
 // Mailer sends HTML email. *mail.Mailer is the real one; tests swap in a
@@ -510,6 +513,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// The shared tag list (taxonomy.go): every tag, occasion, time block,
 	// budget tier and area ID. Public: onboarding reads it before sign-in.
 	r.With(publicCORS).Get("/api/v1/taxonomy", s.handleTaxonomy)
+	s.registerCoreTagPublicRoutes(r) // core_tags.go: Core Engine tags and synonyms
 
 	// The locals matching engine (match.go): the top places for the moment
 	// with a match %. Signed-in users are matched on their match profile,
@@ -523,6 +527,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 
 	r.Get("/healthz", s.handleHealthz)
 	r.Get("/categories", s.handleAdminCategories)
+	s.registerCategoryMetaRoute(r) // segments + review questions (category_taxonomy.go)
 	// Onboarding travel styles and interests (see signup_options.go).
 	r.With(publicCORS).Get("/signup-options", s.handleSignupOptions)
 	// Trip destinations and trip ideas (see destinations.go).
@@ -546,6 +551,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Post("/verify-email", s.handleVerifyEmailPage)
 	s.registerUnsubscribeRoutes(r) // email_unsubscribe.go: one-click List-Unsubscribe
 	s.registerEmailPreferenceRoutes(r) // email_preferences.go: footer "Email preferences" page
+	// PDF receipts, invoices and statements, and their signed links (documents.go).
+	s.registerDocumentRoutes(r)
 	// Browser reset page for travellers (no web app) — see reset_page.go.
 	// Payments: the gateway's signed notifications, the page that forwards
 	// a traveller to the hosted checkout, and where they come back to.
@@ -607,6 +614,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Post("/me/push-token", s.handleRegisterPushToken)
 		r.Delete("/me/push-token", s.handleUnregisterPushToken)
 		s.registerPushSettingsRoutes(r) // /me/push-settings (push_delivery.go)
+		s.registerTravellerSupportRoutes(r) // /me/support (support_inbox.go)
 		r.Get("/me/payment-methods", s.handleListPaymentMethods)
 		// Saved cards are tokenised by PayHere; card numbers never reach us.
 		r.Post("/me/payment-methods/preapprove", s.handlePreapproveCard)
@@ -629,6 +637,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/places/{id}/reviews", s.handlePlaceReviews)
 		r.Get("/places/{id}/photos", s.handlePlacePhotos)
 		r.Get("/places/{id}/events", s.handlePlaceEvents)
+		s.registerEventSaveRoutes(r) // /events/{id}/save, /me/saved-events (admin_events.go)
 		r.Get("/places/{id}/services", s.handlePlaceServices)
 		r.Get("/places/{id}/services/{serviceId}/availability", s.handleServiceAvailability)
 		r.Get("/experiences", s.handleExperiences)
@@ -687,6 +696,9 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/me/saved-places", s.handleListSavedPlaces)
 		r.Post("/me/saved-places", s.handleAddSavedPlace)
 		r.Delete("/me/saved-places/{id}", s.handleDeleteSavedPlace)
+		r.Get("/me/saved-guides", s.handleListSavedGuides)
+		r.Put("/me/saved-guides/{id}", s.handleSaveGuide)
+		r.Delete("/me/saved-guides/{id}", s.handleUnsaveGuide)
 		// Post-visit feedback card (pending is empty while the flag is off).
 		r.Get("/me/visit-feedback/pending", s.handlePendingVisitFeedback)
 		r.With(s.requireAppFlag(domain.FlagPostVisitFeedback)).Post("/me/visit-feedback", s.handleAnswerVisitFeedback)
@@ -861,6 +873,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		s.registerProcessingQueueRoutes(r)  // processing_queues.go: thumbnails, BR cert, transcripts
 		s.registerRetentionAdminRoutes(r)   // data_retention.go: keep periods, storage orphan report
 		s.registerReelQueueAdminRoutes(r)   // reel_queue.go: reel extraction queue, cookie check, daily limit
+		s.registerSMSHealthAdminRoutes(r)   // sms_health.go: SMS/WhatsApp send log
 		r.Get("/admin/search", s.handleAdminSearch)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors", s.handleAdminVendors)
 		r.With(s.RequireAdminPermission("queue.approve")).Post("/admin/vendors/{id}/approve", s.vendorStatusHandler(domain.VendorApproved, "vendor.approve"))
@@ -914,6 +927,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("content.view")).Get("/admin/events", s.handleAdminListEvents)
 		r.With(s.RequireAdminPermission("content.publish")).Post("/admin/events", s.handleAdminCreateEvent)
 		r.With(s.RequireAdminPermission("content.publish")).Post("/admin/events/{id}/status", s.handleAdminSetEventStatus)
+		s.registerAdminEventEditRoutes(r) // PUT/DELETE /admin/events/{id} (admin_events.go)
 		r.With(s.RequireAdminPermission("content.publish")).Put("/admin/content/{id}/pricing", s.handleAdminContentPricing)
 		r.With(s.RequireAdminPermission("content.view")).Get("/admin/content/{id}/variants", s.handleAdminContentVariants)
 		r.With(s.RequireAdminPermission("content.manage_transcripts")).Put("/admin/content/{id}/variants", s.handleAdminUpsertAudioVariant)
@@ -921,8 +935,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("content.manage_transcripts")).Post("/admin/content/{id}/variants/{variantId}/review", s.handleAdminReviewAudioVariant)
 		r.With(s.RequireAdminPermission("vendors.moderate_reviews", "content.unpublish")).Get("/admin/reports", s.handleAdminReports)
 		r.With(s.RequireAdminPermission("vendors.moderate_reviews", "content.unpublish")).Post("/admin/reports/{id}/action", s.handleAdminReportAction)
-		r.With(s.RequireAdminPermission("users.view")).Get("/admin/support", s.handleAdminSupportList)
-		r.With(s.RequireAdminPermission(PermSupportReply)).Post("/admin/support/{id}/reply", s.handleAdminSupportReply)
+		s.registerSupportInboxAdminRoutes(r) // shared Support inbox (support_inbox.go)
 		r.Get("/admin/growth", s.handleAdminGrowth)
 		// Dashboard "Needs attention" tiles; filtered by the caller's permissions.
 		r.Get("/admin/ops/attention", s.handleAdminOpsAttention)
@@ -995,6 +1008,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("categories.manage")).Post("/admin/categories", s.handleAdminCreateCategory)
 		r.With(s.RequireAdminPermission("categories.manage")).Put("/admin/categories/{id}", s.handleAdminUpdateCategory)
 		r.With(s.RequireAdminPermission("categories.manage")).Delete("/admin/categories/{id}", s.handleAdminDeleteCategory)
+		s.registerAdminCategorySegmentRoutes(r) // category segments (category_taxonomy.go)
 
 		// Sign-up options: onboarding travel styles and interests.
 		r.With(s.RequireAdminPermission(PermSignupOptionsView, PermSignupOptionsManage)).Get("/admin/signup-options", s.handleAdminSignupOptions)
@@ -1004,6 +1018,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/archive", s.handleAdminArchiveSignupOption)
 		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/restore", s.handleAdminRestoreSignupOption)
 		s.registerAdminTaxonomyListRoutes(r) // vibe tags and U7 interest chips (taxonomy_lists.go)
+		s.registerAdminCoreTagRoutes(r)      // Core Engine tags: synonyms, merge, usage (core_tags.go)
 
 		// Command Center User Access Controls
 		r.Get("/admin/access-control/catalog", s.handleAdminAccessControlCatalog)
@@ -1106,6 +1121,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		s.mountEmailTemplateRoutes(r) // admin_email_templates.go
 		// Email automation switches and timings (email_automation.go).
 		s.registerEmailAutomationRoutes(r)
+		s.registerLeadsAdminRoutes(r) // admin_leads.go: website contact messages and newsletter subscribers
 
 		// Handing a business account over to its real owner. Super-admins
 		// can always; other admins only once a super-admin grants it.

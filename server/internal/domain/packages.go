@@ -35,6 +35,13 @@ type VendorPackage struct {
 	Features           []PackageFeature `json:"features"`
 	ExcludedFeatures   []string         `json:"excludedFeatures,omitempty"`
 	SortOrder          int              `json:"sortOrder"`
+
+	// ActiveEvents caps upcoming published events and GalleryPhotos caps
+	// listing gallery photos (-1 unlimited). nil means "not set yet" (a
+	// catalogue saved before these existed) and resolves to the tier's
+	// default; see package_limits.go.
+	ActiveEvents  *int `json:"activeEvents,omitempty"`
+	GalleryPhotos *int `json:"galleryPhotos,omitempty"`
 	// IncludedPromotionsPerMonth is how many promotions (a profile boost,
 	// or an ad campaign up to PromotionSettings.CampaignCreditImpressions)
 	// the plan includes each calendar month, Sri Lanka time. 0 = none,
@@ -336,7 +343,7 @@ func DefaultPackagesConfig() PackagesConfig {
 		fMap["feat_team_seats_unlimited"],
 	}
 
-	return PackagesConfig{
+	cfg := PackagesConfig{
 		Packages: []VendorPackage{
 			{
 				ID:                 "pkg_starter",
@@ -412,6 +419,8 @@ func DefaultPackagesConfig() PackagesConfig {
 		CatalogueVersion: CurrentCatalogueVersion,
 		UpdatedAt:        time.Now(),
 	}
+	FillPackageLimitDefaults(&cfg)
+	return cfg
 }
 
 // UpgradeCatalogue brings a config saved before CurrentCatalogueVersion up

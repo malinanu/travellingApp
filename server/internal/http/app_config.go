@@ -99,6 +99,7 @@ func publicAppConfig(cfg domain.AppConfig) map[string]any {
 		"flags":         cfg.Flags,
 		"links":         cfg.Links,
 		"voiceSearch":   domain.AppVoiceSearch{MaxQuestions: cfg.VoiceMaxQuestions()},
+		"askAgain":      cfg.AskAgainLimits(),
 	}
 }
 
@@ -267,6 +268,9 @@ func normalizeAppConfig(cfg *domain.AppConfig) string {
 	if n := cfg.VoiceSearch.MaxQuestions; n < domain.VoiceMaxQuestionsMin || n > domain.VoiceMaxQuestionsMax {
 		return fmt.Sprintf("Voice search can ask %d to %d questions", domain.VoiceMaxQuestionsMin, domain.VoiceMaxQuestionsMax)
 	}
+	if msg := normalizeAskAgain(&cfg.AskAgain); msg != "" {
+		return msg
+	}
 	cfg.UpdatedAt, cfg.UpdatedBy = nil, ""
 	return ""
 }
@@ -301,6 +305,9 @@ func appConfigChanges(a, b domain.AppConfig) map[string]any {
 	}
 	if a.VoiceMaxQuestions() != b.VoiceMaxQuestions() {
 		out["voiceSearch"] = map[string]any{"from": a.VoiceMaxQuestions(), "to": b.VoiceMaxQuestions()}
+	}
+	if a.AskAgainLimits() != b.AskAgainLimits() {
+		out["askAgain"] = map[string]any{"from": a.AskAgainLimits(), "to": b.AskAgainLimits()}
 	}
 	return out
 }

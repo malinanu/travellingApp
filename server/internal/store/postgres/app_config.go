@@ -23,6 +23,7 @@ func DefaultAppConfig() domain.AppConfig {
 		Android:     domain.AppPlatformConfig{StoreURL: "https://play.google.com/store/apps/details?id=com.spotto.spotto"},
 		Flags:       flags,
 		VoiceSearch: domain.AppVoiceSearch{MaxQuestions: domain.VoiceMaxQuestionsDefault},
+		AskAgain:    domain.AppAskAgain{NotNowSnoozeDays: domain.AskAgainSnoozeDaysDefault, MaxNotNow: domain.AskAgainMaxNotNowDefault},
 		Links: domain.AppLinks{
 			SupportEmail: brand.SupportEmail,
 			PrivacyURL:   "https://" + brand.Domain + "/privacy",
