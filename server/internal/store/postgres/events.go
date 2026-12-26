@@ -20,6 +20,7 @@ type EventFilter struct {
 	RegionID string
 	PlaceID  string
 	Query    string
+	Tag      string // one tag, matched exactly (tags are stored lower-case)
 	From     *time.Time
 	To       *time.Time
 	Limit    int
@@ -28,7 +29,8 @@ type EventFilter struct {
 const eventSelectCols = `
 	id, COALESCE(vendor_id, ''), COALESCE(place_id, ''), title, description, category,
 	starts_at, ends_at, recurrence_rule, price_minor, currency, cover_url, status,
-	is_community, lat, lng, region_id, venue_name, created_by, created_at, updated_at`
+	is_community, lat, lng, region_id, venue_name, created_by, created_at, updated_at,
+	ticket_url, tags, featured`
 
 func scanEvent(row pgx.Row) (domain.Event, error) {
 	var e domain.Event
@@ -37,6 +39,7 @@ func scanEvent(row pgx.Row) (domain.Event, error) {
 		&e.ID, &e.VendorID, &e.PlaceID, &e.Title, &e.Description, &e.Category,
 		&e.StartsAt, &endsAt, &e.RecurrenceRule, &e.PriceMinor, &e.Currency, &e.CoverURL, &e.Status,
 		&e.IsCommunity, &e.Lat, &e.Lng, &e.RegionID, &e.VenueName, &e.CreatedBy, &e.CreatedAt, &e.UpdatedAt,
+		&e.TicketURL, &e.Tags, &e.Featured,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -47,6 +50,9 @@ func scanEvent(row pgx.Row) (domain.Event, error) {
 	if endsAt.Valid {
 		t := endsAt.Time
 		e.EndsAt = &t
+	}
+	if e.Tags == nil {
+		e.Tags = []string{}
 	}
 	return e, nil
 }
@@ -68,31 +74,41 @@ func (s *Store) CreateEvent(ctx context.Context, e domain.Event) (domain.Event, 
 	if e.Category == "" {
 		e.Category = "general"
 	}
+	if e.Tags == nil {
+		e.Tags = []string{}
+	}
 	row := s.Pool.QueryRow(ctx, `
 		INSERT INTO events (
 			id, vendor_id, place_id, title, description, category,
 			starts_at, ends_at, recurrence_rule, price_minor, currency, cover_url, status,
-			is_community, lat, lng, region_id, venue_name, created_by
+			is_community, lat, lng, region_id, venue_name, created_by,
+			ticket_url, tags, featured
 		) VALUES (
 			$1, $2, $3, $4, $5, $6,
 			$7, $8, $9, $10, $11, $12, $13,
-			$14, $15, $16, $17, $18, $19
+			$14, $15, $16, $17, $18, $19,
+			$20, $21, $22
 		)
 		RETURNING`+eventSelectCols,
 		e.ID, nullableStr(e.VendorID), nullableStr(e.PlaceID), e.Title, e.Description, e.Category,
 		e.StartsAt, e.EndsAt, e.RecurrenceRule, e.PriceMinor, e.Currency, e.CoverURL, e.Status,
 		e.IsCommunity, e.Lat, e.Lng, e.RegionID, e.VenueName, e.CreatedBy,
+		e.TicketURL, e.Tags, e.Featured,
 	)
 	return scanEvent(row)
 }
 
 func (s *Store) UpdateEvent(ctx context.Context, e domain.Event) (domain.Event, error) {
+	if e.Tags == nil {
+		e.Tags = []string{}
+	}
 	row := s.Pool.QueryRow(ctx, `
 		UPDATE events SET
 			title=$2, description=$3, category=$4,
 			starts_at=$5, ends_at=$6, recurrence_rule=$7,
 			price_minor=$8, currency=$9, cover_url=$10, status=$11,
 			lat=$12, lng=$13, region_id=$14, venue_name=$15,
+			place_id=$16, ticket_url=$17, tags=$18, featured=$19,
 			updated_at=now()
 		WHERE id=$1
 		RETURNING`+eventSelectCols,
@@ -100,6 +116,7 @@ func (s *Store) UpdateEvent(ctx context.Context, e domain.Event) (domain.Event, 
 		e.StartsAt, e.EndsAt, e.RecurrenceRule,
 		e.PriceMinor, e.Currency, e.CoverURL, e.Status,
 		e.Lat, e.Lng, e.RegionID, e.VenueName,
+		nullableStr(e.PlaceID), e.TicketURL, e.Tags, e.Featured,
 	)
 	return scanEvent(row)
 }
@@ -173,7 +190,11 @@ func (s *Store) ListEvents(ctx context.Context, f EventFilter) ([]domain.Event, 
 	}
 	if f.Query != "" {
 		pat := "%" + strings.ToLower(strings.TrimSpace(f.Query)) + "%"
-		conds = append(conds, "(lower(title) LIKE "+arg(pat)+" OR lower(description) LIKE "+arg(pat)+" OR lower(venue_name) LIKE "+arg(pat)+")")
+		conds = append(conds, "(lower(title) LIKE "+arg(pat)+" OR lower(description) LIKE "+arg(pat)+" OR lower(venue_name) LIKE "+arg(pat)+
+			" OR lower(array_to_string(tags, ' ')) LIKE "+arg(pat)+")")
+	}
+	if f.Tag != "" {
+		conds = append(conds, arg(strings.ToLower(strings.TrimSpace(f.Tag)))+" = ANY(tags)")
 	}
 	where := ""
 	if len(conds) > 0 {

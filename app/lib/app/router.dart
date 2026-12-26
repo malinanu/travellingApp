@@ -14,6 +14,7 @@ import '../features/traveller/experiences/experiences_screen.dart';
 import '../features/traveller/guide/guide_screen.dart';
 import '../features/traveller/inspiration/inspiration_board_screen.dart';
 import '../features/traveller/inspiration/inspiration_link_screen.dart';
+import '../features/traveller/profile/support_screen.dart';
 import '../features/traveller/onboarding/locals_onboarding_screen.dart';
 import '../features/traveller/vibe/finish_vibe.dart';
 import '../features/traveller/profile/profile_screen.dart';
@@ -114,7 +115,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/t/library', builder: (context, state) => const LibraryScreen()),
       GoRoute(
         path: '/story/:id',
-        builder: (context, state) => StoryScreen(storyId: state.pathParameters['id']!),
+        builder: (context, state) => StoryScreen(
+          storyId: state.pathParameters['id']!,
+          language: state.uri.queryParameters['lang'],
+          depth: state.uri.queryParameters['depth'],
+        ),
       ),
       // Old links from before the Stories tab was removed.
       GoRoute(path: '/t/stories', redirect: (context, state) => '/t/search'),
@@ -129,6 +134,16 @@ final routerProvider = Provider<GoRouter>((ref) {
           sharedUrl: state.uri.queryParameters['add'],
           savedTab: state.uri.queryParameters['tab'] == 'saved',
         ),
+      ),
+      GoRoute(
+        path: '/t/support',
+        redirect: (context, state) => ref.read(authProvider) ? null : '/t/auth',
+        builder: (context, state) => const SupportScreen(),
+      ),
+      GoRoute(
+        path: '/t/support/:id',
+        redirect: (context, state) => ref.read(authProvider) ? null : '/t/auth',
+        builder: (context, state) => SupportThreadScreen(ticketId: state.pathParameters['id']!),
       ),
       GoRoute(
         path: '/t/inspiration/:id',

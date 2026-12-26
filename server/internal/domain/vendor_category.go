@@ -1,6 +1,9 @@
 package domain
 
-import "strings"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // VendorSegment groups vendor categories into the stakeholder segments from
 // the investor business plan (Hospitality, Activity & experience,
@@ -23,7 +26,14 @@ const (
 // PinColorForSegment maps a category's segment to a Place.color pin-tone
 // key. Mirrors app/lib/core/theme/palette.dart's pinTones keys exactly —
 // keep both in sync if either changes.
+//
+// A segment loaded from the vendor_segments table (InitVendorSegments)
+// uses its admin-set pin tone; the switch below is the fallback for a
+// segment the table doesn't know.
 func PinColorForSegment(seg VendorSegment) string {
+	if s, ok := SegmentByID(string(seg)); ok && ValidPinTone(s.PinTone) {
+		return s.PinTone
+	}
 	switch seg {
 	case SegmentFoodAndDrink:
 		return "coral"
@@ -59,7 +69,64 @@ type VendorCategory struct {
 	// AllowedBookingTypes is every booking type the category's vendors may
 	// offer; empty means just BookingType.
 	AllowedBookingTypes []BookingType `json:"allowedBookingTypes"`
+	// ReviewDimensions are the review sub-rating questions (ReviewDimension
+	// ids) the review form asks for this category, in order. Empty means
+	// the form asks none.
+	ReviewDimensions []string `json:"reviewDimensions"`
+	// Sort orders categories within their segment (lower first, then label).
+	Sort int `json:"sort"`
+	// Inactive hides the category from filters and sign-up pickers; vendors
+	// already filed under it keep it. Sent over JSON as "active" (see
+	// MarshalJSON) so a zero value stays active.
+	Inactive bool `json:"-"`
+	// SegmentLabel, SegmentSort and SegmentHidden are read-only copies of
+	// the segment's label, order and hidden switch, filled when the list is
+	// read, so a client can group categories with one request.
+	SegmentLabel  string `json:"segmentLabel,omitempty"`
+	SegmentSort   int    `json:"segmentSort,omitempty"`
+	SegmentHidden bool   `json:"segmentHidden,omitempty"`
 }
+
+// MarshalJSON writes Inactive as "active".
+func (c VendorCategory) MarshalJSON() ([]byte, error) {
+	type alias VendorCategory
+	return json.Marshal(struct {
+		alias
+		Active bool `json:"active"`
+	}{alias(c), !c.Inactive})
+}
+
+// UnmarshalJSON reads "active" into Inactive; a missing "active" means active.
+func (c *VendorCategory) UnmarshalJSON(b []byte) error {
+	type alias VendorCategory
+	aux := struct {
+		*alias
+		Active *bool `json:"active"`
+	}{alias: (*alias)(c)}
+	if err := json.Unmarshal(b, &aux); err != nil {
+		return err
+	}
+	c.Inactive = aux.Active != nil && !*aux.Active
+	return nil
+}
+
+// VibeDimensions are the vibe questions a category can ask
+// (RelevantVibeDimensions is a subset).
+var VibeDimensions = []string{"productive", "loud", "crowded"}
+
+// ValidVibeDimension reports whether d is one of VibeDimensions.
+func ValidVibeDimension(d string) bool {
+	for _, v := range VibeDimensions {
+		if v == d {
+			return true
+		}
+	}
+	return false
+}
+
+// DefaultReviewDimensions are the sub-rating questions for a category that
+// has none stored (a seed row) and for an unknown category.
+var DefaultReviewDimensions = []string{"atmosphere", "service", "value"}
 
 // AllowedTypes is every booking type the category allows.
 func (c VendorCategory) AllowedTypes() []BookingType {
@@ -72,10 +139,11 @@ func (c VendorCategory) AllowedTypes() []BookingType {
 	return nil
 }
 
-// VendorCategories is the single canonical taxonomy — the source of truth
-// mirrored by web/packages/shared/src/vendor-categories.ts (web/vendor,
-// web/admin) and app/lib/data/vendor_categories.dart (the Flutter app).
-// Replaces what used to be 5 independently hardcoded, drifting lists.
+// VendorCategories is the in-memory copy of the vendor_categories table, the
+// single source of truth (seed.InitialCategories only seeds a fresh
+// database). The app and web portals read it from GET /categories (and
+// segments/review questions from GET /categories/meta); their own lists are
+// offline fallbacks only.
 var VendorCategories []VendorCategory
 
 func InitVendorCategories(categories []VendorCategory) {
@@ -168,17 +236,21 @@ func CategoryByID(id string) (VendorCategory, bool) {
 // SegmentFuture. Used to validate new writes (vendor category changes,
 // admin edits, registration) so category stops being unconstrained free
 // text going forward.
+//
+// An inactive category, or one in a segment that is hidden or not
+// onboardable (see vendor_segments), is not valid for new writes either.
 func ValidCategoryID(id string) bool {
 	c, ok := canonicalCategoryByID(id)
-	return ok && c.Segment != SegmentFuture
+	return ok && !c.Inactive && SegmentOnboardable(c.Segment)
 }
 
-// OnboardableCategories returns every category outside SegmentFuture — what
-// a vendor registration/profile picker or admin dropdown should offer.
+// OnboardableCategories returns every active category in an onboardable
+// segment — what a vendor registration/profile picker or admin dropdown
+// should offer.
 func OnboardableCategories() []VendorCategory {
 	out := make([]VendorCategory, 0, len(VendorCategories))
 	for _, c := range VendorCategories {
-		if c.Segment != SegmentFuture {
+		if !c.Inactive && SegmentOnboardable(c.Segment) {
 			out = append(out, c)
 		}
 	}

@@ -106,6 +106,34 @@ class SponsoredSlotSettings {
   Map<String, dynamic> toJson() => {'slots': slots, 'position': position};
 }
 
+/// How skipped onboarding questions are asked again (admin App config
+/// page). Out-of-range or missing values fall back to the spec's defaults.
+class AskAgainConfig {
+  /// How long "Not now" hides a prompt.
+  final int notNowSnoozeDays;
+
+  /// After this many "Not now" taps a prompt never shows again.
+  final int maxNotNow;
+
+  const AskAgainConfig({this.notNowSnoozeDays = 14, this.maxNotNow = 3});
+
+  factory AskAgainConfig.fromJson(Object? raw) {
+    final m = raw is Map ? raw : const {};
+    int pick(String key, int fallback, int min, int max) {
+      final v = m[key];
+      return v is num && v >= min && v <= max ? v.toInt() : fallback;
+    }
+
+    const d = AskAgainConfig();
+    return AskAgainConfig(
+      notNowSnoozeDays: pick('notNowSnoozeDays', d.notNowSnoozeDays, 1, 90),
+      maxNotNow: pick('maxNotNow', d.maxNotNow, 1, 10),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'notNowSnoozeDays': notNowSnoozeDays, 'maxNotNow': maxNotNow};
+}
+
 class RemoteAppConfig {
   final PlatformVersions android;
   final PlatformVersions ios;
@@ -116,6 +144,7 @@ class RemoteAppConfig {
   final Map<String, bool> flags;
   final AppLinks links;
   final SponsoredSlotSettings sponsoredSlot;
+  final AskAgainConfig askAgain;
 
   const RemoteAppConfig({
     this.android = const PlatformVersions(),
@@ -127,6 +156,7 @@ class RemoteAppConfig {
     this.flags = const {},
     this.links = const AppLinks(),
     this.sponsoredSlot = const SponsoredSlotSettings(),
+    this.askAgain = const AskAgainConfig(),
   });
 
   factory RemoteAppConfig.fromJson(Map<String, dynamic> j) {
@@ -142,6 +172,7 @@ class RemoteAppConfig {
       flags: {for (final e in f.entries) if (e.key is String && e.value is bool) e.key as String: e.value as bool},
       links: AppLinks.fromJson(j['links']),
       sponsoredSlot: SponsoredSlotSettings.fromJson(j['sponsoredSlot']),
+      askAgain: AskAgainConfig.fromJson(j['askAgain']),
     );
   }
 
@@ -155,6 +186,7 @@ class RemoteAppConfig {
         'flags': flags,
         'links': links.toJson(),
         'sponsoredSlot': sponsoredSlot.toJson(),
+        'askAgain': askAgain.toJson(),
       };
 
   /// Unknown flags count as on, so a missing config never hides a feature.

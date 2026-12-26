@@ -191,10 +191,13 @@ func offerTakenDownMail(src copySource, o domain.Offer, reason, offersURL string
 	}
 }
 
-// payoutPaidEmailHTML tells the vendor a payout was sent (V15). The
-// remittance PDF comes later (E12).
-func payoutPaidEmailHTML(p postgres.Payout, earningsURL string) string {
-	return renderEmail(payoutPaidMail(liveEmailCopy, p, earningsURL))
+// payoutPaidEmailHTML tells the vendor a payout was sent (V15);
+// statement links the PDF remittance statement (documents.go), empty for
+// none.
+func payoutPaidEmailHTML(p postgres.Payout, earningsURL string, statement mail.Button) string {
+	e := payoutPaidMail(liveEmailCopy, p, earningsURL)
+	e.Document = statement
+	return renderEmail(e)
 }
 
 func payoutPaidMail(src copySource, p postgres.Payout, earningsURL string) mail.Email {
@@ -335,11 +338,13 @@ func (s *Server) emailVendorApplication(ctx context.Context, vendorID string, ow
 }
 
 // emailPayoutPaid tells the vendor's owner a payout went out, unless they
-// turned payout emails off.
+// turned payout emails off. The remittance statement is issued either
+// way, so the portal lists it.
 func (s *Server) emailPayoutPaid(ctx context.Context, p postgres.Payout) {
+	statement := s.documentEmailLink("Download your remittance statement (PDF)", func() (postgres.Document, error) { return s.issuePayoutStatement(ctx, p) })
 	s.emailVendorOwnerIf(ctx, p.VendorID, func(u domain.User) bool { return u.NotifyPayouts }, outEmail{Key: emailVendorPayoutPaid,
 		Subject:        "Your " + brand.Name + " payout is on its way",
-		HTML:           payoutPaidEmailHTML(p, s.VendorAppURL+"/earnings"),
+		HTML:           payoutPaidEmailHTML(p, s.VendorAppURL+"/earnings", statement),
 		IdempotencyKey: emailVendorPayoutPaid + ":" + p.ID})
 }
 
