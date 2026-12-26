@@ -152,7 +152,7 @@ export default function VendorsPage() {
             <span className="text-muted font-semibold"> · {visible.length} shown</span>
           )}
         </p>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap">
           {STATUS_ORDER.filter((s) => counts[s]).map((s) => (
             <button key={s} onClick={() => setStatus(status === s ? 'all' : s)}
               className="text-[11px] font-bold rounded-full px-2.5 py-1 transition-opacity"
@@ -162,12 +162,12 @@ export default function VendorsPage() {
           ))}
         </div>
 
-        <div className="flex items-center gap-2 ml-auto">
+        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto ml-auto">
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search name, town, owner…"
-            className="rounded-lg px-3 py-1.5 text-[13px] font-medium outline-none w-[240px]"
+            className="rounded-lg px-3 py-1.5 text-[13px] font-medium outline-none w-full sm:w-60"
             style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}
           />
           <select value={status} onChange={(e) => setStatus(e.target.value as VendorStatus | 'all')}
@@ -191,9 +191,9 @@ export default function VendorsPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-[340px_1fr] gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-5 items-start">
         <div className="panel overflow-hidden">
-          <div className="max-h-[calc(100vh-220px)] overflow-y-auto">
+          <div className="max-h-[45vh] lg:max-h-[calc(100vh-220px)] overflow-y-auto">
             {visible.map((v) => (
               <button
                 key={v.id}
@@ -501,7 +501,7 @@ function OverviewTab({ vendor, stats }: { vendor: Vendor; stats?: AdminVendorSta
   const menuItems = (activePreset?.sections ?? []).reduce((a, s) => a + s.items.length, 0);
   return (
     <>
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <StatTile icon={Ticket} label="Redemptions"
           value={stats ? `${stats.redeemed}` : '—'}
           sub={stats ? `${stats.redeemed30d} in 30d · ${stats.claimed} claimed` : undefined} />
@@ -530,7 +530,7 @@ function OverviewTab({ vendor, stats }: { vendor: Vendor; stats?: AdminVendorSta
             vendor.brCertVerifyStatus === 'invalid' ? ' · BR ✗' : ''}`} />
       </div>
 
-      <div className="grid grid-cols-2 gap-3 mt-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
         <InfoCard title="Contact">
           <InfoRow icon={Phone} label="Phone" value={contact.phone} />
           <InfoRow icon={Globe} label="Website" value={contact.website} />
@@ -664,7 +664,7 @@ function FeedbackTab({ vendorId }: { vendorId: string }) {
   const shift = `${data.energyShift > 0 ? '+' : ''}${data.energyShift.toFixed(2)}`;
   return (
     <>
-      <div className="grid grid-cols-4 gap-2 mb-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4">
         {[
           { label: 'Answers', value: String(data.answers) },
           { label: 'Energy shift', value: data.guestEnergyReady ? shift : `${shift} · needs ${data.minAnswers}` },
@@ -715,7 +715,7 @@ function OffersTab({ vendorId }: { vendorId: string }) {
   if (isLoading) return <TabEmpty label="Loading offers…" />;
   if (offers.length === 0) return <TabEmpty label="No offers created yet." />;
   return (
-    <div className="panel overflow-hidden">
+    <div className="panel overflow-x-auto">
       <table className="w-full text-[13px]">
         <thead style={{ background: 'var(--bg)' }}>
           <tr className="text-left border-b border-line text-[11px] uppercase text-muted">
@@ -759,7 +759,7 @@ function ActivityTab({ vendorId, stats }: { vendorId: string; stats?: AdminVendo
 
   return (
     <>
-      <div className="grid grid-cols-3 gap-3 mb-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
         <StatTile icon={Ticket} label="Redeemed (all)" value={stats ? `${stats.redeemed}` : '—'} />
         <StatTile icon={Ticket} label="Redeemed (30d)" value={stats ? `${stats.redeemed30d}` : '—'} />
         <StatTile icon={Users} label="Check-ins (30d)" value={stats ? `${stats.checkins30d}` : '—'} />
@@ -1095,7 +1095,7 @@ function EditForm({ vendor, onDone, onSaved }: { vendor: Vendor; onDone: () => v
   return (
     <div className="mt-5 rounded-xl p-4" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
       <p className="text-[11.5px] font-bold text-muted uppercase mb-3">Admin edit — applies immediately, even for suspended vendors</p>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field label="Name">
           <input className={input} style={inputStyle} value={f.name} onChange={(e) => set('name', e.target.value)} onBlur={autoSave.flush}
             {...fieldProps('name')} aria-invalid={!f.name.trim() || undefined} />

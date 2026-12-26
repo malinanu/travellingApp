@@ -236,8 +236,8 @@ function GeoAnalytics() {
 
       <FilterBar f={f} set={set} uses={uses} options={options} categories={categories} />
 
-      <div className="grid grid-cols-[1fr_360px] gap-5 items-start mt-4">
-        <div className="panel p-1 overflow-hidden relative" style={{ height: 640 }}>
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-5 items-start mt-4">
+        <div className="panel p-1 overflow-hidden relative h-[60vh] lg:h-[640px]">
           <GeoMap
             heat={apiLayer === 'opportunity' ? null : heat?.points ?? []}
             gradient={view.gradient}
@@ -369,7 +369,7 @@ function Segmented<T extends string>({
   small?: boolean;
 }) {
   return (
-    <div className="inline-flex rounded-xl p-1 gap-1" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+    <div className="inline-flex flex-wrap max-w-full rounded-xl p-1 gap-1" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
       {items.map((it) => (
         <button key={it.id} onClick={() => onChange(it.id)}
           className={`rounded-lg font-bold ${small ? 'px-2.5 py-1 text-[12px]' : 'px-3.5 py-1.5 text-[13px]'}`}

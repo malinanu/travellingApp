@@ -91,7 +91,7 @@ function AdsAdmin() {
           </button>
         )}
       </div>
-      <div className="flex gap-1.5 mb-4">
+      <div className="flex flex-wrap gap-1.5 mb-4">
         {([['review', 'Needs review'], ['running', 'Running'], ['all', 'All'], ['pricing', 'Pricing'], ['slot', 'Sponsored slot']] as [Tab, string][]).map(([t, l]) => (
           <button key={t} type="button" onClick={() => setTab(t)}
             className={`px-3.5 py-1.5 rounded-lg text-[13px] font-semibold border ${tab === t ? 'bg-accent text-white border-accent' : 'border-line text-ink-soft'}`}>
@@ -192,7 +192,7 @@ function CampaignDetail({ id, canManage, canReview, regions, pricing, onBack }: 
               onClick={() => act(() => api.post(`/admin/ads/${c.id}/approve`, { invoiceRef }))}>Approve</button>
           </div>
           {c.status === 'pending_review' && <div className="flex flex-wrap gap-2 items-center">
-            <input className="input w-80" placeholder="Reason shown to the advertiser" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
+            <input className="input w-full sm:w-80" placeholder="Reason shown to the advertiser" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
             <button type="button" className="btn btn-danger-outline" disabled={busy || !rejectReason.trim()}
               onClick={() => act(() => api.post(`/admin/ads/${c.id}/reject`, { reason: rejectReason }))}>Reject</button>
           </div>}

@@ -540,7 +540,7 @@ function TokensCard({ windows, points }: {
   return (
     <div className="panel px-4 py-4">
       <CardTitle icon={Sparkles}>Tokens used</CardTitle>
-      <div className="grid grid-cols-3 gap-3 mb-5">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
         {windows.map((w) => (
           <div key={w.label} className="rounded-lg px-3 py-2.5" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
             <p className="text-[11px] font-bold text-muted uppercase tracking-wide">{w.label}</p>

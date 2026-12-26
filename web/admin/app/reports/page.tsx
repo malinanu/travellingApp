@@ -35,7 +35,7 @@ export default function ReportsQueuePage() {
 
   return (
     <Shell>
-      <div className="p-6 md:p-8 max-w-6xl mx-auto w-full space-y-6">
+      <div className="md:p-8 max-w-6xl mx-auto w-full space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-[color:var(--ink)] flex items-center gap-2">
@@ -45,7 +45,7 @@ export default function ReportsQueuePage() {
               Traveller-submitted reports for places, reviews, and photos.
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {STATUSES.map((s) => (
               <button
                 key={s}
