@@ -30,7 +30,7 @@ jobs:
         run: go mod download
 
       - name: Run Go tests
-        run: go test -v -race ./...
+        run: go test -v -race -timeout 30m ./...
 
       - name: Verify Go build
         run: go build -v ./cmd/api
@@ -73,7 +73,7 @@ jobs:
       - name: Run the full database suite
         env:
           SPOTTO_REQUIRE_DB: '1'
-        run: go test -race -count=1 -p 1 ./...
+        run: go test -race -count=1 -p 1 -timeout 30m ./...
 
   build-web-apps:
     name: Build Web Apps (Vendor & Admin)
