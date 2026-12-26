@@ -1643,7 +1643,8 @@ func (s *Store) MediaPendingThumbnails(ctx context.Context, limit int) ([]domain
 	// instead of being retried on every restart.
 	rows, err := s.Pool.Query(ctx, `
 		UPDATE media SET thumb_attempts = thumb_attempts + 1,
-			thumb_status = CASE WHEN thumb_attempts >= 2 THEN 'error' ELSE thumb_status END
+			thumb_status = CASE WHEN thumb_attempts >= 2 THEN 'error' ELSE thumb_status END,
+			thumb_error = CASE WHEN thumb_attempts >= 2 THEN 'Gave up after 3 tries' ELSE thumb_error END
 		WHERE id IN (
 			SELECT id FROM media
 			WHERE kind='image' AND status='ready' AND thumb_status='pending'
@@ -1668,16 +1669,17 @@ func (s *Store) MediaPendingThumbnails(ctx context.Context, limit int) ([]domain
 // SetMediaThumbnails records a completed background thumbnail pass.
 func (s *Store) SetMediaThumbnails(ctx context.Context, id, thumbKey, microThumb string) error {
 	_, err := s.Pool.Exec(ctx,
-		`UPDATE media SET thumb_key=$2, micro_thumb=$3, thumb_status='done' WHERE id=$1`,
+		`UPDATE media SET thumb_key=$2, micro_thumb=$3, thumb_status='done', thumb_error='' WHERE id=$1`,
 		id, thumbKey, microThumb)
 	return err
 }
 
 // SetMediaThumbnailError records a failed thumbnail pass (bad/undecodable
 // image, fetch error) — not retried, since a decode failure is almost
-// always deterministic rather than transient.
-func (s *Store) SetMediaThumbnailError(ctx context.Context, id string) error {
-	_, err := s.Pool.Exec(ctx, `UPDATE media SET thumb_status='error' WHERE id=$1`, id)
+// always deterministic rather than transient. message is shown on the
+// admin Processing queues page (cut to 500 characters).
+func (s *Store) SetMediaThumbnailError(ctx context.Context, id, message string) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE media SET thumb_status='error', thumb_error=left($2, 500) WHERE id=$1`, id, message)
 	return err
 }
 
@@ -1772,7 +1774,7 @@ func (s *Store) SetVendorBRCertNumber(ctx context.Context, vendorID, certNo stri
 // scheduler's OCR sweep — leaves any already-set number/verify state
 // untouched (a re-upload doesn't clobber a confirmed number).
 func (s *Store) StartVendorBRCertOCR(ctx context.Context, vendorID string) error {
-	_, err := s.Pool.Exec(ctx, `UPDATE vendors SET br_cert_ocr_status=$2 WHERE id=$1`, vendorID, domain.BRCertOCRPending)
+	_, err := s.Pool.Exec(ctx, `UPDATE vendors SET br_cert_ocr_status=$2, br_cert_ocr_error='' WHERE id=$1`, vendorID, domain.BRCertOCRPending)
 	return err
 }
 
@@ -1780,7 +1782,7 @@ func (s *Store) StartVendorBRCertOCR(ctx context.Context, vendorID string) error
 // there's nothing left to OCR, but a previously confirmed/verified number
 // is preserved.
 func (s *Store) ResetVendorBRCertOCR(ctx context.Context, vendorID string) error {
-	_, err := s.Pool.Exec(ctx, `UPDATE vendors SET br_cert_ocr_status=$2 WHERE id=$1`, vendorID, domain.BRCertOCRNone)
+	_, err := s.Pool.Exec(ctx, `UPDATE vendors SET br_cert_ocr_status=$2, br_cert_ocr_error='' WHERE id=$1`, vendorID, domain.BRCertOCRNone)
 	return err
 }
 
@@ -1791,7 +1793,7 @@ func (s *Store) ResetVendorBRCertOCR(ctx context.Context, vendorID string) error
 func (s *Store) SetVendorBRCertOCRResult(ctx context.Context, vendorID, candidate string) error {
 	_, err := s.Pool.Exec(ctx, `
 		UPDATE vendors SET
-			br_cert_ocr_status = $2,
+			br_cert_ocr_status = $2, br_cert_ocr_error = '',
 			br_cert_number = CASE WHEN br_cert_number = '' AND $3 <> '' THEN $3 ELSE br_cert_number END,
 			br_cert_verify_status = CASE WHEN br_cert_number = '' AND $3 <> '' THEN $4 ELSE br_cert_verify_status END
 		WHERE id = $1`, vendorID, domain.BRCertOCRDone, candidate, domain.BRCertVerifyPending)
@@ -1800,9 +1802,10 @@ func (s *Store) SetVendorBRCertOCRResult(ctx context.Context, vendorID, candidat
 
 // SetVendorBRCertOCRError records that the OCR pipeline itself failed
 // (network/decode/rate-limit) — distinct from a clean run that simply
-// found no number, which is SetVendorBRCertOCRResult with "".
-func (s *Store) SetVendorBRCertOCRError(ctx context.Context, vendorID string) error {
-	_, err := s.Pool.Exec(ctx, `UPDATE vendors SET br_cert_ocr_status=$2 WHERE id=$1`, vendorID, domain.BRCertOCRError)
+// found no number, which is SetVendorBRCertOCRResult with "". message is
+// shown on the admin Processing queues page (cut to 500 characters).
+func (s *Store) SetVendorBRCertOCRError(ctx context.Context, vendorID, message string) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE vendors SET br_cert_ocr_status=$2, br_cert_ocr_error=left($3, 500) WHERE id=$1`, vendorID, domain.BRCertOCRError, message)
 	return err
 }
 
