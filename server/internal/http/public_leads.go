@@ -42,6 +42,7 @@ func (s *Server) handlePublicContact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.emailContactMessage(r.Context(), leadID, name, email, who, source, msg)
+	s.emailContactAutoReply(r.Context(), name, email) // newsletter_confirm.go
 	writeJSON(w, http.StatusCreated, map[string]string{"status": "received"})
 }
 
@@ -62,11 +63,7 @@ func (s *Server) handlePublicNewsletter(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, "valid email is required")
 		return
 	}
-	// One row per address: a repeat sign-up adds nothing, and one after an
-	// unsubscribe subscribes again (admin Website leads page, E13).
-	if err := s.Store.AddNewsletterLead(r.Context(), newID("lead_"), email, sanitizeText(req.Source, 120)); err != nil {
-		storeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, map[string]string{"status": "subscribed"})
+	// Double opt-in (E12): one row per address, confirmed by the emailed link;
+	// a repeat sign-up or one after an unsubscribe sends a new link (E13 leads page).
+	s.subscribeNewsletter(w, r, email, sanitizeText(req.Source, 120)) // newsletter_confirm.go
 }

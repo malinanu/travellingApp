@@ -16,10 +16,12 @@ import '../../../core/widgets/illustration.dart';
 import '../../../core/widgets/press_scale.dart';
 import '../../../core/widgets/progressive_image.dart';
 import '../../../core/widgets/sheet_scaffold.dart';
+import '../../../core_engine/discovery_slots.dart';
 import '../../../core_engine/moment_override.dart';
 import '../../../core_engine/speech_input.dart';
 import '../../../core_engine/todays_plan.dart';
 import '../../../core_engine/voice_search.dart';
+import '../../../data/catalog/discovery.dart';
 import '../../../data/catalog/trip_catalog.dart' show tripFmtTime;
 import '../../../data/models/models.dart';
 import '../../../data/models/trip_plan_models.dart';
@@ -77,7 +79,7 @@ String matchLabelText(AppStrings l, MatchLabel label) => switch (label) {
 
 /// The plan's name as the traveller sees it.
 String planLabel(AppStrings l, TodaysPlan plan) =>
-    plan.occasionId != null ? occasionLabel(l, plan.occasionId!) : (plan.customQuery ?? '');
+    plan.label ?? (plan.occasionId != null ? occasionLabel(l, plan.occasionId!) : (plan.customQuery ?? ''));
 
 /// Whether it's evening enough to say "tonight".
 bool isEveningNow(DateTime now) => now.hour >= 16;
@@ -102,6 +104,14 @@ class TodaysPlanSheet extends ConsumerWidget {
     final plan = ref.watch(todaysPlanProvider);
     final nearby = ref.watch(nearbyAlertsProvider);
     final notifier = ref.read(todaysPlanProvider.notifier);
+    // The admin's options (discovery list), else the bundled ones.
+    final items = ref.watch(discoverySlotProvider(DiscoverySlot.todaysPlan));
+    final lang = ref.watch(discoveryLanguageProvider);
+
+    void chosen() {
+      Navigator.of(context).pop();
+      _askNotificationsOnce(ref);
+    }
 
     Future<void> somethingElse() async {
       // This sheet closes first, so take what's needed from it beforehand.
@@ -160,18 +170,31 @@ class TodaysPlanSheet extends ConsumerWidget {
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final o in occasionsForDay(now))
-                  _OccasionChip(
-                    key: Key('plan_occasion_${o.id}'),
-                    icon: occasionIcon(o.id),
-                    label: occasionLabel(l, o.id),
-                    selected: plan?.occasionId == o.id,
-                    onTap: () {
-                      notifier.choose(o);
-                      Navigator.of(context).pop();
-                      _askNotificationsOnce(ref);
-                    },
-                  ),
+                if (items == null)
+                  for (final o in occasionsForDay(now))
+                    _OccasionChip(
+                      key: Key('plan_occasion_${o.id}'),
+                      icon: occasionIcon(o.id),
+                      label: occasionLabel(l, o.id),
+                      selected: plan?.occasionId == o.id,
+                      onTap: () {
+                        notifier.choose(o);
+                        chosen();
+                      },
+                    )
+                else
+                  for (final it in planItemsForDay(items, now))
+                    _OccasionChip(
+                      key: Key('plan_occasion_${it.key}'),
+                      icon: it.untouchedBuiltIn ? occasionIcon(it.key) : discoveryIcon(it.icon),
+                      label: it.untouchedBuiltIn ? occasionLabel(l, it.key) : it.labelFor(lang),
+                      selected: plan != null &&
+                          (plan.itemKey == it.key || (plan.itemKey == null && it.builtIn && plan.occasionId == it.key)),
+                      onTap: () {
+                        notifier.chooseItem(it, label: it.labelFor(lang));
+                        chosen();
+                      },
+                    ),
                 _OccasionChip(
                   key: const Key('plan_something_else'),
                   icon: Icons.mic_none_rounded,

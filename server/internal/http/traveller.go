@@ -712,6 +712,9 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 	if id, err := s.Store.ReviewIDForTravellerPlace(r.Context(), c.Subject, placeID); err == nil {
 		review.ID = id
 	}
+	if place.VendorID != nil { // email_lifecycle_send.go: once per review, edits send nothing
+		s.emailVendorNewReview(context.WithoutCancel(r.Context()), *place.VendorID, review.ID, req.Rating, req.Text)
+	}
 	writeJSON(w, http.StatusCreated, review)
 }
 

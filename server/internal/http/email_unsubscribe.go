@@ -135,6 +135,7 @@ func (s *Server) outgoingEmail(id string, e postgres.NewEmail) mail.Message {
 			msg.Headers[k] = v
 		}
 	}
+	s.applyBroadcastMessage(&msg, e) // marketing From, broadcast unsubscribe link (email_broadcasts.go)
 	return msg
 }
 
