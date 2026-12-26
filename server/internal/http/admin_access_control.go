@@ -148,6 +148,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "services",
+		Name:        "Experiences & bookable services",
+		Description: "See every vendor's bookable experiences, events, tables, rooms and rentals with their bookings, and take a listing down or reinstate it.",
+		Category:    "operations",
+		Icon:        "Store",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermServicesView, FeatureID: "services", Name: "View experiences", Description: "Browse every bookable listing with its dates, bookings and reports", Risk: "low"},
+			{ID: PermServicesTakedown, FeatureID: "services", Name: "Take down / reinstate listings", Description: "Pull a listing from travellers at once and email the business the reason, or bring it back", Risk: "critical"},
+		},
+	},
+	{
 		ID:          "finance",
 		Name:        "Finance: commission, refunds & payouts",
 		Description: brand.Name + "'s booking revenue, the vendor ledger, refunds that need a person, weekly payouts and commission rates.",
@@ -349,6 +360,7 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: PermJobsView, FeatureID: "jobs", Name: "View job health", Description: "See queue backlogs, failed jobs, scheduled task runs, outbox counts and the processing queues (thumbnails, certificate checks, transcripts)", Risk: "low"},
 			{ID: PermJobsManage, FeatureID: "jobs", Name: "Retry failed jobs", Description: "Requeue failed jobs, outbox events, thumbnails, certificate checks and transcripts", Risk: "medium"},
+			{ID: PermJobsAlerts, FeatureID: "jobs", Name: "Manage internal alerts", Description: "Switch internal alerts and their email and Telegram channels on or off, and send a test alert", Risk: "medium"},
 		},
 	},
 	{
@@ -431,6 +443,7 @@ func (s *Server) handleAdminAccessControlUpdate(w http.ResponseWriter, r *http.R
 		"permissions": cleaned,
 		"reason":      reason,
 	})
+	s.alertAdminAccessChanged(r.Context(), id, "") // email_lifecycle_send.go
 	perms, err := s.Store.AdminPermissions(r.Context(), id)
 	if err != nil {
 		storeErr(w, err)
@@ -756,6 +769,7 @@ func (s *Server) handleAdminAccessControlSetUserGroup(w http.ResponseWriter, r *
 	s.logAdminAction(r.Context(), "user.set_admin_group", "user", id, map[string]any{
 		"groupId": groupID, "reason": reason,
 	})
+	s.alertAdminGroupChanged(r.Context(), id, groupID) // email_lifecycle_send.go
 	perms, _ := s.Store.AdminPermissions(r.Context(), id)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"userId":           id,

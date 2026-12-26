@@ -359,12 +359,14 @@ class AuthNotifier extends Notifier<bool> {
     }
   }
 
-  Future<String?> register(String name, String email, String password) async {
+  Future<String?> register(String name, String email, String password, {int? acceptedTermsVersion}) async {
     try {
-      final res = await ref
-          .read(apiProvider)
-          .dio
-          .post('/auth/register', data: {'name': name, 'email': email, 'password': password});
+      final res = await ref.read(apiProvider).dio.post('/auth/register', data: {
+        'name': name,
+        'email': email,
+        'password': password,
+        'acceptedTermsVersion': ?acceptedTermsVersion,
+      });
       await _adoptSession(res.data as Map<String, dynamic>);
       return null;
     } catch (e) {
