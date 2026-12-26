@@ -315,8 +315,8 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		Category:    "operations",
 		Icon:        "Activity",
 		SubPermissions: []domain.CommandCenterPermission{
-			{ID: PermJobsView, FeatureID: "jobs", Name: "View job health", Description: "See queue backlogs, failed jobs, scheduled task runs and outbox counts", Risk: "low"},
-			{ID: PermJobsManage, FeatureID: "jobs", Name: "Retry failed jobs", Description: "Requeue failed jobs and outbox events", Risk: "medium"},
+			{ID: PermJobsView, FeatureID: "jobs", Name: "View job health", Description: "See queue backlogs, failed jobs, scheduled task runs, outbox counts and the processing queues (thumbnails, certificate checks, transcripts)", Risk: "low"},
+			{ID: PermJobsManage, FeatureID: "jobs", Name: "Retry failed jobs", Description: "Requeue failed jobs, outbox events, thumbnails, certificate checks and transcripts", Risk: "medium"},
 		},
 	},
 	{
