@@ -513,6 +513,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// The shared tag list (taxonomy.go): every tag, occasion, time block,
 	// budget tier and area ID. Public: onboarding reads it before sign-in.
 	r.With(publicCORS).Get("/api/v1/taxonomy", s.handleTaxonomy)
+	s.registerDiscoveryRoutes(r) // discovery.go: Today's plan options, quick searches, guide prompts
 	s.registerCoreTagPublicRoutes(r) // core_tags.go: Core Engine tags and synonyms
 
 	// The locals matching engine (match.go): the top places for the moment
@@ -873,6 +874,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		s.registerProcessingQueueRoutes(r)  // processing_queues.go: thumbnails, BR cert, transcripts
 		s.registerRetentionAdminRoutes(r)   // data_retention.go: keep periods, storage orphan report
 		s.registerReelQueueAdminRoutes(r)   // reel_queue.go: reel extraction queue, cookie check, daily limit
+		s.registerOpsAlertAdminRoutes(r)    // ops_alerts.go: internal alert switches, test alert
 		s.registerSMSHealthAdminRoutes(r)   // sms_health.go: SMS/WhatsApp send log
 		r.Get("/admin/search", s.handleAdminSearch)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors", s.handleAdminVendors)
@@ -1018,6 +1020,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/archive", s.handleAdminArchiveSignupOption)
 		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/restore", s.handleAdminRestoreSignupOption)
 		s.registerAdminTaxonomyListRoutes(r) // vibe tags and U7 interest chips (taxonomy_lists.go)
+		s.registerAdminDiscoveryRoutes(r)    // discovery merchandising (discovery.go)
 		s.registerAdminCoreTagRoutes(r)      // Core Engine tags: synonyms, merge, usage (core_tags.go)
 
 		// Command Center User Access Controls
