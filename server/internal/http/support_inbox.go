@@ -579,6 +579,8 @@ func (s *Server) supportStaffReplied(ctx context.Context, t domain.SupportTicket
 	}
 }
 
-// supportTravellerReplyEmail is where a "support replied" email to a
-// traveller goes once its template exists. For now the push carries it.
-func (s *Server) supportTravellerReplyEmail(_ context.Context, _ domain.SupportTicket, _ string) {}
+// supportTravellerReplyEmail emails a traveller the staff reply, beside
+// the push (E12 lifecycle email, email_lifecycle_send.go).
+func (s *Server) supportTravellerReplyEmail(ctx context.Context, t domain.SupportTicket, reply string) {
+	s.emailTravellerTicketReply(ctx, t, reply)
+}

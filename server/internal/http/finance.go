@@ -564,6 +564,7 @@ func (s *Server) handleAdminVerifyPayoutAccount(w http.ResponseWriter, r *http.R
 		return
 	}
 	s.logAdminAction(r.Context(), "payout_account.verify", "vendor", id, nil)
+	s.emailPayoutAccountVerified(r.Context(), id) // email_lifecycle_send.go
 	writeJSON(w, http.StatusOK, map[string]string{"status": "verified"})
 }
 

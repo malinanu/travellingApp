@@ -49,6 +49,9 @@ abstract final class StoreKeys {
   static const destinations = 'spotto_destinations'; // last good /api/v1/destinations response
   static const destinationsAt = 'spotto_destinations_at'; // when it was last fetched (ms epoch)
   static const destinationsEtag = 'spotto_destinations_etag'; // ETag for conditional GET /api/v1/destinations
+  static const discovery = 'spotto_discovery'; // last good /api/v1/discovery response (plan options, quick searches, guide prompts)
+  static const discoveryAt = 'spotto_discovery_at'; // when it was last fetched (ms epoch)
+  static const discoveryEtag = 'spotto_discovery_etag'; // ETag for conditional GET /api/v1/discovery
   static const lastPosition = 'spotto_last_pos'; // {lat, lng, at} of the last device fix
   // Last good responses for the rest of the Discover screen, so it opens
   // fully populated instead of on placeholders while the network catches up.

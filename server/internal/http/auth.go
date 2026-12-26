@@ -114,6 +114,9 @@ type registerReq struct {
 	// cache it on the vendor row for later Place Details enrichment (see
 	// internal/placedetails) instead of only having it in the JSONB blob.
 	GooglePlaceID string `json:"googlePlaceId,omitempty"`
+	// AcceptedTermsVersion is the Terms (or vendor terms) version the
+	// sign-up form showed beside its agree box (help_legal.go).
+	AcceptedTermsVersion int `json:"acceptedTermsVersion,omitempty"`
 	// InviteCode joins an existing vendor as the invite's assigned role
 	// (staff or manager) instead of creating a new pending vendor â€” see
 	// the team-invite flow in handleRegister.
@@ -374,8 +377,10 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 		return
 	}
+	s.recordSignupAcceptance(r.Context(), u, req.AcceptedTermsVersion)
 	// Confirm the address; nothing waits on it.
 	_ = s.sendEmailVerification(r.Context(), u)
+	s.emailWelcome(r.Context(), u) // email_lifecycle_send.go (travellers only)
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
 		s.writeSessionStartErr(w, err, "An unexpected error occurred. Please try again later.")
@@ -1216,6 +1221,7 @@ func (s *Server) handleAppleAuth(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 		return
 	}
+	s.emailWelcome(r.Context(), u) // email_lifecycle_send.go
 
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
