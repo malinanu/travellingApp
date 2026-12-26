@@ -857,6 +857,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		s.registerProcessingQueueRoutes(r)  // processing_queues.go: thumbnails, BR cert, transcripts
 		s.registerRetentionAdminRoutes(r)   // data_retention.go: keep periods, storage orphan report
 		s.registerReelQueueAdminRoutes(r)   // reel_queue.go: reel extraction queue, cookie check, daily limit
+		s.registerSMSHealthAdminRoutes(r)   // sms_health.go: SMS/WhatsApp send log
 		r.Get("/admin/search", s.handleAdminSearch)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors", s.handleAdminVendors)
 		r.With(s.RequireAdminPermission("queue.approve")).Post("/admin/vendors/{id}/approve", s.vendorStatusHandler(domain.VendorApproved, "vendor.approve"))

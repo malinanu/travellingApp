@@ -92,8 +92,10 @@ type adminMessagingKind struct {
 }
 
 type adminMessagingResponse struct {
-	WhatsAppEnabled bool                 `json:"whatsappEnabled"`
-	Kinds           []adminMessagingKind `json:"kinds"`
+	WhatsAppEnabled    bool                 `json:"whatsappEnabled"`
+	Kinds              []adminMessagingKind `json:"kinds"`
+	CodeDefaultChannel string               `json:"codeDefaultChannel"`
+	TextLKLowBalance   *float64             `json:"textlkLowBalance"`
 	// Providers says which keys are set, so the dashboard can explain why
 	// WhatsApp isn't going out even though it's switched on.
 	Providers struct {
@@ -102,11 +104,14 @@ type adminMessagingResponse struct {
 	} `json:"providers"`
 	// Last24h counts sends by channel, then status.
 	Last24h map[string]map[string]int `json:"last24h"`
+	// Health is failure rates by provider and the text.lk balance (sms_health.go).
+	Health messagingHealthView `json:"health"`
 }
 
 func (s *Server) messagingResponse(r *http.Request, st messaging.Settings) (adminMessagingResponse, error) {
 	var out adminMessagingResponse
 	out.WhatsAppEnabled = st.WhatsAppEnabled
+	out.CodeDefaultChannel, out.TextLKLowBalance = st.CodeDefaultChannel, st.TextLKLowBalance
 	for _, k := range messaging.Kinds {
 		out.Kinds = append(out.Kinds, adminMessagingKind{Kind: k, KindSetting: st.For(k.ID)})
 	}
@@ -119,6 +124,9 @@ func (s *Server) messagingResponse(r *http.Request, st messaging.Settings) (admi
 		return out, err
 	}
 	out.Last24h = counts
+	if out.Health, err = s.messagingHealth(r.Context(), st); err != nil {
+		return out, err
+	}
 	return out, nil
 }
 
@@ -160,6 +168,9 @@ func (s *Server) handleAdminPutMessagingSettings(w http.ResponseWriter, r *http.
 	// Kinds the request leaves out keep their current setting.
 	merged := before
 	merged.WhatsAppEnabled = req.WhatsAppEnabled
+	// The panel always sends these; empty or absent means the defaults
+	// (SMS first; TEXTLK_LOW_BALANCE), like whatsappEnabled.
+	merged.CodeDefaultChannel, merged.TextLKLowBalance = req.CodeDefaultChannel, req.TextLKLowBalance
 	for id, ks := range req.Kinds {
 		merged.Kinds[id] = ks
 	}

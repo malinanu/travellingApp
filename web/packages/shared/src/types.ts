@@ -1676,6 +1676,55 @@ export interface AdminMessagingSettings {
   };
   /** Sends in the last 24 hours: channel -> status -> count. */
   last24h: Record<string, Record<string, number>>;
+  /** Channel a verification code goes by when none is picked: sms | whatsapp. */
+  codeDefaultChannel: 'sms' | 'whatsapp';
+  /** text.lk balance alert level; null uses the server default (health.textlkLowBalanceDefault). 0 = off. */
+  textlkLowBalance: number | null;
+  health: AdminMessagingHealth;
+}
+
+/** Sends and failures through one provider and channel. */
+export interface AdminMessageProviderStat {
+  provider: string;
+  channel: string;
+  total: number;
+  failed: number;
+  lastFailedAt?: string;
+  lastError?: string;
+}
+
+export interface AdminSMSBalance {
+  provider: string;
+  state: 'ok' | 'low' | 'error' | 'not_configured';
+  balance?: number;
+  balanceText?: string;
+  threshold: number;
+  detail?: string;
+  checkedAt: string;
+  stateSince: string;
+}
+
+export interface AdminMessagingHealth {
+  last24h: AdminMessageProviderStat[];
+  last7d: AdminMessageProviderStat[];
+  textlkBalance?: AdminSMSBalance;
+  textlkLowBalanceDefault: number;
+  /** Channel codes go by right now when none is picked. */
+  codeChannel: 'sms' | 'whatsapp';
+}
+
+/** GET /admin/settings/messaging/sends: one WhatsApp/SMS send (never the code). */
+export interface AdminMessageSend {
+  id: number;
+  kind: string;
+  channel: string;
+  provider: string;
+  /** Last four digits only. */
+  phone: string;
+  status: string;
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface AdminKPIs {
