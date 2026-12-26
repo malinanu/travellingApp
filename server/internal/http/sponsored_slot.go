@@ -159,10 +159,16 @@ func asNumber(v any) (float64, bool) {
 // ApplySponsoredSlot runs the relevance floor over a ranked list and leaves
 // its order untouched. Paid places that pass keep their label, and the
 // first cfg.Slots of them get sponsoredSlot=true and sponsoredSlotRank
-// (1-based); paid places that fail are served as ordinary places. Clients
-// show labelled places in the separate slot, never inside the ranked list.
+// (1-based); paid places that fail are served as ordinary places. A place
+// with a live profile boost (promotions.go) takes a slot ahead of other paid
+// places; otherwise list order decides. Clients show labelled places in the
+// separate slot, never inside the ranked list.
 func ApplySponsoredSlot(out []map[string]any, cfg domain.SponsoredSlotConfig) {
-	rank := 0
+	applySponsoredSlotAt(out, cfg, time.Now())
+}
+
+func applySponsoredSlotAt(out []map[string]any, cfg domain.SponsoredSlotConfig, now time.Time) {
+	var boosted, rest []map[string]any
 	for _, m := range out {
 		if !placeIsSponsored(m) {
 			continue
@@ -173,12 +179,30 @@ func ApplySponsoredSlot(out []map[string]any, cfg domain.SponsoredSlotConfig) {
 		}
 		delete(m, "sponsoredSlot")
 		delete(m, "sponsoredSlotRank")
-		if rank < cfg.Slots {
-			rank++
-			m["sponsoredSlot"] = true
-			m["sponsoredSlotRank"] = rank
+		if placeBoostedAt(m, now) {
+			boosted = append(boosted, m)
+		} else {
+			rest = append(rest, m)
 		}
 	}
+	for i, m := range append(boosted, rest...) {
+		if i >= cfg.Slots {
+			break
+		}
+		m["sponsoredSlot"] = true
+		m["sponsoredSlotRank"] = i + 1
+	}
+}
+
+// placeBoostedAt reports whether the place doc carries a boost that hasn't
+// run out, so a boost whose expiry job is late never outlives its days.
+func placeBoostedAt(m map[string]any, now time.Time) bool {
+	if b, _ := m["isBoosted"].(bool); !b {
+		return false
+	}
+	until, _ := m["boostedUntil"].(string)
+	t, err := time.Parse(time.RFC3339, until)
+	return err == nil && t.After(now)
 }
 
 // applySponsoredFloorToMatches runs the floor over /match results, using

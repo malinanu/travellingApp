@@ -295,6 +295,11 @@ func (s *Server) applyPurchaseEvent(ctx context.Context, ev postgres.PurchaseEve
 	if err == nil && out.NewlyPaid && out.Purchase.Purpose == postgres.PurchaseContent {
 		s.emailPurchaseReceipt(ctx, out.Purchase)
 	}
+	if err == nil && out.NewlyPaid && out.Purchase.Purpose == postgres.PurchaseVendorBoost {
+		if b, berr := s.Store.BoostByID(ctx, out.Purchase.SubjectID); berr == nil {
+			s.resyncVendorPlaceByID(ctx, b.VendorID)
+		}
+	}
 	return out, err
 }
 
