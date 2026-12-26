@@ -86,7 +86,7 @@ DefaultLocationOverride? resolveDemoLocation(Map<String, dynamic> userMap) {
         return (lat: pLat, lng: pLng, name: 'Custom ($pLat, $pLng)', zoom: 14.5);
       }
     }
-    for (final loc in kSriLankaWeatherLocations) {
+    for (final loc in sriLankaWeatherLocations()) {
       if (loc.name.toLowerCase() == rawLoc.toLowerCase() ||
           loc.id.toLowerCase() == rawLoc.toLowerCase() ||
           rawLoc.toLowerCase().contains(loc.name.toLowerCase())) {

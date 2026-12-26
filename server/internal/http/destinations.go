@@ -4,7 +4,11 @@ package httpapi
 //
 //   GET  /api/v1/destinations   public: the active destinations, Redis-cached
 //   POST /api/v1/trip-ideas     public: up to 3 suggested routes (tripideas)
-//   GET/POST/PUT/DELETE /admin/destinations  admin editor
+//   GET/POST/PUT/DELETE /admin/destinations  admin editor (Settings > Areas)
+//
+// Destinations are also the app's areas: its Core Engine (aliases,
+// signature tags), its weather picker (showInWeather) and, through
+// regionId, the regions ads targeting and geo analytics use (areas.go).
 //
 // Destinations are seeded from the app's bundled catalog (migration 141)
 // and the app keeps that list as its offline fallback. IDs are stored on
@@ -48,10 +52,12 @@ func (s *Server) registerDestinationRoutes(r chi.Router) {
 // registerAdminDestinationRoutes adds the editor's routes; call it inside
 // the admin group (signed-in admin with 2FA, writes audited).
 func (s *Server) registerAdminDestinationRoutes(r chi.Router) {
-	r.With(s.RequireAdminPermission(PermDestinationsView, PermDestinationsEdit)).Get("/admin/destinations", s.handleAdminDestinations)
-	r.With(s.RequireAdminPermission(PermDestinationsEdit)).Post("/admin/destinations", s.handleAdminCreateDestination)
-	r.With(s.RequireAdminPermission(PermDestinationsEdit)).Put("/admin/destinations/{id}", s.handleAdminUpdateDestination)
-	r.With(s.RequireAdminPermission(PermDestinationsEdit)).Delete("/admin/destinations/{id}", s.handleAdminDeleteDestination)
+	view := s.RequireAdminPermission(PermDestinationsView, PermDestinationsEdit, PermAreasView, PermAreasManage)
+	edit := s.RequireAdminPermission(PermDestinationsEdit, PermAreasManage)
+	r.With(view).Get("/admin/destinations", s.handleAdminDestinations)
+	r.With(edit).Post("/admin/destinations", s.handleAdminCreateDestination)
+	r.With(edit).Put("/admin/destinations/{id}", s.handleAdminUpdateDestination)
+	r.With(edit).Delete("/admin/destinations/{id}", s.handleAdminDeleteDestination)
 }
 
 // publicDestination is the app-facing shape (no active flag or timestamps).
@@ -68,6 +74,10 @@ type publicDestination struct {
 	Blurb      string   `json:"blurb"`
 	ImageURL   string   `json:"imageUrl"`
 	Sort       int      `json:"sort"`
+	// Areas manager: other names, Core Engine tags, weather picker.
+	Aliases       []string `json:"aliases"`
+	SignatureTags []string `json:"signatureTags"`
+	ShowInWeather bool     `json:"showInWeather"`
 }
 
 type destinationsResponse struct {
@@ -80,6 +90,7 @@ func toPublicDestinations(in []domain.Destination) []publicDestination {
 		out = append(out, publicDestination{
 			ID: d.ID, Name: d.Name, Region: d.Region, Lat: d.Lat, Lng: d.Lng, RadiusKm: d.RadiusKm,
 			BestMonths: d.BestMonths, Tags: d.Tags, AreaIDs: d.AreaIDs, Blurb: d.Blurb, ImageURL: d.ImageURL, Sort: d.Sort,
+			Aliases: d.Aliases, SignatureTags: d.SignatureTags, ShowInWeather: d.ShowInWeather,
 		})
 	}
 	return out
@@ -184,6 +195,14 @@ func (s *Server) handleTripIdeas(w http.ResponseWriter, r *http.Request) {
 type adminDestinationsResponse struct {
 	Destinations []domain.Destination `json:"destinations"`
 	Regions      []string             `json:"regions"`
+	// AdRegions are the regions rows (ads targeting, geo analytics) an
+	// area can be linked to.
+	AdRegions []adRegionOption `json:"adRegions"`
+}
+
+type adRegionOption struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 func (s *Server) handleAdminDestinations(w http.ResponseWriter, r *http.Request) {
@@ -192,7 +211,16 @@ func (s *Server) handleAdminDestinations(w http.ResponseWriter, r *http.Request)
 		storeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, adminDestinationsResponse{Destinations: list, Regions: domain.DestinationRegions})
+	regions, err := s.Store.Regions(r.Context())
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	opts := make([]adRegionOption, 0, len(regions))
+	for _, rg := range regions {
+		opts = append(opts, adRegionOption{ID: rg.ID, Name: rg.Name})
+	}
+	writeJSON(w, http.StatusOK, adminDestinationsResponse{Destinations: list, Regions: domain.DestinationRegions, AdRegions: opts})
 }
 
 // destinationInput is what the editor sends. ID is read on create only.
@@ -212,6 +240,12 @@ type destinationInput struct {
 	ImageURL   string   `json:"imageUrl"`
 	Sort       *int     `json:"sort"`
 	Active     *bool    `json:"active"`
+	// Areas manager fields. Left out (null) they keep their current value
+	// (on create: none, shown in the weather picker, region = the id).
+	Aliases       []string `json:"aliases"`
+	SignatureTags []string `json:"signatureTags"`
+	ShowInWeather *bool    `json:"showInWeather"`
+	RegionID      string   `json:"regionId"`
 }
 
 func (in destinationInput) apply(d domain.Destination) domain.Destination {
@@ -222,6 +256,18 @@ func (in destinationInput) apply(d domain.Destination) domain.Destination {
 	}
 	if in.Active != nil {
 		d.Active = *in.Active
+	}
+	if in.Aliases != nil {
+		d.Aliases = in.Aliases
+	}
+	if in.SignatureTags != nil {
+		d.SignatureTags = in.SignatureTags
+	}
+	if in.ShowInWeather != nil {
+		d.ShowInWeather = *in.ShowInWeather
+	}
+	if strings.TrimSpace(in.RegionID) != "" {
+		d.RegionID = in.RegionID
 	}
 	d.Normalize()
 	return d
@@ -237,9 +283,13 @@ func (s *Server) handleAdminCreateDestination(w http.ResponseWriter, r *http.Req
 	if !readJSON(w, r, &in) {
 		return
 	}
-	d := in.apply(domain.Destination{ID: in.ID, Active: true})
+	d := in.apply(domain.Destination{ID: in.ID, Active: true, ShowInWeather: true})
 	if msg := d.Validate(knownTaxonomyArea); msg != "" {
 		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
+	if msg := s.regionTakenByOtherArea(r.Context(), d); msg != "" {
+		writeErr(w, http.StatusConflict, msg)
 		return
 	}
 	created, err := s.Store.CreateDestination(r.Context(), d)
@@ -251,6 +301,7 @@ func (s *Server) handleAdminCreateDestination(w http.ResponseWriter, r *http.Req
 		storeErr(w, err)
 		return
 	}
+	s.syncAreaRegion(r.Context(), created)
 	s.invalidateDestinationsCache(r.Context())
 	s.logAdminAction(r.Context(), "destination.create", "destination", created.ID, created)
 	writeJSON(w, http.StatusCreated, created)
@@ -272,11 +323,20 @@ func (s *Server) handleAdminUpdateDestination(w http.ResponseWriter, r *http.Req
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
+	if msg := s.regionTakenByOtherArea(r.Context(), d); msg != "" {
+		writeErr(w, http.StatusConflict, msg)
+		return
+	}
 	updated, err := s.Store.UpdateDestination(r.Context(), d)
 	if err != nil {
+		if postgres.IsUniqueViolation(err) {
+			writeErr(w, http.StatusConflict, "Another area already uses the region \""+d.RegionID+"\".")
+			return
+		}
 		storeErr(w, err)
 		return
 	}
+	s.syncAreaRegion(r.Context(), updated)
 	s.invalidateDestinationsCache(r.Context())
 	s.logAdminAction(r.Context(), "destination.update", "destination", id, map[string]any{"before": before, "after": updated})
 	writeJSON(w, http.StatusOK, updated)

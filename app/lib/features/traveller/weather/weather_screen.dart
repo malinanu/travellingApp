@@ -661,7 +661,7 @@ class _LocationSearchSheetState extends ConsumerState<_LocationSearchSheet> {
     final out = <PinnedLocation>[];
 
     // 1. Curated Sri Lanka locations
-    for (final loc in kSriLankaWeatherLocations) {
+    for (final loc in sriLankaWeatherLocations()) {
       if (seen.add(loc.id) && !widget.excludeIds.contains(loc.id)) {
         out.add(loc);
       }
