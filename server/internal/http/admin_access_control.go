@@ -220,6 +220,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "tags",
+		Name:        "Core Engine Tags",
+		Description: "The activity, vibe, food, stay and transport tags the app matches places and searches against, with their synonyms.",
+		Category:    "operations",
+		Icon:        "Tag",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermTagsView, FeatureID: "tags", Name: "View tags", Description: "See the tags, their synonyms and how many places carry each", Risk: "low"},
+			{ID: PermTagsManage, FeatureID: "tags", Name: "Manage tags", Description: "Add and edit tags and synonyms, turn tags off, and merge tags (rewrites places' tags and travellers' interests)", Risk: "medium"},
+		},
+	},
+	{
 		ID:          "access_grants",
 		Name:        "Access Grants PIN Manager",
 		Description: "Audit temporary manager PIN delegations across vendors, extend durations, or revoke immediately.",

@@ -510,6 +510,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// The shared tag list (taxonomy.go): every tag, occasion, time block,
 	// budget tier and area ID. Public: onboarding reads it before sign-in.
 	r.With(publicCORS).Get("/api/v1/taxonomy", s.handleTaxonomy)
+	s.registerCoreTagPublicRoutes(r) // core_tags.go: Core Engine tags and synonyms
 
 	// The locals matching engine (match.go): the top places for the moment
 	// with a match %. Signed-in users are matched on their match profile,
@@ -1000,6 +1001,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/archive", s.handleAdminArchiveSignupOption)
 		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/restore", s.handleAdminRestoreSignupOption)
 		s.registerAdminTaxonomyListRoutes(r) // vibe tags and U7 interest chips (taxonomy_lists.go)
+		s.registerAdminCoreTagRoutes(r)      // Core Engine tags: synonyms, merge, usage (core_tags.go)
 
 		// Command Center User Access Controls
 		r.Get("/admin/access-control/catalog", s.handleAdminAccessControlCatalog)
