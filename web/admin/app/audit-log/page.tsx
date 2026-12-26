@@ -52,7 +52,7 @@ export default function AuditLogPage() {
 
   return (
     <Shell>
-      <div className="panel overflow-hidden">
+      <div className="panel overflow-x-auto">
         <table className="w-full text-[13.5px]">
           <thead className="sticky top-0" style={{ background: 'var(--surface)' }}>
             <tr className="text-left border-b border-line">

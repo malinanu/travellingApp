@@ -87,7 +87,7 @@ export default function AttractionReviewPage() {
       )}
       {isError && <InlineErrorBanner message="Couldn't load proposals. Try again." />}
 
-      <div className="panel overflow-hidden">
+      <div className="panel overflow-x-auto">
         <table className="w-full text-[13px]">
           <thead>
             <tr className="text-left border-b border-line">

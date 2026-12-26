@@ -760,7 +760,7 @@ export default function PackageBuilder() {
                       </div>
 
                       {/* Quick-add buttons to all active packages */}
-                      <div className="mt-2 pt-2 border-t border-line/50 flex flex-wrap items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="mt-2 pt-2 border-t border-line/50 flex flex-wrap items-center justify-end gap-1 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                         <span className="text-[10px] text-muted mr-auto font-medium">Add to:</span>
                         {current.packages.map((pkg) => {
                           const alreadyInPkg = pkg.features.some((f) => f.id === feat.id);
@@ -1242,7 +1242,7 @@ export default function PackageBuilder() {
                                   <span className="text-[12.5px] font-bold text-ink truncate">{feat.name}</span>
                                   <button
                                     onClick={() => removeFeatureFromTier(pkg.slug, feat.id)}
-                                    className="text-muted hover:text-rose-600 opacity-0 group-hover:opacity-100 transition-opacity p-0.5"
+                                    className="text-muted hover:text-rose-600 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 transition-opacity p-0.5"
                                     title="Remove from tier"
                                   >
                                     <X size={13} />

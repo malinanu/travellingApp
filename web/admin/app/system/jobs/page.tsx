@@ -210,7 +210,7 @@ export default function SystemJobsPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-4 gap-4 mb-5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
         <Tile label="Worker" value={data ? (data.queue.workerAlive ? 'Running' : 'Down') : '—'} tone={data?.queue.workerAlive ? '#16a34a' : '#e11d48'} />
         <Tile label="Jobs waiting" value={`${data?.queue.oldestWaiting.reduce((n, q) => n + q.waiting, 0) ?? 0}`} />
         <Tile label="Links extracted (24h)" value={`${ex24('done') + ex24('partial')} ok · ${ex24('failed')} failed`} tone={ex24('failed') > 0 ? '#d97706' : undefined} />

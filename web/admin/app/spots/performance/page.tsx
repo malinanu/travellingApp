@@ -97,11 +97,11 @@ function Report() {
 
   return (
     <div className="max-w-4xl mx-auto space-y-4 print:max-w-none print:space-y-3">
-      <div className="flex items-center justify-between gap-3 print:hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <Link href={`/spots?spot=${encodeURIComponent(id)}`} className="text-[12.5px] font-bold flex items-center gap-1 text-muted">
           <ArrowLeft size={13} /> Back to spot
         </Link>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {DAY_CHOICES.map((d) => (
             <button key={d} className="btn py-1 px-2.5 text-[11.5px]" aria-pressed={days === d} onClick={() => setDays(d)}>
               {d} days

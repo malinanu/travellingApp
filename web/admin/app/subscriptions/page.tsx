@@ -80,7 +80,7 @@ export default function SubscriptionsPage() {
     <Shell>
       {/* Top Navigation Mode Tabs */}
       <div className="flex items-center justify-between mb-5 pb-3 border-b border-line">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             onClick={() => setViewMode('subscribers')}
             className={`btn !py-2 !px-4 text-[13.5px] font-bold transition-all ${
@@ -120,7 +120,7 @@ export default function SubscriptionsPage() {
         <Tile label="Overdue" value={`${overdue}`} tone={overdue > 0 ? '#e11d48' : undefined} />
       </div>
 
-      <div className="flex gap-1.5 mb-4">
+      <div className="flex flex-wrap gap-1.5 mb-4">
         {STATE_TABS.map((t) => (
           <button key={t} onClick={() => setTab(t)} className="btn capitalize"
             style={{
@@ -133,7 +133,7 @@ export default function SubscriptionsPage() {
         ))}
       </div>
 
-      <div className="panel overflow-hidden">
+      <div className="panel overflow-x-auto">
         <table className="w-full text-[13.5px]">
           <thead className="sticky top-0" style={{ background: 'var(--surface)' }}>
             <tr className="text-left border-b border-line">
@@ -159,7 +159,7 @@ export default function SubscriptionsPage() {
                 <td className="px-4 py-3 text-right">
                   {canGrant && (s.state === 'free' || s.state === 'comp') && (
                     <button
-                      className="btn !py-1.5 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity flex items-center gap-1.5 ml-auto"
+                      className="btn !py-1.5 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 transition-opacity flex items-center gap-1.5 ml-auto"
                       onClick={() => askGrant(s)}
                       disabled={grant.isPending}
                     >

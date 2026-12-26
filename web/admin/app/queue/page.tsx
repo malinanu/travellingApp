@@ -143,13 +143,13 @@ export default function QueuePage() {
   return (
     <Shell>
       {isError && <InlineErrorBanner message="Couldn't load the approval queue — try refreshing." />}
-      <div className="grid grid-cols-[340px_1fr] gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-5 items-start">
         <div className="panel overflow-hidden">
           <div className="px-4 py-3 border-b border-line flex items-center justify-between">
             <p className="font-bold text-[13.5px]">{visible.length} pending</p>
             <p className="text-[11px] text-muted font-semibold">a·approve r·reject e·edits</p>
           </div>
-          <div className="max-h-[calc(100vh-160px)] overflow-y-auto">
+          <div className="max-h-[45vh] lg:max-h-[calc(100vh-160px)] overflow-y-auto">
             {visible.map((v) => (
               <button
                 key={v.id}
@@ -174,8 +174,8 @@ export default function QueuePage() {
         </div>
 
         {selected ? (
-          <div className="panel p-6">
-            <div className="flex items-start justify-between mb-5">
+          <div className="panel p-4 sm:p-6">
+            <div className="flex items-start justify-between gap-3 mb-5">
               <div>
                 <h2 className="text-xl font-bold">{selected.name}</h2>
                 <p className="text-muted font-medium text-[13.5px] mt-0.5">
@@ -188,7 +188,7 @@ export default function QueuePage() {
               </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 mb-5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
               <InfoTile icon={FileText} label="Documents" value={selected.docs ? 'Submitted' : 'Missing'} ok={selected.docs} />
               <InfoTile icon={Camera} label="Photos" value={`${selected.photos}`} ok={selected.photos >= 4} />
               <InfoTile icon={Wifi} label="Wi-Fi score" value={selected.wifi != null ? selected.wifi.toFixed(1) : '—'} ok={(selected.wifi ?? 0) >= 6} />

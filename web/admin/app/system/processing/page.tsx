@@ -106,7 +106,7 @@ export default function ProcessingQueuesPage() {
       {isError && <InlineErrorBanner message="Couldn't load the processing queues — try refreshing." />}
       {err && <InlineErrorBanner message={err} />}
 
-      <div className="grid grid-cols-3 gap-4 mb-5">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5">
         <Tile label="Thumbnails"
           value={th ? `${th.pending} waiting · ${th.failed} failed` : '—'}
           note={th && th.pending > 0 ? `oldest waiting ${duration(th.oldestPendingSecs)}` : undefined}
