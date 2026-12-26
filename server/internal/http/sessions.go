@@ -63,6 +63,7 @@ func (s *Server) startSession(r *http.Request, u domain.User) (access, refresh s
 	if err := s.Store.CreateSession(r.Context(), sess, hash); err != nil {
 		return "", "", err
 	}
+	s.alertNewSignIn(r, u, sess) // email_lifecycle_send.go: new device sign-in email
 	if r.Header.Get("X-Spotto-Client") == "" && u.Role == domain.RoleTraveller {
 		// An app build from before sessions: it ignores the refresh token, so
 		// give it the old 24h access token rather than signing it out hourly.
