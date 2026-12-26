@@ -110,6 +110,7 @@ var emailCatalog = []emailKind{
 	{emailOpsContactMessage, postgres.EmailTransactional, "admin", "New message from the website contact form"},
 	{emailFinancePayoutDrafts, postgres.EmailTransactional, "admin", "Automatic payout run drafted payouts, or found vendors waiting on bank details"},
 	{emailFinancePayoutRunFailed, postgres.EmailTransactional, "admin", "Automatic payout run failed or was interrupted"},
+	{emailOpsAlert, postgres.EmailTransactional, "admin", "Internal alert: failing jobs, payment webhook spikes, payout runs, stale exchange rates, SMS failures, reel cookies"},
 	{emailVerifyEmail, postgres.EmailSecurity, "everyone", "Confirm-your-email link after sign-up or an email change"},
 	{emailAccountDeleted, postgres.EmailSecurity, "everyone", "Account deleted at the user's request"},
 	{emailRefundProcessed, postgres.EmailTransactional, "traveller", "Refund sent back to the card or account"},

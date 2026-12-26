@@ -280,6 +280,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: func(ctx context.Context) error { return s.RunR2OrphanReport(ctx, time.Now()) }},
 		{name: reelCookieTask, every: reelCookieCheckInterval, runOnStart: true, timeout: 2 * time.Minute,
 			run: s.runReelCookieCheck}, // reel_queue.go
+		{name: opsAlertsTask, every: opsAlertsInterval, timeout: 5 * time.Minute, // ops_alerts.go
+			run: func(ctx context.Context) error { return s.RunOpsAlerts(ctx, time.Now()) }},
 		{name: textLKBalanceTask, every: textLKBalanceInterval, runOnStart: true, timeout: 2 * time.Minute,
 			run: s.runTextLKBalanceCheck}, // sms_health.go
 	}
