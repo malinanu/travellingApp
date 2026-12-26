@@ -308,7 +308,7 @@ export default function MenuPage() {
     <Shell>
       <div className="grid lg:grid-cols-[1fr_320px] gap-5 items-start">
         <div>
-          <div className="flex items-start justify-between mb-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
             <div>
               <h1 className="text-2xl font-extrabold font-display">Your menu</h1>
               <p className="text-muted font-semibold mt-0.5">
@@ -455,7 +455,9 @@ export default function MenuPage() {
                     const itemDaysLabel = availableDaysLabel(i.availableDays);
                     return (
                       <div key={i.id} className="px-2 py-2.5 border-b border-line last:border-0">
-                        <div className="flex items-center gap-3">
+                        {/* Editing on a phone: thumb, price and actions on the
+                            first line, name + description full width below. */}
+                        <div className={`flex items-center gap-3 ${editing ? 'flex-wrap sm:flex-nowrap' : ''}`}>
                           <MenuItemThumb
                             img={i.img}
                             Icon={Icon}
@@ -465,7 +467,7 @@ export default function MenuPage() {
                             onRemove={() => setItemImg(s.id, i.id, null)}
                           />
                           {editing ? (
-                            <div className="flex-1 grid grid-cols-[1fr_2fr] gap-2">
+                            <div className="order-last sm:order-none basis-full sm:basis-auto flex-1 grid grid-cols-1 sm:grid-cols-[1fr_2fr] gap-2">
                               <input className="input !py-1.5 text-[13.5px]" value={i.name} {...fieldProps(itemKey)}
                                 onChange={(e) => setItemName(s.id, i.id, e.target.value)} placeholder="Item" autoFocus={editingItem === i.id} />
                               <input className="input !py-1.5 text-[13.5px]" value={i.desc}
@@ -488,7 +490,7 @@ export default function MenuPage() {
                           ) : (
                             <p className="font-extrabold text-[14px] shrink-0">Rs {i.price.toLocaleString()}</p>
                           )}
-                          <div className="flex items-center gap-1 shrink-0">
+                          <div className={`flex items-center gap-1 shrink-0 ${editing ? 'ml-auto sm:ml-0' : ''}`}>
                             <button aria-label={editing ? 'Done editing' : 'Edit item'}
                               className="rounded-lg p-1.5 text-muted hover:text-accent hover:bg-sand transition-colors"
                               onClick={() => setEditingItem(editing ? null : i.id)}>
@@ -506,7 +508,7 @@ export default function MenuPage() {
                         </div>
                         <FieldError id={fieldErrorId(itemKey)} message={fieldErrors[itemKey]} className="pl-12" />
                         {editing && (
-                          <div className="flex items-center gap-2 mt-2 pl-12">
+                          <div className="flex flex-wrap items-center gap-2 mt-2 sm:pl-12">
                             <span className="text-[11px] font-extrabold text-muted uppercase">Available</span>
                             <DayChips value={i.availableDays} onChange={(days) => setItemAvailableDays(s.id, i.id, days)} />
                           </div>

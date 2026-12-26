@@ -8,6 +8,7 @@ import Shell, { hasAdminPerm, useMe } from '../components/shell';
 import MessagingChannelsPanel from '../components/messaging-panel';
 import MatchingSettingsPanel from '../components/matching-panel';
 import OpsAttentionPanel from '../components/ops-attention';
+import { InlineErrorBanner } from '../components/route-status';
 import { api } from '../lib/api';
 import Link from 'next/link';
 import { FieldError, fieldErrorId, useRequiredFields } from '@spotto/shared';
@@ -23,7 +24,7 @@ interface PlatformAnalytics {
 function MoneyStrip() {
   const { data: me } = useMe();
   const allowed = hasAdminPerm(me, 'finance.view');
-  const { data } = useQuery<FinanceSummary>({
+  const { data, isError, refetch } = useQuery<FinanceSummary>({
     queryKey: ['dashboard-finance'],
     queryFn: () => api.get<FinanceSummary>('/admin/finance/summary'),
     enabled: allowed,
@@ -33,7 +34,7 @@ function MoneyStrip() {
   const tiles = [
     { label: 'Bookings (30 days)', value: data?.bookings ?? '—', href: '/bookings' },
     { label: 'Paid by travellers', value: <Money minor={data?.grossMinor} />, href: '/finance' },
-    { label: `${BRAND_NAME} earned`, value: <Money minor={(data?.commissionMinor ?? 0) + (data?.guestFeesMinor ?? 0)} />, href: '/finance' },
+    { label: `${BRAND_NAME} earned`, value: <Money minor={data ? (data.commissionMinor ?? 0) + (data.guestFeesMinor ?? 0) : undefined} />, href: '/finance' },
     { label: 'Refunds needing a person', value: data?.openRefunds ?? '—', href: '/finance' },
     ...(data?.chargebacks ? [{ label: 'Chargebacks', value: data.chargebacks, href: '/finance?tab=issues' }] : []),
     { label: 'Payouts waiting', value: data ? <span>{data.pendingPayouts} · <Money minor={data.pendingPayoutMinor} /></span> : '—', href: '/payouts' },
@@ -41,6 +42,7 @@ function MoneyStrip() {
   return (
     <>
     <FxRateWarning />
+    {isError && !data && <InlineErrorBanner message="Couldn't load the last 30 days of bookings and money." onRetry={() => refetch()} />}
     <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
       {tiles.map((t) => (
         <Link key={t.label} href={t.href} className="panel p-4 hover:border-[color:var(--accent)] transition-colors">
@@ -56,7 +58,7 @@ function MoneyStrip() {
 function GrowthChartsSection() {
   const [granularity, setGranularity] = useState<'daily' | 'weekly'>('daily');
   const [metric, setMetric] = useState<'newUsers' | 'activeUsers' | 'approvedVendors' | 'claims' | 'redemptions' | 'bookings' | 'revenueMinor'>('newUsers');
-  const { data } = useQuery<{ granularity: string; points: AdminGrowthPoint[] }>({
+  const { data, isPending, isError, refetch } = useQuery<{ granularity: string; points: AdminGrowthPoint[] }>({
     queryKey: ['admin-growth', granularity],
     queryFn: () => api.get<{ granularity: string; points: AdminGrowthPoint[] }>(`/admin/growth?granularity=${granularity}`),
   });
@@ -107,8 +109,14 @@ function GrowthChartsSection() {
           </button>
         ))}
       </div>
-      {points.length === 0 ? (
+      {isError && !data ? (
+        <InlineErrorBanner className="my-2" message="Couldn't load growth trends." onRetry={() => refetch()} />
+      ) : isPending ? (
         <p className="text-xs text-[var(--muted)] py-6">Loading growth series…</p>
+      ) : points.length === 0 ? (
+        <p className="text-xs text-[var(--muted)] py-6">
+          {metric === 'newUsers' ? 'No sign-ups in this period' : `No ${metrics.find((m) => m.key === metric)?.label.toLowerCase() ?? 'activity'} in this period`}
+        </p>
       ) : (
         <div className="flex items-end gap-1.5 h-36 pt-2">
           {points.map((pt, idx) => {
@@ -198,7 +206,7 @@ export default function DashboardPage() {
 
   return (
     <Shell>
-      <div className="p-6 md:p-8 max-w-7xl mx-auto w-full">
+      <div className="md:p-8 max-w-7xl mx-auto w-full">
         <header className="mb-10">
           <h1 className="text-3xl font-bold tracking-tight text-[color:var(--ink)] mb-2">{BRAND_NAME} HQ</h1>
           <p className="text-[var(--muted)] text-sm md:text-base max-w-2xl">
@@ -271,21 +279,33 @@ export default function DashboardPage() {
 }
 
 function SecuritySettingsPanel() {
-  const { data, refetch } = useQuery<{ rateLimitRPM: number }>({
+  const { data, isError, refetch } = useQuery<{ rateLimitRPM: number }>({
     queryKey: ['adminSettings'],
     queryFn: () => api.get<{ rateLimitRPM: number }>('/admin/settings'),
   });
+  // The slider moves a local value while dragged and saves once on release
+  // (pointer up, key up, blur): each save is a PUT and an audit-log entry.
+  const [draft, setDraft] = useState<number | null>(null);
 
   const updateSettings = useMutation({
     mutationFn: (rpm: number) => api.put('/admin/settings', { rateLimitRPM: rpm }),
-    onSuccess: () => refetch(),
+    // Drop the local value once the saved one is back, unless it moved again meanwhile.
+    onSuccess: async (_res, saved) => { await refetch(); setDraft((d) => (d === saved ? null : d)); },
+    onError: (_err, saved) => setDraft((d) => (d === saved ? null : d)),
   });
 
   if (!data) return (
     <div className="rounded-2xl panel p-6 flex items-center justify-center">
-      <Loader2 className="h-6 w-6 animate-spin text-[var(--muted)]" />
+      {isError
+        ? <InlineErrorBanner className="w-full" message="Couldn't load the rate limit setting." onRetry={() => refetch()} />
+        : <Loader2 className="h-6 w-6 animate-spin text-[var(--muted)]" />}
     </div>
   );
+
+  const rpm = draft ?? data.rateLimitRPM;
+  const commit = () => {
+    if (draft !== null && draft !== data.rateLimitRPM && !updateSettings.isPending) updateSettings.mutate(draft);
+  };
 
   return (
     <div className="rounded-2xl panel p-6 flex flex-col">
@@ -300,7 +320,7 @@ function SecuritySettingsPanel() {
       <div className="flex-grow flex flex-col justify-center">
         <div className="flex justify-between items-end mb-3">
           <label className="text-sm font-medium text-[var(--accent)]">Global API Rate Limit</label>
-          <span className="text-xl font-bold text-[color:var(--ink)] tracking-tight">{data.rateLimitRPM} <span className="text-sm font-normal text-[var(--muted)]">RPM</span></span>
+          <span className="text-xl font-bold text-[color:var(--ink)] tracking-tight">{rpm} <span className="text-sm font-normal text-[var(--muted)]">RPM</span></span>
         </div>
         <div className="flex items-center gap-4">
           <input 
@@ -308,8 +328,11 @@ function SecuritySettingsPanel() {
             min="10" 
             max="1000" 
             step="10"
-            value={data.rateLimitRPM}
-            onChange={(e) => updateSettings.mutate(parseInt(e.target.value, 10))}
+            value={rpm}
+            onChange={(e) => setDraft(parseInt(e.target.value, 10))}
+            onPointerUp={commit}
+            onKeyUp={commit}
+            onBlur={commit}
             className="w-full accent-emerald-500 bg-black/10 h-2 rounded-lg appearance-none cursor-pointer"
           />
         </div>
@@ -317,6 +340,9 @@ function SecuritySettingsPanel() {
           <span>Strict (10)</span>
           <span>Permissive (1000)</span>
         </div>
+        {updateSettings.isError && (
+          <p className="mt-3 text-sm font-medium text-rose-400">Couldn&apos;t save the rate limit: {(updateSettings.error as Error).message}</p>
+        )}
       </div>
     </div>
   );
@@ -330,7 +356,7 @@ function SecuritySettingsPanel() {
 function PhoneCodeLimitsPanel() {
   const qc = useQueryClient();
   const { data: me } = useMe();
-  const { data } = useQuery<AdminPhoneCodeSettings>({
+  const { data, isError, refetch } = useQuery<AdminPhoneCodeSettings>({
     queryKey: ['admin-phone-codes'],
     queryFn: () => api.get<AdminPhoneCodeSettings>('/admin/settings/phone-codes'),
     refetchInterval: 60000,
@@ -356,7 +382,9 @@ function PhoneCodeLimitsPanel() {
 
   if (!data) return (
     <div className="md:col-span-2 rounded-2xl panel p-6 flex items-center justify-center">
-      <Loader2 className="h-6 w-6 animate-spin text-[var(--muted)]" />
+      {isError
+        ? <InlineErrorBanner className="w-full" message="Couldn't load the phone verification limits." onRetry={() => refetch()} />
+        : <Loader2 className="h-6 w-6 animate-spin text-[var(--muted)]" />}
     </div>
   );
 

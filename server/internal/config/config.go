@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -101,6 +102,12 @@ type Config struct {
 	// PlacesCacheTTL keeps the built /places list in memory this long
 	// (PLACES_CACHE_SECONDS, default 30). Zero disables it.
 	PlacesCacheTTL time.Duration
+	// FlashSaleRadiusKm is how far a vendor's flash sale reaches
+	// (FLASH_SALE_RADIUS_KM, default 2). FlashSaleCooldown is the minimum
+	// gap between one vendor's flash sales (FLASH_SALE_COOLDOWN_MINUTES,
+	// default 180). Both must be positive; a bad value falls back.
+	FlashSaleRadiusKm float64
+	FlashSaleCooldown time.Duration
 	// GeminiTranscribeModel listens to audio guides and writes their
 	// transcripts (a River job in the worker, internal/http/transcript_job.go).
 	// Defaults to gemini.DefaultTranscribeModel. Transcripts are off without
@@ -370,6 +377,8 @@ func Load() Config {
 		YtdlpCookiesFile:              getenv("YTDLP_COOKIES_FILE", ""),
 		InspirationDailyLimit:         getenvInt("INSPIRATION_DAILY_LIMIT", 20),
 		PlacesCacheTTL:                time.Duration(getenvNonNegInt("PLACES_CACHE_SECONDS", 30)) * time.Second,
+		FlashSaleRadiusKm:             getenvPositiveFloat("FLASH_SALE_RADIUS_KM", 2),
+		FlashSaleCooldown:             time.Duration(getenvInt("FLASH_SALE_COOLDOWN_MINUTES", 180)) * time.Minute,
 		GeminiTranscribeModel:         strings.TrimSpace(getenv("GEMINI_TRANSCRIBE_MODEL", "")),
 		PayHereAppMerchantSecret:      strings.TrimSpace(getenv("PAYHERE_APP_MERCHANT_SECRET", "")),
 		PayHereAppID:                  strings.TrimSpace(getenv("PAYHERE_APP_ID", "")),
@@ -620,6 +629,21 @@ func getenvNonNegInt(key string, fallback int) int {
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 0 {
 		log.Printf("config: %s=%q is not a whole number >= 0; using %d", key, v, fallback)
+		return fallback
+	}
+	return n
+}
+
+// getenvPositiveFloat reads a number > 0, logging and falling back on a
+// bad value.
+func getenvPositiveFloat(key string, fallback float64) float64 {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return fallback
+	}
+	n, err := strconv.ParseFloat(v, 64)
+	if err != nil || n <= 0 || math.IsNaN(n) || math.IsInf(n, 0) {
+		log.Printf("config: %s=%q is not a positive number, using %g", key, v, fallback)
 		return fallback
 	}
 	return n

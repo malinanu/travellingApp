@@ -85,7 +85,7 @@ export default function OfferDetailDrawer({
     <div className="fixed inset-0 z-50 bg-cream flex flex-col">
       {confirmDialog}
       <header className="bg-white border-b border-line shrink-0">
-        <div className="max-w-5xl mx-auto px-6 py-3 flex items-center justify-between">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-2">
           <button onClick={onClose}
             className="flex items-center gap-1.5 text-[13px] font-extrabold text-muted hover:text-ink transition-colors -ml-2 px-2 py-1.5 rounded-lg hover:bg-sand">
             <ArrowLeft size={16} /> Back
@@ -94,21 +94,21 @@ export default function OfferDetailDrawer({
             {(onSetStatus || onDelete) && (
               <>
                 {onSetStatus && offer.status === 'draft' && (
-                  <button onClick={() => onSetStatus('live')}
+                  <button onClick={() => onSetStatus('live')} aria-label="Publish"
                     className="btn btn-secondary px-3 py-1.5 text-[12.5px] font-extrabold">
-                    <Zap size={13} /> Publish
+                    <Zap size={13} /> <span className="hidden sm:inline">Publish</span>
                   </button>
                 )}
                 {onSetStatus && (offer.status === 'live' || offer.status === 'ending') && (
-                  <button onClick={() => onSetStatus('ended')}
+                  <button onClick={() => onSetStatus('ended')} aria-label="Close offer"
                     className="btn btn-secondary px-3 py-1.5 text-[12.5px] font-extrabold text-[#d9534f] hover:text-[#c9302c]">
-                    <PowerOff size={13} /> Close offer
+                    <PowerOff size={13} /> <span className="hidden sm:inline">Close offer</span>
                   </button>
                 )}
                 {onSetStatus && offer.status === 'ended' && (
-                  <button onClick={() => onSetStatus('live')}
+                  <button onClick={() => onSetStatus('live')} aria-label="Reopen offer"
                     className="btn btn-secondary px-3 py-1.5 text-[12.5px] font-extrabold text-accent">
-                    <RotateCcw size={13} /> Reopen offer
+                    <RotateCcw size={13} /> <span className="hidden sm:inline">Reopen offer</span>
                   </button>
                 )}
                 {onDelete && (
@@ -122,8 +122,9 @@ export default function OfferDetailDrawer({
                       });
                       if (ok) onDelete();
                     }}
+                    aria-label="Delete"
                     className="btn btn-danger-outline px-3 py-1.5 text-[12.5px] font-extrabold">
-                    <Trash2 size={13} /> Delete
+                    <Trash2 size={13} /> <span className="hidden sm:inline">Delete</span>
                   </button>
                 )}
               </>
@@ -141,7 +142,7 @@ export default function OfferDetailDrawer({
       </header>
 
       <div className="flex-1 overflow-y-auto">
-        <div className="max-w-5xl mx-auto px-6 py-8">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
           <div className="flex items-start gap-4 mb-8">
             <span className="w-12 h-12 rounded-2xl bg-accent-tint text-accent flex items-center justify-center shrink-0">
               <Icon size={22} />

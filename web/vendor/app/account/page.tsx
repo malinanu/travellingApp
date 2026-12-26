@@ -147,7 +147,7 @@ export default function AccountPage() {
   return (
     <Shell>
       <div>
-        <div className="flex items-end justify-between gap-4 mb-5">
+        <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
           <div>
             <h1 className="text-2xl font-extrabold font-display">My account</h1>
             <p className="text-muted font-semibold mt-0.5">Your personal login, security and alerts.</p>

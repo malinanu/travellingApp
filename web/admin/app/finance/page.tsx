@@ -12,6 +12,7 @@ import {
   formatFxRate, type FinanceSummary, type FxRatesResponse, type LedgerEntry, type PaymentIssue, type Refund, type WebhookRejectionsResponse, BRAND_NAME } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
+import { InlineErrorBanner } from '../../components/route-status';
 import { KpiTile, PageHeader, RefundAmount, Tabs, colomboDay } from '../../lib/money-ui';
 import PaymentReconciliation from './reconciliation';
 import { WebhookLog } from './webhook-log';
@@ -60,20 +61,22 @@ export default function FinancePage() {
 }
 
 function Summary({ from, to }: { from: string; to: string }) {
-  const { data, isLoading } = useQuery<FinanceSummary>({
+  const { data, isLoading, isError, refetch } = useQuery<FinanceSummary>({
     queryKey: ['finance-summary', from, to],
     queryFn: () => api.get<FinanceSummary>(`/admin/finance/summary?from=${from}&to=${to}`),
   });
-  const spotto = (data?.commissionMinor ?? 0) + (data?.guestFeesMinor ?? 0);
+  // No figures until the summary has loaded: "—", never a made-up LKR 0.
+  const spotto = data ? (data.commissionMinor ?? 0) + (data.guestFeesMinor ?? 0) : undefined;
   return (
     <>
+      {isError && <InlineErrorBanner message="Couldn't load the finance summary." onRetry={() => refetch()} />}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-        <KpiTile label={`${BRAND_NAME} earned`} value={<Money minor={spotto} />} hint={`${formatMinor(data?.commissionMinor)} commission · ${formatMinor(data?.guestFeesMinor)} guest fees`} />
-        <KpiTile label="Paid by travellers" value={<Money minor={data?.grossMinor} />} hint={`${data?.paidBookings ?? 0} paid of ${data?.bookings ?? 0} bookings`} />
-        <KpiTile label="Refunded" value={<Money minor={data?.refundedMinor} />} hint={`${data?.openRefunds ?? 0} refund(s) need attention`} />
-        <KpiTile label="Waiting to pay out" value={<Money minor={data?.pendingPayoutMinor} />} hint={`${data?.pendingPayouts ?? 0} draft or approved payout(s)`} />
+        <KpiTile label={`${BRAND_NAME} earned`} value={<Money minor={spotto} />} hint={data && `${formatMinor(data.commissionMinor)} commission · ${formatMinor(data.guestFeesMinor)} guest fees`} />
+        <KpiTile label="Paid by travellers" value={<Money minor={data?.grossMinor} />} hint={data && `${data.paidBookings ?? 0} paid of ${data.bookings ?? 0} bookings`} />
+        <KpiTile label="Refunded" value={<Money minor={data?.refundedMinor} />} hint={data && `${data.openRefunds ?? 0} refund(s) need attention`} />
+        <KpiTile label="Waiting to pay out" value={<Money minor={data?.pendingPayoutMinor} />} hint={data && `${data.pendingPayouts ?? 0} draft or approved payout(s)`} />
       </div>
-      <div className="panel overflow-hidden">
+      {!isError && <div className="panel overflow-hidden">
         <DataTable
           loading={isLoading}
           rows={data?.byCategory ?? []}
@@ -87,7 +90,7 @@ function Summary({ from, to }: { from: string; to: string }) {
             { key: 'commission', header: `${BRAND_NAME} earned`, align: 'right', sortValue: (c) => c.commissionMinor, render: (c) => <Money minor={c.commissionMinor} /> },
           ]}
         />
-      </div>
+      </div>}
     </>
   );
 }
@@ -96,7 +99,7 @@ function Refunds({ canAct }: { canAct: boolean }) {
   const qc = useQueryClient();
   const [status, setStatus] = useState<'' | 'manual' | 'failed' | 'requested'>('manual');
   const [confirm, dialog] = useConfirm();
-  const { data = [], isLoading } = useQuery<Refund[]>({
+  const { data = [], isLoading, isError, refetch } = useQuery<Refund[]>({
     queryKey: ['admin-refunds', status],
     queryFn: () => api.get<Refund[]>(`/admin/refunds${status ? `?status=${status}` : ''}`),
   });
@@ -116,7 +119,7 @@ function Refunds({ canAct }: { canAct: boolean }) {
           { id: 'manual', label: 'Needs manual refund' }, { id: 'failed', label: 'Failed' }, { id: 'requested', label: 'In progress' }, { id: '', label: 'All' },
         ]} />
       </div>
-      <div className="panel overflow-hidden">
+      {isError ? <InlineErrorBanner message="Couldn't load refunds." onRetry={() => refetch()} /> : <div className="panel overflow-hidden">
         <DataTable
           loading={isLoading}
           rows={data}
@@ -146,7 +149,7 @@ function Refunds({ canAct }: { canAct: boolean }) {
             },
           ]}
         />
-      </div>
+      </div>}
     </>
   );
 }
@@ -156,7 +159,7 @@ function Ledger({ from, to, canAdjust }: { from: string; to: string; canAdjust: 
   const [vendorId, setVendorId] = useState('');
   const [adjusting, setAdjusting] = useState(false);
   const q = `from=${from}&to=${to}${vendorId ? `&vendorId=${encodeURIComponent(vendorId)}` : ''}`;
-  const { data = [], isLoading } = useQuery<LedgerEntry[]>({
+  const { data = [], isLoading, isError, refetch } = useQuery<LedgerEntry[]>({
     queryKey: ['admin-ledger', q],
     queryFn: () => api.get<LedgerEntry[]>(`/admin/ledger?${q}`),
   });
@@ -169,7 +172,7 @@ function Ledger({ from, to, canAdjust }: { from: string; to: string; canAdjust: 
         </button>
         {canAdjust && <button className="btn btn-primary" onClick={() => setAdjusting(true)}><Plus size={14} /> Adjustment</button>}
       </div>
-      <div className="panel overflow-hidden">
+      {isError ? <InlineErrorBanner message="Couldn't load the ledger." onRetry={() => refetch()} /> : <div className="panel overflow-hidden">
         <DataTable
           loading={isLoading}
           rows={data}
@@ -185,7 +188,7 @@ function Ledger({ from, to, canAdjust }: { from: string; to: string; canAdjust: 
             { key: 'settled', header: '', render: (e) => (e.payoutId ? <StatusPill status="paid" /> : <span className="text-[12px] text-muted">Unsettled</span>) },
           ]}
         />
-      </div>
+      </div>}
       {adjusting && <AdjustmentDrawer onClose={() => setAdjusting(false)} onDone={() => { setAdjusting(false); qc.invalidateQueries({ queryKey: ['admin-ledger'] }); }} />}
     </>
   );
@@ -232,7 +235,7 @@ function AdjustmentDrawer({ onClose, onDone }: { onClose: () => void; onDone: ()
  *  through such a gateway are refused once its rate is too old. */
 function ExchangeRates({ canEdit }: { canEdit: boolean }) {
   const qc = useQueryClient();
-  const { data, isLoading } = useQuery<FxRatesResponse>({
+  const { data, isLoading, isError, refetch } = useQuery<FxRatesResponse>({
     queryKey: ['fx-rates'],
     queryFn: () => api.get<FxRatesResponse>('/admin/finance/fx-rates'),
   });
@@ -265,6 +268,8 @@ function ExchangeRates({ canEdit }: { canEdit: boolean }) {
         </p>
         {isLoading ? (
           <p className="text-[13px] text-muted">Loading…</p>
+        ) : isError ? (
+          <InlineErrorBanner className="" message="Couldn't load exchange rates." onRetry={() => refetch()} />
         ) : currencies.length === 0 ? (
           <EmptyState title="No rates needed" body="Every payment gateway that is switched on charges in LKR." />
         ) : (
@@ -335,7 +340,7 @@ function ExchangeRates({ canEdit }: { canEdit: boolean }) {
  *  disputes, amount mismatches, unknown orders, and payments refunded
  *  automatically because the booking was gone or already paid. */
 function PaymentIssues() {
-  const { data, isLoading } = useQuery<PaymentIssue[]>({
+  const { data, isLoading, isError, refetch } = useQuery<PaymentIssue[]>({
     queryKey: ['payment-issues'],
     queryFn: () => api.get<PaymentIssue[]>('/admin/finance/payment-issues'),
   });
@@ -347,6 +352,8 @@ function PaymentIssues() {
       </p>
       {isLoading ? (
         <p className="text-[13px] text-muted">Loading…</p>
+      ) : isError ? (
+        <InlineErrorBanner className="" message="Couldn't load payment issues." onRetry={() => refetch()} />
       ) : (
         <DataTable
           rows={data ?? []}
@@ -387,7 +394,7 @@ const REJECTION_REASONS: Record<string, string> = {
 
 function WebhookRejections() {
   const [days, setDays] = useState(7);
-  const { data, isLoading } = useQuery<WebhookRejectionsResponse>({
+  const { data, isLoading, isError, refetch } = useQuery<WebhookRejectionsResponse>({
     queryKey: ['webhook-rejections', days],
     queryFn: () => api.get<WebhookRejectionsResponse>(`/admin/finance/webhook-rejections?days=${days}`),
   });
@@ -418,6 +425,8 @@ function WebhookRejections() {
       )}
       {isLoading ? (
         <p className="text-[13px] text-muted">Loading…</p>
+      ) : isError ? (
+        <InlineErrorBanner className="" message="Couldn't load rejected webhooks." onRetry={() => refetch()} />
       ) : (
         <DataTable
           rows={data?.rejections ?? []}

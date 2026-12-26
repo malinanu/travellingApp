@@ -23,6 +23,9 @@
 body {
   background: var(--cream);
   color: var(--ink);
+  /* Safety net for phones: nothing should scroll the page sideways. Wide
+     content (tables, charts) scrolls inside its own overflow-x-auto box. */
+  overflow-x: hidden;
 }
 
 ::selection {
@@ -231,6 +234,19 @@ body {
   .field-box:focus-within {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-tint);
+  }
+
+  /* Touch screens: buttons are ~34px tall by default, under the 40px
+     minimum tap target. Mouse/trackpad users keep the compact size. */
+  @media (pointer: coarse) {
+    .btn,
+    .btn-primary,
+    .btn-accent,
+    .btn-secondary,
+    .btn-danger,
+    .btn-danger-outline {
+      min-height: 40px;
+    }
   }
 }
 

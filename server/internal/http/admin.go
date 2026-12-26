@@ -1,4 +1,4 @@
-﻿package httpapi
+package httpapi
 
 import (
 	"encoding/json"
@@ -38,7 +38,8 @@ func (s *Server) handleAdminKPIs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminAnalytics(w http.ResponseWriter, r *http.Request) {
-	analytics, err := s.Store.PlatformAnalytics(r.Context())
+	cfg, _ := investorMetricsConfig()
+	analytics, err := s.Store.PlatformAnalytics(r.Context(), cfg)
 	if err != nil {
 		storeErr(w, err)
 		return
@@ -78,9 +79,8 @@ func (s *Server) handleAdminPutSettings(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]int{"rateLimitRPM": body.RateLimitRPM})
 }
 
-
 func (s *Server) handleAdminVendors(w http.ResponseWriter, r *http.Request) {
-	vendors, err := s.Store.Vendors(r.Context(), r.URL.Query().Get("status"))
+	vendors, err := s.Store.AdminVendors(r.Context(), r.URL.Query().Get("status"))
 	if err != nil {
 		storeErr(w, err)
 		return

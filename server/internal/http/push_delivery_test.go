@@ -241,14 +241,14 @@ func TestFlashSalePushReachesNearbyTravellersWithSwitchOn(t *testing.T) {
 		}
 	}
 
-	reach, err := store.FlashReach(ctx, lat, lng, flashRadiusKm, day)
+	reach, err := store.FlashReach(ctx, lat, lng, defaultFlashRadiusKm, day)
 	must(t, err)
 	if reach.Reachable < 1 || reach.Reachable > reach.InRange-1 {
 		t.Errorf("reach = %+v: the traveller with flash sales off must not count as reachable", reach)
 	}
 
 	err = s.SendFlashSalePush(ctx, bgjobs.FlashSalePush{
-		VendorID: "ven_" + sfx, Lat: lat, Lng: lng, RadiusKm: flashRadiusKm, Day: day.Format("2006-01-02"),
+		VendorID: "ven_" + sfx, Lat: lat, Lng: lng, RadiusKm: defaultFlashRadiusKm, Day: day.Format("2006-01-02"),
 		Title: "20% off", Body: "Nearby", Data: map[string]string{"type": "flash_sale"},
 	})
 	must(t, err)

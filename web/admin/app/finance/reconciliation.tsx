@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { DataTable, EmptyState, Money, formatLocalDateTime, useConfirm } from '@spotto/shared';
+import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 
 interface ReconFlag {
@@ -58,7 +59,7 @@ export default function PaymentReconciliation({ canAct }: { canAct: boolean }) {
   const [confirm, dialog] = useConfirm();
   const [showResolved, setShowResolved] = useState(false);
   const [error, setError] = useState('');
-  const { data = [], isLoading } = useQuery<ReconFlag[]>({
+  const { data = [], isLoading, isError, refetch } = useQuery<ReconFlag[]>({
     queryKey: ['payment-recon'],
     queryFn: () => api.get<ReconFlag[]>('/admin/finance/reconciliation?days=14'),
   });
@@ -93,7 +94,7 @@ export default function PaymentReconciliation({ canAct }: { canAct: boolean }) {
         but the app&apos;s own records. Nobody is charged or refunded by the check; everything else waits here.
       </p>
       {error && <p className="text-[13px] text-rose-600 mb-2" role="alert">{error}</p>}
-      <DataTable
+      {isError ? <InlineErrorBanner className="" message="Couldn't load the daily payment check." onRetry={() => refetch()} /> : <DataTable
         loading={isLoading}
         rows={rows}
         rowKey={(f) => f.id}
@@ -158,7 +159,7 @@ export default function PaymentReconciliation({ canAct }: { canAct: boolean }) {
             ) : null,
           },
         ]}
-      />
+      />}
     </div>
   );
 }

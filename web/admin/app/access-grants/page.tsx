@@ -56,7 +56,7 @@ export default function AccessGrantsPage() {
         <Tile label="Pending PINs" value={`${pending}`} tone="#d97706" />
       </div>
 
-      <div className="flex gap-1.5 mb-4">
+      <div className="flex flex-wrap gap-1.5 mb-4">
         {STATE_TABS.map((t) => (
           <button key={t} onClick={() => setTab(t)} className="btn capitalize"
             style={{
@@ -69,7 +69,7 @@ export default function AccessGrantsPage() {
         ))}
       </div>
 
-      <div className="panel overflow-hidden">
+      <div className="panel overflow-x-auto">
         <table className="w-full text-[13.5px]">
           <thead className="sticky top-0" style={{ background: 'var(--surface)' }}>
             <tr className="text-left border-b border-line">

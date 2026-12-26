@@ -34,8 +34,11 @@ export function parseMajorToMinor(input: string): number | null {
   return Number(w) * 100 + Number(f.padEnd(2, '0'));
 }
 
+/** An amount in minor units; "—" when there is no figure yet (still
+ *  loading, or the request failed), never a made-up "LKR 0". */
 export function Money({ minor, currency = 'LKR', signed = false, className = '' }: { minor: number | undefined | null; currency?: string; signed?: boolean; className?: string }) {
-  const v = minor ?? 0;
+  if (minor == null) return <span className={`tabular-nums text-muted ${className}`}>—</span>;
+  const v = minor;
   const tone = signed ? (v > 0 ? 'text-emerald-600' : v < 0 ? 'text-rose-600' : '') : '';
   return <span className={`tabular-nums ${tone} ${className}`}>{signed && v > 0 ? '+' : ''}{formatMinor(v, currency)}</span>;
 }

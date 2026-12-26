@@ -359,7 +359,7 @@ export default function ProfilePage() {
   return (
     <Shell>
       <div>
-        <div className="flex items-start justify-between mb-5 gap-4">
+        <div className="flex flex-wrap items-start justify-between mb-5 gap-4">
           <div>
             <h1 className="text-2xl font-extrabold font-display">Business profile</h1>
             <p className="text-muted font-semibold mt-0.5">This is what travelers see on the {BRAND_NAME} map.</p>

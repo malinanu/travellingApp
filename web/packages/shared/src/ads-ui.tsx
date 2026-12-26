@@ -502,18 +502,20 @@ export function AdCampaignStats({ detail }: { detail: AdCampaignDetail }) {
       </div>
       <div className="h-2 rounded-full bg-black/5 overflow-hidden"><div className="h-full bg-accent" style={{ width: `${pct}%` }} /></div>
       {detail.days.length > 0 && (
-        <table className="w-full text-[13px]">
-          <thead><tr className="text-left text-muted text-[11.5px] uppercase">
-            <th className="py-1.5">Day</th><th>Impressions</th><th>Clicks</th><th>Video views</th><th>Hidden</th>
-          </tr></thead>
-          <tbody>
-            {detail.days.slice(-14).reverse().map((d) => (
-              <tr key={d.day} className="border-t border-line font-semibold">
-                <td className="py-1.5">{fmtDate(d.day)}</td><td>{d.impressions}</td><td>{d.clicks}</td><td>{d.videoViews}</td><td>{d.hides}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[440px] text-[13px]">
+            <thead><tr className="text-left text-muted text-[11.5px] uppercase">
+              <th className="py-1.5">Day</th><th>Impressions</th><th>Clicks</th><th>Video views</th><th>Hidden</th>
+            </tr></thead>
+            <tbody>
+              {detail.days.slice(-14).reverse().map((d) => (
+                <tr key={d.day} className="border-t border-line font-semibold">
+                  <td className="py-1.5">{fmtDate(d.day)}</td><td>{d.impressions}</td><td>{d.clicks}</td><td>{d.videoViews}</td><td>{d.hides}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {detail.venueClicks.length > 0 && (
         <div>

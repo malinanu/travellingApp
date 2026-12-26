@@ -86,7 +86,7 @@ export default function DashboardPage() {
   return (
     <Shell>
       <div className="space-y-6">
-        <div className="flex items-end justify-between gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
             <h1 className="font-display font-extrabold tracking-tight text-[28px] leading-[1.15]">
               {greeting()}{business?.owner ? `, ${business.owner.split(' ')[0]}` : ''} 👋

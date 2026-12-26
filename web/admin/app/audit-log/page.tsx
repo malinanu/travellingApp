@@ -9,6 +9,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { timeAgo, type AdminAuditLogEntry } from '@spotto/shared';
+import { InlineErrorBanner } from '../../components/route-status';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 
@@ -34,7 +35,9 @@ export default function AuditLogPage() {
   const { data: me } = useMe();
   const canView = hasAdminPerm(me, 'audit_log.view');
   const canInspect = hasAdminPerm(me, 'audit_log.inspect');
-  const { data: entries = [] } = useQuery<AdminAuditLogEntry[]>({
+  // isPending stays true while the query waits for `me` (disabled) and
+  // while it loads, so the empty line only shows for a real empty list.
+  const { data: entries = [], isPending, isError, refetch } = useQuery<AdminAuditLogEntry[]>({
     queryKey: ['admin-audit-log'],
     queryFn: () => api.get<AdminAuditLogEntry[]>('/admin/audit-log'),
     enabled: canView,
@@ -52,7 +55,8 @@ export default function AuditLogPage() {
 
   return (
     <Shell>
-      <div className="panel overflow-hidden">
+      {isError && <InlineErrorBanner message="Couldn't load the audit log." onRetry={() => refetch()} />}
+      {!isError && <div className="panel overflow-x-auto">
         <table className="w-full text-[13.5px]">
           <thead className="sticky top-0" style={{ background: 'var(--surface)' }}>
             <tr className="text-left border-b border-line">
@@ -70,11 +74,11 @@ export default function AuditLogPage() {
               </tr>
             ))}
             {entries.length === 0 && (
-              <tr><td colSpan={canInspect ? 5 : 4} className="px-4 py-8 text-center text-muted font-semibold">No admin actions recorded yet.</td></tr>
+              <tr><td colSpan={canInspect ? 5 : 4} className="px-4 py-8 text-center text-muted font-semibold">{isPending ? 'Loading…' : 'No admin actions recorded yet.'}</td></tr>
             )}
           </tbody>
         </table>
-      </div>
+      </div>}
     </Shell>
   );
 }

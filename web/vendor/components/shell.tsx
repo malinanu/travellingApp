@@ -6,7 +6,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, BarChart3, Bell, CalendarCheck, CalendarClock, ChevronDown, LayoutDashboard, Lock, Megaphone, Menu, QrCode, Rocket, Search,
-  Store, Tag, Ticket, TrendingUp, UtensilsCrossed, Star, Clock, Wallet, LogOut,
+  Store, Tag, Ticket, TrendingUp, UtensilsCrossed, Star, Clock, Wallet, LogOut, LifeBuoy,
   LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -51,7 +51,7 @@ const NAV: NavItem[] = [
   { group: 'Business', href: '/profile', label: 'Profile', icon: Store },
   { group: 'Business', href: '/modes', label: 'Modes', icon: Clock, staffHidden: true, venueOnly: true },
   { group: 'Business', href: '/reports', label: 'Reports', icon: BarChart3, staffHidden: true, approvedOnly: true },
-  { group: 'Business', href: '/support', label: 'Help & support', icon: Star },
+  { group: 'Business', href: '/support', label: 'Help & support', icon: LifeBuoy },
 ];
 
 // Matched case-insensitively against whatever substring appears in the
@@ -190,7 +190,9 @@ function NotificationBell({ enabled }: { enabled: boolean }) {
         )}
       </button>
       {open && (
-        <div className="absolute right-0 mt-2 w-[360px] rounded-2xl bg-white overflow-hidden z-40"
+        // Phones: pinned under the header, 16px from each screen edge (the
+        // bell isn't at the right edge, so right-0 would push it off-screen).
+        <div className="fixed inset-x-4 top-[72px] sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-[360px] rounded-2xl bg-white overflow-hidden z-40"
           style={{ border: '1px solid var(--line)', boxShadow: '0 24px 50px -20px rgba(16,61,58,0.35)' }}>
           <div className="flex items-center gap-2 px-4 py-3 border-b border-line">
             <span className="font-extrabold text-[14.5px] font-display">Notifications</span>
@@ -208,7 +210,7 @@ function NotificationBell({ enabled }: { enabled: boolean }) {
             {notifs.map((n, i) => {
               const NIcon = NOTIF_ICONS[n.icon] ?? Bell;
               return (
-                <button key={n.id} className="w-full flex items-start gap-3 px-4 py-3 text-left transition-colors"
+                <div key={n.id} className="w-full flex items-start gap-3 px-4 py-3 text-left"
                   style={{ borderTop: i ? '1px solid var(--line)' : 'none', background: n.unread ? 'rgba(246,184,30,0.05)' : '#fff' }}>
                   <span className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style={toneStyle(n.tone)}>
                     <NIcon size={16} />
@@ -219,7 +221,7 @@ function NotificationBell({ enabled }: { enabled: boolean }) {
                     <span className="block text-[10.5px] text-muted/80 font-bold mt-1">{n.time}</span>
                   </span>
                   {n.unread && <span className="w-2 h-2 rounded-full bg-sun shrink-0 mt-1.5" />}
-                </button>
+                </div>
               );
             })}
           </div>
@@ -278,8 +280,6 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const visibleNav = NAV.filter((n) =>
     (!n.foodOnly || isFood) && (!n.bookableOnly || isBookable) && (!n.staffHidden || !isStaff) && (!n.approvedOnly || isApproved) && (!n.venueOnly || !isHost) && (!n.ownerOnly || isOwner));
   const navLabel = (n: NavItem) => (isHost && n.hostLabel) || n.label;
-  const titleItem = NAV.find((n) => pathname.startsWith(n.href));
-  const title = (titleItem && navLabel(titleItem)) ?? (pathname.startsWith('/account') ? 'Account' : '');
 
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -363,8 +363,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="h-16 sticky top-0 z-20 bg-cream/90 backdrop-blur border-b border-line px-5 flex items-center gap-3 shrink-0">
-          <button onClick={() => setNavOpen(true)} className="lg:hidden w-9 h-9 rounded-lg flex items-center justify-center text-ink shrink-0">
+        <header className="h-16 sticky top-0 z-20 bg-cream/90 backdrop-blur border-b border-line px-3 sm:px-5 flex items-center gap-3 shrink-0">
+          <button onClick={() => setNavOpen(true)} aria-label="Open menu" className="lg:hidden w-9 h-9 rounded-lg flex items-center justify-center text-ink shrink-0">
             <Menu size={22} />
           </button>
           <form onSubmit={submitSearch} className="hidden sm:flex items-center gap-2 rounded-xl px-3 py-2 flex-1 max-w-xs bg-white border border-line">
@@ -376,7 +376,12 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               className="bg-transparent outline-none text-[13.5px] font-semibold w-full text-ink"
             />
           </form>
-          <h1 className="flex-1 sm:hidden font-display font-extrabold text-[17px]">{title}</h1>
+          {/* Phones: brand only. Every page renders its own heading, so a
+              page title here would just repeat it. */}
+          <Link href="/dashboard" className="flex-1 min-w-0 sm:hidden flex items-center gap-2">
+            <SpottoMark size={24} />
+            <span className="font-display font-extrabold text-[17px] tracking-tight truncate">{BRAND_NAME}</span>
+          </Link>
           <div className="ml-auto flex items-center gap-2 shrink-0">
             <NotificationBell enabled={!!business} />
             <Link
@@ -396,7 +401,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             </Link>
           </div>
         </header>
-        <main id="scroll-main" className="flex-1 px-8 py-6">
+        <main id="scroll-main" className="flex-1 px-4 py-4 sm:px-8 sm:py-6">
           <div className="max-w-[1180px] mx-auto">
             {(me?.vendorStatus === 'pending' || me?.vendorStatus === 'edits') && (
               <StatusBanner status={me.vendorStatus} />
