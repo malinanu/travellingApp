@@ -74,6 +74,13 @@ func (s *Server) handleAdminSavePackages(w http.ResponseWriter, r *http.Request)
 		if pkg.TeamSeats < -1 {
 			pkg.TeamSeats = -1
 		}
+		if pkg.IncludedPromotionsPerMonth < -1 {
+			pkg.IncludedPromotionsPerMonth = -1
+		}
+		if pkg.IncludedPromotionsPerMonth > domain.MaxIncludedPromotionsPlan {
+			writeErr(w, http.StatusBadRequest, "a package can include at most 100 promotions a month (or unlimited)")
+			return
+		}
 		if pkg.ID == "" {
 			pkg.ID = "pkg_" + pkg.Slug
 		}
@@ -105,6 +112,21 @@ func (s *Server) handleAdminSavePackages(w http.ResponseWriter, r *http.Request)
 		req.FeaturePool = domain.DefaultMasterFeatures()
 	}
 
+	// A save without promotion settings (an older admin screen) keeps the
+	// ones already saved rather than wiping them.
+	if req.Promotions == (domain.PromotionSettings{}) {
+		if cur, err := s.Store.GetVendorPackages(r.Context()); err == nil {
+			req.Promotions = cur.Promotions
+		} else {
+			req.Promotions = domain.DefaultPromotionSettings()
+		}
+	}
+	if msg := req.Promotions.Validate(); msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
+	req.CatalogueVersion = domain.CurrentCatalogueVersion
+
 	if err := s.Store.SaveVendorPackages(r.Context(), req); err != nil {
 		storeErr(w, err)
 		return
@@ -113,6 +135,7 @@ func (s *Server) handleAdminSavePackages(w http.ResponseWriter, r *http.Request)
 	s.logAdminAction(r.Context(), "packages.update", "system", "packages", map[string]any{
 		"packageCount":     len(req.Packages),
 		"featurePoolCount": len(req.FeaturePool),
+		"promotions":       req.Promotions,
 	})
 
 	writeJSON(w, http.StatusOK, req)

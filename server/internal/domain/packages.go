@@ -42,14 +42,69 @@ type VendorPackage struct {
 	// default; see package_limits.go.
 	ActiveEvents  *int `json:"activeEvents,omitempty"`
 	GalleryPhotos *int `json:"galleryPhotos,omitempty"`
+	// IncludedPromotionsPerMonth is how many promotions (a profile boost,
+	// or an ad campaign up to PromotionSettings.CampaignCreditImpressions)
+	// the plan includes each calendar month, Sri Lanka time. 0 = none,
+	// -1 = unlimited. Anything beyond is paid for one at a time.
+	IncludedPromotionsPerMonth int `json:"includedPromotionsPerMonth"`
+}
+
+// PromotionSettings are the admin-set prices and sizes of one-off
+// promotions, which any vendor, free plan included, can buy.
+type PromotionSettings struct {
+	// BoostPrice is what one profile boost costs, in whole rupees (LKR).
+	// 0 means boosts aren't sold (plans' included boosts still work).
+	BoostPrice int `json:"boostPrice"`
+	// BoostDays is how long one boost lasts.
+	BoostDays int `json:"boostDays"`
+	// CampaignCreditImpressions is the largest ad campaign (in
+	// impressions) one included promotion pays for. 0 means included
+	// promotions can't be spent on ad campaigns.
+	CampaignCreditImpressions int `json:"campaignCreditImpressions"`
+}
+
+// Bounds the admin can set promotion settings within.
+const (
+	MaxBoostDays                 = 30
+	MaxBoostPrice                = 1_000_000
+	MaxCampaignCreditImpressions = 5_000_000
+	MaxIncludedPromotionsPlan    = 100
+)
+
+// DefaultPromotionSettings: LKR 1,500 for a 7-day boost; an included
+// promotion covers an ad campaign of up to 5,000 impressions.
+func DefaultPromotionSettings() PromotionSettings {
+	return PromotionSettings{BoostPrice: 1500, BoostDays: 7, CampaignCreditImpressions: 5000}
+}
+
+// Validate reports what's wrong with admin-entered settings ("" = fine).
+func (p PromotionSettings) Validate() string {
+	switch {
+	case p.BoostPrice < 0 || p.BoostPrice > MaxBoostPrice:
+		return "boost price must be between 0 and 1,000,000 rupees"
+	case p.BoostDays < 1 || p.BoostDays > MaxBoostDays:
+		return "a boost must last between 1 and 30 days"
+	case p.CampaignCreditImpressions < 0 || p.CampaignCreditImpressions > MaxCampaignCreditImpressions:
+		return "included campaign impressions must be between 0 and 5,000,000"
+	}
+	return ""
 }
 
 // PackagesConfig represents the complete package configuration stored in platform_settings.
 type PackagesConfig struct {
 	Packages    []VendorPackage  `json:"packages"`
 	FeaturePool []PackageFeature `json:"featurePool"`
-	UpdatedAt   time.Time        `json:"updatedAt"`
+	// Promotions are the one-off promotion prices (profile boosts).
+	Promotions PromotionSettings `json:"promotions"`
+	// CatalogueVersion says which catalogue features a saved config knows
+	// about; UpgradeCatalogue brings an older one up to date.
+	CatalogueVersion int       `json:"catalogueVersion"`
+	UpdatedAt        time.Time `json:"updatedAt"`
 }
+
+// CurrentCatalogueVersion: 1 added the analytics features, included
+// promotions and promotion settings.
+const CurrentCatalogueVersion = 1
 
 // DefaultMasterFeatures provides the canonical master pool of all Spotto features.
 func DefaultMasterFeatures() []PackageFeature {
@@ -174,6 +229,20 @@ func DefaultMasterFeatures() []PackageFeature {
 			Icon:        "BarChart3",
 		},
 		{
+			ID:          FeatAnalyticsBasic,
+			Name:        "Performance Analytics",
+			Description: "Profile views, map appearances, direction, call and website taps, and the 7-day traffic chart.",
+			Category:    "insights",
+			Icon:        "LineChart",
+		},
+		{
+			ID:          FeatAnalyticsFull,
+			Name:        "Advanced Analytics & Business Report",
+			Description: "Unique visitors, people nearby, busiest hours, category benchmark, search trends and comparison with nearby spots.",
+			Category:    "insights",
+			Icon:        "PieChart",
+		},
+		{
 			ID:          "feat_team_seats_unlimited",
 			Name:        "Up to 5 Managers + Unlimited Staff",
 			Description: "Full enterprise governance, multi-shift scanner accounts, and audit log tracking.",
@@ -182,6 +251,13 @@ func DefaultMasterFeatures() []PackageFeature {
 		},
 	}
 }
+
+// Catalogue features that unlock vendor analytics. An admin allocates
+// them to packages in the package builder like any other feature.
+const (
+	FeatAnalyticsBasic = "feat_analytics_basic"
+	FeatAnalyticsFull  = "feat_analytics_full"
+)
 
 // Package slugs and billing constants.
 const (
@@ -247,6 +323,7 @@ func DefaultPackagesConfig() PackagesConfig {
 		fMap["feat_promo_reel"],
 		fMap["feat_team_seats_3"],
 		fMap["feat_priority_ranking"],
+		fMap[FeatAnalyticsBasic],
 	}
 
 	proFeatures := []PackageFeature{
@@ -261,6 +338,8 @@ func DefaultPackagesConfig() PackagesConfig {
 		fMap["feat_quest_sponsorship"],
 		fMap["feat_vip_top_spot"],
 		fMap["feat_geo_heatmap"],
+		fMap[FeatAnalyticsBasic],
+		fMap[FeatAnalyticsFull],
 		fMap["feat_team_seats_unlimited"],
 	}
 
@@ -286,6 +365,8 @@ func DefaultPackagesConfig() PackagesConfig {
 					"feat_reservations",
 					"feat_geo_heatmap",
 					"feat_vip_top_spot",
+					FeatAnalyticsBasic,
+					FeatAnalyticsFull,
 				},
 				SortOrder: 1,
 			},
@@ -308,6 +389,7 @@ func DefaultPackagesConfig() PackagesConfig {
 					"feat_vip_top_spot",
 					"feat_geo_heatmap",
 					"feat_quest_sponsorship",
+					FeatAnalyticsFull,
 				},
 				SortOrder: 2,
 			},
@@ -327,11 +409,81 @@ func DefaultPackagesConfig() PackagesConfig {
 				Features:           proFeatures,
 				ExcludedFeatures:   []string{},
 				SortOrder:          3,
+				// Pro includes two promotions a month: profile boosts or
+				// small ad campaigns, the vendor's pick.
+				IncludedPromotionsPerMonth: 2,
 			},
 		},
-		FeaturePool: features,
-		UpdatedAt:   time.Now(),
+		FeaturePool:      features,
+		Promotions:       DefaultPromotionSettings(),
+		CatalogueVersion: CurrentCatalogueVersion,
+		UpdatedAt:        time.Now(),
 	}
 	FillPackageLimitDefaults(&cfg)
+	return cfg
+}
+
+// UpgradeCatalogue brings a config saved before CurrentCatalogueVersion up
+// to date without undoing the admin's edits: catalogue features the saved
+// pool lacks are added to it, and to each default package (by slug) that
+// gets them by default, unless the admin excluded them there; included
+// promotions and promotion settings get their defaults. A config that is
+// already current is returned unchanged. Packages the admin created get
+// no new features: what they include is the admin's call.
+func UpgradeCatalogue(cfg PackagesConfig) PackagesConfig {
+	if cfg.CatalogueVersion >= CurrentCatalogueVersion {
+		return cfg
+	}
+	def := DefaultPackagesConfig()
+	inPool := map[string]bool{}
+	for _, f := range cfg.FeaturePool {
+		inPool[f.ID] = true
+	}
+	added := map[string]PackageFeature{}
+	for _, f := range def.FeaturePool {
+		if !inPool[f.ID] {
+			cfg.FeaturePool = append(cfg.FeaturePool, f)
+			added[f.ID] = f
+		}
+	}
+	pkgs := make([]VendorPackage, len(cfg.Packages))
+	copy(pkgs, cfg.Packages)
+	for i := range pkgs {
+		p := &pkgs[i]
+		d, ok := def.Package(p.Slug)
+		if !ok {
+			continue
+		}
+		has := map[string]bool{}
+		for _, f := range p.Features {
+			has[f.ID] = true
+		}
+		excluded := map[string]bool{}
+		for _, id := range p.ExcludedFeatures {
+			excluded[id] = true
+		}
+		feats := append([]PackageFeature(nil), p.Features...)
+		for _, f := range d.Features {
+			if _, isNew := added[f.ID]; isNew && !has[f.ID] && !excluded[f.ID] {
+				feats = append(feats, f)
+			}
+		}
+		p.Features = feats
+		ex := append([]string(nil), p.ExcludedFeatures...)
+		for _, id := range d.ExcludedFeatures {
+			if _, isNew := added[id]; isNew && !excluded[id] && !has[id] {
+				ex = append(ex, id)
+			}
+		}
+		p.ExcludedFeatures = ex
+		if p.IncludedPromotionsPerMonth == 0 {
+			p.IncludedPromotionsPerMonth = d.IncludedPromotionsPerMonth
+		}
+	}
+	cfg.Packages = pkgs
+	if cfg.Promotions == (PromotionSettings{}) {
+		cfg.Promotions = DefaultPromotionSettings()
+	}
+	cfg.CatalogueVersion = CurrentCatalogueVersion
 	return cfg
 }
