@@ -264,6 +264,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runFxRefresh},
 		{name: "analytics_mv", every: 5 * time.Minute, timeout: 10 * time.Minute,
 			run: s.Store.RefreshVendorDailyStatsMV},
+		{name: investorMetricsTask, every: time.Hour, runOnStart: true, timeout: 30 * time.Minute,
+			run: s.runInvestorMetricsRollup}, // investor_metrics.go
 		{name: "push_campaigns", every: pushSchedulerTick, timeout: pushStaleAfter,
 			run: s.runPushCampaigns},
 		{name: broadcastTaskName, every: broadcastTick, timeout: 5 * time.Minute, // email_broadcasts.go

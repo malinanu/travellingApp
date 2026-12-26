@@ -2338,3 +2338,65 @@ export function quoteAdPrice(p: AdPricing, impressions: number, placements: AdPl
   if (hasVideo) price += Math.floor((price * p.videoSurchargeBps) / 10000);
   return Math.max(price, p.minSpendMinor);
 }
+
+// ---- Investor metrics (GET /admin/metrics/*, permission metrics.view) ----
+
+/** A headline number. format: count | decimal | percent | lkr (minor units). */
+export interface MetricTile {
+  id: string;
+  label: string;
+  value: number;
+  previous: number | null;
+  format: 'count' | 'decimal' | 'percent' | 'lkr';
+  definition: string;
+}
+
+export interface MetricsPeriod {
+  from: string;
+  to: string;
+  previousFrom: string;
+  previousTo: string;
+  days: number;
+  filters: { platform: string; segment: string; area: string };
+}
+
+export interface MetricsDay {
+  day: string;
+  dau: number;
+  wau: number;
+  mau: number;
+  newUsers: number;
+}
+
+export interface MetricsOverview {
+  period: MetricsPeriod;
+  rollup: { ready: boolean; updatedAt?: string; historyFrom?: string };
+  areas: { area: string; users: number }[];
+  tiles: MetricTile[];
+  daily: MetricsDay[];
+  note: string;
+  activity: string;
+}
+
+export interface MetricsCohorts {
+  period: MetricsPeriod;
+  weeks: number;
+  cohorts: { week: string; size: number; retained: number[] }[];
+  average: number[];
+  definition: string;
+  note: string;
+}
+
+export interface MetricsFunnel {
+  period: MetricsPeriod;
+  steps: { id: string; label: string; count: number; definition: string }[];
+  definition: string;
+  note: string;
+}
+
+export interface MetricsMarketplace {
+  period: MetricsPeriod;
+  currency: string;
+  tiles: MetricTile[];
+  note: string;
+}
