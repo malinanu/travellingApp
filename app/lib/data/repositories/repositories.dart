@@ -1239,6 +1239,22 @@ class TripNotifier extends Notifier<Trip> {
     update(state.copyWith(days: days));
   }
 
+  /// Drag-and-drop within a day: move the stop at [from] to [to] and keep
+  /// the day's time slots where they were (like [moveStop]), so the
+  /// timeline stays chronological.
+  void reorderStop(int dayIndex, int from, int to) {
+    if (dayIndex < 0 || dayIndex >= state.days.length) return;
+    final stops = [...state.days[dayIndex].stops];
+    if (from < 0 || from >= stops.length || to < 0 || to >= stops.length || from == to) return;
+    final times = stops.map((s) => s.time).toList();
+    stops.insert(to, stops.removeAt(from));
+    final days = [...state.days];
+    days[dayIndex] = days[dayIndex].copyWith(stops: [
+      for (final (i, s) in stops.indexed) s.copyWith(time: times[i]),
+    ]);
+    update(state.copyWith(days: days));
+  }
+
   /// Move a stop from one index to another, possibly crossing days.
   void moveStopBetweenDays(int oldDayIx, int oldStopIx, int newDayIx, int newStopIx) {
     if (oldDayIx < 0 || oldDayIx >= state.days.length || newDayIx < 0 || newDayIx >= state.days.length) return;
