@@ -817,6 +817,61 @@ export interface WebhookRejectionsResponse {
   counts: WebhookRejectionCount[];
 }
 
+// One payment notification as it reached the API (BG7), secrets masked.
+export interface WebhookLogEntry {
+  id: number;
+  endpoint: 'bookings' | 'billing' | 'purchases' | string;
+  gateway: string;
+  path: string;
+  /** valid, invalid, error (couldn't be checked) or none (never checked). */
+  signature: string;
+  /** applied, duplicate, ignored, failed, rejected or a rejection reason. */
+  outcome: string;
+  detail: string;
+  httpStatus: number;
+  orderRef: string;
+  subscriptionRef: string;
+  eventKey: string;
+  contentType: string;
+  headers?: Record<string, string>;
+  /** Masked payload; only on the single-entry endpoint. */
+  payload?: string;
+  payloadTruncated: boolean;
+  remoteIp: string;
+  replayOf?: number;
+  replayedBy?: string;
+  replayCount: number;
+  lastReplayAt?: string;
+  lastReplayOutcome?: string;
+  resolvedAt?: string;
+  receivedAt: string;
+  replayable: boolean;
+  bookingId?: string;
+  bookingCode?: string;
+  vendorId?: string;
+  orderKind?: string;
+}
+
+export interface WebhookLogResponse {
+  entries: WebhookLogEntry[];
+  counts: { gateway: string; outcome: string; count: number }[];
+  retentionDays: number;
+}
+
+export interface WebhookLogDetail {
+  entry: WebhookLogEntry;
+  replays: WebhookLogEntry[];
+}
+
+export interface WebhookReplayResult {
+  outcome: string;
+  signature: string;
+  httpStatus: number;
+  detail: string;
+  replayId: number;
+  resolved: boolean;
+}
+
 export interface PaymentIssue {
   eventId: string;
   gateway: string;

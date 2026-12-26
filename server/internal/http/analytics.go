@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"fmt"
-	"github.com/riverqueue/river"
 	"github.com/spotto/server/internal/bgjobs"
 	"log"
 	"math"
@@ -426,20 +425,19 @@ func (s *Server) handleVendorFlashSale(w http.ResponseWriter, r *http.Request) {
 			"you've sent all %d flash sales your plan includes this month; upgrade for more, or send again from the 1st", ent.FlashSalesPerMonth))
 		return
 	}
-	audience, err := s.Store.FlashAudience(r.Context(), v.Lat, v.Lng, flashRadiusKm, colomboToday(time.Now()))
+	// The send itself runs in the worker: one push.flash_sale job finds
+	// the nearby travellers with flash sale pushes on and sends to all
+	// their devices in FCM batches. The count here is for the vendor.
+	day := colomboToday(time.Now())
+	reach, err := s.Store.FlashReach(r.Context(), v.Lat, v.Lng, flashRadiusKm, day)
 	if err != nil {
 		log.Printf("flash sale audience vendor=%s: %v", v.ID, err)
 	}
-	title := fmt.Sprintf("%d%% off at %s", pct, v.Name)
-	body := "Flash sale nearby for the next 2 hours. Open " + brand.Name + " to see it."
-	data := map[string]string{"type": "flash_sale", "vendorId": v.ID}
-	// Push delivery is slow; one queued job per recipient, inserted in one
-	// round trip, so a big audience neither holds the request nor gets cut
-	// off by a full in-memory queue.
-	pushes := make([]river.InsertManyParams, 0, len(audience))
-	for _, uid := range audience {
-		pushes = append(pushes, river.InsertManyParams{Args: bgjobs.UserPush{UserID: uid, Title: title, Body: body, Data: data}})
-	}
-	s.enqueueMany(r.Context(), pushes)
-	writeJSON(w, http.StatusOK, map[string]any{"sent": true, "recipients": len(audience)})
+	s.enqueue(r.Context(), bgjobs.FlashSalePush{
+		VendorID: v.ID, Lat: v.Lat, Lng: v.Lng, RadiusKm: flashRadiusKm, Day: day.Format("2006-01-02"),
+		Title: fmt.Sprintf("%d%% off at %s", pct, v.Name),
+		Body:  "Flash sale nearby for the next 2 hours. Open " + brand.Name + " to see it.",
+		Data:  map[string]string{"type": "flash_sale", "vendorId": v.ID},
+	}, nil)
+	writeJSON(w, http.StatusOK, map[string]any{"sent": true, "recipients": reach.Reachable})
 }

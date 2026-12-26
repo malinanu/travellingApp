@@ -888,7 +888,10 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
         spacing: 8,
         runSpacing: 10,
         children: [
-          for (final chip in _visitor ? visitorInterestChips(tx.interestChips) : tx.interestChips)
+          // Visitors get the trip chips; locals keep the everyday chips
+          // (the visitor-only chips are hidden from them).
+          for (final chip
+              in _visitor ? visitorInterestChips(tx.interestChips) : tx.interestChips.where((c) => !c.isForVisitors))
             Pill(
               label: chip.label,
               selected: _interests.contains(chip.id),

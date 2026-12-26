@@ -64,6 +64,7 @@ var taskIntervalBounds = map[string]intervalBounds{
 	"analytics_mv":              {time.Minute, time.Hour},             // default 5m
 	"push_campaigns":            {30 * time.Second, 15 * time.Minute}, // default 1m; scheduled pushes go out on time
 	"transcript_backfill":       {time.Minute, 6 * time.Hour},         // default 10m
+	reelCookieTask:              {5 * time.Minute, 24 * time.Hour},    // default 30m
 }
 
 // defaultIntervalBounds is for a task without its own entry: a quarter to

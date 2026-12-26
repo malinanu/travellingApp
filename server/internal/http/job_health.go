@@ -34,6 +34,8 @@ const (
 	problemTaskOverdue       = "scheduled_task_overdue"
 	problemExtractionStuck   = "extraction_stuck"
 	problemExtractionFailing = "extraction_failing"
+	problemReelCookiesDead   = "reel_cookies_dead"
+	problemReelCookiesExpire = "reel_cookies_expiring"
 )
 
 // JobProblemReport is one thing wrong with background work.
@@ -124,6 +126,14 @@ func (s *Server) evaluateJobHealth(now time.Time, q postgres.JobQueueHealth, run
 	if finished >= extractionFailingMin && failed*2 >= finished {
 		problems = append(problems, JobProblemReport{problemExtractionFailing,
 			fmt.Sprintf("%d of %d saved links failed to extract in the last 24 hours", failed, finished)})
+	}
+	if c := ex.Cookies; c != nil {
+		switch c.State {
+		case "dead":
+			problems = append(problems, JobProblemReport{problemReelCookiesDead, "Instagram reel cookies: " + c.Detail})
+		case "expiring":
+			problems = append(problems, JobProblemReport{problemReelCookiesExpire, "Instagram reel cookies: " + c.Detail})
+		}
 	}
 	return problems
 }

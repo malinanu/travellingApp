@@ -1,6 +1,10 @@
 package matching
 
-import "github.com/spotto/server/internal/taxonomy"
+import (
+	"slices"
+
+	"github.com/spotto/server/internal/taxonomy"
+)
 
 // fallbackOccasions guesses a place's occasions from its category until its
 // vendor sets up modes (best first, at most 3, like a real mode).
@@ -20,9 +24,51 @@ var fallbackOccasions = map[string][]string{
 	"gyms":        {"occ_activity"},
 }
 
-// FallbackOccasions returns the guessed occasions for a category.
+// visitorFallbackOccasions are the trip layer's visitor occasions a
+// category's places are guessed to suit. They come after the category's
+// local occasions above, so those keep their rank (and score) and a
+// visitor occasion matches at the lowest rank score (0.8). A place's own
+// visit data (domain.PlaceVisit, set by staff) is more precise than this.
+var visitorFallbackOccasions = map[string][]string{
+	"attractions":     {"occ_sightseeing", "occ_heritage", "occ_viewpoint"},
+	"parks":           {"occ_nature_hike", "occ_wildlife", "occ_sightseeing"},
+	"museums":         {"occ_heritage", "occ_sightseeing"},
+	"art":             {"occ_sightseeing"},
+	"city-tours":      {"occ_sightseeing", "occ_heritage", "occ_market"},
+	"safari-wildlife": {"occ_wildlife", "occ_nature_hike"},
+	"whale-watching":  {"occ_wildlife"},
+	"boat-trips":      {"occ_wildlife", "occ_sightseeing"},
+	"surf":            {"occ_surf", "occ_beach_day"},
+	"wild-camping":    {"occ_nature_hike"},
+}
+
+// visitorFallbackOccasion reports whether occ is one of the visitor
+// occasions guessed for some category.
+func visitorFallbackOccasion(occ string) bool {
+	for _, occs := range visitorFallbackOccasions {
+		if slices.Contains(occs, occ) {
+			return true
+		}
+	}
+	return false
+}
+
+// FallbackOccasions returns the guessed occasions for a category: its
+// local occasions first, then its visitor occasions.
 func FallbackOccasions(category string) []string {
-	return append([]string{}, fallbackOccasions[category]...)
+	out := append([]string{}, fallbackOccasions[category]...)
+	return append(out, visitorFallbackOccasions[category]...)
+}
+
+// VisitorCategories lists the categories whose places can suit a visitor
+// occasion (the attraction import works on these), sorted.
+func VisitorCategories() []string {
+	out := make([]string, 0, len(visitorFallbackOccasions))
+	for c := range visitorFallbackOccasions {
+		out = append(out, c)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // FallbackMode is the mode a place without vendor modes is matched on

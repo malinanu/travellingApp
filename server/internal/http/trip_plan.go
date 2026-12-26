@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"errors"
 	"log"
 	"net/http"
 	"slices"
@@ -13,8 +12,6 @@ import (
 
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/matching"
-	"github.com/spotto/server/internal/matchprofile"
-	"github.com/spotto/server/internal/store/postgres"
 	"github.com/spotto/server/internal/taxonomy"
 	"github.com/spotto/server/internal/weather"
 )
@@ -50,8 +47,10 @@ type tripPlanDayRequest struct {
 	ExcludePlaceIDs []string `json:"excludePlaceIds"`
 	BoostTags       []string `json:"boostTags"`
 	AvoidTags       []string `json:"avoidTags"`
-	// TripID is accepted for the stored-trip wiring that comes later; it
-	// changes nothing yet.
+	// TripID is one of the signed-in traveller's trips: its stop on the
+	// day, party, interests, budget and pace fill what the request leaves
+	// out, its items and skips are left out, and its picks lean the
+	// scoring (trip_plan_trip.go). Anyone else's trip id is ignored.
 	TripID string `json:"tripId"`
 }
 
@@ -82,6 +81,7 @@ type tripPlanWeatherJSON struct {
 type tripPlanDayResponse struct {
 	Date          string               `json:"date"`
 	DestinationID string               `json:"destinationId"`
+	TripID        string               `json:"tripId,omitempty"` // the trip used, when one was
 	Slots         []tripPlanSlotJSON   `json:"slots"`
 	Weather       *tripPlanWeatherJSON `json:"weather,omitempty"`
 	ProfileUsed   string               `json:"profileUsed"`
@@ -162,11 +162,11 @@ func (s *Server) handleTripPlanDay(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "Pick a day from today to 400 days ahead.")
 		return
 	}
-	if req.Lat == nil || req.Lng == nil {
+	if (req.Lat == nil) != (req.Lng == nil) {
 		writeErr(w, http.StatusBadRequest, "Send lat and lng for where the day starts.")
 		return
 	}
-	if !validLatLng(*req.Lat, *req.Lng) {
+	if req.Lat != nil && !validLatLng(*req.Lat, *req.Lng) {
 		writeErr(w, http.StatusBadRequest, "lat or lng is out of range.")
 		return
 	}
@@ -201,63 +201,98 @@ func (s *Server) handleTripPlanDay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	profile, used := matchprofile.Defaults(), "defaults"
-	if c := auth.FromContext(ctx); c != nil && c.Subject != "" {
-		row, err := s.Store.MatchProfile(ctx, c.Subject)
-		switch {
-		case err == nil:
-			profile, used = row.Profile, "match_profile"
-		case !errors.Is(err, postgres.ErrNotFound):
+	userID := ""
+	if c := auth.FromContext(ctx); c != nil {
+		userID = c.Subject
+	}
+	profile, used, err := s.tripPlanProfile(ctx, userID)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+
+	// The stored trip, when it is the traveller's own; request fields win.
+	date := day.Format("2006-01-02")
+	td, tripID, err := s.loadTripDay(ctx, req.TripID, date)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	destID := strings.TrimSpace(req.DestinationID)
+	if destID == "" {
+		destID = td.DestinationID
+	}
+	// Where the day starts: the request's lat/lng, else its destination,
+	// else the trip's stop (its lat/lng, else its destination). A
+	// destination that gives the base gives the radius too.
+	radiusKm := req.RadiusKm
+	var lat, lng float64
+	fromDest := ""
+	switch {
+	case req.Lat != nil:
+		lat, lng = *req.Lat, *req.Lng
+	case strings.TrimSpace(req.DestinationID) != "":
+		fromDest = destID
+	case td.Lat != nil:
+		lat, lng = *td.Lat, *td.Lng
+	case td.DestinationID != "":
+		fromDest = td.DestinationID
+	default:
+		writeErr(w, http.StatusBadRequest, "Send lat and lng for where the day starts, a destinationId, or a tripId with a stop on that day.")
+		return
+	}
+	if fromDest != "" {
+		d, ok, err := s.destinationByID(ctx, fromDest)
+		if err != nil {
 			storeErr(w, err)
 			return
+		}
+		if !ok {
+			writeErr(w, http.StatusBadRequest, "That destination doesn't exist.")
+			return
+		}
+		lat, lng = d.Lat, d.Lng
+		if radiusKm == 0 && d.RadiusKm > 0 {
+			radiusKm = min(d.RadiusKm, 100)
 		}
 	}
 
 	tc := matching.TripContext{
 		Date:          day,
-		DestinationID: strings.TrimSpace(req.DestinationID),
-		BaseLat:       *req.Lat, BaseLng: *req.Lng,
+		DestinationID: destID,
+		BaseLat:       lat, BaseLng: lng,
 		Party:           req.Party,
 		Interests:       cleanIDs(req.Interests, 20, matching.KnownInterest),
 		Pace:            req.Pace,
-		ExcludePlaceIDs: cleanIDs(req.ExcludePlaceIDs, tripPlanMaxList, nil),
+		ExcludePlaceIDs: cleanIDs(append(slices.Clone(req.ExcludePlaceIDs), td.Exclude...), tripPlanMaxList, nil),
 		BoostTags:       cleanIDs(req.BoostTags, 20, matching.TripTagOK),
 		AvoidTags:       cleanIDs(req.AvoidTags, 20, matching.TripTagOK),
 	}
+	if tc.Party == "" {
+		tc.Party = td.Party
+	}
+	if len(tc.Interests) == 0 {
+		tc.Interests = cleanIDs(td.Interests, 20, matching.KnownInterest)
+	}
+	if tc.Pace == "" {
+		tc.Pace = td.Pace
+	}
 	if req.BudgetTier >= 1 && req.BudgetTier <= 4 {
 		tc.BudgetTier = req.BudgetTier
+	} else if td.BudgetTier >= 1 && td.BudgetTier <= 4 {
+		tc.BudgetTier = td.BudgetTier
 	}
-	in := matching.DayPlanInput{Trip: tc, Slots: slots, RadiusKm: req.RadiusKm}
+	in := matching.DayPlanInput{Trip: tc, Slots: slots, RadiusKm: radiusKm}
 
-	// Weather only inside the forecast: rain at a slot's time when the
-	// forecast covers it, nothing for days further out.
-	var snap *weather.Snapshot
-	if cfg.WeatherEnabled && day.Sub(today) <= tripPlanWeatherDays*24*time.Hour {
-		snap = tripPlanWeather(s, ctx, tc.BaseLat, tc.BaseLng)
-	}
-	if snap != nil {
-		in.Rain = func(t time.Time) bool {
-			h, ok := forecastAt(snap, t)
-			return ok && h.Condition == "rainy"
-		}
-	}
-
-	vcfg = vcfg.Normalize()
-	maxKm := vcfg.RadiusStepsKm[len(vcfg.RadiusStepsKm)-1]
-	if req.RadiusKm > 0 {
-		maxKm = min(req.RadiusKm, 50)
-	}
-	cands, maps, err := s.matchCandidates(ctx, tc.BaseLat, tc.BaseLng, maxKm)
+	dp, err := s.runTripDayPlan(ctx, in, td.Picked, matchingProfile(profile), cfg, vcfg, today)
 	if err != nil {
 		storeErr(w, err)
 		return
 	}
-	cands = tripCandidates(cands, maps)
-
-	plan := matching.PlanDay(cands, in, matchingProfile(profile), cfg, vcfg)
+	plan, maps, snap := dp.Slots, dp.Maps, dp.Weather
 
 	resp := tripPlanDayResponse{
-		Date: day.Format("2006-01-02"), DestinationID: tc.DestinationID,
+		Date: date, DestinationID: tc.DestinationID, TripID: tripID,
 		Slots: make([]tripPlanSlotJSON, 0, len(plan)), ProfileUsed: used,
 	}
 	var ws []tripPlanWeatherSlot

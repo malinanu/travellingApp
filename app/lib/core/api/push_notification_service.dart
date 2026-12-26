@@ -2,6 +2,7 @@
 // Handles FCM device token registration, unregistration on logout, and
 // local notification alerts for offer claims, vibe updates, and trip reminders.
 
+import 'dart:async';
 import 'dart:developer' as developer;
 import 'package:flutter/foundation.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -16,6 +17,7 @@ class PushNotificationService {
 
   String? _deviceToken;
   bool _initialized = false;
+  StreamSubscription<String>? _tokenRefreshSub;
   static const _stepTimeout = Duration(seconds: 10);
 
   /// Initializes device push notification hooks.
@@ -42,17 +44,22 @@ class PushNotificationService {
 
       final messaging = FirebaseMessaging.instance;
       await messaging.requestPermission().timeout(_stepTimeout);
+      // FCM rotates tokens (app restore, data cleared, periodic refresh; on
+      // iOS also when the APNs token arrives late). Re-register each new
+      // one so pushes keep reaching this phone. Set up before getToken so a
+      // token issued after a slow first call is not missed.
+      await _tokenRefreshSub?.cancel();
+      _tokenRefreshSub = messaging.onTokenRefresh.listen((token) {
+        if (token.isEmpty || token == _deviceToken) return;
+        _deviceToken = token;
+        unawaited(_registerToken(api, token));
+      }, onError: (Object e) {
+        developer.log('[PushNotifications] Token refresh error: $e');
+      });
       _deviceToken = await messaging.getToken().timeout(_stepTimeout);
 
       if (_deviceToken != null) {
-        try {
-          await api.dio.post('/me/push-token', data: {
-            'deviceToken': _deviceToken,
-            'platform': defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
-          });
-        } catch (e) {
-          developer.log('[PushNotifications] Failed to register token: $e');
-        }
+        await _registerToken(api, _deviceToken!);
       }
 
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
@@ -76,6 +83,19 @@ class PushNotificationService {
     }
   }
 
+  /// Saves this phone's token with the API. Best-effort: a failure is
+  /// logged, and the next launch or token refresh registers again.
+  Future<void> _registerToken(ApiClient api, String token) async {
+    try {
+      await api.dio.post('/me/push-token', data: {
+        'deviceToken': token,
+        'platform': pushPlatformName(defaultTargetPlatform),
+      });
+    } catch (e) {
+      developer.log('[PushNotifications] Failed to register token: $e');
+    }
+  }
+
   /// Active device push token.
   String? get deviceToken => _deviceToken;
 
@@ -86,3 +106,7 @@ class PushNotificationService {
     developer.log('[PushNotificationReceived] $title — $body');
   }
 }
+
+/// The platform name the API stores with a push token.
+String pushPlatformName(TargetPlatform platform) =>
+    platform == TargetPlatform.iOS ? 'ios' : 'android';

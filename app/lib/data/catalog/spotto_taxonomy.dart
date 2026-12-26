@@ -296,10 +296,20 @@ class InterestChip {
   final String id;
   final String label;
   final List<String> tags;
-  const InterestChip({required this.id, required this.label, this.tags = const []});
 
-  factory InterestChip.fromJson(Map<String, dynamic> j) =>
-      InterestChip(id: j['id'] as String? ?? '', label: j['label'] as String? ?? '', tags: _strings(j['tags']));
+  /// "visitor" for the trip layer's chips (beaches, tea country...); empty
+  /// for chips meant for everyone.
+  final String audience;
+  const InterestChip({required this.id, required this.label, this.tags = const [], this.audience = ''});
+
+  bool get isForVisitors => audience == 'visitor';
+
+  factory InterestChip.fromJson(Map<String, dynamic> j) => InterestChip(
+        id: j['id'] as String? ?? '',
+        label: j['label'] as String? ?? '',
+        tags: _strings(j['tags']),
+        audience: j['audience'] as String? ?? '',
+      );
 }
 
 /// Sri Lanka is UTC+05:30 all year (no daylight saving), so taxonomy times

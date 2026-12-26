@@ -125,6 +125,9 @@ type userPushWorker struct {
 func (w *userPushWorker) Timeout(*river.Job[bgjobs.UserPush]) time.Duration { return 30 * time.Second }
 
 func (w *userPushWorker) Work(ctx context.Context, job *river.Job[bgjobs.UserPush]) error {
+	if job.Args.Category != "" {
+		return w.s.SendTravellerPush(ctx, job.Args.UserID, job.Args.Category, job.Args.Title, job.Args.Body, job.Args.Data)
+	}
 	return w.s.SendUserPushNotification(ctx, job.Args.UserID, job.Args.Title, job.Args.Body, job.Args.Data)
 }
 
@@ -148,7 +151,7 @@ func (w *vendorTeamPushWorker) Work(ctx context.Context, job *river.Job[bgjobs.V
 		if !vendorPushWanted(member, job.Args.Pref) {
 			continue
 		}
-		if err := w.s.SendUserPushNotification(ctx, member.ID, job.Args.Title, job.Args.Body, job.Args.Data); err != nil {
+		if err := w.s.sendUserPush(ctx, member.ID, job.Args.VendorID, PushMessage{Title: job.Args.Title, Body: job.Args.Body, Data: job.Args.Data}); err != nil {
 			log.Printf("vendor push vendor=%s: %v", job.Args.VendorID, err)
 		}
 	}
@@ -233,8 +236,10 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runOfferAndAdSchedules},
 		{name: "place_hours", every: placeHoursInterval, runOnStart: true, timeout: 5 * time.Minute,
 			run: func(ctx context.Context) error { s.RefreshPlaceHours(ctx, time.Now()); return nil }},
-		{name: "payouts", schedule: payoutSchedule{}, timeout: 30 * time.Minute,
-			run: s.runPayouts},
+		{name: "payouts", schedule: payoutSchedule{}, timeout: payoutRunTimeout,
+			run: s.runScheduledPayouts},
+		{name: "payout_catchup", every: payoutCatchupInterval, runOnStart: true, timeout: payoutRunTimeout,
+			run: s.runPayoutCatchup},
 		{name: "vendor_reports", every: vendorReportSchedulerInterval, runOnStart: true, timeout: time.Hour,
 			run: func(ctx context.Context) error { s.RunVendorReports(ctx, time.Now()); return nil }},
 		{name: "billing_expiry", every: billingSchedulerInterval, runOnStart: true, timeout: 15 * time.Minute,
@@ -259,12 +264,20 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.Store.RefreshVendorDailyStatsMV},
 		{name: "push_campaigns", every: pushSchedulerTick, timeout: pushStaleAfter,
 			run: s.runPushCampaigns},
+		{name: "push_log_retention", every: 24 * time.Hour, runOnStart: true, timeout: 15 * time.Minute,
+			run: s.runPushLogRetention},
 		{name: "vendor_insights", schedule: insightsSchedule{}, runOnStart: true, timeout: 30 * time.Minute,
 			run: s.runVendorInsights},
 		{name: "transcript_backfill", every: 10 * time.Minute, runOnStart: true, timeout: 2 * time.Minute,
 			run: s.runTranscriptBackfill},
 		{name: paymentReconTask, every: paymentReconInterval, runOnStart: true, timeout: 30 * time.Minute,
 			run: s.runPaymentReconcile},
+		{name: dataRetentionTask, schedule: dataRetentionSchedule{}, timeout: time.Hour, // data_retention.go
+			run: func(ctx context.Context) error { return s.RunDataRetention(ctx, time.Now()) }},
+		{name: r2OrphanTask, schedule: r2OrphanSchedule{}, timeout: 90 * time.Minute, // r2_orphans.go
+			run: func(ctx context.Context) error { return s.RunR2OrphanReport(ctx, time.Now()) }},
+		{name: reelCookieTask, every: reelCookieCheckInterval, runOnStart: true, timeout: 2 * time.Minute,
+			run: s.runReelCookieCheck}, // reel_queue.go
 	}
 }
 
@@ -292,16 +305,6 @@ func (s *Server) runOfferAndAdSchedules(ctx context.Context) error {
 	_, err2 := s.RunAdSchedules(ctx, time.Now())
 	s.expireVendorBoosts(ctx, time.Now())
 	return errors.Join(err1, err2)
-}
-
-func (s *Server) runPayouts(ctx context.Context) error {
-	res, err := s.Store.RunPayouts(ctx, time.Now(), minPayoutMinor)
-	if err != nil {
-		return fmt.Errorf("payouts: %w", err)
-	}
-	log.Printf("payouts: %d drafted, %d waiting on bank details, %d below the minimum",
-		len(res.Created), len(res.NoAccount), len(res.BelowMinimum))
-	return nil
 }
 
 func (s *Server) runPresencePrune(ctx context.Context) error {
@@ -420,8 +423,10 @@ func (s *Server) NewWorkerClient() (*river.Client[pgx.Tx], error) {
 	river.AddWorker(workers, &messageWorker{s: s})
 	river.AddWorker(workers, &userPushWorker{s: s})
 	river.AddWorker(workers, &vendorTeamPushWorker{s: s})
+	river.AddWorker(workers, &flashSalePushWorker{s: s})
 	river.AddWorker(workers, &payHereCancelWorker{s: s})
 	river.AddWorker(workers, &transcriptWorker{s: s})
+	river.AddWorker(workers, &attractionImportWorker{s: s})
 
 	tasks := s.scheduledTasks()
 	byName := make(map[string]scheduledTask, len(tasks))

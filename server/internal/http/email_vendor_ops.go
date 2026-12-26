@@ -32,96 +32,76 @@ func vendorStatusEmail(v domain.Vendor, prev, next domain.VendorStatus, reason, 
 	if name == "" {
 		name = "your business"
 	}
-	noteLine := func(fallback string) []string {
-		if reason != "" {
-			return []string{"Note from the " + brand.Name + " team:", reason}
-		}
-		if fallback == "" {
-			return nil
-		}
-		return []string{fallback}
-	}
-	support := "If you have questions, contact " + brand.Name + " support from the vendor portal."
-	footer := "You're receiving this because you registered " + name + " on " + brand.Name + "."
+	var key, subject string
 	switch {
 	case prev == next:
 		return outEmail{}, false
 	case next == domain.VendorApproved && prev == domain.VendorSuspended:
-		return outEmail{Key: emailVendorReinstated,
-			Subject: name + " is back on " + brand.Name,
-			HTML: renderEmail(mail.Email{
-				Preheader: name + " is visible to people again.",
-				Title:     name + " is back on " + brand.Name,
-				Intro:     append([]string{"We've reinstated " + name + ". Your place and offers are visible to people again."}, noteLine("")...),
-				Button:    mail.Button{Label: "Open the vendor portal", URL: portalURL + "/dashboard"},
-				Note:      support,
-				Footer:    footer,
-			})}, true
+		key, subject = emailVendorReinstated, name+" is back on "+brand.Name
 	case next == domain.VendorApproved:
-		return outEmail{Key: emailVendorApproved,
-			Subject: name + " is approved on " + brand.Name,
-			HTML: renderEmail(mail.Email{
-				Preheader: "People can now find " + name + " on " + brand.Name + ".",
-				Title:     "You're approved!",
-				Intro: append([]string{"Good news: we've approved " + name + ". People nearby can now find you on the " + brand.Name + " map.",
-					"Add an offer or a bookable service to give them a reason to visit."}, noteLine("")...),
-				Button: mail.Button{Label: "Open the vendor portal", URL: portalURL + "/dashboard"},
-				Note:   support,
-				Footer: footer,
-			})}, true
+		key, subject = emailVendorApproved, name+" is approved on "+brand.Name
 	case next == domain.VendorEdits:
-		return outEmail{Key: emailVendorChangesRequested,
-			Subject: "Changes needed for " + name + " on " + brand.Name,
-			HTML: renderEmail(mail.Email{
-				Preheader: "A few changes and we can approve " + name + ".",
-				Title:     "A few changes needed",
-				Intro: append([]string{"Thanks for registering " + name + ". Before we can approve it, we need a few changes to your profile."},
-					noteLine("Sign in to the vendor portal to see what needs updating.")...),
-				Button: mail.Button{Label: "Update your profile", URL: portalURL + "/profile"},
-				Note:   "Once you've made the changes, we'll review " + name + " again. " + support,
-				Footer: footer,
-			})}, true
+		key, subject = emailVendorChangesRequested, "Changes needed for "+name+" on "+brand.Name
 	case next == domain.VendorRejected:
-		return outEmail{Key: emailVendorRejected,
-			Subject: "Your " + brand.Name + " application for " + name,
-			HTML: renderEmail(mail.Email{
-				Preheader: "An update on your application for " + name + ".",
-				Title:     "We couldn't approve your application",
-				Intro: append([]string{"Thanks for registering " + name + " on " + brand.Name + ". After reviewing it, we weren't able to approve it."},
-					noteLine("")...),
-				Note:   support,
-				Footer: footer,
-			})}, true
+		key, subject = emailVendorRejected, "Your "+brand.Name+" application for "+name
 	case next == domain.VendorSuspended:
-		return outEmail{Key: emailVendorSuspended,
-			Subject: name + " has been suspended on " + brand.Name,
-			HTML: renderEmail(mail.Email{
-				Preheader: name + " is hidden from people for now.",
-				Title:     name + " has been suspended",
-				Intro: append([]string{"We've suspended " + name + " on " + brand.Name + ". While it's suspended, people can't see your place or offers."},
-					noteLine("")...),
-				Note:   support,
-				Footer: footer,
-			})}, true
+		key, subject = emailVendorSuspended, name+" has been suspended on "+brand.Name
+	default:
+		return outEmail{}, false
 	}
-	return outEmail{}, false
+	return outEmail{Key: key, Subject: subject, HTML: renderEmail(vendorStatusMail(liveEmailCopy, key, name, reason, portalURL))}, true
+}
+
+// vendorStatusMail is the body of one of the five status emails (key).
+func vendorStatusMail(src copySource, key, name, reason, portalURL string) mail.Email {
+	c := copyOf(src, key, copyVars{"business": name})
+	intro := c.P("intro")
+	switch {
+	case reason != "":
+		intro = append(intro, "Note from the "+brand.Name+" team:", reason)
+	case key == emailVendorChangesRequested:
+		intro = append(intro, c.P("intro_no_note")...)
+	}
+	e := mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     intro,
+		Note:      c.T("note"),
+		Footer:    c.T("footer"),
+	}
+	switch key {
+	case emailVendorReinstated, emailVendorApproved:
+		e.Button = mail.Button{Label: c.T("button"), URL: portalURL + "/dashboard"}
+	case emailVendorChangesRequested:
+		e.Button = mail.Button{Label: c.T("button"), URL: portalURL + "/profile"}
+	}
+	return e
 }
 
 // applicationReceivedEmailHTML thanks a business for registering (V5).
 func applicationReceivedEmailHTML(name, portalURL string) string {
-	return renderEmail(mail.Email{
-		Preheader: "We're reviewing " + name + ".",
-		Title:     "Thanks for registering " + name,
-		Intro: []string{"We've received your application to list " + name + " on " + brand.Name + ". Our team reviews every new business, usually within two working days, and we'll email you when it's done.",
-			"Meanwhile you can finish your profile: photos, opening hours and a short description help us approve you faster."},
-		Button: mail.Button{Label: "Finish your profile", URL: portalURL + "/profile"},
-		Footer: "You're receiving this because you registered a business on " + brand.Name + ".",
-	})
+	return renderEmail(applicationReceivedMail(liveEmailCopy, name, portalURL))
+}
+
+func applicationReceivedMail(src copySource, name, portalURL string) mail.Email {
+	c := copyOf(src, emailVendorApplicationReceived, copyVars{"business": name})
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
+		Button:    mail.Button{Label: c.T("button"), URL: portalURL + "/profile"},
+		Footer:    c.T("footer"),
+	}
 }
 
 // opsVendorApplicationEmailHTML tells the ops inbox about a new
 // application (A3).
 func opsVendorApplicationEmailHTML(v domain.Vendor, ownerName, ownerEmail, queueURL string) string {
+	return renderEmail(opsVendorApplicationMail(liveEmailCopy, v, ownerName, ownerEmail, queueURL))
+}
+
+func opsVendorApplicationMail(src copySource, v domain.Vendor, ownerName, ownerEmail, queueURL string) mail.Email {
+	c := copyOf(src, emailOpsVendorApplication, copyVars{"business": v.Name})
 	details := []mail.Detail{{Label: "Business", Value: v.Name}, {Label: "Owner", Value: ownerName}, {Label: "Email", Value: ownerEmail}}
 	if v.Category != "" {
 		details = append(details, mail.Detail{Label: "Category", Value: v.Category})
@@ -129,78 +109,100 @@ func opsVendorApplicationEmailHTML(v domain.Vendor, ownerName, ownerEmail, queue
 	if v.Town != "" {
 		details = append(details, mail.Detail{Label: "Town", Value: v.Town})
 	}
-	intro := []string{v.Name + " registered and is waiting for review in the approval queue."}
+	intro := c.P("intro")
 	for _, f := range v.Flags {
 		intro = append(intro, "Flag: "+f)
 	}
-	return renderEmail(mail.Email{
-		Preheader: v.Name + " is waiting for review.",
-		Title:     "New vendor application",
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
 		Intro:     intro,
 		Details:   details,
-		Button:    mail.Button{Label: "Open the approval queue", URL: queueURL},
-		Footer:    "You're receiving this because you look after " + brand.Name + " vendor approvals.",
-	})
+		Button:    mail.Button{Label: c.T("button"), URL: queueURL},
+		Footer:    c.T("footer"),
+	}
 }
 
 // vendorNewBookingEmailHTML tells the vendor about a confirmed booking (V9).
 func vendorNewBookingEmailHTML(b domain.Booking, serviceName, paid, bookingsURL string) string {
+	return renderEmail(vendorNewBookingMail(liveEmailCopy, b, serviceName, paid, bookingsURL))
+}
+
+func vendorNewBookingMail(src copySource, b domain.Booking, serviceName, paid, bookingsURL string) mail.Email {
+	c := copyOf(src, emailVendorNewBooking, copyVars{
+		"service": serviceName, "when": inSriLanka(b.StartAt).Format("Jan 2, 3:04 PM"), "party": fmt.Sprint(b.PartySize),
+	})
 	details := bookingDetails(b, serviceName, paid)
 	if b.Code != "" {
 		details = append(details, mail.Detail{Label: "Booking code", Value: b.Code})
 	}
-	return renderEmail(mail.Email{
-		Preheader: fmt.Sprintf("%s, party of %d.", inSriLanka(b.StartAt).Format("Jan 2, 3:04 PM"), b.PartySize),
-		Title:     "New booking: " + serviceName,
-		Intro:     []string{"A guest just booked " + serviceName + ". They'll show this booking code when they arrive."},
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
 		Details:   details,
-		Button:    mail.Button{Label: "See your bookings", URL: bookingsURL},
-		Footer:    "You're receiving this because you own a business that takes bookings on " + brand.Name + ".",
-	})
+		Button:    mail.Button{Label: c.T("button"), URL: bookingsURL},
+		Footer:    c.T("footer"),
+	}
 }
 
 // vendorBookingCancelledEmailHTML tells the vendor a traveller cancelled
 // (V10).
 func vendorBookingCancelledEmailHTML(b domain.Booking, serviceName, bookingsURL string) string {
+	return renderEmail(vendorBookingCancelledMail(liveEmailCopy, b, serviceName, bookingsURL))
+}
+
+func vendorBookingCancelledMail(src copySource, b domain.Booking, serviceName, bookingsURL string) mail.Email {
+	c := copyOf(src, emailVendorBookingCancelled, copyVars{"service": serviceName})
 	details := bookingDetails(b, serviceName, "")
 	if b.Code != "" {
 		details = append(details, mail.Detail{Label: "Booking code", Value: b.Code})
 	}
-	return renderEmail(mail.Email{
-		Preheader: "The guest cancelled " + serviceName + ".",
-		Title:     "Booking cancelled: " + serviceName,
-		Intro:     []string{"The guest cancelled their booking for " + serviceName + ". The place is free again."},
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
 		Details:   details,
-		Button:    mail.Button{Label: "See your bookings", URL: bookingsURL},
-		Note:      "Any refund follows your cancellation policy; " + brand.Name + " handles it for you.",
-		Footer:    "You're receiving this because you own a business that takes bookings on " + brand.Name + ".",
-	})
+		Button:    mail.Button{Label: c.T("button"), URL: bookingsURL},
+		Note:      c.T("note"),
+		Footer:    c.T("footer"),
+	}
 }
 
 // offerTakenDownEmailHTML tells the vendor an admin ended an offer (V11).
 func offerTakenDownEmailHTML(o domain.Offer, reason, offersURL string) string {
-	intro := []string{"We've taken down your offer \u201c" + o.Title + "\u201d. People can no longer see or claim it."}
+	return renderEmail(offerTakenDownMail(liveEmailCopy, o, reason, offersURL))
+}
+
+func offerTakenDownMail(src copySource, o domain.Offer, reason, offersURL string) mail.Email {
+	c := copyOf(src, emailVendorOfferTakenDown, copyVars{"offer": o.Title})
+	intro := c.P("intro")
 	if reason != "" {
 		intro = append(intro, "Note from the "+brand.Name+" team:", reason)
 	}
-	return renderEmail(mail.Email{
-		Preheader: "Your offer " + o.Title + " was taken down.",
-		Title:     "Your offer was taken down",
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
 		Intro:     intro,
 		Details:   []mail.Detail{{Label: "Offer", Value: o.Title}},
-		Button:    mail.Button{Label: "Review your offers", URL: offersURL},
-		Note:      "Offers already claimed can still be redeemed. If you have questions, contact " + brand.Name + " support from the vendor portal.",
-		Footer:    "You're receiving this because you own a business on " + brand.Name + ".",
-	})
+		Button:    mail.Button{Label: c.T("button"), URL: offersURL},
+		Note:      c.T("note"),
+		Footer:    c.T("footer"),
+	}
 }
 
 // payoutPaidEmailHTML tells the vendor a payout was sent (V15). The
 // remittance PDF comes later (E12).
 func payoutPaidEmailHTML(p postgres.Payout, earningsURL string) string {
+	return renderEmail(payoutPaidMail(liveEmailCopy, p, earningsURL))
+}
+
+func payoutPaidMail(src copySource, p postgres.Payout, earningsURL string) mail.Email {
 	amount := formatMoney(p.AmountMinor, p.Currency)
 	if p.Currency == "" {
 		amount = formatLKR(p.AmountMinor)
 	}
+	c := copyOf(src, emailVendorPayoutPaid, copyVars{"amount": amount})
 	details := []mail.Detail{{Label: "Amount", Value: amount}}
 	if !p.PeriodEnd.IsZero() {
 		details = append(details, mail.Detail{Label: "Earnings up to", Value: inSriLanka(p.PeriodEnd).Format("2 Jan 2006")})
@@ -211,19 +213,28 @@ func payoutPaidEmailHTML(p postgres.Payout, earningsURL string) string {
 	if p.AccountLast4 != "" {
 		details = append(details, mail.Detail{Label: "To account ending", Value: p.AccountLast4})
 	}
-	return renderEmail(mail.Email{
-		Preheader: amount + " is on its way to your bank account.",
-		Title:     "Your payout is on its way",
-		Intro:     []string{"We've sent " + amount + " to your bank account. Banks usually take one to two working days to show it."},
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
 		Details:   details,
-		Button:    mail.Button{Label: "See your earnings", URL: earningsURL},
-		Footer:    "You're receiving this because you own a business on " + brand.Name + ". Turn payout emails off under Account > Notifications.",
-	})
+		Button:    mail.Button{Label: c.T("button"), URL: earningsURL},
+		Footer:    c.T("footer"),
+	}
 }
 
 // contactMessageEmailHTML forwards a website contact message to the ops
 // inbox (A4). Every field came from an anonymous form.
 func contactMessageEmailHTML(name, email, who, source, message string) string {
+	return renderEmail(contactMessageMail(liveEmailCopy, name, email, who, source, message))
+}
+
+func contactMessageMail(src copySource, name, email, who, source, message string) mail.Email {
+	sender := name
+	if sender == "" {
+		sender = email
+	}
+	c := copyOf(src, emailOpsContactMessage, copyVars{"sender": sender})
 	var paras []string
 	for _, line := range strings.Split(message, "\n") {
 		if line = strings.TrimSpace(line); line != "" {
@@ -240,14 +251,14 @@ func contactMessageEmailHTML(name, email, who, source, message string) string {
 	if source != "" {
 		details = append(details, mail.Detail{Label: "Page", Value: source})
 	}
-	return renderEmail(mail.Email{
-		Preheader: "New message from the website contact form.",
-		Title:     "New website message",
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
 		Intro:     paras,
 		Details:   details,
-		Note:      "This came from the public contact form, so treat any links or requests in it with care. Reply from your own inbox to the address above.",
-		Footer:    "You're receiving this because you look after the " + brand.Name + " ops inbox.",
-	})
+		Note:      c.T("note"),
+		Footer:    c.T("footer"),
+	}
 }
 
 // opsInboxRecipients is who gets ops-inbox alerts: EMAIL_OPS_INBOX, or every

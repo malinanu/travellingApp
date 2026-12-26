@@ -41,6 +41,8 @@ export interface TaxonomyTimeBlock {
 export interface TaxonomyOccasion {
   id: string;
   label: string;
+  /** 'visitor' for the trip layer's occasions; absent for everyone's. */
+  audience?: 'visitor';
   /** Time blocks a vendor mode must touch to offer this occasion. */
   allowed_time_blocks: string[];
   /** Occasions that count as a partial match in scoring. */
@@ -113,6 +115,8 @@ export interface TaxonomyPhotoTile {
 export interface TaxonomyInterestChip {
   id: string;
   label: string;
+  /** 'visitor' for the trip layer's chips; absent for everyone's. */
+  audience?: 'visitor';
   tags: string[];
 }
 

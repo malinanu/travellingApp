@@ -20,7 +20,8 @@ concurrency:
 jobs:
   build-android:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # 60, not 45: main runs build both the APK and the AAB.
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: app
@@ -126,6 +127,55 @@ jobs:
             echo "Gradle build failed (attempt $attempt); retrying in 15s..."
             sleep 15
           done
+
+      # Play Store upload bundle (docs/RELEASE.md). Built on main and manual
+      # runs only: PRs (and forks, which get no secrets) already prove the
+      # code builds with the APK above. Signed with the upload key when the
+      # ANDROID_KEYSTORE_* secrets are set; otherwise with the debug key,
+      # which Play refuses, so the artifact name says "debug-signed".
+      - name: Build release App Bundle (AAB)
+        id: aab
+        if: github.event_name != 'pull_request'
+        env:
+          GOOGLE_SERVER_CLIENT_ID: ${{ secrets.GOOGLE_SERVER_CLIENT_ID }}
+          MAPS_API_KEY: ${{ secrets.ANDROID_MAPS_API_KEY }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2; do
+            flutter build appbundle --release \
+              --android-skip-build-dependency-validation \
+              --dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID" && break
+            if [ "$attempt" -eq 2 ]; then exit 1; fi
+            echo "Gradle build failed (attempt $attempt); retrying in 15s..."
+            sleep 15
+          done
+          AAB=build/app/outputs/bundle/release/app-release.aab
+          if [ -f android/key.properties ]; then
+            echo "signing=signed" >> "$GITHUB_OUTPUT"
+          else
+            echo "signing=debug-signed" >> "$GITHUB_OUTPUT"
+            echo "::warning::ANDROID_KEYSTORE_* secrets are not set, so this AAB is signed with the debug key and Play Console will refuse it."
+          fi
+          # The certificate fingerprint only (never the key): compare it with
+          # Play Console > App integrity > Upload key certificate.
+          keytool -printcert -jarfile "$AAB" | grep -E 'Owner:|SHA1:|SHA256:' || true
+          VERSION="$(grep -E '^version:' pubspec.yaml | awk '{print $2}')"
+          echo "version=${VERSION:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "Built $AAB for version $VERSION"
+
+      # Kept as an Actions artifact (not a release asset): it is for Play
+      # Console upload, not for testers. Retention comes from the
+      # RELEASE_ARTIFACT_RETENTION_DAYS repository variable (default 14).
+      - name: Upload AAB artifact
+        if: steps.aab.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: spotto-android-${{ steps.aab.outputs.version }}-${{ steps.aab.outputs.signing }}-aab
+          path: |
+            app/build/app/outputs/bundle/release/app-release.aab
+            app/build/app/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: ${{ vars.RELEASE_ARTIFACT_RETENTION_DAYS || 14 }}
 
       # Published as a single rolling "android-testing" pre-release rather
       # than an Actions artifact — release assets don't count against the

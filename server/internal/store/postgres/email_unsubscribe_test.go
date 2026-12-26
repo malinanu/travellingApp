@@ -54,3 +54,45 @@ func TestEmailUnsubscribes(t *testing.T) {
 		t.Fatalf("missing user: %v", err)
 	}
 }
+
+func TestEmailPreferenceStore(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	id := fmt.Sprintf("usr_prefs_%d", time.Now().UnixNano())
+	if err := store.CreateUser(ctx, domain.User{ID: id, Email: id + "@prefs.test", PasswordHash: "x", Role: domain.RoleVendor, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = store.Pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, id) })
+
+	if err := store.AddEmailUnsubscribe(ctx, id, EmailMarketing, "app"); err != nil {
+		t.Fatal(err)
+	}
+	if off, err := store.EmailUnsubscribedCategories(ctx, id); err != nil || !off[EmailMarketing] || off[EmailNotification] {
+		t.Fatalf("categories = %v, %v", off, err)
+	}
+	for i := 0; i < 2; i++ { // the second is a no-op
+		if err := store.RemoveEmailUnsubscribe(ctx, id, EmailMarketing); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if off, err := store.EmailUnsubscribedCategories(ctx, id); err != nil || len(off) != 0 {
+		t.Fatalf("after remove = %v, %v", off, err)
+	}
+	if err := store.RemoveEmailUnsubscribe(ctx, id, EmailSecurity); err == nil {
+		t.Error("removed a security opt-out")
+	}
+
+	if err := store.SetNotificationPref(ctx, id, "weekly_report", false); err != nil {
+		t.Fatal(err)
+	}
+	u, err := store.UserByID(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.NotifyWeeklyReport || !u.NotifyPayouts || !u.NotifyRedemptions {
+		t.Errorf("after weekly off: weekly %v payouts %v redemptions %v", u.NotifyWeeklyReport, u.NotifyPayouts, u.NotifyRedemptions)
+	}
+	if err := store.SetNotificationPref(ctx, id, "password_hash", true); err == nil || IsNotifyPref("password_hash") {
+		t.Error("an unknown column was accepted")
+	}
+}

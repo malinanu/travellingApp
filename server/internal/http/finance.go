@@ -458,7 +458,7 @@ func (s *Server) handleAdminPayout(w http.ResponseWriter, r *http.Request) {
 
 // handleAdminRunPayouts drafts payouts now instead of waiting for Monday.
 func (s *Server) handleAdminRunPayouts(w http.ResponseWriter, r *http.Request) {
-	res, err := s.Store.RunPayouts(r.Context(), time.Now(), minPayoutMinor)
+	res, err := s.runManualPayouts(r.Context())
 	if err != nil {
 		storeErr(w, err)
 		return

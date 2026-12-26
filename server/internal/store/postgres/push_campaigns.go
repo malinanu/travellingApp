@@ -222,7 +222,7 @@ func pushAudienceWhere(a domain.PushAudience) (string, []any) {
 		roles = append(roles, string(r))
 	}
 	args := []any{roles}
-	where := []string{`u.role = ANY($1)`, `u.account_status = 'active'`}
+	where := []string{`u.role = ANY($1)`, `u.account_status = 'active'`, pushCampaignNewsSQL}
 	if len(a.Platforms) > 0 {
 		args = append(args, a.Platforms)
 		where = append(where, fmt.Sprintf(`t.platform = ANY($%d)`, len(args)))
@@ -249,7 +249,7 @@ func (s *Store) PushAudienceSize(ctx context.Context, a domain.PushAudience) (us
 func (s *Store) PushAudienceTargets(ctx context.Context, a domain.PushAudience) ([]domain.PushTarget, error) {
 	where, args := pushAudienceWhere(a)
 	rows, err := s.Pool.Query(ctx, `
-		SELECT u.id, t.device_token
+		SELECT u.id, t.device_token, t.id, t.platform
 		FROM user_push_tokens t JOIN users u ON u.id = t.user_id
 		WHERE `+where+` ORDER BY u.id`, args...)
 	if err != nil {
@@ -259,7 +259,7 @@ func (s *Store) PushAudienceTargets(ctx context.Context, a domain.PushAudience) 
 	var out []domain.PushTarget
 	for rows.Next() {
 		var t domain.PushTarget
-		if err := rows.Scan(&t.UserID, &t.Token); err != nil {
+		if err := rows.Scan(&t.UserID, &t.Token, &t.DeviceID, &t.Platform); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

@@ -146,6 +146,7 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: PermFinanceView, FeatureID: "finance", Name: "View finance", Description: "Revenue summary, ledger, refunds, payouts and commission rules", Risk: "medium"},
 			{ID: PermFinancePayouts, FeatureID: "finance", Name: "Run and pay out", Description: "Draft, approve and mark payouts paid; see and verify vendor bank details; settle manual refunds; ledger adjustments", Risk: "critical"},
+			{ID: PermFinanceWebhooks, FeatureID: "finance", Name: "Replay payment notifications", Description: "Send a PayHere or PayPal notification that wasn't applied back through the API; it is checked again and applied at most once", Risk: "high"},
 			{ID: PermCommissionManage, FeatureID: "finance", Name: "Set commission rates", Description: "Add or remove commission rules and per-guest fees; set exchange rates for gateways that charge another currency", Risk: "high"},
 		},
 	},
@@ -259,6 +260,7 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: PermEmailView, FeatureID: "email", Name: "View email log", Description: "Search sent emails, read non-security emails as sent, export the log and see the suppression list", Risk: "medium"},
 			{ID: PermEmailManage, FeatureID: "email", Name: "Resend & manage suppressions", Description: "Resend an email, block an address by hand, or let a bounced or complained address receive email again", Risk: "high"},
+			{ID: PermEmailTemplates, FeatureID: "email", Name: "Edit email templates", Description: "Change the wording of the emails the platform sends, send test emails to yourself, reset or restore older wording", Risk: "high"},
 		},
 	},
 	{
@@ -270,6 +272,7 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: "settings.view", FeatureID: "settings", Name: "View system settings", Description: "Inspect platform configurations and phone-code thresholds", Risk: "low"},
 			{ID: "settings.manage_limits", FeatureID: "settings", Name: "Update verification limits", Description: "Adjust daily SMS/WhatsApp OTP verification budgets", Risk: "high"},
+			{ID: "settings.edit", FeatureID: "settings", Name: "Edit platform settings", Description: "Change trip destinations and other platform settings shown to travellers", Risk: "medium"},
 		},
 	},
 	{
@@ -312,8 +315,8 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		Category:    "operations",
 		Icon:        "Activity",
 		SubPermissions: []domain.CommandCenterPermission{
-			{ID: PermJobsView, FeatureID: "jobs", Name: "View job health", Description: "See queue backlogs, failed jobs, scheduled task runs and outbox counts", Risk: "low"},
-			{ID: PermJobsManage, FeatureID: "jobs", Name: "Retry failed jobs", Description: "Requeue failed jobs and outbox events", Risk: "medium"},
+			{ID: PermJobsView, FeatureID: "jobs", Name: "View job health", Description: "See queue backlogs, failed jobs, scheduled task runs, outbox counts and the processing queues (thumbnails, certificate checks, transcripts)", Risk: "low"},
+			{ID: PermJobsManage, FeatureID: "jobs", Name: "Retry failed jobs", Description: "Requeue failed jobs, outbox events, thumbnails, certificate checks and transcripts", Risk: "medium"},
 		},
 	},
 	{

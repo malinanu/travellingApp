@@ -150,15 +150,18 @@ func (s *Server) handleResendEmailVerification(w http.ResponseWriter, r *http.Re
 	writeJSON(w, http.StatusOK, map[string]bool{"sent": true})
 }
 
-func verifyEmailHTML(link string) string {
-	return renderEmail(mail.Email{
-		Preheader: "Confirm this is your email address.",
-		Title:     "Confirm your email",
-		Intro:     []string{"Tap the button below to confirm this is the email address for your " + brand.Name + " account. We use it for booking confirmations, receipts and to help you get back in if you forget your password."},
-		Button:    mail.Button{Label: "Confirm my email", URL: link},
-		Note:      "This link works for 48 hours. If you didn't create a " + brand.Name + " account or change its email, you can ignore this email.",
-		Footer:    "You're receiving this because this address was entered on a " + brand.Name + " account.",
-	})
+func verifyEmailHTML(link string) string { return renderEmail(verifyMail(liveEmailCopy, link)) }
+
+func verifyMail(src copySource, link string) mail.Email {
+	c := copyOf(src, emailVerifyEmail, nil)
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
+		Button:    mail.Button{Label: c.T("button"), URL: link},
+		Note:      c.T("note"),
+		Footer:    c.T("footer"),
+	}
 }
 
 // ---- T5: booking cancelled ----
@@ -251,8 +254,13 @@ func refundReasonLine(reason string) string {
 }
 
 func refundProcessedEmailHTML(rf postgres.Refund, b domain.Booking) string {
+	return renderEmail(refundProcessedMail(liveEmailCopy, rf, b))
+}
+
+func refundProcessedMail(src copySource, rf postgres.Refund, b domain.Booking) mail.Email {
 	amount := refundAmountLabel(rf)
-	intro := []string{"We've sent " + amount + " back to the card or account you paid with. Banks usually take a few working days to show it."}
+	c := copyOf(src, emailRefundProcessed, copyVars{"amount": amount})
+	intro := c.P("intro")
 	if line := refundReasonLine(rf.Reason); line != "" {
 		intro = append(intro, line)
 	}
@@ -263,14 +271,14 @@ func refundProcessedEmailHTML(rf postgres.Refund, b domain.Booking) string {
 	if rf.BookingCode != "" {
 		details = append(details, mail.Detail{Label: "Booking code", Value: rf.BookingCode})
 	}
-	return renderEmail(mail.Email{
-		Preheader: amount + " is on its way back to you.",
-		Title:     "Your refund is on its way",
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
 		Intro:     intro,
 		Details:   details,
-		Note:      "If it hasn't arrived after 10 working days, reply to this email with the booking code and we'll look into it.",
-		Footer:    "You're receiving this because you made a booking on " + brand.Name + ".",
-	})
+		Note:      c.T("note"),
+		Footer:    c.T("footer"),
+	}
 }
 
 // ---- T8: paid-content receipt ----
@@ -303,6 +311,10 @@ func (s *Server) emailPurchaseReceipt(ctx context.Context, p postgres.Purchase) 
 
 // paidWith is the gateway's display name ("" to leave it out).
 func purchaseReceiptEmailHTML(p postgres.Purchase, paidWith string) string {
+	return renderEmail(purchaseReceiptMail(liveEmailCopy, p, paidWith))
+}
+
+func purchaseReceiptMail(src copySource, p postgres.Purchase, paidWith string) mail.Email {
 	item := strings.TrimPrefix(p.Description, brand.Name+": ")
 	paidAt := p.CreatedAt
 	if p.PaidAt != nil {
@@ -318,14 +330,15 @@ func purchaseReceiptEmailHTML(p postgres.Purchase, paidWith string) string {
 	if paidWith != "" {
 		details = append(details, mail.Detail{Label: "Paid with", Value: paidWith})
 	}
-	return renderEmail(mail.Email{
-		Preheader: "Thanks for your purchase: " + item + ".",
-		Title:     "Thanks for your purchase",
-		Intro:     []string{item + " is unlocked in your " + brand.Name + " app. Keep this email as your receipt."},
+	c := copyOf(src, emailPurchaseReceipt, copyVars{"item": item})
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
 		Details:   details,
-		Note:      "Questions about this purchase? Reply to this email with the receipt number.",
-		Footer:    "You're receiving this because you bought something on " + brand.Name + ".",
-	})
+		Note:      c.T("note"),
+		Footer:    c.T("footer"),
+	}
 }
 
 // gatewayLabel is a payment gateway's name as travellers see it.
@@ -351,15 +364,15 @@ func (s *Server) emailAccountDeleted(ctx context.Context, u domain.User) {
 		IdempotencyKey: emailAccountDeleted + ":" + u.ID})
 }
 
-func accountDeletedEmailHTML() string {
-	return renderEmail(mail.Email{
-		Preheader: "Your " + brand.Name + " account and its personal data have been deleted.",
-		Title:     "Your account was deleted",
-		Intro: []string{
-			"Your " + brand.Name + " account was deleted from the app just now, along with your profile and personal data.",
-			"You're welcome back any time with a new account.",
-		},
-		Note:   "If you didn't delete your account, reply to this email straight away.",
-		Footer: "You're receiving this because this address belonged to a " + brand.Name + " account.",
-	})
+func accountDeletedEmailHTML() string { return renderEmail(accountDeletedMail(liveEmailCopy)) }
+
+func accountDeletedMail(src copySource) mail.Email {
+	c := copyOf(src, emailAccountDeleted, nil)
+	return mail.Email{
+		Preheader: c.T("preheader"),
+		Title:     c.T("title"),
+		Intro:     c.P("intro"),
+		Note:      c.T("note"),
+		Footer:    c.T("footer"),
+	}
 }

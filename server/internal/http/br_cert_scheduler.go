@@ -63,7 +63,8 @@ func (s *Server) runBRCertOCRSweep(ctx context.Context) {
 		candidate, err := s.ocrVendorBRCert(ctx, v.ID)
 		if err != nil {
 			failed++
-			if err := s.Store.SetVendorBRCertOCRError(ctx, v.ID); err != nil {
+			log.Printf("br-cert scheduler: OCR vendor %s: %v", v.ID, err)
+			if err := s.Store.SetVendorBRCertOCRError(ctx, v.ID, err.Error()); err != nil {
 				log.Printf("br-cert scheduler: record OCR error for vendor %s: %v", v.ID, err)
 			}
 			continue

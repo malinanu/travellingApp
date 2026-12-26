@@ -99,6 +99,9 @@ func scanAdminPlace(row pgx.Row) (domain.AdminPlace, error) {
 	if p.Tags == nil {
 		p.Tags = []string{}
 	}
+	if v, ok := domain.PlaceVisitFromData(p.Data); ok {
+		p.Visit = &v
+	}
 	return p, nil
 }
 
