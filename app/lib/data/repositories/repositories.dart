@@ -25,6 +25,7 @@ import '../vendor_categories.dart';
 import 'inspiration_repository.dart';
 import 'match_profile_repository.dart';
 import 'nearby_alerts_repository.dart';
+import 'saved_guides_repository.dart';
 import 'trips_sync.dart';
 import 'package:spotto/core/brand.g.dart';
 
@@ -495,9 +496,11 @@ class AuthNotifier extends Notifier<bool> {
     ref.read(nearbyAlertsProvider.notifier).disable();
     store.remove(StoreKeys.boardLinks);
     store.remove(StoreKeys.savedPlaces);
+    store.remove(savedGuidesStoreKey);
     store.remove(StoreKeys.favorites);
     ref.invalidate(boardLinksProvider);
     ref.invalidate(savedPlacesProvider);
+    ref.invalidate(savedGuidesProvider);
     ref.invalidate(favoritesProvider);
     ref.invalidate(prefsProvider);
     ref.invalidate(claimsProvider);

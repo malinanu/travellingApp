@@ -696,6 +696,9 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/me/saved-places", s.handleListSavedPlaces)
 		r.Post("/me/saved-places", s.handleAddSavedPlace)
 		r.Delete("/me/saved-places/{id}", s.handleDeleteSavedPlace)
+		r.Get("/me/saved-guides", s.handleListSavedGuides)
+		r.Put("/me/saved-guides/{id}", s.handleSaveGuide)
+		r.Delete("/me/saved-guides/{id}", s.handleUnsaveGuide)
 		// Post-visit feedback card (pending is empty while the flag is off).
 		r.Get("/me/visit-feedback/pending", s.handlePendingVisitFeedback)
 		r.With(s.requireAppFlag(domain.FlagPostVisitFeedback)).Post("/me/visit-feedback", s.handleAnswerVisitFeedback)

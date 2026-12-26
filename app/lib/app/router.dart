@@ -115,7 +115,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/t/library', builder: (context, state) => const LibraryScreen()),
       GoRoute(
         path: '/story/:id',
-        builder: (context, state) => StoryScreen(storyId: state.pathParameters['id']!),
+        builder: (context, state) => StoryScreen(
+          storyId: state.pathParameters['id']!,
+          language: state.uri.queryParameters['lang'],
+          depth: state.uri.queryParameters['depth'],
+        ),
       ),
       // Old links from before the Stories tab was removed.
       GoRoute(path: '/t/stories', redirect: (context, state) => '/t/search'),
