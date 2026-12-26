@@ -377,16 +377,16 @@ function OffersPageInner() {
         </div>
 
         {/* 3 Unified Operational Tabs */}
-        <div className="flex items-center p-1 rounded-2xl bg-sand/80 border border-line shrink-0 self-start md:self-auto">
+        <div className="flex items-center p-1 rounded-2xl bg-sand/80 border border-line shrink-0 self-start md:self-auto max-w-full overflow-x-auto">
           <button
             type="button"
             onClick={() => handleTabChange('deals')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[13px] font-extrabold transition-all ${
+            className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-[13px] font-extrabold whitespace-nowrap shrink-0 transition-all ${
               activeTab === 'deals' ? 'bg-white text-ink shadow-xs' : 'text-muted hover:text-ink'
             }`}
           >
             <Tag size={14} className={activeTab === 'deals' ? 'text-accent' : ''} />
-            <span>Store Deals</span>
+            <span><span className="hidden sm:inline">Store </span>Deals</span>
             <span className="text-[11px] font-bold px-1.5 py-0.2 rounded-full bg-sand text-muted">
               {offers.length}
             </span>
@@ -394,17 +394,17 @@ function OffersPageInner() {
           <button
             type="button"
             onClick={() => handleTabChange('flash')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[13px] font-extrabold transition-all ${
+            className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-[13px] font-extrabold whitespace-nowrap shrink-0 transition-all ${
               activeTab === 'flash' ? 'bg-accent text-white shadow-xs' : 'text-muted hover:text-ink'
             }`}
           >
             <Zap size={14} />
-            <span>Flash Beacon</span>
+            <span>Flash<span className="hidden sm:inline"> Beacon</span></span>
           </button>
           <button
             type="button"
             onClick={() => handleTabChange('loyalty')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[13px] font-extrabold transition-all ${
+            className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-[13px] font-extrabold whitespace-nowrap shrink-0 transition-all ${
               activeTab === 'loyalty' ? 'bg-white text-ink shadow-xs' : 'text-muted hover:text-ink'
             }`}
           >
@@ -421,7 +421,7 @@ function OffersPageInner() {
         <div>
           {!isStaff && (
             <div className="grid lg:grid-cols-[1fr_320px] gap-5 items-start mb-8">
-              <div className="card p-6">
+              <div className="card p-4 sm:p-6">
                 {/* Cross-linking hint banner to Flash Beacon */}
                 <div className="flex items-center justify-between p-3 mb-5 rounded-xl bg-amber-500/10 border border-amber-500/20">
                   <div className="flex items-center gap-2">
@@ -517,7 +517,7 @@ function OffersPageInner() {
                 </div>
 
                 <label className="block text-[13px] font-extrabold mb-2">Discount type</label>
-                <div className="grid grid-cols-4 gap-2 mb-5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-5">
                   {DISCOUNT_TYPES.map((t) => {
                     const Icon = t.icon;
                     const on = typeId === t.id;
@@ -621,7 +621,7 @@ function OffersPageInner() {
 
                 <div className="mb-5">
                   <label className="block text-[13px] font-extrabold mb-1.5">Schedule / Validity</label>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {DURATIONS.map((d) => (
                       <button
                         key={d.id}
@@ -840,14 +840,14 @@ function OffersPageInner() {
           )}
 
           {/* Existing Offers Grid */}
-          <div className="flex items-center justify-between mb-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
             <h2 className="text-lg font-extrabold flex items-center gap-2">
               Your active &amp; saved offers
               <span className="rounded-full bg-accent-tint text-accent text-[12.5px] font-extrabold w-6 h-6 flex items-center justify-center">
                 {offers.length}
               </span>
             </h2>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               {FILTERS.map((f) => (
                 <button
                   key={f.id}
@@ -886,7 +886,7 @@ function OffersPageInner() {
       {/* ───────────────────────────────────────────────────────────── */}
       {activeTab === 'flash' && (
         <div className="space-y-6">
-          <div className="card p-6">
+          <div className="card p-4 sm:p-6">
             <div className="flex items-center gap-3 mb-5">
               <span className="w-10 h-10 rounded-2xl bg-[#fdf0cd] text-[#a97b00] flex items-center justify-center shrink-0">
                 <Zap size={20} />
@@ -899,10 +899,10 @@ function OffersPageInner() {
               </div>
             </div>
 
-            <div className="grid md:grid-cols-[1fr_auto] gap-8 items-center bg-sand/30 p-6 rounded-2xl border border-line">
+            <div className="grid md:grid-cols-[1fr_auto] gap-8 items-center bg-sand/30 p-4 sm:p-6 rounded-2xl border border-line">
               <div>
                 <label className="block text-[13px] font-extrabold mb-2 text-ink">Choose Discount Percentage</label>
-                <div className="flex gap-2 mb-6">
+                <div className="flex flex-wrap gap-2 mb-6">
                   {FLASH_DISCOUNTS.map((pct) => (
                     <button
                       key={pct}
@@ -1221,22 +1221,22 @@ function OfferCard({
 
       {!readOnly && (
         <div className="grid grid-cols-3 gap-1.5" onClick={(e) => e.stopPropagation()}>
-          <button className="btn btn-secondary py-1.5 text-[12px] font-extrabold" onClick={onEdit}>
+          <button className="btn btn-secondary py-1.5 px-2 sm:px-3.5 text-[12px] font-extrabold" onClick={onEdit}>
             <Pencil size={13} /> Edit
           </button>
           {offer.status === 'scheduled' && (
-            <button className="btn btn-secondary py-1.5 text-[12px] font-extrabold" onClick={() => onSetStatus('draft')}>
+            <button className="btn btn-secondary py-1.5 px-2 sm:px-3.5 text-[12px] font-extrabold" onClick={() => onSetStatus('draft')}>
               <EyeOff size={13} /> Unschedule
             </button>
           )}
           {offer.status === 'draft' && (
-            <button className="btn btn-secondary py-1.5 text-[12px] font-extrabold" onClick={() => onSetStatus('live')}>
+            <button className="btn btn-secondary py-1.5 px-2 sm:px-3.5 text-[12px] font-extrabold" onClick={() => onSetStatus('live')}>
               <Zap size={13} /> Publish
             </button>
           )}
           {(offer.status === 'live' || offer.status === 'ending') && (
             <button
-              className="btn btn-secondary py-1.5 text-[12px] font-extrabold text-[#d9534f] hover:text-[#c9302c]"
+              className="btn btn-secondary py-1.5 px-2 sm:px-3.5 text-[12px] font-extrabold text-[#d9534f] hover:text-[#c9302c]"
               onClick={() => onSetStatus('ended')}
             >
               <PowerOff size={13} /> Close
@@ -1244,13 +1244,13 @@ function OfferCard({
           )}
           {offer.status === 'ended' && (
             <button
-              className="btn btn-secondary py-1.5 text-[12px] font-extrabold text-accent"
+              className="btn btn-secondary py-1.5 px-2 sm:px-3.5 text-[12px] font-extrabold text-accent"
               onClick={() => onSetStatus('live')}
             >
               <RotateCcw size={13} /> Reopen
             </button>
           )}
-          <button className="btn btn-danger-outline py-1.5 text-[12px] font-extrabold" onClick={onDelete}>
+          <button className="btn btn-danger-outline py-1.5 px-2 sm:px-3.5 text-[12px] font-extrabold" onClick={onDelete}>
             <Trash2 size={13} /> Delete
           </button>
         </div>

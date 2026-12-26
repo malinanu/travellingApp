@@ -224,6 +224,8 @@ function VendorEvents() {
                 </button>
                 <button
                   onClick={() => deleteMut.mutate(ev.id)}
+                  aria-label="Delete event"
+                  title="Delete event"
                   className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50"
                 >
                   <Trash2 size={13} />
@@ -236,7 +238,7 @@ function VendorEvents() {
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-surface p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl bg-surface p-4 sm:p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-black">{editing ? 'Edit Event' : 'Create Event'}</h2>
               <button onClick={() => setModalOpen(false)} className="rounded-lg p-1 hover:bg-black/5">
@@ -261,7 +263,7 @@ function VendorEvents() {
                   <input type="number" min="0" value={priceLkr} onChange={(e) => setPriceLkr(e.target.value)} className="w-full rounded-xl border border-line px-3 py-2 text-sm" />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold mb-1">Starts At</label>
                   <input type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} className="w-full rounded-xl border border-line px-3 py-2 text-sm" />

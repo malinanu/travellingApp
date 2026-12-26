@@ -214,42 +214,42 @@ export default function SponsorshipPage() {
 
         {/* Quick Stats Pill Strip */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-          <div className="card p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-accent/15 text-accent flex items-center justify-center shrink-0">
+          <div className="card p-3.5 sm:p-4 flex items-center gap-3">
+            <div className="hidden sm:flex w-10 h-10 rounded-xl bg-accent/15 text-accent items-center justify-center shrink-0">
               <Gift size={18} />
             </div>
             <div>
-              <p className="text-[11px] font-bold text-muted uppercase tracking-wider">Total Perks</p>
+              <p className="text-[11px] font-bold text-muted uppercase tracking-wide sm:tracking-wider">Total Perks</p>
               <p className="text-[18px] font-black text-ink leading-tight">{sponsorships.length}</p>
             </div>
           </div>
 
-          <div className="card p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-600 flex items-center justify-center shrink-0">
+          <div className="card p-3.5 sm:p-4 flex items-center gap-3">
+            <div className="hidden sm:flex w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-600 items-center justify-center shrink-0">
               <CheckCircle2 size={18} />
             </div>
             <div>
-              <p className="text-[11px] font-bold text-muted uppercase tracking-wider">Approved</p>
+              <p className="text-[11px] font-bold text-muted uppercase tracking-wide sm:tracking-wider">Approved</p>
               <p className="text-[18px] font-black text-emerald-600 leading-tight">{approvedCount}</p>
             </div>
           </div>
 
-          <div className="card p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 flex items-center justify-center shrink-0">
+          <div className="card p-3.5 sm:p-4 flex items-center gap-3">
+            <div className="hidden sm:flex w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 items-center justify-center shrink-0">
               <Clock size={18} />
             </div>
             <div>
-              <p className="text-[11px] font-bold text-muted uppercase tracking-wider">In Review</p>
+              <p className="text-[11px] font-bold text-muted uppercase tracking-wide sm:tracking-wider">In Review</p>
               <p className="text-[18px] font-black text-amber-600 leading-tight">{pendingCount}</p>
             </div>
           </div>
 
-          <div className="card p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-purple-500/15 text-purple-600 flex items-center justify-center shrink-0">
+          <div className="card p-3.5 sm:p-4 flex items-center gap-3">
+            <div className="hidden sm:flex w-10 h-10 rounded-xl bg-purple-500/15 text-purple-600 items-center justify-center shrink-0">
               <Users size={18} />
             </div>
             <div>
-              <p className="text-[11px] font-bold text-muted uppercase tracking-wider">Redemptions</p>
+              <p className="text-[11px] font-bold text-muted uppercase tracking-wide sm:tracking-wider">Redemptions</p>
               <p className="text-[18px] font-black text-purple-600 leading-tight">{totalRedemptions}</p>
             </div>
           </div>
@@ -298,7 +298,7 @@ export default function SponsorshipPage() {
 
         {/* Quest Rewards Section Header */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-[17px] font-extrabold text-ink">Your Quest Reward Offerings</h2>
               <p className="text-[12.5px] text-muted font-medium">
@@ -489,7 +489,7 @@ export default function SponsorshipPage() {
 
         {/* Quest Schedules & History */}
         <div className="card p-6 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-accent/15 text-accent flex items-center justify-center">
                 <Calendar size={18} />
@@ -592,7 +592,7 @@ export default function SponsorshipPage() {
         {/* Create / Edit Reward Modal */}
         {modalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/40 backdrop-blur-xs animate-in fade-in duration-150">
-            <div className="bg-white border border-line rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
+            <div className="bg-white border border-line rounded-2xl w-full max-w-lg shadow-2xl max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-150">
               <div className="p-5 bg-sand/20 border-b border-line flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-lg bg-accent/15 text-accent flex items-center justify-center">
@@ -733,7 +733,7 @@ function QuestCompletions() {
 
   return (
     <div className="card p-6 space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-accent/15 text-accent flex items-center justify-center">
             <Users size={18} />

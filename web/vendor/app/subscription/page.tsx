@@ -186,7 +186,7 @@ export default function SubscriptionPage() {
       {cancel.isError && <p className="text-[13px] font-bold text-coral mb-4">{(cancel.error as Error).message}</p>}
 
       {/* Interval toggle */}
-      <div className="flex items-center gap-2 mb-4" role="radiogroup" aria-label="Billing interval">
+      <div className="flex flex-wrap items-center gap-2 mb-4" role="radiogroup" aria-label="Billing interval">
         {intervals.map((iv) => (
           <button
             key={iv}

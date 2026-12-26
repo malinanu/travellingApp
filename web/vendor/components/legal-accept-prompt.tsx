@@ -30,7 +30,7 @@ export default function LegalAcceptPrompt() {
   if (!data?.required) return null;
   return (
     <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-[rgba(16,61,58,0.45)]" role="dialog" aria-modal="true" aria-labelledby="legal-prompt-title">
-      <div className="w-full max-w-md rounded-2xl bg-white border border-line p-6 shadow-xl">
+      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-white border border-line p-6 shadow-xl">
         <h2 id="legal-prompt-title" className="font-display font-extrabold text-[19px]">We&rsquo;ve updated our {data.title || 'Vendor terms'}</h2>
         {data.changeNote && <p className="text-[13.5px] font-semibold text-ink-soft mt-2">{data.changeNote}</p>}
         <p className="text-[13.5px] font-semibold text-muted mt-2">
