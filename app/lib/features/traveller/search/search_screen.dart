@@ -13,6 +13,8 @@ import '../../../core/analytics/place_events.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/widgets/verified_badge.dart';
+import '../../../core_engine/discovery_slots.dart';
+import '../../../data/catalog/discovery.dart';
 import '../../../data/models/ads.dart';
 import '../../../data/models/content.dart';
 import '../../../data/models/models.dart';
@@ -56,7 +58,8 @@ final searchProvider = FutureProvider.autoDispose.family<SearchResults, String>(
 const _kRecentKey = 'search_recent';
 const _kMaxRecent = 8;
 
-/// Quick searches shown before anything is typed.
+/// Quick searches shown before anything is typed, until the admin's list
+/// (discovery) arrives.
 const kSearchSuggestions = [
   (label: 'Audio guides', query: 'audio guides', icon: Icons.headphones_rounded),
   (label: 'Stories', query: 'stories', icon: Icons.auto_stories_rounded),
@@ -185,13 +188,23 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   Widget _idle() {
     final text = Theme.of(context).textTheme;
     final recent = _recent();
+    final managed = ref.watch(discoverySlotProvider(DiscoverySlot.searchSuggestion));
+    final lang = ref.watch(discoveryLanguageProvider);
+    final suggestions = managed == null
+        ? kSearchSuggestions
+        : [
+            for (final it in managed)
+              (label: it.labelFor(lang), query: it.searchQuery, icon: discoveryIcon(it.icon)),
+          ];
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
       children: [
-        Text('Try', style: text.labelLarge?.copyWith(color: SpottoColors.muted)),
-        const SizedBox(height: 8),
+        if (suggestions.isNotEmpty) ...[
+          Text('Try', style: text.labelLarge?.copyWith(color: SpottoColors.muted)),
+          const SizedBox(height: 8),
+        ],
         Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final s in kSearchSuggestions)
+          for (final s in suggestions)
             ActionChip(
               avatar: Icon(s.icon, size: 16, color: SpottoColors.accent),
               label: Text(s.label),
