@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -63,6 +64,7 @@ func (s *Server) saveVisitFeedback(w http.ResponseWriter, r *http.Request, fb do
 		storeErr(w, err)
 		return
 	}
+	s.logVisitFeedbackEvent(r.Context(), saved) // engine_events.go
 	writeJSON(w, status, saved)
 }
 
@@ -160,7 +162,8 @@ func (s *Server) handleVendorVibeFeedback(w http.ResponseWriter, r *http.Request
 		storeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, vibeFeedbackResponse{VibeFeedbackSummary: total, MinAnswers: domain.GuestEnergyMinAnswers, Modes: modes})
+	need := s.withGuestVibeMin(r.Context(), &total, modes)
+	writeJSON(w, http.StatusOK, vibeFeedbackResponse{VibeFeedbackSummary: total, MinAnswers: need, Modes: modes})
 }
 
 // handleAdminVendorFeedback is the vendor's summary plus the latest
@@ -177,7 +180,19 @@ func (s *Server) handleAdminVendorFeedback(w http.ResponseWriter, r *http.Reques
 		storeErr(w, err)
 		return
 	}
+	need := s.withGuestVibeMin(r.Context(), &total, modes)
 	writeJSON(w, http.StatusOK, vibeFeedbackResponse{
-		VibeFeedbackSummary: total, MinAnswers: domain.GuestEnergyMinAnswers, Modes: modes, Recent: recent,
+		VibeFeedbackSummary: total, MinAnswers: need, Modes: modes, Recent: recent,
 	})
+}
+
+// withGuestVibeMin marks the summaries ready from the admin-set number of
+// answers (matching settings) and returns that number.
+func (s *Server) withGuestVibeMin(ctx context.Context, total *domain.VibeFeedbackSummary, modes []domain.VibeFeedbackSummary) int {
+	need := s.guestVibeMinAnswers(ctx)
+	total.GuestEnergyReady = total.Answers >= need
+	for i := range modes {
+		modes[i].GuestEnergyReady = modes[i].Answers >= need
+	}
+	return need
 }

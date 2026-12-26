@@ -1178,6 +1178,10 @@ func (s *Server) handleValidate(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
+	if redeemed.VendorID != nil {
+		s.logEngineEvents(r.Context(), redeemed.TravellerID, domain.EngineEvent{Kind: domain.EngineQRRedeem,
+			PlaceID: redeemed.PlaceID, VendorID: *redeemed.VendorID, Data: map[string]any{"claimId": redeemed.ID}})
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"result": "valid", "claim": redeemed})
 }
 

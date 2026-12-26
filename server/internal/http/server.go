@@ -710,6 +710,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/me/visit-feedback/pending", s.handlePendingVisitFeedback)
 		r.With(s.requireAppFlag(domain.FlagPostVisitFeedback)).Post("/me/visit-feedback", s.handleAnswerVisitFeedback)
 		r.Post("/me/visit-feedback/dismiss", s.handleDismissVisitFeedback)
+		s.registerEngineEventRoutes(r) // engine_events.go: POST /me/engine-events
 	})
 
 	// Vendor (approved vendors only, checked in handlers where relevant).

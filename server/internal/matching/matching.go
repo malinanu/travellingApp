@@ -46,6 +46,15 @@ type Mode struct {
 	Fallback   bool `json:"fallback"`
 }
 
+// modeFrom is ModeFrom with c's guest-corrected energy applied.
+func (c *Candidate) modeFrom(vm domain.VendorMode) Mode {
+	m := ModeFrom(vm)
+	if e, ok := c.GuestEnergy[vm.ID]; ok {
+		m.Energy = e
+	}
+	return m
+}
+
 // ModeFrom turns a stored vendor mode into a matching mode.
 func ModeFrom(m domain.VendorMode) Mode {
 	return Mode{
@@ -135,6 +144,11 @@ type Candidate struct {
 
 	RatingSum   float64 `json:"-"`
 	RatingCount int     `json:"-"`
+
+	// GuestEnergy is the energy to match on per vendor mode ID, where
+	// guests' post-visit answers have corrected the vendor's own value
+	// (GuestVibe.Energy). Modes not in it use the vendor's value.
+	GuestEnergy map[string]float64 `json:"-"`
 
 	// Visit is the place's tourist visit data (places.data "visit"); read
 	// only when the request carries a trip (trip.go).
@@ -352,7 +366,7 @@ func activeMode(c *Candidate, now, later time.Time) (Mode, bool) {
 		if !ok || !vendormodes.ModeActiveAt(vm, later) {
 			return Mode{}, false
 		}
-		return ModeFrom(vm), true
+		return c.modeFrom(vm), true
 	}
 	if c.Fallback == nil {
 		return Mode{}, false

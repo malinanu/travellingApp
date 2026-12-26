@@ -173,11 +173,11 @@ func RankPlaces(cands []Candidate, p Profile, cfg Config, opt RankOptions) []Ran
 func rankMode(c *Candidate, t time.Time) Mode {
 	if hasCompleteMode(c.Modes) {
 		if vm, ok := vendormodes.ActiveMode(c.Modes, t); ok {
-			return ModeFrom(vm)
+			return c.modeFrom(vm)
 		}
 		for _, vm := range c.Modes {
 			if vendormodes.Complete(vm) {
-				return ModeFrom(vm)
+				return c.modeFrom(vm)
 			}
 		}
 	}

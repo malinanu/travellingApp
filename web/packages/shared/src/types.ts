@@ -1653,6 +1653,16 @@ export interface MatchConfig {
   stillOpenMinutes: number;
   roadFactor: number;
   maxResults: number;
+  /** Post-visit vibe correction (spec section 10); optional for older configs. */
+  guestVibe?: GuestVibeConfig;
+}
+
+/** After minAnswers answers a mode's energy is (1 - guestShare) vendor + guestShare guests; from strongAnswers, strongGuestShare. */
+export interface GuestVibeConfig {
+  minAnswers: number;
+  strongAnswers: number;
+  guestShare: number;
+  strongGuestShare: number;
 }
 
 export interface AdminMatchSettings {

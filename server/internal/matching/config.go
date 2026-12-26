@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"sort"
+
+	"github.com/spotto/server/internal/domain"
 )
 
 // Weights are the Stage 3 part weights (spec section 8):
@@ -42,6 +44,79 @@ type Config struct {
 	RoadFactor float64 `json:"roadFactor"`
 	// MaxResults is how many cards (and map pins) come back.
 	MaxResults int `json:"maxResults"`
+	// GuestVibe is how post-visit answers correct a vendor mode's energy.
+	// Zero fields (an older stored config) mean the defaults.
+	GuestVibe GuestVibe `json:"guestVibe"`
+}
+
+// GuestVibe is spec section 10 "Correcting vendor vibe": after MinAnswers
+// post-visit answers for a mode, the energy matching uses is
+// (1-GuestShare) × the vendor's value + GuestShare × the guest-reported
+// value; from StrongAnswers on, StrongGuestShare is used instead.
+type GuestVibe struct {
+	MinAnswers       int     `json:"minAnswers"`
+	StrongAnswers    int     `json:"strongAnswers"`
+	GuestShare       float64 `json:"guestShare"`
+	StrongGuestShare float64 `json:"strongGuestShare"`
+}
+
+// DefaultGuestVibe is the spec's 50/50 after 10 answers, 30/70 after 30.
+func DefaultGuestVibe() GuestVibe {
+	return GuestVibe{MinAnswers: 10, StrongAnswers: 30, GuestShare: 0.5, StrongGuestShare: 0.7}
+}
+
+// withDefaults fills zero fields from DefaultGuestVibe.
+func (g GuestVibe) withDefaults() GuestVibe {
+	d := DefaultGuestVibe()
+	if g.MinAnswers == 0 {
+		g.MinAnswers = d.MinAnswers
+	}
+	if g.StrongAnswers == 0 {
+		g.StrongAnswers = d.StrongAnswers
+	}
+	if g.GuestShare == 0 {
+		g.GuestShare = d.GuestShare
+	}
+	if g.StrongGuestShare == 0 {
+		g.StrongGuestShare = d.StrongGuestShare
+	}
+	return g
+}
+
+// validate checks g after zero fields are filled in.
+func (g GuestVibe) validate() error {
+	g = g.withDefaults()
+	if g.MinAnswers < 1 || g.MinAnswers > 1000 {
+		return fmt.Errorf("guest answers before the vibe is corrected must be between 1 and 1000")
+	}
+	if g.StrongAnswers < g.MinAnswers || g.StrongAnswers > 10000 {
+		return fmt.Errorf("guest answers for the stronger correction must be at least the first threshold and at most 10000")
+	}
+	if math.IsNaN(g.GuestShare) || g.GuestShare < 0 || g.GuestShare > 1 ||
+		math.IsNaN(g.StrongGuestShare) || g.StrongGuestShare < 0 || g.StrongGuestShare > 1 {
+		return fmt.Errorf("guest shares must be between 0%% and 100%%")
+	}
+	if g.StrongGuestShare < g.GuestShare {
+		return fmt.Errorf("the stronger guest share can't be smaller than the first")
+	}
+	return nil
+}
+
+// Energy is the energy matching uses for a mode whose vendor set
+// vendorEnergy (1-5), given answers post-visit answers averaging
+// avgAnswer (-1 quieter .. +1 livelier). Under MinAnswers it is the
+// vendor's own value.
+func (g GuestVibe) Energy(vendorEnergy, avgAnswer float64, answers int) float64 {
+	g = g.withDefaults()
+	guest := domain.GuestEnergy(vendorEnergy, avgAnswer)
+	share := 0.0
+	switch {
+	case answers >= g.StrongAnswers:
+		share = g.StrongGuestShare
+	case answers >= g.MinAnswers:
+		share = g.GuestShare
+	}
+	return (1-share)*vendorEnergy + share*guest
 }
 
 // SettingsKey is the platform_settings key the config is stored under.
@@ -58,6 +133,7 @@ func Defaults() Config {
 		StillOpenMinutes: 45,
 		RoadFactor:       1.3,
 		MaxResults:       10,
+		GuestVibe:        DefaultGuestVibe(),
 	}
 }
 
@@ -108,6 +184,9 @@ func (c Config) Validate() error {
 	if c.MaxResults < 1 || c.MaxResults > 30 {
 		return fmt.Errorf("results shown must be between 1 and 30")
 	}
+	if err := c.GuestVibe.validate(); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -133,6 +212,7 @@ func (c Config) Normalize() Config {
 	if c.MaxResults == 0 {
 		c.MaxResults = d.MaxResults
 	}
+	c.GuestVibe = c.GuestVibe.withDefaults()
 	if c.Validate() != nil {
 		return d
 	}
