@@ -34,9 +34,9 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/spotto/server/internal/auth"
+	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/store/postgres"
-	"github.com/spotto/server/internal/brand"
 )
 
 // PermMetricsView opens the Metrics page and its exports.
