@@ -67,6 +67,14 @@ class IncomingLinks {
       });
       return;
     }
+    // An audio guide the traveller reached: open it.
+    final storyId = data is Map ? data['storyId'] as String? : null;
+    if (storyId != null && storyId.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        container.read(routerProvider).push('/story/${Uri.encodeComponent(storyId)}');
+      });
+      return;
+    }
     final placeId = data is Map ? data['placeId'] as String? : null;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (placeId != null) {

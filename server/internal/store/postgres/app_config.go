@@ -29,6 +29,8 @@ func DefaultAppConfig() domain.AppConfig {
 			PrivacyURL:   "https://" + brand.Domain + "/privacy",
 			TermsURL:     "https://" + brand.Domain + "/terms",
 		},
+
+		GuideProximity: domain.DefaultGuideProximity(),
 	}
 }
 

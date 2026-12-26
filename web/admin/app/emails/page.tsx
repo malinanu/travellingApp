@@ -10,7 +10,7 @@
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, Download, Mail, RotateCcw, Search } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import {
   DataTable, DetailList, Drawer, EmptyState, StatusPill, downloadAuthed, formatLocalDateTime, statusLabel, useConfirm,
@@ -19,6 +19,7 @@ import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { PageHeader, Tabs, colomboDay } from '../../lib/money-ui';
 import EmailTemplates from './templates';
+import EmailHealth, { EmailHealthBanner } from './health';
 
 type EmailMessage = {
   id: string;
@@ -70,7 +71,9 @@ const PROBLEM_STATUSES = ['bounced', 'complained', 'failed'];
 
 export default function EmailsPage() {
   const { data: me } = useMe();
-  const [tab, setTab] = useState<'log' | 'suppressions' | 'templates'>('log');
+  const [tab, setTab] = useState<'log' | 'health' | 'suppressions' | 'templates'>('log');
+  // Alert emails and the dashboard tile link to ?tab=health.
+  useEffect(() => { if (new URLSearchParams(window.location.search).get('tab') === 'health') setTab('health'); }, []);
   const allowed = hasAdminPerm(me, ['email.view', 'email.manage', 'email.templates']);
   const canSeeLog = hasAdminPerm(me, ['email.view', 'email.manage']);
   const shown = canSeeLog ? tab : 'templates';
@@ -91,13 +94,15 @@ export default function EmailsPage() {
         title="Emails"
         sub="Every email the platform sent, and whether it arrived. Times are Sri Lankan time. Security emails (reset links, setup links, PINs) are listed but never shown or resent."
       />
+      <EmailHealthBanner enabled={canSeeLog} />
       <div className="mb-3">
         <Tabs value={shown} onChange={setTab} options={[
-          ...(canSeeLog ? [{ id: 'log' as const, label: 'Email log' }, { id: 'suppressions' as const, label: 'Suppression list' }] : []),
+          ...(canSeeLog ? [{ id: 'log' as const, label: 'Email log' }, { id: 'health' as const, label: 'Health' }, { id: 'suppressions' as const, label: 'Suppression list' }] : []),
           { id: 'templates' as const, label: 'Templates' },
         ]} />
       </div>
       {shown === 'templates' ? <EmailTemplates canEdit={hasAdminPerm(me, 'email.templates')} />
+        : shown === 'health' ? <EmailHealth />
         : shown === 'log' ? <EmailLog canManage={hasAdminPerm(me, 'email.manage')} /> : <Suppressions canManage={hasAdminPerm(me, 'email.manage')} />}
     </Shell>
   );

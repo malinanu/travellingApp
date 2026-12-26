@@ -10,6 +10,7 @@ import '../../../core/audio/guide_proximity.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core_engine/post_visit_prompt.dart';
+import '../profile/legal_pages.dart';
 import '../stories/story_player.dart';
 
 class TravellerShell extends ConsumerStatefulWidget {
@@ -45,7 +46,8 @@ class _TravellerShellState extends ConsumerState<TravellerShell> {
         body: Stack(
           children: [
             // Asks "How was …?" on app open after a redeem or reservation.
-            PostVisitFeedbackPrompt(child: widget.shell),
+            // Asks to accept a newly published Terms version (legal_pages.dart).
+            PostVisitFeedbackPrompt(child: LegalAcceptPrompt(child: widget.shell)),
             if (!hideNearbyPrompt)
               Positioned(
                 top: MediaQuery.of(context).padding.top + 8,
@@ -67,7 +69,7 @@ class _TravellerShellState extends ConsumerState<TravellerShell> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                'Near ${nearbyGuide.item.title}',
+                                "You're at ${nearbyGuide.atName}",
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -77,7 +79,9 @@ class _TravellerShellState extends ConsumerState<TravellerShell> {
                                 ),
                               ),
                               Text(
-                                '${nearbyGuide.distanceMeters.round()}m away · Audio guide ready',
+                                'Play the audio guide "${nearbyGuide.item.title}"?',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   color: Colors.white70,
                                   fontSize: 11.5,
@@ -89,9 +93,7 @@ class _TravellerShellState extends ConsumerState<TravellerShell> {
                         TextButton(
                           onPressed: () {
                             final id = nearbyGuide.item.id;
-                            ref.read(dismissedProximityGuidesProvider.notifier).update(
-                                  (s) => {...s, id},
-                                );
+                            ref.read(guidePromptHistoryProvider.notifier).dismiss(id);
                             context.push('/story/$id');
                           },
                           child: const Text(
@@ -107,9 +109,7 @@ class _TravellerShellState extends ConsumerState<TravellerShell> {
                           icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
                           onPressed: () {
                             final id = nearbyGuide.item.id;
-                            ref.read(dismissedProximityGuidesProvider.notifier).update(
-                                  (s) => {...s, id},
-                                );
+                            ref.read(guidePromptHistoryProvider.notifier).dismiss(id);
                           },
                         ),
                       ],
