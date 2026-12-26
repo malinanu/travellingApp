@@ -12,7 +12,7 @@ import { useMemo, useState } from 'react';
 
 import {
   DataTable, Drawer, EmptyState, VENDOR_CATEGORIES, formatLocalDate, formatMinor, parseMajorToMinor, useConfirm,
-  type CommissionRule, type CommissionScope, BRAND_NAME } from '@spotto/shared';
+  type CommissionRule, type CommissionScope, BRAND_NAME, useCategoryTaxonomy } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { PageHeader } from '../../lib/money-ui';
@@ -89,6 +89,7 @@ export default function CommissionRulesPage() {
 }
 
 function AddRule({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  useCategoryTaxonomy(api); // live categories and segments over the built-in lists
   const [form, setForm] = useState({ scope: 'category' as CommissionScope, scopeKey: '', mode: 'percent' as 'percent' | 'per_guest_fee', rate: '10', fee: '100', activeFrom: '', note: '' });
   const [error, setError] = useState<string | null>(null);
   const save = useMutation({
