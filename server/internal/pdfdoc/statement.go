@@ -3,6 +3,8 @@ package pdfdoc
 import (
 	"fmt"
 	"strings"
+
+	"github.com/spotto/server/internal/brand"
 )
 
 // Statement is the content of one financial document: a receipt, an
@@ -109,12 +111,12 @@ func (r *renderer) header() {
 	w := r.w
 	w.Rect(0, 0, PageWidth, 96, colTeal)
 	w.Rect(0, 96, PageWidth, 4, colSun)
-	brand := r.s.Brand
-	if brand == "" {
-		brand = "Spotto"
+	brandName := r.s.Brand
+	if brandName == "" {
+		brandName = brand.Name
 	}
-	w.Text(margin, 56, 26, true, colSand, brand)
-	w.Text(margin+TextWidth(brand, 26, true), 56, 26, true, colSun, ".")
+	w.Text(margin, 56, 26, true, colSand, brandName)
+	w.Text(margin+TextWidth(brandName, 26, true), 56, 26, true, colSun, ".")
 	w.TextRight(PageWidth-margin, 50, 18, true, colWhite, r.s.Title)
 	if r.s.Number != "" {
 		w.TextRight(PageWidth-margin, 70, 10, false, colSand, r.s.Number)

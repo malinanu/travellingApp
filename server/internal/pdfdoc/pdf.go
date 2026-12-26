@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/spotto/server/internal/brand"
 )
 
 // A4 page size in points (1/72 inch).
@@ -126,7 +128,7 @@ func (w *Writer) Bytes() ([]byte, error) {
 	obj(fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Join(kids, " "), n))
 	obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
 	obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
-	obj(fmt.Sprintf("<< /Title (%s) /Producer (Spotto) >>", escape(encode(w.title))))
+	obj(fmt.Sprintf("<< /Title (%s) /Producer (%s) >>", escape(encode(w.title)), escape(encode(brand.Name))))
 	for i, p := range w.pages {
 		var z bytes.Buffer
 		zw := zlib.NewWriter(&z)
