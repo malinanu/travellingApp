@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/remote_config/remote_app_config.dart';
 import '../data/repositories/repositories.dart';
+import 'engine_events.dart';
 import 'post_visit_feedback.dart';
 
 /// A visit the server says can be asked about.
@@ -148,6 +149,8 @@ class _PostVisitFeedbackPromptState extends ConsumerState<PostVisitFeedbackPromp
         updated.length > _maxAskedVisits ? updated.sublist(updated.length - _maxAskedVisits) : updated,
       );
       if (!mounted) return;
+      final prompt = {'prompt': EnginePrompts.postVisitFeedback, 'visitKind': next.kind.wireName};
+      logEngineEventW(ref, EngineEventKind.promptShown, placeId: next.placeId, data: prompt);
       final result = await showPostVisitFeedbackSheet(
         context,
         placeId: next.placeId,
@@ -156,6 +159,10 @@ class _PostVisitFeedbackPromptState extends ConsumerState<PostVisitFeedbackPromp
         visitRef: next.ref,
         logger: ref.read(postVisitFeedbackLoggerProvider),
       );
+      if (mounted) {
+        logEngineEventW(ref, result == null ? EngineEventKind.promptDismissed : EngineEventKind.promptAccepted,
+            placeId: next.placeId, data: prompt);
+      }
       try {
         if (result == null) {
           await api.dismiss(next);

@@ -70,6 +70,7 @@ func (s *Server) handleIngestPlaceEvents(w http.ResponseWriter, r *http.Request)
 		storeErr(w, err)
 		return
 	}
+	s.logEngineFromPlaceEvents(r.Context(), c.Subject, events) // engine_events.go
 	writeJSON(w, http.StatusOK, map[string]int64{"accepted": n})
 }
 

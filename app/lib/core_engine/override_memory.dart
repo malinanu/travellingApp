@@ -25,6 +25,7 @@ import '../core/theme/palette.dart';
 import '../data/repositories/match_profile_repository.dart';
 import '../data/repositories/repositories.dart';
 import '../data/repositories/spotto_taxonomy_repository.dart';
+import 'engine_events.dart';
 import 'moment_override.dart';
 
 /// How long a Just-now override lasts.
@@ -255,7 +256,10 @@ class OverrideSuggestionNotifier extends Notifier<OverrideSuggestion?> {
       final res = await ref.read(apiProvider).dio.get(kOverrideSuggestionPath);
       if (!ref.mounted) return;
       final data = res.data;
+      final prev = state;
       state = data is Map ? OverrideSuggestion.tryParse(data['suggestion']) : null;
+      final s = state;
+      if (s != null && (prev?.key != s.key || prev?.value != s.value)) _log(EngineEventKind.promptShown, s);
     } catch (e) {
       debugPrint('override suggestion fetch failed: $e');
     }
@@ -270,7 +274,10 @@ class OverrideSuggestionNotifier extends Notifier<OverrideSuggestion?> {
       if (!ref.mounted) return true;
       final data = res.data;
       if (data is Map) await ref.read(matchProfileProvider.notifier).applyServerProfile(data.cast<String, dynamic>());
-      if (ref.mounted) state = null;
+      if (ref.mounted) {
+        _log(EngineEventKind.promptAccepted, s);
+        state = null;
+      }
       return true;
     } catch (e) {
       debugPrint('override suggestion accept failed: $e');
@@ -284,12 +291,17 @@ class OverrideSuggestionNotifier extends Notifier<OverrideSuggestion?> {
     final s = state;
     if (s == null) return;
     state = null;
+    _log(EngineEventKind.promptDismissed, s);
     try {
       await ref.read(apiProvider).dio.post('$kOverrideSuggestionPath/decline', data: {'key': s.key});
     } catch (e) {
       debugPrint('override suggestion decline failed: $e');
     }
   }
+
+  /// Event log (engine_events.dart) for the "make it your usual?" banner.
+  void _log(EngineEventKind kind, OverrideSuggestion s) => logEngineEvent(ref, kind,
+      data: {'prompt': EnginePrompts.overrideSuggestion, 'key': s.key, 'value': s.value});
 }
 
 final overrideSuggestionProvider =

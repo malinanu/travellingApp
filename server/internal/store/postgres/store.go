@@ -629,7 +629,8 @@ func (s *Store) SetShareLocation(ctx context.Context, id string, share bool) err
 }
 
 // SetUsageAnalytics saves the traveller's "Usage analytics" switch. Turning
-// it off also deletes the rough areas recorded for them so far.
+// it off also deletes the rough areas and matching activity recorded for
+// them so far.
 func (s *Store) SetUsageAnalytics(ctx context.Context, id string, on bool) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
@@ -641,6 +642,10 @@ func (s *Store) SetUsageAnalytics(ctx context.Context, id string, on bool) error
 	}
 	if !on {
 		if _, err := tx.Exec(ctx, `DELETE FROM traveller_presence WHERE user_id=$1`, id); err != nil {
+			return err
+		}
+		// And their matching activity log (engine_events.go).
+		if _, err := tx.Exec(ctx, `DELETE FROM engine_events WHERE user_id=$1`, id); err != nil {
 			return err
 		}
 	}

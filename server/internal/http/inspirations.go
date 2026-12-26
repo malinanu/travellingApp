@@ -351,6 +351,9 @@ func (s *Server) handleAddSavedPlace(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
+	if req.PlaceID != "" {
+		s.logEngineEvents(r.Context(), c.Subject, domain.EngineEvent{Kind: domain.EngineSave, PlaceID: req.PlaceID})
+	}
 	views, err := s.savedPlaceViews(r.Context(), []domain.SavedPlace{sp})
 	if err != nil || len(views) == 0 {
 		storeErr(w, err)

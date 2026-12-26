@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/vendormodes"
 )
 
 // Post-visit feedback: which visits still need the "How was …?" card, and
@@ -140,6 +141,16 @@ func (s *Store) SaveVisitFeedback(ctx context.Context, fb domain.VisitFeedback, 
 		fb.VendorID = &v
 	}
 	fb.VisitTime = visit.VisitTime
+	if fb.ModeID == nil && visit.VendorID != "" && !fb.Dismissed {
+		// The mode that was on at the visit, so each mode's vibe is
+		// corrected on its own answers.
+		if modes, merr := s.VendorModesFor(ctx, []string{visit.VendorID}); merr == nil {
+			if m, ok := vendormodes.ActiveMode(modes[visit.VendorID], visit.VisitTime); ok {
+				id := m.ID
+				fb.ModeID = &id
+			}
+		}
+	}
 	fb.CreatedAt = now
 	if fb.Dismissed {
 		fb.VibeAnswer, fb.WouldReturn, fb.Rating, fb.AnsweredAt = nil, nil, nil, nil

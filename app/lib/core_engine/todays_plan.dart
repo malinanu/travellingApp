@@ -16,6 +16,7 @@ import '../data/catalog/tag_taxonomy.dart';
 import '../data/models/core_engine_models.dart';
 import '../data/models/models.dart';
 import '../data/repositories/repositories.dart';
+import 'engine_events.dart';
 import 'matching_engine.dart';
 import 'moment_override.dart';
 import 'moment_predictor.dart';
@@ -230,7 +231,14 @@ class TodaysPlanNotifier extends Notifier<TodaysPlan?> {
     if (state != null && state!.day != _today) state = null;
   }
 
-  void choose(Occasion occasion) => _set(TodaysPlan(day: _today, occasionId: occasion.id));
+  void choose(Occasion occasion) {
+    final from = state?.occasionId;
+    if (from != occasion.id) {
+      // Event log (engine_events.dart): which occasion chip, from which.
+      logEngineEvent(ref, EngineEventKind.chipChange, data: {'from': from, 'to': occasion.id});
+    }
+    _set(TodaysPlan(day: _today, occasionId: occasion.id));
+  }
 
   void chooseCustom(String query) {
     final q = query.trim();

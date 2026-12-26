@@ -3,6 +3,7 @@
 export '../data/catalog/sri_lanka_areas.dart';
 export '../data/catalog/tag_taxonomy.dart';
 export '../data/models/core_engine_models.dart';
+export 'engine_events.dart';
 export 'matching_engine.dart';
 export 'moment_bar.dart';
 export 'moment_override.dart';

@@ -50,6 +50,8 @@ var retentionSelect = map[string]string{
 		WHERE created_at < $1 LIMIT $2`,
 	"r2_orphan_reports": `SELECT ctid FROM r2_orphan_reports
 		WHERE started_at < $1 LIMIT $2`,
+	"engine_events": `SELECT ctid FROM engine_events
+		WHERE created_at < $1 LIMIT $2`,
 }
 
 // RetentionPrunable reports whether table has a prune rule.

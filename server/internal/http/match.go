@@ -399,6 +399,7 @@ func (s *Server) candidatesFor(ctx context.Context, nearby []matchNear) ([]match
 		c.Fallback = &fb
 		out = append(out, c)
 	}
+	s.applyGuestVibe(ctx, out) // engine_events.go: post-visit vibe correction
 	return out, nil
 }
 

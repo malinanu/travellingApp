@@ -760,7 +760,17 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
       _openPlanSheet();
     });
     ref.listen<VibeMatches>(vibeMatchesProvider, (_, next) {
-      if (ref.read(todaysPlanProvider)?.isActive == true) _fitVibeCircle(next);
+      final plan = ref.read(todaysPlanProvider);
+      if (plan?.isActive != true) return;
+      _fitVibeCircle(next);
+      // Event log: each match shown, with its match % (deduped per place).
+      final occasion = plan!.occasionId;
+      for (final m in [...next.matches, ?next.sponsored]) {
+        logEngineEventW(ref, EngineEventKind.impression, placeId: m.place.id, matchPercent: m.percent, data: {
+          'occasion': ?occasion,
+          if (identical(m, next.sponsored)) 'sponsored': true,
+        });
+      }
     });
     final l10n = ref.watch(l10nProvider);
     final timeLabel =
