@@ -24,6 +24,7 @@ Place place(
   bool deal = false,
   double rating = 4.5,
   bool sponsored = false,
+  DateTime? boostedUntil,
 }) =>
     Place.fromJson({
       'id': id,
@@ -37,6 +38,7 @@ Place place(
       'bestTimes': ['evening'],
       'deal': {'active': deal, 'label': deal ? '20% off' : null},
       'isSponsored': sponsored,
+      if (boostedUntil != null) ...{'isBoosted': true, 'boostedUntil': boostedUntil.toUtc().toIso8601String()},
     });
 
 Widget _wrap(Widget child) => MaterialApp(home: Scaffold(body: Center(child: child)));
@@ -227,6 +229,40 @@ void main() {
       expect(tester.getTopLeft(slot).dy, greaterThan(tester.getTopLeft(find.byKey(const Key('vibe_match_two'))).dy));
       // Ranked rows carry no sponsored label.
       expect(find.text('Sponsored'), findsOneWidget);
+    });
+  });
+
+  group('profile boosts', () {
+    final now = DateTime.utc(2026, 12, 24, 12);
+
+    test('a live boost goes first in the sponsored slot', () {
+      final places = [
+        place('a', sponsored: true),
+        place('b', sponsored: true, boostedUntil: now.add(const Duration(days: 3))),
+        place('c'),
+      ];
+      expect(sponsoredSlot(places, now: now).map((p) => p.id), ['b', 'a']);
+      expect(organicOnly(places).map((p) => p.id), ['c']);
+    });
+
+    test('an ended boost keeps the given order', () {
+      final places = [
+        place('a', sponsored: true),
+        place('b', sponsored: true, boostedUntil: now.subtract(const Duration(hours: 1))),
+      ];
+      expect(sponsoredSlot(places, now: now).map((p) => p.id), ['a', 'b']);
+    });
+
+    test('the plan slot picks the boosted match but keeps the ranking', () {
+      final sorted = [
+        VibeMatch(place: place('one'), percent: 90, distanceKm: 0.5),
+        VibeMatch(place: place('paid', sponsored: true), percent: 85, distanceKm: 0.4),
+        VibeMatch(place: place('boosted', sponsored: true, boostedUntil: now.add(const Duration(days: 1))),
+            percent: 60, distanceKm: 0.9),
+      ];
+      final slots = splitSponsoredMatches(sorted, trim: false, now: now);
+      expect(slots.sponsored?.place.id, 'boosted');
+      expect(slots.ranked.map((m) => m.place.id), ['one']);
     });
   });
 }

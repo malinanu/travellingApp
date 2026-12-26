@@ -14,7 +14,8 @@ import { Award, Clock, Download, Eye, MapPin, Navigation, Sparkles, Ticket, Luci
 import { PopularTimes, TrafficChart, TrendChart } from '@spotto/charts';
 import type { DashboardBlob } from '@spotto/shared';
 import { LoadError } from '../../components/load-error';
-import Shell, { RoleLockedCard, useBusiness, useMe } from '../../components/shell';
+import Shell, { PlanLockedCard, RoleLockedCard, useBusiness, useMe } from '../../components/shell';
+import BusinessPerformance from '../../components/business-performance';
 import WhatPeopleLookFor from '../../components/what-people-look-for';
 import { api } from '../../lib/api';
 
@@ -54,8 +55,23 @@ export default function ReportsPage() {
     );
   }
 
+  if (r?.analytics === 'none') {
+    return (
+      <Shell>
+        <div className="mb-5">
+          <h1 className="text-2xl font-extrabold font-display">Weekly report</h1>
+        </div>
+        <PlanLockedCard
+          title="Reports come with a paid plan"
+          body="See how many people find you on the map, open your profile and redeem your offers. Growth includes the weekly numbers, and Pro adds busiest hours, category comparisons and business performance."
+        />
+      </Shell>
+    );
+  }
+  const full = r?.analytics !== 'basic';
   // Until the report has loaded, KPIs read "—" rather than a real-looking 0.
   const count = (n?: number) => (r ? (n ?? 0).toLocaleString() : '—');
+
   const totals = r?.totals;
   const previous = r?.previousTotals;
   const wow = (cur?: number, prev?: number) => {
@@ -133,12 +149,25 @@ export default function ReportsPage() {
           delta={wow(totals?.directions, previous?.directions)} />
         <StatCard icon={Ticket} label="Redemptions" value={count(totals?.redemptions)}
           delta={wow(totals?.redemptions, previous?.redemptions)} />
-        <StatCard icon={Clock} label="Peak hour" value={peakLabel} delta={!r ? undefined : peak ? 'busiest hour, last 30 days' : 'not enough visits yet'} />
-        <StatCard icon={Award} label="vs category" value={vsCategoryPct == null ? '—' : `${vsCategoryPct > 0 ? '+' : ''}${vsCategoryPct}%`}
-          delta={!r ? undefined : vsCategoryPct == null ? 'needs 5+ businesses in your category' : `profile views vs the median ${category.toLowerCase()}`} />
+        {full && <StatCard icon={Clock} label="Peak hour" value={peakLabel} delta={!r ? undefined : peak ? 'busiest hour, last 30 days' : 'not enough visits yet'} />}
+        {full && <StatCard icon={Award} label="vs category" value={vsCategoryPct == null ? '—' : `${vsCategoryPct > 0 ? '+' : ''}${vsCategoryPct}%`}
+          delta={!r ? undefined : vsCategoryPct == null ? 'needs 5+ businesses in your category' : `profile views vs the median ${category.toLowerCase()}`} />}
       </div>
 
       <div className="space-y-4">
+        {!full && (
+          <div className="card p-5">
+            <h2 className="font-extrabold text-[15px]">Daily traffic</h2>
+            <p className="text-[12.5px] text-muted font-semibold mb-3">Profile views with redemptions · last 7 days</p>
+            {r?.week && <TrafficChart data={r.week} accent={ACCENT} />}
+            <p className="text-[12.5px] text-muted font-semibold mt-3">
+              Busiest hours, category comparisons, search trends and business performance come with Pro.{' '}
+              <a href="/subscription" className="text-accent font-extrabold">See plans</a>
+            </p>
+          </div>
+        )}
+        {full && <>
+        <BusinessPerformance />
         <div className="card p-5">
           <div className="flex items-center justify-between mb-3">
             <div>
@@ -182,6 +211,7 @@ export default function ReportsPage() {
             {r?.popular && <PopularTimes data={r.popular} accent={ACCENT} />}
           </div>
         </div>
+        </>}
       </div>
     </Shell>
   );
