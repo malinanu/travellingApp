@@ -63,5 +63,7 @@ func (s *Server) handlePublicNewsletter(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, "valid email is required")
 		return
 	}
-	s.subscribeNewsletter(w, r, email, sanitizeText(req.Source, 120)) // newsletter_confirm.go: double opt-in
+	// Double opt-in (E12): one row per address, confirmed by the emailed link;
+	// a repeat sign-up or one after an unsubscribe sends a new link (E13 leads page).
+	s.subscribeNewsletter(w, r, email, sanitizeText(req.Source, 120)) // newsletter_confirm.go
 }

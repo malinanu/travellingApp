@@ -280,6 +280,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runReelCookieCheck}, // reel_queue.go
 		{name: "lifecycle_emails", every: lifecycleEmailsInterval, runOnStart: true, timeout: 15 * time.Minute,
 			run: func(ctx context.Context) error { return s.RunLifecycleEmails(ctx, time.Now()) }}, // email_lifecycle_send.go
+		{name: textLKBalanceTask, every: textLKBalanceInterval, runOnStart: true, timeout: 2 * time.Minute,
+			run: s.runTextLKBalanceCheck}, // sms_health.go
 	}
 }
 

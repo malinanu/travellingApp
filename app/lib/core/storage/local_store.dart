@@ -43,6 +43,9 @@ abstract final class StoreKeys {
   static const taxonomy = 'spotto_taxonomy'; // last good /api/v1/taxonomy response (shared tag list)
   static const taxonomyAt = 'spotto_taxonomy_at'; // when it was last fetched (ms epoch)
   static const taxonomyEtag = 'spotto_taxonomy_etag'; // ETag for conditional GET /api/v1/taxonomy
+  static const coreTags = 'spotto_core_tags'; // last good /api/v1/taxonomy/tags response (Core Engine tags)
+  static const coreTagsAt = 'spotto_core_tags_at'; // when it was last fetched (ms epoch)
+  static const coreTagsEtag = 'spotto_core_tags_etag'; // ETag for conditional GET /api/v1/taxonomy/tags
   static const destinations = 'spotto_destinations'; // last good /api/v1/destinations response
   static const destinationsAt = 'spotto_destinations_at'; // when it was last fetched (ms epoch)
   static const destinationsEtag = 'spotto_destinations_etag'; // ETag for conditional GET /api/v1/destinations

@@ -132,9 +132,12 @@ func loginEmailChangedMail(src copySource, vendorName string) mail.Email {
 	}
 }
 
-// paid is what the traveller paid, as paidLabel renders it ("" if free).
-func bookingConfirmedEmailHTML(b domain.Booking, serviceName, paid string) string {
-	return renderEmail(bookingConfirmedMail(liveEmailCopy, b, serviceName, paid))
+// paid is what the traveller paid, as paidLabel renders it ("" if free);
+// receipt links the PDF receipt (documents.go), empty for none.
+func bookingConfirmedEmailHTML(b domain.Booking, serviceName, paid string, receipt mail.Button) string {
+	e := bookingConfirmedMail(liveEmailCopy, b, serviceName, paid)
+	e.Document = receipt
+	return renderEmail(e)
 }
 
 func bookingConfirmedMail(src copySource, b domain.Booking, serviceName, paid string) mail.Email {

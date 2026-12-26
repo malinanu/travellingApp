@@ -218,14 +218,30 @@ func (s *Store) OpsDigestCounts(ctx context.Context, since time.Time) (OpsDigest
 func (s *Store) NewsletterConfirmed(ctx context.Context, email string) (bool, error) {
 	var ok bool
 	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM public_leads
-		WHERE kind = 'newsletter' AND lower(email) = lower($1) AND confirmed_at IS NOT NULL)`, email).Scan(&ok)
+		WHERE kind = 'newsletter' AND lower(email) = lower($1) AND confirmed_at IS NOT NULL
+		AND unsubscribed_at IS NULL)`, email).Scan(&ok)
 	return ok, err
 }
 
 // CreateNewsletterLead stores a newsletter sign-up waiting for its
-// confirm link (tokenHash, valid until expiresAt).
+// confirm link (tokenHash, valid until expiresAt). An address already on
+// the list keeps its one row (the admin Website leads page counts one
+// subscriber per address): it gets the new link, and if it had
+// unsubscribed it must confirm again before it counts.
 func (s *Store) CreateNewsletterLead(ctx context.Context, id, email, source, tokenHash string, expiresAt time.Time) error {
-	_, err := s.Pool.Exec(ctx, `
+	tag, err := s.Pool.Exec(ctx, `
+		UPDATE public_leads SET confirm_token_hash = $2, confirm_expires_at = $3,
+			confirmed_at = CASE WHEN unsubscribed_at IS NOT NULL THEN NULL ELSE confirmed_at END,
+			unsubscribed_at = NULL, unsubscribe_source = ''
+		WHERE id = (SELECT id FROM public_leads WHERE kind = 'newsletter' AND lower(email) = lower($1)
+			ORDER BY created_at DESC LIMIT 1)`, email, tokenHash, expiresAt)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() > 0 {
+		return nil
+	}
+	_, err = s.Pool.Exec(ctx, `
 		INSERT INTO public_leads (id, kind, email, source, confirm_token_hash, confirm_expires_at)
 		VALUES ($1, 'newsletter', $2, $3, $4, $5)`, id, email, source, tokenHash, expiresAt)
 	return err

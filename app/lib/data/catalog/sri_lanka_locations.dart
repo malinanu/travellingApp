@@ -2,6 +2,29 @@
 // for the Weather Location Picker.
 
 import '../models/models.dart';
+import 'sri_lanka_areas.dart';
+
+/// The weather location picker's list: the areas an admin marked "Show in
+/// weather picker" (Settings > Areas) once the server's list has loaded,
+/// else the bundled [kSriLankaWeatherLocations]. Areas the bundled list
+/// already has keep its id, so pinned locations don't duplicate.
+List<PinnedLocation> sriLankaWeatherLocations() {
+  if (!SriLankaAreas.isRemote) return kSriLankaWeatherLocations;
+  return weatherLocationsFor(SriLankaAreas.current);
+}
+
+/// [sriLankaWeatherLocations] for a given area list.
+List<PinnedLocation> weatherLocationsFor(List<SriLankaArea> areas) {
+  final bundledByName = {for (final l in kSriLankaWeatherLocations) l.name.toLowerCase(): l};
+  final out = <PinnedLocation>[];
+  for (final area in areas) {
+    if (!area.showInWeather) continue;
+    final known = bundledByName[area.name.toLowerCase()];
+    final pin = area.toPinnedLocation();
+    out.add(PinnedLocation(id: known?.id ?? pin.id, name: area.name, lat: area.lat, lng: area.lng));
+  }
+  return out.isEmpty ? kSriLankaWeatherLocations : out;
+}
 
 const List<PinnedLocation> kSriLankaWeatherLocations = [
   PinnedLocation(id: 'loc_colombo', name: 'Colombo', lat: 6.9271, lng: 79.8612),

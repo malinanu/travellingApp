@@ -85,7 +85,7 @@ func (s *Server) handleServeAds(w http.ResponseWriter, r *http.Request) {
 	}
 	regionID := ""
 	if hasLoc {
-		regionID = geo.NearestRegion(lat, lng).ID
+		regionID = s.nearestAdRegionID(ctx, lat, lng) // areas.go: same regions as the campaign editor
 	}
 	terms := adQueryTerms(query)
 	var eligible []postgres.AdCandidate
