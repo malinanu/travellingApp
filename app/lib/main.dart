@@ -19,6 +19,7 @@ import 'data/repositories/inspiration_repository.dart';
 import 'data/repositories/nearby_alerts_repository.dart';
 import 'core/api/api_client.dart';
 import 'data/repositories/repositories.dart';
+import 'data/repositories/support_repository.dart';
 import 'package:spotto/core/brand.g.dart';
 
 Future<void> main() async {
@@ -67,6 +68,10 @@ Future<void> main() async {
     onOpen: (data) => IncomingLinks.openNotification(container, data),
     onForeground: (data) {
       if (data['type'] == 'inspiration_ready') container.read(boardLinksProvider.notifier).refresh();
+      if (data['type'] == 'support_reply' && data['ticketId'] is String) {
+        container.invalidate(supportThreadProvider(data['ticketId'] as String));
+        container.invalidate(supportTicketsProvider);
+      }
     },
   ));
   IncomingLinks.start(container);

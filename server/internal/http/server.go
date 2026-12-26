@@ -607,6 +607,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Post("/me/push-token", s.handleRegisterPushToken)
 		r.Delete("/me/push-token", s.handleUnregisterPushToken)
 		s.registerPushSettingsRoutes(r) // /me/push-settings (push_delivery.go)
+		s.registerTravellerSupportRoutes(r) // /me/support (support_inbox.go)
 		r.Get("/me/payment-methods", s.handleListPaymentMethods)
 		// Saved cards are tokenised by PayHere; card numbers never reach us.
 		r.Post("/me/payment-methods/preapprove", s.handlePreapproveCard)
@@ -920,8 +921,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("content.manage_transcripts")).Post("/admin/content/{id}/variants/{variantId}/review", s.handleAdminReviewAudioVariant)
 		r.With(s.RequireAdminPermission("vendors.moderate_reviews", "content.unpublish")).Get("/admin/reports", s.handleAdminReports)
 		r.With(s.RequireAdminPermission("vendors.moderate_reviews", "content.unpublish")).Post("/admin/reports/{id}/action", s.handleAdminReportAction)
-		r.With(s.RequireAdminPermission("users.view")).Get("/admin/support", s.handleAdminSupportList)
-		r.With(s.RequireAdminPermission(PermSupportReply)).Post("/admin/support/{id}/reply", s.handleAdminSupportReply)
+		s.registerSupportInboxAdminRoutes(r) // shared Support inbox (support_inbox.go)
 		r.Get("/admin/growth", s.handleAdminGrowth)
 		// Dashboard "Needs attention" tiles; filtered by the caller's permissions.
 		r.Get("/admin/ops/attention", s.handleAdminOpsAttention)

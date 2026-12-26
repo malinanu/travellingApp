@@ -2071,12 +2071,17 @@ export interface ContentReport {
   createdAt: string;
 }
 
+export type SupportAudience = 'traveller' | 'vendor';
+export type SupportCategory = 'booking' | 'payment' | 'account' | 'place_info' | 'other';
+
+/** open = waiting on staff, answered = waiting on the user, closed = resolved. */
 export interface SupportTicket {
   id: string;
   vendorId?: string | null;
   vendorName?: string;
   userId: string;
   userEmail?: string;
+  userName?: string;
   subject: string;
   message: string;
   status: 'open' | 'answered' | 'closed';
@@ -2084,6 +2089,71 @@ export interface SupportTicket {
   repliedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+  audience?: SupportAudience;
+  category?: SupportCategory;
+  bookingId?: string | null;
+  bookingCode?: string;
+  placeId?: string;
+  placeName?: string;
+  assigneeId?: string | null;
+  assigneeName?: string;
+  awaitingSince?: string | null;
+  /** Open and waiting on staff longer than the SLA. */
+  overdue?: boolean;
+}
+
+export interface SupportMessage {
+  id: string;
+  ticketId: string;
+  authorId?: string | null;
+  authorName?: string;
+  authorKind: 'user' | 'staff';
+  body: string;
+  /** Staff-only note, never shown to the user. */
+  internal: boolean;
+  attachmentUrl?: string;
+  createdAt: string;
+}
+
+export interface SupportCannedReply {
+  id: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupportBookingSummary {
+  id: string;
+  code: string;
+  status: string;
+  paymentStatus: string;
+  amountMinor: number;
+  refundedMinor: number;
+  currency: string;
+  startAt: string;
+  vendorId: string;
+  vendorName: string;
+  placeId: string;
+  cancelledAt?: string | null;
+}
+
+export interface SupportAssignee {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface SupportInboxMeta {
+  slaHours: number;
+  categories: SupportCategory[];
+  assignees: SupportAssignee[];
+}
+
+export interface SupportTicketDetail {
+  ticket: SupportTicket;
+  messages: SupportMessage[];
+  booking?: SupportBookingSummary;
 }
 
 export interface AdminGrowthPoint {
