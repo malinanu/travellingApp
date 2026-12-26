@@ -30,12 +30,12 @@ export default function SubscriptionsPage() {
   const canGrant = hasAdminPerm(me, 'subscriptions.upgrade');
   const [viewMode, setViewMode] = useState<'subscribers' | 'builder'>('subscribers');
   const [tab, setTab] = useState<(typeof STATE_TABS)[number]>('all');
-  const { data: subs = [], isError, isLoading } = useQuery<Subscription[]>({
+  const { data: subs = [], isError, isLoading, refetch } = useQuery<Subscription[]>({
     queryKey: ['admin-subs'],
     queryFn: () => api.get<Subscription[]>('/admin/subscriptions'),
   });
 
-  const { data: kpis } = useQuery<AdminKPIs>({ queryKey: ['kpis'], queryFn: () => api.get<AdminKPIs>('/admin/kpis') });
+  const { data: kpis, isError: kpisFailed, refetch: refetchKpis } = useQuery<AdminKPIs>({ queryKey: ['kpis'], queryFn: () => api.get<AdminKPIs>('/admin/kpis') });
   // Plan names and the grantable plans come from the packages admins edit.
   const { data: pkgConfig } = useQuery<PackagesConfig>({
     queryKey: ['admin-packages'],
@@ -111,13 +111,15 @@ export default function SubscriptionsPage() {
         <PackageBuilder />
       ) : (
         <>
-          {isError && <InlineErrorBanner message="Couldn't load subscriptions — try refreshing." />}
+          {isError && <InlineErrorBanner message="Couldn't load subscriptions." onRetry={() => refetch()} />}
+          {kpisFailed && !kpis && <InlineErrorBanner message="Couldn't load subscription revenue." onRetry={() => refetchKpis()} />}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-5">
-        <Tile label="MRR (paying plans)" value={formatCurrency(rev?.mrr ?? 0)} />
-        <Tile label="Revenue, last 30 days" value={formatCurrency(rev?.revenue30d ?? 0)} />
-        <Tile label="Paying vendors" value={`${rev?.payingVendors ?? 0}`} />
-        <Tile label="Comped vendors" value={`${rev?.compedVendors ?? 0}`} />
-        <Tile label="Overdue" value={`${overdue}`} tone={overdue > 0 ? '#e11d48' : undefined} />
+        {/* "—" until the figures load (or when they failed), never a made-up 0. */}
+        <Tile label="MRR (paying plans)" value={rev ? formatCurrency(rev.mrr ?? 0) : '—'} />
+        <Tile label="Revenue, last 30 days" value={rev ? formatCurrency(rev.revenue30d ?? 0) : '—'} />
+        <Tile label="Paying vendors" value={rev ? `${rev.payingVendors ?? 0}` : '—'} />
+        <Tile label="Comped vendors" value={rev ? `${rev.compedVendors ?? 0}` : '—'} />
+        <Tile label="Overdue" value={isLoading || isError ? '—' : `${overdue}`} tone={overdue > 0 ? '#e11d48' : undefined} />
       </div>
 
       <div className="flex flex-wrap gap-1.5 mb-4">

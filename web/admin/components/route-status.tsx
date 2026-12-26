@@ -33,11 +33,16 @@ export function RouteLoading() {
  * true — react-query swallows fetch errors by default (no throwOnError),
  * so this is what actually surfaces a failed GET, distinct from
  * error.tsx (which only ever catches a render-time throw). */
-export function InlineErrorBanner({ message }: { message?: string }) {
+export function InlineErrorBanner({ message, onRetry, className = 'mb-4' }: { message?: string; onRetry?: () => void; className?: string }) {
   return (
-    <div className="rounded-lg px-4 py-3 mb-4 flex items-center gap-2.5" style={{ background: 'rgba(225,29,72,0.08)', color: '#e11d48' }}>
+    <div className={`rounded-lg px-4 py-3 flex items-center gap-2.5 ${className}`} style={{ background: 'rgba(225,29,72,0.08)', color: '#e11d48' }} role="alert">
       <AlertTriangle size={15} className="shrink-0" />
-      <p className="font-semibold text-[13px]">{message ?? "Couldn't load — try refreshing."}</p>
+      <p className="font-semibold text-[13px] flex-1 min-w-0">{message ?? "Couldn't load — try refreshing."}</p>
+      {onRetry && (
+        <button type="button" onClick={onRetry} className="shrink-0 inline-flex items-center gap-1 font-bold text-[12.5px] underline underline-offset-2">
+          <RotateCw size={12} /> Retry
+        </button>
+      )}
     </div>
   );
 }

@@ -162,16 +162,16 @@ export default function SystemJobsPage() {
   const qc = useQueryClient();
   const { data: me } = useMe();
   const canManage = hasAdminPerm(me, 'jobs.manage');
-  const { data, isError } = useQuery<JobHealth>({
+  const { data, isError, refetch } = useQuery<JobHealth>({
     queryKey: ['admin-jobs'],
     queryFn: () => api.get<JobHealth>('/admin/system/jobs'),
     refetchInterval: 30_000,
   });
-  const { data: outbox } = useQuery<OutboxView>({
+  const { data: outbox, isError: outboxFailed, refetch: refetchOutbox } = useQuery<OutboxView>({
     queryKey: ['admin-outbox'],
     queryFn: () => api.get<OutboxView>('/admin/system/outbox'),
   });
-  const { data: retention } = useQuery<RetentionView>({
+  const { data: retention, isError: retentionFailed, refetch: refetchRetention } = useQuery<RetentionView>({
     queryKey: ['admin-retention'],
     queryFn: () => api.get<RetentionView>('/admin/system/retention'),
   });
@@ -180,14 +180,20 @@ export default function SystemJobsPage() {
     qc.invalidateQueries({ queryKey: ['admin-outbox'] });
     qc.invalidateQueries({ queryKey: ['admin-retention'] });
   };
-  const retry = useMutation({ mutationFn: (id: number) => api.post(`/admin/system/jobs/${id}/retry`, {}), onSuccess: refresh });
-  const runTask = useMutation({ mutationFn: (task: string) => api.post(`/admin/system/scheduled/${task}/run`, {}), onSuccess: refresh });
+  // The last action that failed (retry, run, pause/resume, requeue), shown
+  // above the page; cleared when the next action starts.
+  const [actionError, setActionError] = useState('');
+  const onAction = { onMutate: () => setActionError(''), onSuccess: refresh };
+  const failed = (what: string) => (e: unknown) => setActionError(`Couldn't ${what}: ${e instanceof Error ? e.message : 'please try again.'}`);
+  const retry = useMutation({ mutationFn: (id: number) => api.post(`/admin/system/jobs/${id}/retry`, {}), ...onAction, onError: failed('retry the job') });
+  const runTask = useMutation({ mutationFn: (task: string) => api.post(`/admin/system/scheduled/${task}/run`, {}), ...onAction, onError: failed('start the task') });
   const setPaused = useMutation({
     mutationFn: ({ task, paused }: { task: string; paused: boolean }) =>
       api.post(`/admin/system/scheduled/${task}/${paused ? 'pause' : 'resume'}`, {}),
-    onSuccess: refresh,
+    ...onAction,
+    onError: failed('change the task'),
   });
-  const requeue = useMutation({ mutationFn: () => api.post('/admin/system/outbox/requeue', {}), onSuccess: refresh });
+  const requeue = useMutation({ mutationFn: () => api.post('/admin/system/outbox/requeue', {}), ...onAction, onError: failed('requeue the failed events') });
 
   const ex = data?.extraction;
   const ex24 = (s: string) => ex?.byStatus24h.find((c) => c.status === s)?.count ?? 0;
@@ -195,7 +201,8 @@ export default function SystemJobsPage() {
 
   return (
     <Shell>
-      {isError && <InlineErrorBanner message="Couldn't load job health — try refreshing." />}
+      {isError && <InlineErrorBanner message="Couldn't load job health." onRetry={() => refetch()} />}
+      {actionError && <InlineErrorBanner message={actionError} />}
       {data && (
         <div className="panel p-4 mb-5 flex items-start gap-3"
           style={{ borderColor: data.ok ? '#16a34a' : '#e11d48' }}>
@@ -211,10 +218,10 @@ export default function SystemJobsPage() {
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
-        <Tile label="Worker" value={data ? (data.queue.workerAlive ? 'Running' : 'Down') : '—'} tone={data?.queue.workerAlive ? '#16a34a' : '#e11d48'} />
-        <Tile label="Jobs waiting" value={`${data?.queue.oldestWaiting.reduce((n, q) => n + q.waiting, 0) ?? 0}`} />
-        <Tile label="Links extracted (24h)" value={`${ex24('done') + ex24('partial')} ok · ${ex24('failed')} failed`} tone={ex24('failed') > 0 ? '#d97706' : undefined} />
-        <Tile label="Outbox" value={`${outboxCount('pending')} pending · ${outboxCount('failed')} failed`} />
+        <Tile label="Worker" value={data ? (data.queue.workerAlive ? 'Running' : 'Down') : '—'} tone={data ? (data.queue.workerAlive ? '#16a34a' : '#e11d48') : undefined} />
+        <Tile label="Jobs waiting" value={data ? `${data.queue.oldestWaiting.reduce((n, q) => n + q.waiting, 0)}` : '—'} />
+        <Tile label="Links extracted (24h)" value={ex ? `${ex24('done') + ex24('partial')} ok · ${ex24('failed')} failed` : '—'} tone={ex24('failed') > 0 ? '#d97706' : undefined} />
+        <Tile label="Outbox" value={data ? `${outboxCount('pending')} pending · ${outboxCount('failed')} failed` : '—'} />
       </div>
 
       <Section title="Scheduled tasks">
@@ -287,11 +294,12 @@ export default function SystemJobsPage() {
 
       <ReelQueueSection canManage={canManage} />
 
-      <Section title={`Event outbox · relay ${outbox?.relayEnabled ? 'on' : 'off'}`}
+      <Section title={`Event outbox${outbox ? ` · relay ${outbox.relayEnabled ? 'on' : 'off'}` : ''}`}
         action={canManage && outbox?.relayEnabled && outbox.failed.length > 0 ? (
           <button className="btn !py-1 flex items-center gap-1" onClick={() => requeue.mutate()}><RotateCcw size={12} /> Requeue all failed</button>
         ) : undefined}>
-        {!outbox?.relayEnabled && (
+        {outboxFailed && !outbox && <div className="px-4 pt-3"><InlineErrorBanner className="" message="Couldn't load the event outbox." onRetry={() => refetchOutbox()} /></div>}
+        {outbox && !outbox.relayEnabled && (
           <p className="px-4 py-3 text-[13px] text-muted">No relay runs (KAFKA_BROKERS unset), so events aren't published; pending ones are pruned after a week.</p>
         )}
         <table className="w-full text-[13px]">
@@ -315,6 +323,7 @@ export default function SystemJobsPage() {
         <p className="px-4 pt-3 text-[12.5px] text-muted">
           Pruned daily by data_retention (Run now is in Scheduled tasks). Change a period with the env var shown on the server.
         </p>
+        {retentionFailed && !retention && <div className="px-4 pt-3"><InlineErrorBanner className="" message="Couldn't load data retention." onRetry={() => refetchRetention()} /></div>}
         <table className="w-full text-[13px]">
           <thead><tr className="text-left border-b border-line"><Th>Table</Th><Th>Deletes</Th><Th>Keeps</Th><Th>Rows</Th><Th>Last pass</Th></tr></thead>
           <tbody>

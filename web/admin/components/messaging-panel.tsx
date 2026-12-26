@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { AdminMessagingKind, AdminMessagingSettings, MessagingRoute } from '@spotto/shared';
+import { InlineErrorBanner } from './route-status';
 import { useMe } from './shell';
 import { api } from '../lib/api';
 import MessagingHealth from './messaging-health';
@@ -43,7 +44,7 @@ function kindError(k: Draft[string]): string | null {
 export default function MessagingChannelsPanel() {
   const qc = useQueryClient();
   const { data: me } = useMe();
-  const { data } = useQuery<AdminMessagingSettings>({
+  const { data, isError, refetch } = useQuery<AdminMessagingSettings>({
     queryKey: ['admin-messaging'],
     queryFn: () => api.get<AdminMessagingSettings>('/admin/settings/messaging'),
     refetchInterval: 60000,
@@ -71,7 +72,9 @@ export default function MessagingChannelsPanel() {
 
   if (!data) return (
     <div className="md:col-span-2 rounded-2xl panel p-6 flex items-center justify-center">
-      <Loader2 className="h-6 w-6 animate-spin text-[var(--muted)]" />
+      {isError
+        ? <InlineErrorBanner className="w-full" message="Couldn't load the messaging settings." onRetry={() => refetch()} />
+        : <Loader2 className="h-6 w-6 animate-spin text-[var(--muted)]" />}
     </div>
   );
 

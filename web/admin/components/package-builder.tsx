@@ -52,6 +52,7 @@ import React, { useMemo, useState } from 'react';
 
 import type { PackageFeature, PackagesConfig, PromotionSettings, VendorPackage } from '@spotto/shared';
 import { api } from '../lib/api';
+import { InlineErrorBanner } from './route-status';
 import { hasAdminPerm, useMe } from './shell';
 import PackageLimitTile from './package-limit-tile';
 import { FieldError, fieldErrorId, formatCurrency, sixMonthDeal, useRequiredFields } from '@spotto/shared';
@@ -118,7 +119,7 @@ export default function PackageBuilder() {
   const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
 
   // Fetch packages config from Go API
-  const { data: remoteConfig, isLoading } = useQuery<PackagesConfig>({
+  const { data: remoteConfig, isLoading, isError, refetch } = useQuery<PackagesConfig>({
     queryKey: ['admin-packages'],
     queryFn: () => api.get<PackagesConfig>('/admin/packages'),
   });
@@ -164,7 +165,11 @@ export default function PackageBuilder() {
   }
 
   const current = draftConfig || remoteConfig;
-  if (!current) return null;
+  if (!current) {
+    return isError
+      ? <InlineErrorBanner message="Couldn't load the package builder." onRetry={() => refetch()} />
+      : <div className="panel p-8 text-center text-muted"><p className="text-[14px] font-medium">Loading package builder...</p></div>;
+  }
 
   const allMasterFeatures = current.featurePool || [];
 
