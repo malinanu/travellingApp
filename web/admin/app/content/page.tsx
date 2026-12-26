@@ -102,7 +102,7 @@ function ContentList() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 mb-5">
-        <label className="flex items-center gap-2 input py-2 !w-[280px]">
+        <label className="flex items-center gap-2 input py-2 !w-full sm:!w-[280px]">
           <Search size={14} className="text-muted shrink-0" />
           <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Search titles"
             className="bg-transparent outline-none w-full text-[13px]" />
@@ -156,7 +156,7 @@ function NewPostButton({ onPick }: { onPick: (type: string) => void }) {
         <Plus size={15} /> New post
       </button>
       {open && (
-        <div className="absolute right-0 mt-2 w-[320px] rounded-xl overflow-hidden z-30"
+        <div className="absolute right-0 mt-2 w-[320px] max-w-[calc(100vw-2rem)] rounded-xl overflow-hidden z-30"
           style={{ background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: '0 24px 50px -20px rgba(0,0,0,0.35)' }}>
           {CONTENT_TYPES.map((t, i) => {
             const Icon = t.icon;

@@ -1,6 +1,6 @@
 'use client';
 
-// Admin command-center shell — 232px dark rail + command bar with KPI
+// Admin command-center shell — 232px dark rail (a slide-in drawer below lg) + command bar with KPI
 // strip, theme toggle (light/dark CSS vars), real ⌘K search, and a real
 // notification bell. Port of AdminApp.jsx. Publishers (accounts an admin
 // lets write travel content) get a slimmer shell: only Content and their
@@ -9,7 +9,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, Banknote, Bell, CalendarCheck, CreditCard, Flag, History, KeyRound, Landmark, LayoutDashboard, Layers, Mail, Map, MapPin, Megaphone, MessageSquare, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, Tag, UserCheck, Users, LucideIcon,
-  ListChecks, BellRing, Compass, MapPinCheck, Route, Wrench, Inbox, Lightbulb, Ticket, LifeBuoy, TrendingUp,
+  ListChecks, BellRing, Compass, MapPinCheck, Route, Wrench, Inbox, Lightbulb, Ticket, LifeBuoy, TrendingUp, Menu,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -87,8 +87,19 @@ export function hasAdminPerm(me: User | undefined, perm: string | string[]): boo
   return perms.some((p) => p.startsWith(`${perm}.`));
 }
 
-function isActive(n: NavItem, pathname: string) {
-  return n.exact ? pathname === n.href : pathname.startsWith(n.href);
+function matches(n: NavItem, pathname: string) {
+  if (n.exact) return pathname === n.href;
+  return pathname === n.href || pathname.startsWith(`${n.href}/`);
+}
+
+/** The nav item for this page: the longest matching href wins, so
+ * /push/log lights up "Push delivery log", not "Push notifications". */
+function activeItem(items: NavItem[], pathname: string): NavItem | undefined {
+  let best: NavItem | undefined;
+  for (const n of items) {
+    if (matches(n, pathname) && (!best || n.href.length > best.href.length)) best = n;
+  }
+  return best;
 }
 
 // Reversed small-size cut of the brand symbol (brand/logo/spotto-symbol-small-reversed.svg),
@@ -201,7 +212,7 @@ function AdminNotificationBell() {
         )}
       </button>
       {open && (
-        <div className="absolute right-0 mt-2 w-[340px] rounded-xl overflow-hidden z-40"
+        <div className="fixed left-3 right-3 top-[62px] sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[340px] rounded-xl overflow-hidden z-40"
           style={{ background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: '0 24px 50px -20px rgba(0,0,0,0.35)' }}>
           <div className="flex items-center gap-2 px-4 py-3 border-b border-line">
             <span className="font-bold text-[13.5px]">Notifications</span>
@@ -253,12 +264,13 @@ function useTheme() {
   return { theme, toggle };
 }
 
-function Rail({ pending, isAdmin }: { pending: number; isAdmin: boolean }) {
+function Rail({ pending, isAdmin, className = 'hidden lg:flex', onNavigate }: { pending: number; isAdmin: boolean; className?: string; onNavigate?: () => void }) {
   const pathname = usePathname();
   const { data: me } = useMe();
   const { data: review } = useReviewCount(isAdmin);
   const { data: ops } = useOpsAttention(isAdmin);
   const visibleNav = NAV.filter((n) => (isAdmin ? (!n.superAdminOnly || me?.isSuperAdmin) && (!n.perm || hasAdminPerm(me, n.perm)) : n.forPublishers));
+  const activeHref = activeItem(visibleNav, pathname)?.href;
   const badge: Record<string, number> = { '/queue': pending, '/content': review?.count ?? 0 };
   // Ops items each name the page that resolves them; scheduled pushes are
   // news, not work, so they don't badge the rail.
@@ -267,7 +279,7 @@ function Rail({ pending, isAdmin }: { pending: number; isAdmin: boolean }) {
     badge[it.href] = (badge[it.href] ?? 0) + it.count;
   }
   return (
-    <aside className="w-[232px] shrink-0 flex flex-col overflow-y-auto" style={{ background: '#103d3a', borderRight: '1px solid rgba(255,255,255,0.06)' }}>
+    <aside className={`w-[232px] shrink-0 flex-col overflow-y-auto ${className}`} style={{ background: '#103d3a', borderRight: '1px solid rgba(255,255,255,0.06)' }}>
       <div className="flex items-center gap-2.5 px-5 h-[58px]" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
         <SpottoMark size={26} />
         <div className="leading-none">
@@ -289,12 +301,13 @@ function Rail({ pending, isAdmin }: { pending: number; isAdmin: boolean }) {
               </p>
               <div className="space-y-0.5">
                 {items.map((n) => {
-                  const on = isActive(n, pathname);
+                  const on = n.href === activeHref;
                   const Icon = n.icon;
                   return (
                     <Link
                       key={n.href}
                       href={n.href}
+                      onClick={onNavigate}
                       className="w-full flex items-center gap-3 rounded-lg px-3 py-2 transition-all"
                       style={{
                         background: on ? 'rgba(255,255,255,0.07)' : 'transparent',
@@ -389,7 +402,7 @@ function CommandSearch() {
 
   return (
     <div className="relative" ref={ref}>
-      <div className="flex items-center gap-2 rounded-lg px-3 py-1.5 w-[280px]" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+      <div className="flex items-center gap-2 rounded-lg px-3 py-1.5 w-[220px] lg:w-[280px]" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
         <Search size={16} className="text-muted" />
         <input
           ref={inputRef}
@@ -404,7 +417,7 @@ function CommandSearch() {
         </kbd>
       </div>
       {showDropdown && (
-        <div className="absolute left-0 top-full mt-2 w-[380px] rounded-xl overflow-hidden z-40"
+        <div className="absolute left-0 top-full mt-2 w-[380px] max-w-[calc(100vw-2rem)] rounded-xl overflow-hidden z-40"
           style={{ background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: '0 24px 50px -20px rgba(0,0,0,0.35)' }}>
           {!hasResults && (
             <p className="px-4 py-5 text-[13px] text-muted font-semibold">
@@ -449,7 +462,7 @@ function ResultRow({ title, sub, onClick }: { title: string; sub?: string; onCli
   );
 }
 
-function CommandBar({ title, isAdmin }: { title: string; isAdmin: boolean }) {
+function CommandBar({ title, isAdmin, navOpen, onMenu }: { title: string; isAdmin: boolean; navOpen: boolean; onMenu: () => void }) {
   const router = useRouter();
   const { data: kpis } = useKpis(isAdmin);
   const { data: me } = useMe();
@@ -462,13 +475,23 @@ function CommandBar({ title, isAdmin }: { title: string; isAdmin: boolean }) {
   ];
 
   return (
-    <header className="flex items-center gap-4 px-5 h-[58px] shrink-0" style={{ background: 'var(--surface)', borderBottom: '1px solid var(--line)' }}>
-      <h1 className="font-bold text-[15px] w-[180px] shrink-0">{title}</h1>
-      {isAdmin && <CommandSearch />}
+    <header className="flex items-center gap-2 sm:gap-4 px-3 sm:px-5 h-[58px] shrink-0" style={{ background: 'var(--surface)', borderBottom: '1px solid var(--line)' }}>
+      <button
+        type="button"
+        aria-label={navOpen ? 'Close navigation' : 'Open navigation'}
+        aria-expanded={navOpen}
+        aria-controls="admin-nav-drawer"
+        onClick={onMenu}
+        className="lg:hidden w-10 h-10 -ml-1 rounded-lg flex items-center justify-center text-ink-soft shrink-0"
+      >
+        <Menu size={20} />
+      </button>
+      <h1 className="font-bold text-[15px] flex-1 min-w-0 truncate lg:whitespace-normal lg:flex-none lg:w-[180px] lg:shrink-0">{title}</h1>
+      {isAdmin && <div className="hidden md:block"><CommandSearch /></div>}
 
-      <div className="flex-1 flex items-center justify-end gap-6">
+      <div className="shrink-0 lg:shrink lg:flex-1 flex items-center justify-end gap-2 sm:gap-3 lg:gap-6">
         {isAdmin && strip.map((k) => (
-          <div key={k.label} className="text-right">
+          <div key={k.label} className="hidden lg:block text-right">
             <p className="font-bold text-[14px]">{k.value}</p>
             <p className="text-[10px] font-semibold text-muted mt-0.5">{k.label}</p>
           </div>
@@ -485,7 +508,7 @@ function CommandBar({ title, isAdmin }: { title: string; isAdmin: boolean }) {
           <span className="w-7 h-7 rounded-full bg-accent text-white flex items-center justify-center text-[11px] font-bold">
             {isAdmin ? 'A' : (me?.name || me?.email || 'P').charAt(0).toUpperCase()}
           </span>
-          <span className="text-left leading-tight">
+          <span className="hidden sm:block text-left leading-tight">
             <span className="block font-bold text-[12px] max-w-[140px] truncate">{isAdmin ? 'Admin' : me?.name || me?.email}</span>
             <span className="block text-[10px] font-semibold text-muted">{isAdmin ? (me?.isSuperAdmin ? 'Super-admin' : 'Admin') : 'Publisher'}</span>
           </span>
@@ -508,6 +531,16 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const publisherOnly = !!me && !isAdmin && !!me.publisher;
   const allowedForPublisher = PUBLISHER_PATHS.some((p) => pathname.startsWith(p));
   const { data: kpis } = useKpis(isAdmin && !needs2fa);
+  const [navOpen, setNavOpen] = useState(false);
+
+  // The nav drawer closes on route change and on Escape.
+  useEffect(() => { setNavOpen(false); }, [pathname]);
+  useEffect(() => {
+    if (!navOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setNavOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [navOpen]);
 
   useEffect(() => {
     if (!api.getToken()) {
@@ -540,7 +573,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   if (needs2fa) {
     return (
-      <div className="min-h-screen overflow-y-auto p-6" style={{ background: 'var(--bg)' }}>
+      <div className="min-h-screen overflow-y-auto p-4 md:p-6" style={{ background: 'var(--bg)' }}>
         <div className="max-w-xl mx-auto mb-4 panel p-5" style={{ borderColor: 'var(--accent)' }}>
           <h2 className="font-bold text-[15px] mb-1">Turn on two-step sign-in to continue</h2>
           <p className="text-[13.5px] text-muted font-medium">
@@ -552,7 +585,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const title = NAV.find((n) => isActive(n, pathname))?.label ?? (pathname.startsWith('/profile') ? 'Profile' : '');
+  const title = activeItem(NAV, pathname)?.label ?? (pathname.startsWith('/profile') ? 'Profile' : '');
 
   return (
     // The page scrolls inside <main>, under the command bar, so sticky parts
@@ -560,9 +593,18 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     <div className="h-screen flex overflow-hidden print:h-auto print:overflow-visible" style={{ background: 'var(--bg)' }}>
       <div className="contents print:hidden"><Rail pending={kpis?.pendingVendors ?? 0} isAdmin={isAdmin} /></div>
       <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-        <div className="contents print:hidden"><CommandBar title={title} isAdmin={isAdmin} /></div>
-        <main className="flex-1 min-h-0 overflow-y-auto p-6 print:overflow-visible print:p-0">{children}</main>
+        <div className="contents print:hidden"><CommandBar title={title} isAdmin={isAdmin} navOpen={navOpen} onMenu={() => setNavOpen((o) => !o)} /></div>
+        <main className="flex-1 min-h-0 overflow-y-auto p-4 md:p-6 print:overflow-visible print:p-0">{children}</main>
       </div>
+      {navOpen && (
+        // Phones and tablets: the same rail as a slide-in drawer.
+        <div id="admin-nav-drawer" className="fixed inset-0 z-50 lg:hidden print:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
+          <div className="absolute inset-0 bg-black/40" aria-hidden="true" onClick={() => setNavOpen(false)} />
+          <div className="admin-drawer-in absolute inset-y-0 left-0 flex max-w-[85vw]">
+            <Rail pending={kpis?.pendingVendors ?? 0} isAdmin={isAdmin} className="flex h-full" onNavigate={() => setNavOpen(false)} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

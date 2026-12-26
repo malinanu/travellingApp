@@ -518,7 +518,7 @@ function SegmentModal({ segment, pinTones, onClose, onSaved }: {
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-[12px] font-bold text-muted uppercase tracking-wide">Pin colour</label>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {pinTones.map((t) => (
                 <button key={t} type="button" title={t} aria-label={t} aria-pressed={tone === t} onClick={() => setTone(t)}
                   className={`w-8 h-8 rounded-full border-2 ${tone === t ? 'border-ink' : 'border-transparent'}`}

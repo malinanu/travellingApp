@@ -22,8 +22,8 @@ import (
 	"github.com/riverqueue/river/rivermigrate"
 
 	"github.com/spotto/server/internal/bgjobs"
-	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/brand"
+	"github.com/spotto/server/internal/domain"
 )
 
 //go:embed migrations/*.sql
@@ -1393,7 +1393,30 @@ func (s *Store) DeleteVendor(ctx context.Context, id string) error {
 }
 
 func (s *Store) Vendors(ctx context.Context, status string) ([]domain.Vendor, error) {
-	q := `SELECT ` + vendorCols + ` FROM vendors`
+	return s.vendorsWithCols(ctx, vendorCols, status)
+}
+
+// adminVendorCols is vendorCols with docs, photos and wifi_score worked out
+// from the vendor's real data instead of the stored columns, which only the
+// demo data generator fills: docs is whether a document or BR certificate
+// upload exists, photos counts the cover and gallery images, and the Wi-Fi
+// score is the one in the vendor's profile when they offer Wi-Fi.
+var adminVendorCols = strings.Replace(vendorCols, "docs, photos, wifi_score", `
+	EXISTS (SELECT 1 FROM media m WHERE m.owner_type = 'vendor' AND m.owner_id = vendors.id
+	        AND m.role IN ('doc', 'br_cert') AND m.status = 'ready') AS docs,
+	(SELECT count(*)::int FROM media m WHERE m.owner_type = 'vendor' AND m.owner_id = vendors.id
+	        AND m.kind = 'image' AND m.role IN ('cover', 'gallery') AND m.status = 'ready') AS photos,
+	CASE WHEN profile->'wifi'->'enabled' = 'true'::jsonb AND jsonb_typeof(profile->'wifi'->'score') = 'number'
+	     THEN (profile->'wifi'->>'score')::double precision END AS wifi_score`, 1)
+
+// AdminVendors is Vendors for the admin queue and vendor list, with the
+// docs / photos / Wi-Fi values computed from real uploads and the profile.
+func (s *Store) AdminVendors(ctx context.Context, status string) ([]domain.Vendor, error) {
+	return s.vendorsWithCols(ctx, adminVendorCols, status)
+}
+
+func (s *Store) vendorsWithCols(ctx context.Context, cols, status string) ([]domain.Vendor, error) {
+	q := `SELECT ` + cols + ` FROM vendors`
 	args := []any{}
 	if status != "" {
 		q += ` WHERE status=$1`
@@ -1423,22 +1446,22 @@ func (s *Store) Vendors(ctx context.Context, status string) ([]domain.Vendor, er
 type AdminVendorStats struct {
 	// Redemptions come from claims: Claimed is every claim raised against
 	// the vendor, Redeemed only those actually validated at the counter.
-	Claimed     int     `json:"claimed"`
-	Redeemed    int     `json:"redeemed"`
-	Redeemed30d int     `json:"redeemed30d"`
-	Checkins    int     `json:"checkins"`
-	Checkins30d int     `json:"checkins30d"`
-	Reviews     int     `json:"reviews"`
-	AvgRating   float64 `json:"avgRating"`
-	BadReviews  int     `json:"badReviews"`
-	Flagged     bool    `json:"flagged"`
-	Offers      int     `json:"offers"`
-	OffersLive  int     `json:"offersLive"`
-	OffersDraft int     `json:"offersDraft"`
-	TeamTotal      int `json:"teamTotal"`
-	TeamManagers   int `json:"teamManagers"`
-	TeamStaff      int `json:"teamStaff"`
-	PendingInvites int `json:"pendingInvites"`
+	Claimed        int     `json:"claimed"`
+	Redeemed       int     `json:"redeemed"`
+	Redeemed30d    int     `json:"redeemed30d"`
+	Checkins       int     `json:"checkins"`
+	Checkins30d    int     `json:"checkins30d"`
+	Reviews        int     `json:"reviews"`
+	AvgRating      float64 `json:"avgRating"`
+	BadReviews     int     `json:"badReviews"`
+	Flagged        bool    `json:"flagged"`
+	Offers         int     `json:"offers"`
+	OffersLive     int     `json:"offersLive"`
+	OffersDraft    int     `json:"offersDraft"`
+	TeamTotal      int     `json:"teamTotal"`
+	TeamManagers   int     `json:"teamManagers"`
+	TeamStaff      int     `json:"teamStaff"`
+	PendingInvites int     `json:"pendingInvites"`
 	// Subscription fields are nil for a vendor that has never had a paid
 	// plan (vendor_subscriptions row) — the common case. SubMRR is the
 	// monthly-equivalent LKR amount; SubState is vendor_subscriptions.status.
@@ -3294,7 +3317,6 @@ func (s *Store) VoidClaim(ctx context.Context, claimID string) error {
 	return nil
 }
 
-
 // TripsByOwner retrieves all trips owned by a traveler.
 func (s *Store) TripsByOwner(ctx context.Context, ownerID string) ([]domain.Trip, error) {
 	rows, err := s.Pool.Query(ctx, `
@@ -4500,15 +4522,28 @@ func (s *Store) ListVendorQuestSchedules(ctx context.Context, vendorID string) (
 	return res, rows.Err()
 }
 
-func (s *Store) PlatformAnalytics(ctx context.Context) (domain.PlatformAnalytics, error) {
+// PlatformAnalytics counts the admin dashboard's headline totals. Users are
+// real travellers only, by the same rule as the investor metrics (role
+// traveller, no demo privilege, not on cfg's test e-mail / id lists), and
+// locked accounts (demo and import logins) are left out too. Vendors count
+// only when a real account (not demo, test, locked or an import
+// placeholder) belongs to them, so the placeholder vendors made for
+// imported spots don't inflate the number.
+func (s *Store) PlatformAnalytics(ctx context.Context, cfg MetricsConfig) (domain.PlatformAnalytics, error) {
 	var a domain.PlatformAnalytics
 	err := s.Pool.QueryRow(ctx, `
-		SELECT 
-			(SELECT COUNT(*) FROM users),
-			(SELECT COUNT(*) FROM vendors),
+		SELECT
+			(SELECT COUNT(*) FROM users u
+			 WHERE `+metricsEligibleUser+` AND u.password_hash <> '!locked'),
+			(SELECT COUNT(*) FROM vendors v WHERE EXISTS (
+				SELECT 1 FROM users ou
+				WHERE ou.vendor_id = v.id AND ou.password_hash <> '!locked'
+				  AND ou.email NOT LIKE 'import\_%@spotto.dev'
+				  AND NOT COALESCE(ou.demo_privilege, false)
+				  AND NOT (lower(ou.email) LIKE ANY($1::text[])) AND NOT (ou.id = ANY($2::text[])))),
 			(SELECT COUNT(*) FROM claims),
 			(SELECT COUNT(*) FROM reviews)
-	`).Scan(&a.TotalUsers, &a.TotalVendors, &a.TotalClaims, &a.TotalReviews)
+	`, cfg.emailPatterns(), cfg.userIDs()).Scan(&a.TotalUsers, &a.TotalVendors, &a.TotalClaims, &a.TotalReviews)
 	return a, err
 }
 

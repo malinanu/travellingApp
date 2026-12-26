@@ -215,6 +215,31 @@ body {
   animation: toast-in 200ms ease-out;
 }
 
+/* Nav drawer on phones and tablets (see components/shell.tsx). */
+@keyframes admin-drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: none;
+  }
+}
+.admin-drawer-in {
+  animation: admin-drawer-in 200ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-drawer-in {
+    animation: none;
+  }
+}
+
+/* Touch screens: buttons at least 40px tall so they're easy to tap. */
+@media (pointer: coarse) {
+  .btn {
+    min-height: 40px;
+  }
+}
+
 /* Rendered Markdown of a travel post (content editor preview). */
 .md {
   font-size: 14.5px;

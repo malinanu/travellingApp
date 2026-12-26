@@ -5,6 +5,7 @@ import { useConfirm } from '@spotto/shared';
 import { Calendar, CheckCircle2, Copy, Pencil, Plus, Search, Star, Trash2, X, XCircle } from 'lucide-react';
 import { useState } from 'react';
 
+import { InlineErrorBanner } from '../../components/route-status';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 
@@ -155,7 +156,7 @@ function AdminEvents() {
   // A duplicate is a new event with the same details and blank times, for recurring events.
   const openDuplicate = (ev: AdminEvent) => { setEditing(null); setForm({ ...formFromEvent(ev), startsAt: '', endsAt: '' }); setErr(''); setModalOpen(true); };
 
-  const { data: events = [], isLoading } = useQuery({
+  const { data: events = [], isLoading, isError, refetch } = useQuery({
     queryKey: ['admin-events', statusFilter, q],
     queryFn: () => {
       const params = new URLSearchParams();
@@ -231,7 +232,7 @@ function AdminEvents() {
         </select>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+      <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-line bg-black/[0.02] text-xs font-extrabold uppercase text-muted">
             <tr>
@@ -245,6 +246,8 @@ function AdminEvents() {
           <tbody className="divide-y divide-line">
             {isLoading ? (
               <tr><td colSpan={5} className="px-4 py-8 text-center text-muted">Loading events...</td></tr>
+            ) : isError ? (
+              <tr><td colSpan={5} className="p-4"><InlineErrorBanner className="" message="Couldn't load events." onRetry={() => refetch()} /></td></tr>
             ) : events.length === 0 ? (
               <tr><td colSpan={5} className="px-4 py-8 text-center text-muted">No events found.</td></tr>
             ) : (
@@ -342,7 +345,7 @@ function AdminEvents() {
                 <input value={form.regionId} onChange={(e) => set('regionId', e.target.value)} placeholder="Region ID (e.g. galle)" className="w-full rounded-xl border border-line px-3 py-2 text-sm" />
               </div>
               <input value={form.venueName} onChange={(e) => set('venueName', e.target.value)} placeholder="Venue / Location name" className="w-full rounded-xl border border-line px-3 py-2 text-sm" />
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <input value={form.placeId} onChange={(e) => set('placeId', e.target.value)} placeholder="Place ID (optional)" className="w-full rounded-xl border border-line px-3 py-2 text-sm" />
                 <input value={form.lat} onChange={(e) => set('lat', e.target.value)} inputMode="decimal" placeholder="Latitude" className="w-full rounded-xl border border-line px-3 py-2 text-sm" />
                 <input value={form.lng} onChange={(e) => set('lng', e.target.value)} inputMode="decimal" placeholder="Longitude" className="w-full rounded-xl border border-line px-3 py-2 text-sm" />

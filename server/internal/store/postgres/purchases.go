@@ -140,6 +140,10 @@ func (s *Store) ApplyPurchaseEvent(ctx context.Context, ev PurchaseEvent) (Purch
 				WHERE id=$1 AND paid_at IS NULL`, p.SubjectID, "purchase:"+p.ID); err != nil {
 				return out, err
 			}
+		case PurchaseVendorBoost:
+			if err := activatePaidBoost(ctx, tx, p.SubjectID, p.ID); err != nil {
+				return out, err
+			}
 		case PurchaseContent:
 			if _, err := tx.Exec(ctx, `INSERT INTO content_unlocks (user_id, content_id, purchase_id) VALUES ($1,$2,$3)
 				ON CONFLICT (user_id, content_id) DO NOTHING`, p.UserID, p.SubjectID, p.ID); err != nil {
