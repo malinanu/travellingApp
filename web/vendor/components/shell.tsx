@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { ApiError, isAnyBookableCategory, isBookableCategory, normalizeCategories, resolveMediaUrl, type User, type Vendor, type VendorNotification, BRAND_NAME, BRAND_PARTNERS_EMAIL } from '@spotto/shared';
 import { api } from '../lib/api';
+import LegalAcceptPrompt from './legal-accept-prompt';
 
 // staffHidden marks nav items staff has zero access to on the backend
 // (RequireVendorManagerOrAbove — see server.go) — hiding them here is
@@ -414,6 +415,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               </div>
             )}
             {children}
+            <LegalAcceptPrompt />
           </div>
         </main>
       </div>

@@ -173,7 +173,13 @@ export default function ServicesPage() {
               key: 'when', header: 'When',
               render: (s) => <span className="font-semibold text-muted">{s.scheduling === 'occurrences' ? 'Set dates' : 'Weekly times'}</span>,
             },
-            { key: 'status', header: 'Status', render: (s) => <StatusPill status={s.active ? 'confirmed' : 'cancelled'} className="!normal-case" /> },
+            {
+              key: 'status', header: 'Status',
+              // Taken down by an admin: off until they reinstate it; the note says why.
+              render: (s) => s.takenDownAt
+                ? <span className="block max-w-[220px] text-[12px] font-bold text-rose-600" title={s.takedownReason}>Taken down by {BRAND_NAME}{s.takedownReason ? `: ${s.takedownReason}` : ''}</span>
+                : <StatusPill status={s.active ? 'confirmed' : 'cancelled'} className="!normal-case" />,
+            },
             {
               key: 'actions', header: '', align: 'right',
               render: (s) => (
@@ -184,9 +190,11 @@ export default function ServicesPage() {
                     </button>
                   )}
                   <button className="btn btn-secondary !px-2.5 !py-1.5" onClick={() => setForm(formFromService(s))} title="Edit"><Pencil size={14} /></button>
-                  <button className="btn btn-secondary !px-2.5 !py-1.5" onClick={() => toggleActive.mutate(s)} title={s.active ? 'Pause bookings' : 'Take bookings again'}>
-                    {s.active ? <Pause size={14} /> : <Play size={14} />}
-                  </button>
+                  {!s.takenDownAt && (
+                    <button className="btn btn-secondary !px-2.5 !py-1.5" onClick={() => toggleActive.mutate(s)} title={s.active ? 'Pause bookings' : 'Take bookings again'}>
+                      {s.active ? <Pause size={14} /> : <Play size={14} />}
+                    </button>
+                  )}
                   <button className="btn btn-secondary !px-2.5 !py-1.5 text-rose-600" onClick={() => onDelete(s)} title="Delete"><Trash2 size={14} /></button>
                 </span>
               ),

@@ -196,6 +196,12 @@ func (s *Server) handleUpdateService(w http.ResponseWriter, r *http.Request) {
 	}
 	svc.ID = existing.ID
 	svc.VendorID = v.ID
+	// Taken down by an admin: edits save, but it stays off (see
+	// UpsertBookableService) and the vendor sees why.
+	svc.TakenDownAt, svc.TakedownReason = existing.TakenDownAt, existing.TakedownReason
+	if svc.TakenDownAt != nil {
+		svc.Active = false
+	}
 	if err := normalizeService(&svc); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

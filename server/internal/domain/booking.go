@@ -107,8 +107,13 @@ type BookableService struct {
 	// bookings: the row stays so booking and payment history keep their
 	// reference, but it is hidden from every list.
 	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	UpdatedAt  time.Time  `json:"updatedAt"`
+	// TakenDownAt is set while an admin has taken the service down: it is
+	// inactive and can't be switched back on by the vendor until an admin
+	// reinstates it. TakedownReason is the admin's note to the vendor.
+	TakenDownAt    *time.Time `json:"takenDownAt,omitempty"`
+	TakedownReason string     `json:"takedownReason,omitempty"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	UpdatedAt      time.Time  `json:"updatedAt"`
 }
 
 type ServiceAvailabilityWindow struct {

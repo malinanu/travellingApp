@@ -68,6 +68,8 @@ const (
 	emailVendorNewBooking          = "vendor.new_booking"
 	emailVendorBookingCancelled    = "vendor.booking_cancelled"
 	emailVendorOfferTakenDown      = "vendor.offer_taken_down"
+	emailVendorServiceTakenDown    = "vendor.service_taken_down"
+	emailVendorServiceReinstated   = "vendor.service_reinstated"
 	emailVendorPayoutPaid          = "vendor.payout_paid"
 	emailOpsVendorApplication      = "ops.vendor_application"
 	emailOpsContactMessage         = "ops.contact_message"
@@ -105,11 +107,14 @@ var emailCatalog = []emailKind{
 	{emailVendorNewBooking, postgres.EmailNotification, "vendor", "New booking"},
 	{emailVendorBookingCancelled, postgres.EmailNotification, "vendor", "Traveller cancelled a booking"},
 	{emailVendorOfferTakenDown, postgres.EmailTransactional, "vendor", "Offer taken down by " + brand.Name + ", with the admin's note"},
+	{emailVendorServiceTakenDown, postgres.EmailTransactional, "vendor", "Bookable listing taken down by " + brand.Name + ", with the admin's note"},
+	{emailVendorServiceReinstated, postgres.EmailTransactional, "vendor", "Taken-down bookable listing reinstated"},
 	{emailVendorPayoutPaid, postgres.EmailNotification, "vendor", "Payout sent to the bank"},
 	{emailOpsVendorApplication, postgres.EmailTransactional, "admin", "New vendor application waiting for review"},
 	{emailOpsContactMessage, postgres.EmailTransactional, "admin", "New message from the website contact form"},
 	{emailFinancePayoutDrafts, postgres.EmailTransactional, "admin", "Automatic payout run drafted payouts, or found vendors waiting on bank details"},
 	{emailFinancePayoutRunFailed, postgres.EmailTransactional, "admin", "Automatic payout run failed or was interrupted"},
+	{emailOpsEmailHealth, postgres.EmailTransactional, "admin", "Bounce or spam complaint rate passed its limit (email_health.go)"},
 	{emailOpsAlert, postgres.EmailTransactional, "admin", "Internal alert: failing jobs, payment webhook spikes, payout runs, stale exchange rates, SMS failures, reel cookies"},
 	{emailVerifyEmail, postgres.EmailSecurity, "everyone", "Confirm-your-email link after sign-up or an email change"},
 	{emailAccountDeleted, postgres.EmailSecurity, "everyone", "Account deleted at the user's request"},
@@ -311,6 +316,7 @@ func (w *emailMessageWorker) Work(ctx context.Context, job *river.Job[bgjobs.Ema
 	}
 	pid, sendErr := w.s.Mail.SendMessage(ctx, w.s.outgoingEmail(m.ID, postgres.NewEmail{
 		Key: m.Key, Category: m.Category, To: m.To, ToUserID: m.ToUserID, Subject: m.Subject, HTML: m.HTML, Text: m.Text,
+		IdempotencyKey: m.IdempotencyKey, // broadcast mail reads its recipient from it (email_broadcasts.go)
 	}))
 	// Record the result even if the job's context is ending.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)

@@ -127,6 +127,16 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "metrics",
+		Name:        "Investor metrics",
+		Description: "Active users, weekly retention cohorts, the activation funnel and marketplace totals from real data, with CSV export for the deck.",
+		Category:    "intelligence",
+		Icon:        "Activity",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermMetricsView, FeatureID: "metrics", Name: "View investor metrics", Description: "See and export the Metrics page: DAU/WAU/MAU, retention, funnel, GMV and take rate", Risk: "low"},
+		},
+	},
+	{
 		ID:          "bookings",
 		Name:        "Bookings",
 		Description: "See every booking across venues, hosts and events, and cancel one on a traveller's or vendor's behalf with a full refund.",
@@ -135,6 +145,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: PermBookingsView, FeatureID: "bookings", Name: "View bookings", Description: "Browse bookings with their payments, refunds and ledger lines", Risk: "low"},
 			{ID: PermBookingsManage, FeatureID: "bookings", Name: "Cancel bookings", Description: "Cancel any booking; a paid booking is refunded in full", Risk: "high"},
+		},
+	},
+	{
+		ID:          "services",
+		Name:        "Experiences & bookable services",
+		Description: "See every vendor's bookable experiences, events, tables, rooms and rentals with their bookings, and take a listing down or reinstate it.",
+		Category:    "operations",
+		Icon:        "Store",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermServicesView, FeatureID: "services", Name: "View experiences", Description: "Browse every bookable listing with its dates, bookings and reports", Risk: "low"},
+			{ID: PermServicesTakedown, FeatureID: "services", Name: "Take down / reinstate listings", Description: "Pull a listing from travellers at once and email the business the reason, or bring it back", Risk: "critical"},
 		},
 	},
 	{
@@ -422,6 +443,7 @@ func (s *Server) handleAdminAccessControlUpdate(w http.ResponseWriter, r *http.R
 		"permissions": cleaned,
 		"reason":      reason,
 	})
+	s.alertAdminAccessChanged(r.Context(), id, "") // email_lifecycle_send.go
 	perms, err := s.Store.AdminPermissions(r.Context(), id)
 	if err != nil {
 		storeErr(w, err)
@@ -747,6 +769,7 @@ func (s *Server) handleAdminAccessControlSetUserGroup(w http.ResponseWriter, r *
 	s.logAdminAction(r.Context(), "user.set_admin_group", "user", id, map[string]any{
 		"groupId": groupID, "reason": reason,
 	})
+	s.alertAdminGroupChanged(r.Context(), id, groupID) // email_lifecycle_send.go
 	perms, _ := s.Store.AdminPermissions(r.Context(), id)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"userId":           id,

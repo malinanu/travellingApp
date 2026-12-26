@@ -232,6 +232,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runBookingHolds},
 		{name: "email_retention", every: 24 * time.Hour, timeout: 10 * time.Minute,
 			run: s.runEmailRetention},
+		{name: emailHealthTask, every: emailHealthInterval, runOnStart: true, timeout: 5 * time.Minute,
+			run: s.runEmailHealthCheck}, // email_health.go
 		{name: "offer_schedules", every: offerSchedulerInterval, timeout: 5 * time.Minute,
 			run: s.runOfferAndAdSchedules},
 		{name: "place_hours", every: placeHoursInterval, runOnStart: true, timeout: 5 * time.Minute,
@@ -262,8 +264,12 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runFxRefresh},
 		{name: "analytics_mv", every: 5 * time.Minute, timeout: 10 * time.Minute,
 			run: s.Store.RefreshVendorDailyStatsMV},
+		{name: investorMetricsTask, every: time.Hour, runOnStart: true, timeout: 30 * time.Minute,
+			run: s.runInvestorMetricsRollup}, // investor_metrics.go
 		{name: "push_campaigns", every: pushSchedulerTick, timeout: pushStaleAfter,
 			run: s.runPushCampaigns},
+		{name: broadcastTaskName, every: broadcastTick, timeout: 5 * time.Minute, // email_broadcasts.go
+			run: s.runEmailBroadcasts},
 		{name: "push_log_retention", every: 24 * time.Hour, runOnStart: true, timeout: 15 * time.Minute,
 			run: s.runPushLogRetention},
 		{name: "vendor_insights", schedule: insightsSchedule{}, runOnStart: true, timeout: 30 * time.Minute,
@@ -278,6 +284,12 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: func(ctx context.Context) error { return s.RunR2OrphanReport(ctx, time.Now()) }},
 		{name: reelCookieTask, every: reelCookieCheckInterval, runOnStart: true, timeout: 2 * time.Minute,
 			run: s.runReelCookieCheck}, // reel_queue.go
+		{name: "retention_emails", every: time.Hour, runOnStart: true, timeout: time.Hour, // email_retention.go
+			run: s.runRetentionEmails},
+		{name: growthTipsBroadcastTask, every: growthTipsTaskInterval, timeout: 25 * time.Minute, // growth_tips_broadcast.go
+			run: s.RunGrowthTipsBroadcasts},
+		{name: "lifecycle_emails", every: lifecycleEmailsInterval, runOnStart: true, timeout: 15 * time.Minute,
+			run: func(ctx context.Context) error { return s.RunLifecycleEmails(ctx, time.Now()) }}, // email_lifecycle_send.go
 		{name: opsAlertsTask, every: opsAlertsInterval, timeout: 5 * time.Minute, // ops_alerts.go
 			run: func(ctx context.Context) error { return s.RunOpsAlerts(ctx, time.Now()) }},
 		{name: textLKBalanceTask, every: textLKBalanceInterval, runOnStart: true, timeout: 2 * time.Minute,
