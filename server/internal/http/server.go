@@ -217,6 +217,9 @@ type Server struct {
 	// PayoutKey encrypts vendors' bank account numbers (nil: payout
 	// accounts can't be saved).
 	PayoutKey []byte
+	// documentSettingsOverride replaces the env document settings in
+	// tests (documents.go).
+	documentSettingsOverride *documentSettings
 }
 
 // Mailer sends HTML email. *mail.Mailer is the real one; tests swap in a
@@ -546,6 +549,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Post("/verify-email", s.handleVerifyEmailPage)
 	s.registerUnsubscribeRoutes(r) // email_unsubscribe.go: one-click List-Unsubscribe
 	s.registerEmailPreferenceRoutes(r) // email_preferences.go: footer "Email preferences" page
+	// PDF receipts, invoices and statements, and their signed links (documents.go).
+	s.registerDocumentRoutes(r)
 	// Browser reset page for travellers (no web app) — see reset_page.go.
 	// Payments: the gateway's signed notifications, the page that forwards
 	// a traveller to the hosted checkout, and where they come back to.
