@@ -319,6 +319,7 @@ func (s *Server) runBookingHolds(ctx context.Context) error {
 func (s *Server) runOfferAndAdSchedules(ctx context.Context) error {
 	_, err1 := s.RunOfferSchedules(ctx, time.Now())
 	_, err2 := s.RunAdSchedules(ctx, time.Now())
+	s.expireVendorBoosts(ctx, time.Now())
 	return errors.Join(err1, err2)
 }
 

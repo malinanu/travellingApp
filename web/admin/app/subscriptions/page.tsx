@@ -10,7 +10,7 @@ import { Gift } from 'lucide-react';
 import { useState } from 'react';
 
 import { formatCurrency } from '@spotto/shared';
-import type { AdminKPIs, Subscription } from '@spotto/shared';
+import type { AdminKPIs, PackagesConfig, Subscription } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
@@ -21,7 +21,8 @@ const STATE_STYLE: Record<string, string> = {
   active: '#16a34a', soon: '#d97706', cancelling: '#d97706', overdue: '#e11d48', pending: '#0b6f86',
   comp: '#0b6f86', free: '#6c8582',
 };
-const PLAN_NAMES: Record<string, string> = { starter: 'Free', growth: 'Growth', pro: 'Pro' };
+// The free package can't be granted (the server refuses it).
+const FREE_PACKAGE_SLUG = 'starter';
 
 export default function SubscriptionsPage() {
   const qc = useQueryClient();
@@ -35,6 +36,18 @@ export default function SubscriptionsPage() {
   });
 
   const { data: kpis } = useQuery<AdminKPIs>({ queryKey: ['kpis'], queryFn: () => api.get<AdminKPIs>('/admin/kpis') });
+  // Plan names and the grantable plans come from the packages admins edit.
+  const { data: pkgConfig } = useQuery<PackagesConfig>({
+    queryKey: ['admin-packages'],
+    queryFn: () => api.get<PackagesConfig>('/admin/packages'),
+  });
+  const packages = [...(pkgConfig?.packages ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
+  const planName = (slug: string) => packages.find((p) => p.slug === slug)?.name ?? slug;
+  const grantable = packages.filter((p) => p.slug !== FREE_PACKAGE_SLUG);
+  const [granting, setGranting] = useState<Subscription | null>(null);
+  const [grantPkg, setGrantPkg] = useState('');
+  const [grantDays, setGrantDays] = useState('30');
+  const pkgChoice = grantPkg || grantable[0]?.slug || '';
 
   const grant = useMutation({
     mutationFn: ({ id, pkg, days }: { id: string; pkg: string; days: number }) =>
@@ -42,14 +55,20 @@ export default function SubscriptionsPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin-subs'] });
       qc.invalidateQueries({ queryKey: ['kpis'] });
+      setGranting(null);
     },
   });
   const askGrant = (s: Subscription) => {
-    const pkg = window.prompt(`Comp which plan for ${s.vendor}? Type growth or pro.`, 'growth')?.trim().toLowerCase();
-    if (!pkg) return;
-    const days = Number(window.prompt('For how many days? (1-366)', '30'));
-    if (!days) return;
-    grant.mutate({ id: s.id, pkg, days });
+    grant.reset();
+    setGrantPkg('');
+    setGrantDays('30');
+    setGranting(s);
+  };
+  const submitGrant = (e: React.FormEvent) => {
+    e.preventDefault();
+    const days = Math.floor(Number(grantDays));
+    if (!granting || !pkgChoice || !days) return;
+    grant.mutate({ id: granting.id, pkg: pkgChoice, days });
   };
 
   const rev = kpis?.revenue;
@@ -93,7 +112,6 @@ export default function SubscriptionsPage() {
       ) : (
         <>
           {isError && <InlineErrorBanner message="Couldn't load subscriptions — try refreshing." />}
-      {grant.isError && <InlineErrorBanner message={(grant.error as Error).message} />}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-5">
         <Tile label="MRR (paying plans)" value={formatCurrency(rev?.mrr ?? 0)} />
         <Tile label="Revenue, last 30 days" value={formatCurrency(rev?.revenue30d ?? 0)} />
@@ -128,7 +146,7 @@ export default function SubscriptionsPage() {
                 <td className="px-4 py-3 font-bold">{s.vendor}</td>
                 <td className="px-4 py-3 text-muted font-medium">{s.town}</td>
                 <td className="px-4 py-3 font-semibold">
-                  {PLAN_NAMES[s.tier] ?? s.tier}
+                  {planName(s.tier)}
                   {s.interval && s.state !== 'free' && <span className="text-muted font-medium"> · {s.interval === 'six_month' ? '6 months' : s.interval}</span>}
                 </td>
                 <td className="px-4 py-3 font-bold">{s.mrr ? formatCurrency(s.mrr) : '—'}</td>
@@ -155,6 +173,61 @@ export default function SubscriptionsPage() {
         </table>
       </div>
         </>
+      )}
+
+      {granting && (
+        <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="absolute inset-0 bg-black/40" onClick={() => setGranting(null)} />
+          <form onSubmit={submitGrant} className="relative w-full max-w-md rounded-2xl bg-surface border border-line p-5 shadow-xl">
+            <h3 className="font-extrabold text-[16px] text-ink">Grant a plan to {granting.vendor}</h3>
+            <p className="mt-1 text-[12.5px] font-semibold text-muted">No payment is taken, and it never counts as revenue.</p>
+            <label className="block mt-4">
+              <span className="text-[12px] font-extrabold text-muted">Plan</span>
+              <select
+                autoFocus
+                value={pkgChoice}
+                onChange={(e) => setGrantPkg(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-line bg-transparent px-3 py-2 text-[13.5px] text-ink outline-none focus:border-accent"
+              >
+                {grantable.map((p) => (
+                  <option key={p.slug} value={p.slug}>{p.name}</option>
+                ))}
+              </select>
+            </label>
+            {grantable.length === 0 && (
+              <p className="mt-1 text-[12px] font-semibold text-muted">No paid packages to grant yet. Add one in the Package Builder.</p>
+            )}
+            <label className="block mt-3">
+              <span className="text-[12px] font-extrabold text-muted">For how many days? (1-366)</span>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={366}
+                value={grantDays}
+                onChange={(e) => setGrantDays(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-line bg-transparent px-3 py-2 text-[13.5px] text-ink outline-none focus:border-accent"
+              />
+            </label>
+            {grant.isError && <p className="mt-2 text-[12.5px] font-semibold text-rose-600">{(grant.error as Error).message}</p>}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setGranting(null)}
+                className="rounded-xl px-4 py-2 text-[13.5px] font-extrabold text-ink-soft border border-line hover:bg-black/5"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!pkgChoice || !Number(grantDays) || grant.isPending}
+                className="rounded-xl px-4 py-2 text-[13.5px] font-extrabold text-white bg-accent hover:opacity-90 disabled:opacity-50"
+              >
+                Grant plan
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </Shell>
   );

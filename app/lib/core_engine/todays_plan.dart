@@ -23,6 +23,7 @@ import 'moment_override.dart';
 import 'moment_predictor.dart';
 import 'override_memory.dart';
 import 'post_visit_feedback.dart';
+import 'sponsored_slots.dart';
 
 /// A way to narrow today's matches ("Strong Wi-Fi", "Deals"...).
 enum RefineKind { tag, seaView, strongWifi, openNow, deals }
@@ -508,12 +509,14 @@ typedef VibeMatchSlots = ({List<VibeMatch> ranked, VibeMatch? sponsored});
 /// the organic ranked list and one sponsored slot. Sponsorship never
 /// changes a score or an organic position: sponsored spots are taken out
 /// of the ranking, and the best-scoring one that still fits the plan
-/// fills the labelled slot. The best deal is picked from the ranked list.
+/// fills the labelled slot (a live profile boost first). The best deal is picked from the ranked list.
 VibeMatchSlots splitSponsoredMatches(List<VibeMatch> sorted,
-    {int maxRanked = kVibeMaxMatches, bool trim = true}) {
+    {int maxRanked = kVibeMaxMatches, bool trim = true, DateTime? now}) {
   final organic = [for (final m in sorted) if (!m.place.isSponsored) m];
   final ranked = (trim ? shownMatches(organic) : organic).take(maxRanked).toList();
-  final sponsored = sorted.where((m) => m.place.isSponsored).firstOrNull;
+  final sponsoredMatches = sorted.where((m) => m.place.isSponsored);
+  final sponsored = sponsoredMatches.where((m) => isBoosted(m.place, now: now)).firstOrNull ??
+      sponsoredMatches.firstOrNull;
   if (!ranked.any((m) => m.isBestDeal)) {
     final bestDealIdx = ranked.indexWhere((m) => m.place.deal.active);
     if (bestDealIdx >= 0) ranked[bestDealIdx] = ranked[bestDealIdx].copyWith(isBestDeal: true);
