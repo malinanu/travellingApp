@@ -127,6 +127,16 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "metrics",
+		Name:        "Investor metrics",
+		Description: "Active users, weekly retention cohorts, the activation funnel and marketplace totals from real data, with CSV export for the deck.",
+		Category:    "intelligence",
+		Icon:        "Activity",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermMetricsView, FeatureID: "metrics", Name: "View investor metrics", Description: "See and export the Metrics page: DAU/WAU/MAU, retention, funnel, GMV and take rate", Risk: "low"},
+		},
+	},
+	{
 		ID:          "bookings",
 		Name:        "Bookings",
 		Description: "See every booking across venues, hosts and events, and cancel one on a traveller's or vendor's behalf with a full refund.",

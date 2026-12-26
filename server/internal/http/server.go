@@ -382,6 +382,7 @@ func (s *Server) Authenticated(next http.Handler) http.Handler {
 			writeErr(w, http.StatusUnauthorized, "invalid token")
 			return
 		}
+		s.noteAppActivity(r, c) // investor_metrics.go: first app request of the day marks the traveller active
 		next.ServeHTTP(w, r.WithContext(auth.WithClaims(r.Context(), c)))
 	})
 }
@@ -920,6 +921,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("users.view")).Get("/admin/support", s.handleAdminSupportList)
 		r.With(s.RequireAdminPermission(PermSupportReply)).Post("/admin/support/{id}/reply", s.handleAdminSupportReply)
 		r.Get("/admin/growth", s.handleAdminGrowth)
+		s.registerInvestorMetricsRoutes(r) // investor_metrics.go: Metrics page (metrics.view)
 		// Dashboard "Needs attention" tiles; filtered by the caller's permissions.
 		r.Get("/admin/ops/attention", s.handleAdminOpsAttention)
 		r.Get("/admin/notifications", s.handleAdminNotifications)
