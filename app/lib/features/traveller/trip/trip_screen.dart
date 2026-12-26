@@ -22,6 +22,7 @@ import '../../../data/repositories/trip_planner_repository.dart';
 import '../../../data/repositories/trips_sync.dart' show isoDate;
 import '../place_detail/business_drawer.dart';
 import 'trip_calendar_items.dart';
+import 'trip_ics.dart';
 import 'widgets/add_stop_sheet.dart';
 import 'widgets/calendar_month.dart';
 import 'widgets/confirm_delete_dialog.dart';
@@ -31,6 +32,7 @@ import '../../../data/models/models.dart';
 import 'widgets/location_picker_sheet.dart';
 import 'widgets/my_trips_sheet.dart';
 import 'widgets/stop_card.dart';
+import 'widgets/stop_drag.dart';
 import 'widgets/trip_common.dart';
 import 'widgets/trip_map_view.dart';
 import 'widgets/trip_share_sheet.dart';
@@ -81,6 +83,19 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   Future<void> _removeStop(TripStop stop, String name) async {
     final ok = await showConfirmDeleteDialog(context, name, tripWho(stop.by));
     if (ok) ref.read(tripProvider.notifier).removeStop(_dayIx, stop.id);
+  }
+
+  /// A stop dragged onto the previous/next-day arrow: move it to the end of
+  /// that day, the same as "Move to day".
+  void _dropStopOnDay(String stopId, int targetDay) {
+    final trip = ref.read(tripProvider);
+    if (targetDay < 0 || targetDay >= trip.days.length || targetDay == _dayIx) return;
+    final from = trip.days[_dayIx].stops.indexWhere((s) => s.id == stopId);
+    if (from < 0) return;
+    ref.read(tripProvider.notifier).moveStopBetweenDays(_dayIx, from, targetDay, trip.days[targetDay].stops.length);
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('Moved to Day ${targetDay + 1}')));
   }
 
   void _showMoveToDaySheet(int stopIx) {
@@ -404,10 +419,18 @@ class _TripScreenState extends ConsumerState<TripScreen> {
             ),
           ),
           const SizedBox(width: 6),
-          nav(Icons.chevron_left, _dayIx == 0, () => _goDay(-1)),
+          StopDayDropTarget(
+            enabled: _dayIx > 0,
+            onDrop: (id) => _dropStopOnDay(id, _dayIx - 1),
+            child: nav(Icons.chevron_left, _dayIx == 0, () => _goDay(-1)),
+          ),
           const SizedBox(width: 6),
-          nav(Icons.chevron_right, _dayIx == ref.read(tripProvider).days.length - 1,
-              () => _goDay(1)),
+          StopDayDropTarget(
+            enabled: _dayIx < trip.days.length - 1,
+            onDrop: (id) => _dropStopOnDay(id, _dayIx + 1),
+            child: nav(Icons.chevron_right, _dayIx == ref.read(tripProvider).days.length - 1,
+                () => _goDay(1)),
+          ),
         ],
       ),
     );
@@ -834,25 +857,57 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       children: [
         Row(
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: SpottoColors.accentTint,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.calendar_month, size: 13, color: SpottoColors.accent),
-                  const SizedBox(width: 5),
-                  Text('${trip.days.length}-day trip · $rangeLabel',
-                      style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
-                          color: SpottoColors.accent)),
-                ],
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: SpottoColors.accentTint,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.calendar_month, size: 13, color: SpottoColors.accent),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text('${trip.days.length}-day trip · $rangeLabel',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: SpottoColors.accent)),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
+            const SizedBox(width: 8),
+            if (tripHasCalendarItems(trip))
+              Builder(
+                builder: (ctx) => PressScale(
+                  scale: 0.95,
+                  onTap: () => shareTripCalendar(ctx, trip),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.event_available_outlined, size: 14, color: SpottoColors.accent),
+                        SizedBox(width: 4),
+                        Text('Add to calendar',
+                            style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: SpottoColors.accent)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
         const SizedBox(height: 12),
@@ -1183,31 +1238,39 @@ class _TripScreenState extends ConsumerState<TripScreen> {
               Builder(builder: (context) {
                 final place = tripPlace(s);
                 if (place == null) return const SizedBox.shrink();
-                return StopCard(
-                  stop: s,
-                  place: place,
-                  first: i == 0,
-                  last: i == stops.length - 1,
-                  by: tripWho(s.by),
-                  onTime: (t) => ref.read(tripProvider.notifier).setStopTime(_dayIx, s.id, t),
-                  onUp: () => ref.read(tripProvider.notifier).moveStop(_dayIx, i, -1),
-                  onDown: () => ref.read(tripProvider.notifier).moveStop(_dayIx, i, 1),
-                  onRemove: () => _removeStop(s, place.name),
-                  onToggleSkip: () => ref.read(tripProvider.notifier).toggleSkipStop(_dayIx, s.id),
-                  onMoveToDay: ref.read(tripProvider).days.length > 1
-                      ? () => _showMoveToDaySheet(i)
-                      : null,
-                  onOpen: s.isAudioGuide
-                      ? () => context.push('/story/${Uri.encodeComponent(s.contentId!)}')
-                      : place.spottoId == null
-                      ? null
-                      : () {
-                          final p = ref
-                              .read(placesProvider)
-                              .where((x) => x.id == place.spottoId)
-                              .firstOrNull;
-                          if (p != null) showBusinessDrawer(context, p, source: PlaceEventSource.trip);
-                        },
+                return DraggableStop(
+                  key: ValueKey('drag_${s.id}'),
+                  stopId: s.id,
+                  onDropHere: (draggedId) {
+                    final from = stops.indexWhere((x) => x.id == draggedId);
+                    if (from >= 0) ref.read(tripProvider.notifier).reorderStop(_dayIx, from, i);
+                  },
+                  child: StopCard(
+                    stop: s,
+                    place: place,
+                    first: i == 0,
+                    last: i == stops.length - 1,
+                    by: tripWho(s.by),
+                    onTime: (t) => ref.read(tripProvider.notifier).setStopTime(_dayIx, s.id, t),
+                    onUp: () => ref.read(tripProvider.notifier).moveStop(_dayIx, i, -1),
+                    onDown: () => ref.read(tripProvider.notifier).moveStop(_dayIx, i, 1),
+                    onRemove: () => _removeStop(s, place.name),
+                    onToggleSkip: () => ref.read(tripProvider.notifier).toggleSkipStop(_dayIx, s.id),
+                    onMoveToDay: ref.read(tripProvider).days.length > 1
+                        ? () => _showMoveToDaySheet(i)
+                        : null,
+                    onOpen: s.isAudioGuide
+                        ? () => context.push('/story/${Uri.encodeComponent(s.contentId!)}')
+                        : place.spottoId == null
+                        ? null
+                        : () {
+                            final p = ref
+                                .read(placesProvider)
+                                .where((x) => x.id == place.spottoId)
+                                .firstOrNull;
+                            if (p != null) showBusinessDrawer(context, p, source: PlaceEventSource.trip);
+                          },
+                  ),
                 );
               }),
             ],

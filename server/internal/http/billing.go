@@ -344,8 +344,9 @@ func (s *Server) applyVendorPayment(ctx context.Context, w http.ResponseWriter, 
 	if !out.Duplicate && !out.Stale {
 		switch {
 		case out.Activated:
+			invoice := s.documentEmailLink("Download your invoice (PDF)", func() (postgres.Document, error) { return s.issueSubscriptionInvoice(ctx, ev) })
 			s.emailVendorOwner(ctx, vendorID, outEmail{Key: emailBillingPlanActive,
-				Subject: "Your " + brand.Name + " plan is active", HTML: billingActiveEmail(ev),
+				Subject: "Your " + brand.Name + " plan is active", HTML: billingActiveEmail(ev, invoice),
 				IdempotencyKey: billingEmailKey(emailBillingPlanActive, ev)})
 		case ev.StatusCode == payhere.StatusFailed && out.Status == domain.SubPastDue:
 			s.emailVendorOwner(ctx, vendorID, outEmail{Key: emailBillingFailed,
@@ -563,8 +564,11 @@ func (s *Server) handleAdminGrantPlan(w http.ResponseWriter, r *http.Request) {
 
 // ---- emails ----
 
-func billingActiveEmail(ev postgres.BillingPaymentEvent) string {
-	return renderEmail(billingActiveMail(liveEmailCopy, ev))
+// invoice links the PDF invoice (documents.go), empty for none.
+func billingActiveEmail(ev postgres.BillingPaymentEvent, invoice mail.Button) string {
+	e := billingActiveMail(liveEmailCopy, ev)
+	e.Document = invoice
+	return renderEmail(e)
 }
 
 func billingActiveMail(src copySource, ev postgres.BillingPaymentEvent) mail.Email {

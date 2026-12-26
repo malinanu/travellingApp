@@ -36,7 +36,7 @@ class _ExperiencesScreenState extends ConsumerState<ExperiencesScreen> {
     final position = ref.watch(devicePositionProvider).value?.$1;
     final categories = [
       for (final c in ref.watch(categoriesProvider))
-        if (c.bookingType == BookingType.experience || c.bookingType == BookingType.event) c,
+        if (c.isListed && (c.bookingType == BookingType.experience || c.bookingType == BookingType.event)) c,
     ];
     final listings = ref.watch(experiencesProvider((category: _category, lat: position?.lat, lng: position?.lng)));
 

@@ -6,11 +6,20 @@ import { useEffect, useState } from 'react';
 import type { AdminMessagingKind, AdminMessagingSettings, MessagingRoute } from '@spotto/shared';
 import { useMe } from './shell';
 import { api } from '../lib/api';
+import MessagingHealth from './messaging-health';
 
 type Draft = Record<string, { route: MessagingRoute; template: string; templateLang: string }>;
 
 const templateRe = /^[a-z0-9_]{1,512}$/;
 const langRe = /^[a-z]{2,3}(_[A-Z]{2})?$/;
+const maxLowBalance = 10_000_000;
+
+function lowBalanceError(v: string): string | null {
+  if (v.trim() === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0 || n > maxLowBalance) return `Enter a number from 0 to ${maxLowBalance.toLocaleString()}.`;
+  return null;
+}
 
 function draftFrom(data: AdminMessagingSettings): Draft {
   const d: Draft = {};
@@ -41,15 +50,22 @@ export default function MessagingChannelsPanel() {
   });
   const [enabled, setEnabled] = useState(false);
   const [draft, setDraft] = useState<Draft>({});
+  const [codeDefault, setCodeDefault] = useState<MessagingRoute>('sms');
+  const [lowBalance, setLowBalance] = useState('');
   useEffect(() => {
     if (data) {
       setEnabled(data.whatsappEnabled);
       setDraft(draftFrom(data));
+      setCodeDefault(data.codeDefaultChannel ?? 'sms');
+      setLowBalance(data.textlkLowBalance == null ? '' : String(data.textlkLowBalance));
     }
   }, [data]);
 
   const save = useMutation({
-    mutationFn: () => api.put<AdminMessagingSettings>('/admin/settings/messaging', { whatsappEnabled: enabled, kinds: draft }),
+    mutationFn: () => api.put<AdminMessagingSettings>('/admin/settings/messaging', {
+      whatsappEnabled: enabled, kinds: draft, codeDefaultChannel: codeDefault,
+      textlkLowBalance: lowBalance.trim() === '' ? null : Number(lowBalance),
+    }),
     onSuccess: (saved) => qc.setQueryData(['admin-messaging'], saved),
   });
 
@@ -60,9 +76,13 @@ export default function MessagingChannelsPanel() {
   );
 
   const canEdit = !!me?.isSuperAdmin;
-  const changed = enabled !== data.whatsappEnabled || JSON.stringify(draft) !== JSON.stringify(draftFrom(data));
+  const savedLow = data.textlkLowBalance == null ? '' : String(data.textlkLowBalance);
+  const changed = enabled !== data.whatsappEnabled || JSON.stringify(draft) !== JSON.stringify(draftFrom(data))
+    || codeDefault !== (data.codeDefaultChannel ?? 'sms') || lowBalance.trim() !== savedLow;
   const errors = Object.fromEntries(Object.entries(draft).map(([id, k]) => [id, kindError(k)]));
-  const hasErrors = Object.values(errors).some(Boolean);
+  const lowErr = lowBalanceError(lowBalance);
+  const hasErrors = Object.values(errors).some(Boolean) || !!lowErr;
+  const codesOnWhatsApp = enabled && draft.phone_verification?.route === 'whatsapp';
   const p = data.providers;
   const count = (ch: string, st: string) => data.last24h?.[ch]?.[st] ?? 0;
 
@@ -104,6 +124,30 @@ export default function MessagingChannelsPanel() {
           ))}
         </div>
 
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-5">
+          <label className="text-xs text-[var(--muted)]" htmlFor="msg-code-default">
+            Default channel for verification codes
+            <select id="msg-code-default" className="input mt-1" disabled={!canEdit} value={codeDefault}
+              onChange={(e) => setCodeDefault(e.target.value as MessagingRoute)}>
+              <option value="sms">SMS</option>
+              <option value="whatsapp">WhatsApp (SMS when WhatsApp can&apos;t send)</option>
+            </select>
+            {codeDefault === 'whatsapp' && !codesOnWhatsApp && (
+              <span className="block mt-1 text-amber-500">Codes aren&apos;t set to WhatsApp above, so SMS stays the default.</span>
+            )}
+          </label>
+          <label className="text-xs text-[var(--muted)]" htmlFor="msg-low-balance">
+            Alert when the text.lk balance falls below
+            <input id="msg-low-balance" className="input mt-1" inputMode="decimal" disabled={!canEdit} value={lowBalance}
+              placeholder={`${data.health.textlkLowBalanceDefault.toLocaleString()} (server default)`}
+              onChange={(e) => setLowBalance(e.target.value)}
+              aria-invalid={!!lowErr} aria-describedby={lowErr ? 'msg-low-balance-err' : 'msg-low-balance-hint'} />
+            {lowErr
+              ? <span id="msg-low-balance-err" className="block mt-1 font-medium text-rose-400">{lowErr}</span>
+              : <span id="msg-low-balance-hint" className="block mt-1">Leave empty for the server default. 0 turns the alert off.</span>}
+          </label>
+        </div>
+
         <p className="text-xs text-[var(--muted)] mt-5">
           Last 24 hours: WhatsApp {count('whatsapp', 'sent') + count('whatsapp', 'delivered') + count('whatsapp', 'read')} sent,
           {' '}{count('whatsapp', 'read')} read, {count('whatsapp', 'failed')} failed · SMS {count('sms', 'sent')} sent,
@@ -123,6 +167,8 @@ export default function MessagingChannelsPanel() {
           )}
         </div>
       </form>
+
+      <MessagingHealth health={data.health} />
     </div>
   );
 }

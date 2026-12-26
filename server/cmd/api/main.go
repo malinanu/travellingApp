@@ -70,6 +70,11 @@ func main() {
 		log.Fatalf("failed to load vendor categories: %v", err)
 	}
 	domain.InitVendorCategories(cats)
+	if segs, err := store.GetVendorSegments(ctx); err != nil {
+		log.Printf("load vendor segments (using built-in segment rules): %v", err)
+	} else {
+		domain.InitVendorSegments(segs)
+	}
 	// Businesses still under the catch-all "uncategorized" category get
 	// their real one from their map place (a no-op once they're fixed).
 	if n, err := store.RecategorizeUncategorizedVendors(ctx); err != nil {

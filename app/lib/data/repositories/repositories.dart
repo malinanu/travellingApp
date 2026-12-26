@@ -25,6 +25,7 @@ import '../vendor_categories.dart';
 import 'inspiration_repository.dart';
 import 'match_profile_repository.dart';
 import 'nearby_alerts_repository.dart';
+import 'saved_guides_repository.dart';
 import 'trips_sync.dart';
 import 'package:spotto/core/brand.g.dart';
 
@@ -86,7 +87,7 @@ DefaultLocationOverride? resolveDemoLocation(Map<String, dynamic> userMap) {
         return (lat: pLat, lng: pLng, name: 'Custom ($pLat, $pLng)', zoom: 14.5);
       }
     }
-    for (final loc in kSriLankaWeatherLocations) {
+    for (final loc in sriLankaWeatherLocations()) {
       if (loc.name.toLowerCase() == rawLoc.toLowerCase() ||
           loc.id.toLowerCase() == rawLoc.toLowerCase() ||
           rawLoc.toLowerCase().contains(loc.name.toLowerCase())) {
@@ -495,9 +496,11 @@ class AuthNotifier extends Notifier<bool> {
     ref.read(nearbyAlertsProvider.notifier).disable();
     store.remove(StoreKeys.boardLinks);
     store.remove(StoreKeys.savedPlaces);
+    store.remove(savedGuidesStoreKey);
     store.remove(StoreKeys.favorites);
     ref.invalidate(boardLinksProvider);
     ref.invalidate(savedPlacesProvider);
+    ref.invalidate(savedGuidesProvider);
     ref.invalidate(favoritesProvider);
     ref.invalidate(prefsProvider);
     ref.invalidate(claimsProvider);
@@ -1236,6 +1239,22 @@ class TripNotifier extends Notifier<Trip> {
     stops[j] = a.copyWith(time: b.time);
     final days = [...state.days];
     days[dayIndex] = days[dayIndex].copyWith(stops: stops);
+    update(state.copyWith(days: days));
+  }
+
+  /// Drag-and-drop within a day: move the stop at [from] to [to] and keep
+  /// the day's time slots where they were (like [moveStop]), so the
+  /// timeline stays chronological.
+  void reorderStop(int dayIndex, int from, int to) {
+    if (dayIndex < 0 || dayIndex >= state.days.length) return;
+    final stops = [...state.days[dayIndex].stops];
+    if (from < 0 || from >= stops.length || to < 0 || to >= stops.length || from == to) return;
+    final times = stops.map((s) => s.time).toList();
+    stops.insert(to, stops.removeAt(from));
+    final days = [...state.days];
+    days[dayIndex] = days[dayIndex].copyWith(stops: [
+      for (final (i, s) in stops.indexed) s.copyWith(time: times[i]),
+    ]);
     update(state.copyWith(days: days));
   }
 

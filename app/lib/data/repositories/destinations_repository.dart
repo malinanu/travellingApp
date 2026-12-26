@@ -22,10 +22,12 @@ import 'repositories.dart';
 const kDestinationsFreshFor = Duration(hours: 6);
 const kDestinationsPath = '/api/v1/destinations';
 
-/// Parses a GET /api/v1/destinations body. Server fields win; the bundled
-/// aliases and signature tags are kept for ids the app already knows (the
-/// server's coarse tags are for trip ideas). Returns null for an empty or
-/// malformed body so the caller keeps its list.
+/// Parses a GET /api/v1/destinations body. Server fields win, including
+/// aliases, signature tags and showInWeather (Settings > Areas); a body from
+/// an older server without aliases/signatureTags keeps the bundled ones for
+/// ids the app already knows (the server's coarse `tags` are for trip
+/// ideas). Returns null for an empty or malformed body so the caller keeps
+/// its list.
 List<SriLankaArea>? parseDestinations(Object? data) {
   if (data is! Map) return null;
   final raw = data['destinations'];
@@ -49,9 +51,10 @@ List<SriLankaArea>? parseDestinations(Object? data) {
       lat: lat,
       lng: lng,
       radiusKm: parsed.radiusKm,
-      aliases: bundled?.aliases ?? const [],
+      aliases: json['aliases'] is List ? parsed.aliases : bundled?.aliases ?? const [],
       bestMonths: parsed.bestMonths,
-      signatureTags: bundled?.signatureTags ?? const [],
+      signatureTags: json['signatureTags'] is List ? parsed.signatureTags : bundled?.signatureTags ?? const [],
+      showInWeather: parsed.showInWeather,
     ));
   }
   return out.isEmpty ? null : out;

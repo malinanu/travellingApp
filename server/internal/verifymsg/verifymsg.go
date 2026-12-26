@@ -15,6 +15,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -100,7 +101,7 @@ type Providers struct {
 	cfg    Config
 	client *http.Client
 	// Provider base URLs, swapped for an httptest server in tests.
-	whatsAppBase, textLKURL, twilioBase string
+	whatsAppBase, textLKURL, textLKBalanceURL, twilioBase string
 }
 
 func New(cfg Config) *Providers {
@@ -115,7 +116,9 @@ func New(cfg Config) *Providers {
 		client:       &http.Client{Timeout: 15 * time.Second},
 		whatsAppBase: "https://graph.facebook.com",
 		textLKURL:    "https://app.text.lk/api/v3/sms/send",
-		twilioBase:   "https://api.twilio.com",
+		// text.lk's own PHP client reads the balance with GET /api/v3/balance.
+		textLKBalanceURL: "https://app.text.lk/api/v3/balance",
+		twilioBase:       "https://api.twilio.com",
 	}
 	fallback := "logged, not sent"
 	if cfg.Production {
@@ -225,14 +228,16 @@ func (p *Providers) Send(ctx context.Context, channel, rawPhone, code string, op
 	}
 	if !ready {
 		if p.cfg.Production {
-			return Result{}, ErrChannelUnavailable
+			// Name the provider it would have used, so the send log shows
+			// which one is missing its keys.
+			return Result{Provider: provider}, ErrChannelUnavailable
 		}
 		log.Printf("verifymsg: (%s not configured) verification code for %s is %s", channel, phone.Masked(rawPhone), code)
 		return Result{Provider: ProviderLog}, nil
 	}
 	id, err := send()
 	if err != nil {
-		log.Printf("verifymsg: %s to %s failed: %v", channel, phone.Masked(rawPhone), err)
+		log.Printf("verifymsg: %s to %s failed: %s", channel, phone.Masked(rawPhone), strings.ReplaceAll(err.Error(), code, "******"))
 		return Result{Provider: provider}, err
 	}
 	return Result{Provider: provider, MessageID: id}, nil
@@ -260,12 +265,12 @@ func (p *Providers) SendSMS(ctx context.Context, rawPhone, text string) (Result,
 	}
 	if phone.IsSriLankan(rawPhone) {
 		if !p.textLKReady() {
-			return Result{}, ErrChannelUnavailable
+			return Result{Provider: ProviderTextLK}, ErrChannelUnavailable
 		}
 		return Result{Provider: ProviderTextLK}, p.sendTextLK(ctx, to, text)
 	}
 	if !p.twilioReady() {
-		return Result{}, ErrChannelUnavailable
+		return Result{Provider: ProviderTwilio}, ErrChannelUnavailable
 	}
 	return Result{Provider: ProviderTwilio}, p.sendTwilio(ctx, to, text)
 }
@@ -327,6 +332,112 @@ func (p *Providers) sendTextLK(ctx context.Context, to, text string) error {
 	}
 	_, err := p.postJSON(ctx, p.textLKURL, p.cfg.TextLKAPIToken, body)
 	return err
+}
+
+// Balance is an SMS provider's remaining credit as it reports it.
+type Balance struct {
+	// Amount is the number read from Text; Known is false when the reply
+	// held no number.
+	Amount float64
+	Known  bool
+	// Text is the value as the provider wrote it (e.g. "Rs 1,250.00").
+	Text string
+}
+
+// TextLKConfigured reports whether text.lk's token and sender id are set.
+func (p *Providers) TextLKConfigured() bool { return p.textLKReady() }
+
+// TextLKBalance reads the account's remaining credit from text.lk. It
+// accepts the shapes text.lk's platform answers with: a data object
+// holding remaining_balance, remaining_unit, balance or sms_unit, or data
+// as a bare value.
+func (p *Providers) TextLKBalance(ctx context.Context) (Balance, error) {
+	if !p.textLKReady() {
+		return Balance{}, ErrChannelUnavailable
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.textLKBalanceURL, nil)
+	if err != nil {
+		return Balance{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+p.cfg.TextLKAPIToken)
+	req.Header.Set("Accept", "application/json")
+	raw, err := p.do(req)
+	if err != nil {
+		return Balance{}, err
+	}
+	return parseTextLKBalance(raw)
+}
+
+func parseTextLKBalance(raw []byte) (Balance, error) {
+	var reply struct {
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &reply); err != nil || len(reply.Data) == 0 {
+		return Balance{}, fmt.Errorf("text.lk balance: unexpected reply: %.200s", strings.TrimSpace(string(raw)))
+	}
+	text := ""
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(reply.Data, &obj) == nil {
+		for _, k := range []string{"remaining_balance", "remaining_unit", "balance", "sms_unit", "remaining_units"} {
+			if v, ok := obj[k]; ok {
+				text = jsonScalar(v)
+				break
+			}
+		}
+	} else {
+		text = jsonScalar(reply.Data)
+	}
+	if text == "" {
+		return Balance{}, fmt.Errorf("text.lk balance: no balance in reply: %.200s", strings.TrimSpace(string(raw)))
+	}
+	b := Balance{Text: text}
+	b.Amount, b.Known = ParseAmount(text)
+	return b, nil
+}
+
+// jsonScalar renders a JSON string or number as plain text.
+func jsonScalar(v json.RawMessage) string {
+	var s string
+	if json.Unmarshal(v, &s) == nil {
+		return strings.TrimSpace(s)
+	}
+	var n json.Number
+	if json.Unmarshal(v, &n) == nil {
+		return n.String()
+	}
+	return ""
+}
+
+// ParseAmount reads the first number in s, ignoring currency words and
+// thousands separators: "Rs 1,250.50" is 1250.5, "$532" is 532.
+func ParseAmount(s string) (float64, bool) {
+	var b strings.Builder
+	seenDot := false
+scan:
+	for i, r := range s {
+		switch {
+		case r >= '0' && r <= '9':
+			if b.Len() == 0 && i > 0 && s[i-1] == '-' {
+				b.WriteByte('-')
+			}
+			b.WriteRune(r)
+		case b.Len() > 0 && r == ',':
+			// thousands separator
+		case b.Len() > 0 && r == '.' && !seenDot:
+			seenDot = true
+			b.WriteRune(r)
+		case b.Len() > 0:
+			break scan
+		}
+	}
+	if b.Len() == 0 {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(strings.TrimSuffix(b.String(), "."), 64)
+	if err != nil {
+		return 0, false
+	}
+	return f, true
 }
 
 func (p *Providers) sendTwilio(ctx context.Context, to, text string) error {
