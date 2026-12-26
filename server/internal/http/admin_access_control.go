@@ -422,6 +422,7 @@ func (s *Server) handleAdminAccessControlUpdate(w http.ResponseWriter, r *http.R
 		"permissions": cleaned,
 		"reason":      reason,
 	})
+	s.alertAdminAccessChanged(r.Context(), id, "") // email_lifecycle_send.go
 	perms, err := s.Store.AdminPermissions(r.Context(), id)
 	if err != nil {
 		storeErr(w, err)
@@ -747,6 +748,7 @@ func (s *Server) handleAdminAccessControlSetUserGroup(w http.ResponseWriter, r *
 	s.logAdminAction(r.Context(), "user.set_admin_group", "user", id, map[string]any{
 		"groupId": groupID, "reason": reason,
 	})
+	s.alertAdminGroupChanged(r.Context(), id, groupID) // email_lifecycle_send.go
 	perms, _ := s.Store.AdminPermissions(r.Context(), id)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"userId":           id,

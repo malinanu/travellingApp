@@ -282,7 +282,8 @@ func (s *Server) newPaymentReconciler() *paymentReconciler {
 
 // runPaymentReconcile is the scheduled task.
 func (s *Server) runPaymentReconcile(ctx context.Context) error {
-	_, err := s.newPaymentReconciler().Run(ctx)
+	st, err := s.newPaymentReconciler().Run(ctx)
+	s.alertPaymentIssues(ctx, st.NewFlags, time.Now()) // email_lifecycle_send.go
 	return err
 }
 

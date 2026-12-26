@@ -183,6 +183,7 @@ func (s *Server) runPayoutPeriodAsOf(ctx context.Context, trigger string, now, a
 	log.Printf("payouts (%s): %d drafted, %d waiting on bank details, %d below the minimum",
 		trigger, len(res.Created), len(res.NoAccount), len(res.BelowMinimum))
 	s.alertPayoutDraftsReady(fctx, finished)
+	s.emailPayoutAccountAttention(fctx, run.ID, res.NoAccount) // email_lifecycle_send.go
 	return nil
 }
 

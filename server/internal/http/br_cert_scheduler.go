@@ -132,6 +132,7 @@ func (s *Server) runBRCertVerifySweep(ctx context.Context) {
 			if err := s.Store.SetVendorBRCertVerifyResult(ctx, v.ID, domain.BRCertVerifyInvalid, "", result.Message); err != nil {
 				log.Printf("br-cert scheduler: save invalid result for vendor %s: %v", v.ID, err)
 			}
+			s.emailBRCertResult(ctx, v, false) // email_lifecycle_send.go
 		case err != nil:
 			attempts := v.BRCertAttempts + 1
 			if attempts >= brCertMaxVerifyAttempts {
@@ -150,6 +151,7 @@ func (s *Server) runBRCertVerifySweep(ctx context.Context) {
 			if err := s.Store.SetVendorBRCertVerifyResult(ctx, v.ID, domain.BRCertVerifyVerified, result.CompanyName, result.Message); err != nil {
 				log.Printf("br-cert scheduler: save verified result for vendor %s: %v", v.ID, err)
 			}
+			s.emailBRCertResult(ctx, v, true) // email_lifecycle_send.go
 		}
 	}
 	log.Printf("br-cert scheduler: verify %d verified, %d invalid, %d manual review, %d retrying (of %d pending)",

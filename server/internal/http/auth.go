@@ -376,6 +376,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	// Confirm the address; nothing waits on it.
 	_ = s.sendEmailVerification(r.Context(), u)
+	s.emailWelcome(r.Context(), u) // email_lifecycle_send.go (travellers only)
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
 		s.writeSessionStartErr(w, err, "An unexpected error occurred. Please try again later.")
@@ -1216,6 +1217,7 @@ func (s *Server) handleAppleAuth(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 		return
 	}
+	s.emailWelcome(r.Context(), u) // email_lifecycle_send.go
 
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
