@@ -69,7 +69,7 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		Icon:        "Users",
 		SubPermissions: []domain.CommandCenterPermission{
 			{ID: "users.view", FeatureID: "users", Name: "View accounts & devices", Description: "Search users and inspect signed-in devices and quest history", Risk: "low"},
-			{ID: "users.support_reply", FeatureID: "users", Name: "Answer support tickets", Description: "Reply to vendor support tickets; the reply is emailed to the vendor", Risk: "medium"},
+			{ID: "users.support_reply", FeatureID: "users", Name: "Answer support tickets", Description: "Reply to traveller and vendor support tickets, assign them, add internal notes and manage saved replies", Risk: "medium"},
 			{ID: "users.revoke_sessions", FeatureID: "users", Name: "Revoke active sessions", Description: "Sign user out of all devices and terminate session tokens", Risk: "high"},
 			{ID: "users.suspend", FeatureID: "users", Name: "Suspend, ban and reinstate accounts", Description: "Block a traveller from signing in and posting, for a set time or for good, and hide what they posted", Risk: "high"},
 			{ID: "users.manage_publisher", FeatureID: "users", Name: "Manage publisher access", Description: "Grant or revoke travel story and guide writing permissions", Risk: "medium"},
