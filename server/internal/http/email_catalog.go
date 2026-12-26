@@ -310,6 +310,7 @@ func (w *emailMessageWorker) Work(ctx context.Context, job *river.Job[bgjobs.Ema
 	}
 	pid, sendErr := w.s.Mail.SendMessage(ctx, w.s.outgoingEmail(m.ID, postgres.NewEmail{
 		Key: m.Key, Category: m.Category, To: m.To, ToUserID: m.ToUserID, Subject: m.Subject, HTML: m.HTML, Text: m.Text,
+		IdempotencyKey: m.IdempotencyKey, // broadcast mail reads its recipient from it (email_broadcasts.go)
 	}))
 	// Record the result even if the job's context is ending.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)

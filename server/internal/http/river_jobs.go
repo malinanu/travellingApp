@@ -264,6 +264,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.Store.RefreshVendorDailyStatsMV},
 		{name: "push_campaigns", every: pushSchedulerTick, timeout: pushStaleAfter,
 			run: s.runPushCampaigns},
+		{name: broadcastTaskName, every: broadcastTick, timeout: 5 * time.Minute, // email_broadcasts.go
+			run: s.runEmailBroadcasts},
 		{name: "push_log_retention", every: 24 * time.Hour, runOnStart: true, timeout: 15 * time.Minute,
 			run: s.runPushLogRetention},
 		{name: "vendor_insights", schedule: insightsSchedule{}, runOnStart: true, timeout: 30 * time.Minute,

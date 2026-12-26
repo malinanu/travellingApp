@@ -44,6 +44,7 @@ const NAV: NavItem[] = [
   { group: 'Growth & content', href: '/events', label: 'Events', icon: CalendarCheck, perm: 'content.view' },
   { group: 'Growth & content', href: '/push', label: 'Push notifications', icon: Bell, perm: 'push.view' },
   { group: 'Growth & content', href: '/push/log', label: 'Push delivery log', icon: BellRing, perm: 'push.view' },
+  { group: 'Growth & content', href: '/broadcasts', label: 'Email broadcasts', icon: Mail, perm: ['email_broadcasts.view', 'email_broadcasts.send'] },
   { group: 'Growth & content', href: '/content', label: 'Content', icon: Newspaper, forPublishers: true },
   { group: 'Growth & content', href: '/local-guide', label: 'Local Guide', icon: Sparkles, perm: 'local_guide' },
   { group: 'Growth & content', href: '/geo', label: 'Geo-analytics', icon: Map, perm: 'geo' },
