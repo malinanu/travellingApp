@@ -232,6 +232,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runBookingHolds},
 		{name: "email_retention", every: 24 * time.Hour, timeout: 10 * time.Minute,
 			run: s.runEmailRetention},
+		{name: emailHealthTask, every: emailHealthInterval, runOnStart: true, timeout: 5 * time.Minute,
+			run: s.runEmailHealthCheck}, // email_health.go
 		{name: "offer_schedules", every: offerSchedulerInterval, timeout: 5 * time.Minute,
 			run: s.runOfferAndAdSchedules},
 		{name: "place_hours", every: placeHoursInterval, runOnStart: true, timeout: 5 * time.Minute,
