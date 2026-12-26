@@ -83,6 +83,29 @@ class AppLinks {
       };
 }
 
+/// The sponsored slot, set by admins at Ads > Sponsored slot: how many paid
+/// places the Spots feed's Featured Partners row holds (0 = no slot) and how
+/// many feed sections sit above it. The server applies the relevance floor:
+/// paid places below it reach the app unlabelled, as ordinary places.
+class SponsoredSlotSettings {
+  final int slots;
+  final int position;
+  const SponsoredSlotSettings({this.slots = 8, this.position = 2});
+
+  factory SponsoredSlotSettings.fromJson(Object? raw) {
+    final m = raw is Map ? raw : const {};
+    const d = SponsoredSlotSettings();
+    int pick(String key, int fallback, int max) {
+      final v = m[key];
+      return v is num ? v.toInt().clamp(0, max) : fallback;
+    }
+
+    return SponsoredSlotSettings(slots: pick('slots', d.slots, 12), position: pick('position', d.position, 10));
+  }
+
+  Map<String, dynamic> toJson() => {'slots': slots, 'position': position};
+}
+
 class RemoteAppConfig {
   final PlatformVersions android;
   final PlatformVersions ios;
@@ -92,6 +115,7 @@ class RemoteAppConfig {
   final DateTime? maintenanceEndsAt;
   final Map<String, bool> flags;
   final AppLinks links;
+  final SponsoredSlotSettings sponsoredSlot;
 
   const RemoteAppConfig({
     this.android = const PlatformVersions(),
@@ -102,6 +126,7 @@ class RemoteAppConfig {
     this.maintenanceEndsAt,
     this.flags = const {},
     this.links = const AppLinks(),
+    this.sponsoredSlot = const SponsoredSlotSettings(),
   });
 
   factory RemoteAppConfig.fromJson(Map<String, dynamic> j) {
@@ -116,6 +141,7 @@ class RemoteAppConfig {
       maintenanceEndsAt: m['endsAt'] is String ? DateTime.tryParse(m['endsAt'] as String)?.toLocal() : null,
       flags: {for (final e in f.entries) if (e.key is String && e.value is bool) e.key as String: e.value as bool},
       links: AppLinks.fromJson(j['links']),
+      sponsoredSlot: SponsoredSlotSettings.fromJson(j['sponsoredSlot']),
     );
   }
 
@@ -128,6 +154,7 @@ class RemoteAppConfig {
         'updateMessage': updateMessage,
         'flags': flags,
         'links': links.toJson(),
+        'sponsoredSlot': sponsoredSlot.toJson(),
       };
 
   /// Unknown flags count as on, so a missing config never hides a feature.

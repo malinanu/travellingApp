@@ -30,8 +30,10 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			Zoom:    14.5,
 		}
 	}
+	app := publicAppConfig(s.appConfig(r.Context()))
+	app["sponsoredSlot"] = publicSponsoredSlot(s.sponsoredSlotConfig(r.Context()))
 	writeJSON(w, http.StatusOK, PublicConfigResponse{
 		DefaultLocation: loc,
-		App:             publicAppConfig(s.appConfig(r.Context())),
+		App:             app,
 	})
 }
