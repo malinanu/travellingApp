@@ -16,8 +16,6 @@ import Shell from '../../components/shell';
 import QrScanner from '../../components/qr-scanner';
 import { api } from '../../lib/api';
 
-const DEMO_CODES = ['SPOTTO-DRIF', 'SPOTTO-X4K9', 'SPOTTO-88Q2'];
-
 export default function ValidatePage() {
   const qc = useQueryClient();
   // Accepts offer (SPOTTO-), booking (BOOK-) and quest (QUEST-) codes;
@@ -108,15 +106,6 @@ export default function ValidatePage() {
                     {validate.error instanceof Error ? validate.error.message : 'Failed'}
                   </p>
                 )}
-                <p className="text-[12px] text-muted font-semibold mt-4 mb-2">Try a demo code:</p>
-                <div className="flex flex-wrap gap-2">
-                  {DEMO_CODES.map((c) => (
-                    <button key={c} onClick={() => setCode(c)}
-                      className="rounded-lg bg-sand px-2.5 py-1 text-[12px] font-extrabold font-mono hover:bg-accent-tint transition-colors">
-                      {c}
-                    </button>
-                  ))}
-                </div>
               </div>
 
               <div className="rounded-2xl bg-accent-tint p-4 flex gap-3">

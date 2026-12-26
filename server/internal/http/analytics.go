@@ -235,11 +235,44 @@ func periodTotals(p domain.VendorDay) map[string]int {
 	}
 }
 
-// Flash-sale reach settings shown on the Growth tab.
+// Flash-sale defaults, used when FLASH_SALE_RADIUS_KM /
+// FLASH_SALE_COOLDOWN_MINUTES are unset (see config.Config).
 const (
-	flashRadiusKm = 2.0
-	flashCooldown = 3 * time.Hour
+	defaultFlashRadiusKm = 2.0
+	defaultFlashCooldown = 3 * time.Hour
 )
+
+// flashRadiusKm is how far a flash sale reaches.
+func (s *Server) flashRadiusKm() float64 {
+	if s.FlashSaleRadiusKm > 0 {
+		return s.FlashSaleRadiusKm
+	}
+	return defaultFlashRadiusKm
+}
+
+// flashCooldown is the minimum gap between one vendor's flash sales.
+func (s *Server) flashCooldown() time.Duration {
+	if s.FlashSaleCooldown > 0 {
+		return s.FlashSaleCooldown
+	}
+	return defaultFlashCooldown
+}
+
+// cooldownText describes a cooldown for error messages: "3 hours",
+// "1 hour", "90 minutes".
+func cooldownText(d time.Duration) string {
+	m := int(d.Minutes())
+	switch {
+	case m == 60:
+		return "1 hour"
+	case m > 0 && m%60 == 0:
+		return fmt.Sprintf("%d hours", m/60)
+	case m == 1:
+		return "1 minute"
+	default:
+		return fmt.Sprintf("%d minutes", m)
+	}
+}
 
 // handleVendorGrowth: live flash-sale reach from today's traveller presence.
 // stampCard is null: there is no loyalty stamp data model yet, and showing
@@ -255,7 +288,7 @@ func (s *Server) handleVendorGrowth(w http.ResponseWriter, r *http.Request) {
 	locationMissing := v.Lat == 0 && v.Lng == 0
 	if !locationMissing {
 		var err error
-		reach, err = s.Store.FlashReach(ctx, v.Lat, v.Lng, flashRadiusKm, colomboToday(time.Now()))
+		reach, err = s.Store.FlashReach(ctx, v.Lat, v.Lng, s.flashRadiusKm(), colomboToday(time.Now()))
 		if err != nil {
 			storeErr(w, err)
 			return
@@ -279,14 +312,14 @@ func (s *Server) handleVendorGrowth(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"flash": map[string]any{
-			"radiusKm":        flashRadiusKm,
+			"radiusKm":        s.flashRadiusKm(),
 			"inRange":         reach.InRange,
 			"nomads":          reach.Nomads,
 			"surfers":         reach.Surfers,
 			"reachable":       reach.Reachable,
 			"lastSentMins":    lastSentMins,
 			"discountPct":     lastPct,
-			"cooldownMins":    int(flashCooldown.Minutes()),
+			"cooldownMins":    int(s.flashCooldown().Minutes()),
 			"locationMissing": locationMissing,
 			// The plan's monthly allowance (-1 = unlimited) and this
 			// month's sends, Sri Lanka time.
@@ -298,7 +331,7 @@ func (s *Server) handleVendorGrowth(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleVendorFlashSale records a flash-sale send, at most one per
-// flashCooldown per vendor (checked atomically in the insert, not just by
+// s.flashCooldown() per vendor (checked atomically in the insert, not just by
 // the disabled button).
 func (s *Server) handleVendorFlashSale(w http.ResponseWriter, r *http.Request) {
 	v, ok := s.requireApprovedVendor(w, r)
@@ -328,14 +361,14 @@ func (s *Server) handleVendorFlashSale(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusPaymentRequired, "your plan doesn't include flash sales; upgrade on the Subscription page to send them")
 		return
 	}
-	res, err := s.Store.RecordFlashSaleIfAllowed(r.Context(), v.ID, pct, flashCooldown, ent.FlashSalesPerMonth, colomboMonthStart(time.Now()))
+	res, err := s.Store.RecordFlashSaleIfAllowed(r.Context(), v.ID, pct, s.flashCooldown(), ent.FlashSalesPerMonth, colomboMonthStart(time.Now()))
 	if err != nil {
 		storeErr(w, err)
 		return
 	}
 	switch res {
 	case postgres.FlashSaleCoolingDown:
-		writeErr(w, http.StatusTooManyRequests, "a flash sale was already sent within the last 3 hours")
+		writeErr(w, http.StatusTooManyRequests, "a flash sale was already sent within the last "+cooldownText(s.flashCooldown()))
 		return
 	case postgres.FlashSaleMonthlyLimit:
 		writeErr(w, http.StatusPaymentRequired, fmt.Sprintf(
@@ -346,12 +379,12 @@ func (s *Server) handleVendorFlashSale(w http.ResponseWriter, r *http.Request) {
 	// the nearby travellers with flash sale pushes on and sends to all
 	// their devices in FCM batches. The count here is for the vendor.
 	day := colomboToday(time.Now())
-	reach, err := s.Store.FlashReach(r.Context(), v.Lat, v.Lng, flashRadiusKm, day)
+	reach, err := s.Store.FlashReach(r.Context(), v.Lat, v.Lng, s.flashRadiusKm(), day)
 	if err != nil {
 		log.Printf("flash sale audience vendor=%s: %v", v.ID, err)
 	}
 	s.enqueue(r.Context(), bgjobs.FlashSalePush{
-		VendorID: v.ID, Lat: v.Lat, Lng: v.Lng, RadiusKm: flashRadiusKm, Day: day.Format("2006-01-02"),
+		VendorID: v.ID, Lat: v.Lat, Lng: v.Lng, RadiusKm: s.flashRadiusKm(), Day: day.Format("2006-01-02"),
 		Title: fmt.Sprintf("%d%% off at %s", pct, v.Name),
 		Body:  "Flash sale nearby for the next 2 hours. Open " + brand.Name + " to see it.",
 		Data:  map[string]string{"type": "flash_sale", "vendorId": v.ID},

@@ -139,6 +139,10 @@ type Server struct {
 	// today; an HTTP client for a separate extraction service can replace it.
 	Reels                 reelextract.Interface
 	InspirationDailyLimit int
+	// FlashSaleRadiusKm and FlashSaleCooldown come from config; zero (as in
+	// tests that build a bare config) means the defaults in analytics.go.
+	FlashSaleRadiusKm float64
+	FlashSaleCooldown time.Duration
 	// TranscribeModel writes audio guide transcripts (transcript_job.go);
 	// transcripts are off without GeminiAPIKey.
 	TranscribeModel string
@@ -294,6 +298,8 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		placesCache:           &placesCache{ttl: cfg.PlacesCacheTTL},
 		Cache:                 sharedCache,
 		InspirationDailyLimit: cfg.InspirationDailyLimit,
+		FlashSaleRadiusKm:     cfg.FlashSaleRadiusKm,
+		FlashSaleCooldown:     cfg.FlashSaleCooldown,
 		TranscribeModel:       cfg.GeminiTranscribeModel,
 		PayHere: payhere.New(payhere.Config{
 			MerchantID: cfg.PayHereMerchantID, MerchantSecret: cfg.PayHereMerchantSecret,
