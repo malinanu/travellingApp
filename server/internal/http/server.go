@@ -550,10 +550,11 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Post("/auth/verify-email", s.handleVerifyEmail)
 	r.Get("/verify-email", s.handleVerifyEmailPage)
 	r.Post("/verify-email", s.handleVerifyEmailPage)
-	s.registerUnsubscribeRoutes(r)     // email_unsubscribe.go: one-click List-Unsubscribe
-	s.registerEmailPreferenceRoutes(r) // email_preferences.go: footer "Email preferences" page
-	s.registerNewsletterRoutes(r)      // newsletter_confirm.go: newsletter confirm link page
-	s.registerBroadcastPublicRoutes(r) // email_broadcasts.go: a broadcast's unsubscribe link
+	s.registerUnsubscribeRoutes(r)        // email_unsubscribe.go: one-click List-Unsubscribe
+	s.registerEmailPreferenceRoutes(r)    // email_preferences.go: footer "Email preferences" page
+	s.registerVendorStatementLinkRoute(r) // vendor_statement.go: signed monthly statement PDF link
+	s.registerNewsletterRoutes(r)         // newsletter_confirm.go: newsletter confirm link page
+	s.registerBroadcastPublicRoutes(r)    // email_broadcasts.go: a broadcast's unsubscribe link
 	// PDF receipts, invoices and statements, and their signed links (documents.go).
 	s.registerDocumentRoutes(r)
 	// Browser reset page for travellers (no web app) — see reset_page.go.
@@ -786,6 +787,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Patch("/vendor/bookings/{id}/status", s.handleSetBookingStatus)
 			r.Get("/vendor/earnings", s.handleVendorEarnings)
 			r.Get("/vendor/statement", s.handleVendorStatement)
+			r.Get("/vendor/monthly-statement", s.handleVendorMonthlyStatement) // vendor_statement.go
 			r.Get("/vendor/payout-account", s.handleGetPayoutAccount)
 			r.Get("/vendor/growth", s.handleVendorGrowth)
 			r.Post("/vendor/growth/flash-sale", s.handleVendorFlashSale)
@@ -1122,8 +1124,9 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		s.mountEmailTemplateRoutes(r) // admin_email_templates.go
 		// Email automation switches and timings (email_automation.go).
 		s.registerEmailAutomationRoutes(r)
-		s.registerEmailHealthRoutes(r)    // email_health.go: Emails > Health
+		s.registerGrowthTipsRoutes(r)     // growth_tips_broadcast.go: growth tips emails to vendors
 		s.registerLeadsAdminRoutes(r)     // admin_leads.go: website contact messages and newsletter subscribers
+		s.registerEmailHealthRoutes(r)    // email_health.go: Emails > Health
 		s.registerBroadcastAdminRoutes(r) // email_broadcasts.go: broadcast composer
 
 		// Handing a business account over to its real owner. Super-admins
