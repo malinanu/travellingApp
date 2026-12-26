@@ -473,7 +473,7 @@ func (s *Server) handleAdminHelpDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	s.invalidateHelpCache(r.Context())
 	s.logAdminAction(r.Context(), "help_article.delete", "help_article", id, before)
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // ---- Admin: legal ----
@@ -611,7 +611,7 @@ func (s *Server) handleAdminLegalDeleteDraft(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	s.logAdminAction(r.Context(), "legal.discard_draft", "legal_document", t, map[string]any{"type": t})
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) handleAdminLegalPublish(w http.ResponseWriter, r *http.Request) {

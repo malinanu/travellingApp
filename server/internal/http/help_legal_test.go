@@ -261,13 +261,13 @@ func TestHelpCentreAndLegal(t *testing.T) {
 
 	// Discard a draft; delete an FAQ entry.
 	doJSON(t, http.MethodPut, srv.URL+"/admin/legal/privacy/draft", superTok, map[string]any{"body": "Privacy draft"})
-	if code, _ := doJSON(t, http.MethodDelete, srv.URL+"/admin/legal/privacy/draft", superTok, nil); code != http.StatusNoContent {
+	if code, _ := doJSON(t, http.MethodDelete, srv.URL+"/admin/legal/privacy/draft", superTok, nil); code != http.StatusOK {
 		t.Fatalf("discard draft: %d", code)
 	}
 	if code, _ := doJSON(t, http.MethodDelete, srv.URL+"/admin/legal/privacy/draft", superTok, nil); code != http.StatusNotFound {
 		t.Fatalf("discard missing draft: %d", code)
 	}
-	if code, _ := doJSON(t, http.MethodDelete, srv.URL+"/admin/help/"+id, superTok, nil); code != http.StatusNoContent {
+	if code, _ := doJSON(t, http.MethodDelete, srv.URL+"/admin/help/"+id, superTok, nil); code != http.StatusOK {
 		t.Fatalf("delete FAQ: %d", code)
 	}
 	if _, list, _ := publicHelp("", ""); findQ(list, "zz-hltest refunds?") != nil {

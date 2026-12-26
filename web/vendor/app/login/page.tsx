@@ -12,7 +12,8 @@ import {
   API_URL, ApiError, FieldError, VENDOR_BUSINESS_MODES, VENDOR_FACT_VERIFICATION_ITEMS,
   codeRule, emailRule, fieldErrorId, isTwoFactorRequired, minLengthRule, requiredRule,
   useRequiredFields, type AuthResponse, type FieldProps, type TwoFactorRequiredResponse,
-  type VendorBusinessMode, type VendorFactVerification, type VendorFactVerificationKey, BRAND_NAME, BRAND_PARTNERS_EMAIL } from '@spotto/shared';
+  type VendorBusinessMode, type VendorFactVerification, type VendorFactVerificationKey, BRAND_NAME, BRAND_PARTNERS_EMAIL,
+  fetchPublishedLegal } from '@spotto/shared';
 import {
   ArrowLeft, ArrowRight, Check, ChevronDown, Clock, Eye, EyeOff, Lock, Mail, MapPin,
   MailCheck, PartyPopper, Phone, QrCode, Search, Send, Store, Tag,
@@ -210,6 +211,13 @@ function LoginPageInner() {
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(true);
   const [agreeTos, setAgreeTos] = useState(false);
+  // The Vendor terms version the agree box stands for, sent with sign-up so
+  // the account isn't asked to accept it again (0: none published yet).
+  const [termsVersion, setTermsVersion] = useState(0);
+  useEffect(() => {
+    if (mode !== 'register') return;
+    fetchPublishedLegal(api, 'vendor_terms').then((d) => setTermsVersion(d?.version ?? 0)).catch(() => {});
+  }, [mode]);
 
   const [name, setName] = useState('');
   const [businessName, setBusinessName] = useState('');
@@ -540,6 +548,7 @@ function LoginPageInner() {
         ...(businessHours ? { hours: businessHours } : {}),
         ...(businessCountry ? { businessCountry } : {}),
         ...(googlePlaceId ? { googlePlaceId } : {}),
+        ...(termsVersion ? { acceptedTermsVersion: termsVersion } : {}),
       });
       if (isTwoFactorRequired(res)) {
         setTwoFactorToken(res.twoFactorToken);

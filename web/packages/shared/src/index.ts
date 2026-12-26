@@ -20,3 +20,4 @@ export function formatCurrency(amount: number, currency = 'LKR'): string {
 }
 
 export * from './brand';
+export * from './help-legal';

@@ -9,7 +9,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, Banknote, Bell, CalendarCheck, CreditCard, Flag, History, KeyRound, Landmark, LayoutDashboard, Layers, Mail, Map, MapPin, Megaphone, MessageSquare, Moon, Newspaper, Percent, Search, Smartphone, ShieldAlert, ShieldCheck, Shapes, Sparkles, Store, Sun, Tag, UserCheck, Users, LucideIcon,
-  ListChecks, BellRing, Compass, MapPinCheck, Route,
+  ListChecks, BellRing, Compass, MapPinCheck, Route, LifeBuoy,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -55,6 +55,7 @@ const NAV: NavItem[] = [
   { group: 'People & access', href: '/email-automations', label: 'Email automations', icon: Mail, perm: ['email_automation.view', 'email_automation.manage'] },
   { group: 'Settings', href: '/categories', label: 'Categories', icon: Shapes, perm: 'categories' },
   { group: 'Settings', href: '/signup-options', label: 'Sign-up options', icon: ListChecks, perm: 'signup_options.view' },
+  { group: 'Settings', href: '/help-centre', label: 'Help centre & legal', icon: LifeBuoy, perm: ['content.view', 'content.publish'] },
   { group: 'Settings', href: '/destinations', label: 'Destinations', icon: Compass, perm: 'settings.view' },
   { group: 'Settings', href: '/taxonomy-lists', label: 'Interests & vibe tags', icon: Tag, perm: 'signup_options.view' },
   { group: 'Settings', href: '/trips', label: 'Trips & visitors', icon: Route, perm: 'settings.view' },

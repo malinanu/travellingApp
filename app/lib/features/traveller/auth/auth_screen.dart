@@ -14,6 +14,7 @@ import '../../../core/theme/palette.dart';
 import '../../../core/utils/required_fields.dart';
 import '../../../core/widgets/field_glow.dart';
 import '../../../core/widgets/illustration.dart';
+import '../../../data/repositories/help_legal_repository.dart';
 import '../../../data/repositories/match_profile_repository.dart';
 import '../../../data/repositories/repositories.dart';
 import 'package:spotto/core/brand.g.dart';
@@ -133,9 +134,15 @@ class _AuthScreenState extends ConsumerState<AuthScreen> with RequiredFields {
       return;
     }
 
+    // The Terms version the agree box stands for, so the new account isn't
+    // asked to accept it again (null: none published or not reachable).
+    final terms = mode == _Mode.login
+        ? null
+        : await ref.read(legalDocProvider('terms').future).timeout(const Duration(seconds: 4), onTimeout: () => null);
     final err = mode == _Mode.login
         ? await auth.login(_email.text.trim(), _password.text)
-        : await auth.register(_name.text.trim(), _email.text.trim(), _password.text);
+        : await auth.register(_name.text.trim(), _email.text.trim(), _password.text,
+            acceptedTermsVersion: terms?.version);
     if (!mounted) return;
     if (err != null) {
       setState(() {

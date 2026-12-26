@@ -6,6 +6,7 @@ import { HelpCircle, Send } from 'lucide-react';
 import { useState } from 'react';
 import type { SupportTicket } from '@spotto/shared';
 import Shell from '../../components/shell';
+import VendorFaq from '../../components/vendor-faq';
 import { api } from '../../lib/api';
 
 export default function VendorSupportPage() {
@@ -40,6 +41,8 @@ export default function VendorSupportPage() {
             Ask a question about your listing, payouts, or offers. We&rsquo;ll reply here and by email.
           </p>
         </div>
+
+        <VendorFaq />
 
         <form
           onSubmit={(e) => {
