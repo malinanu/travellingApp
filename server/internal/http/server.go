@@ -546,6 +546,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Post("/verify-email", s.handleVerifyEmailPage)
 	s.registerUnsubscribeRoutes(r) // email_unsubscribe.go: one-click List-Unsubscribe
 	s.registerEmailPreferenceRoutes(r) // email_preferences.go: footer "Email preferences" page
+	s.registerVendorStatementLinkRoute(r) // vendor_statement.go: signed monthly statement PDF link
 	// Browser reset page for travellers (no web app) — see reset_page.go.
 	// Payments: the gateway's signed notifications, the page that forwards
 	// a traveller to the hosted checkout, and where they come back to.
@@ -771,6 +772,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Patch("/vendor/bookings/{id}/status", s.handleSetBookingStatus)
 			r.Get("/vendor/earnings", s.handleVendorEarnings)
 			r.Get("/vendor/statement", s.handleVendorStatement)
+			r.Get("/vendor/monthly-statement", s.handleVendorMonthlyStatement) // vendor_statement.go
 			r.Get("/vendor/payout-account", s.handleGetPayoutAccount)
 			r.Get("/vendor/growth", s.handleVendorGrowth)
 			r.Post("/vendor/growth/flash-sale", s.handleVendorFlashSale)
@@ -1102,6 +1104,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		s.mountEmailTemplateRoutes(r) // admin_email_templates.go
 		// Email automation switches and timings (email_automation.go).
 		s.registerEmailAutomationRoutes(r)
+		s.registerGrowthTipsRoutes(r) // growth_tips_broadcast.go: growth tips emails to vendors
 
 		// Handing a business account over to its real owner. Super-admins
 		// can always; other admins only once a super-admin grants it.
