@@ -58,6 +58,7 @@ func (s *Server) handleCreateReport(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
+	s.emailContentReport(r.Context(), rep) // email_lifecycle_send.go: tells the ops inbox
 	writeJSON(w, http.StatusCreated, rep)
 }
 

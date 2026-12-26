@@ -473,6 +473,34 @@ var emailTemplates = []*emailTemplateDef{
 		}),
 	},
 	{
+		Key:  emailVendorServiceTakenDown,
+		Vars: []copyVar{varService},
+		Slots: standard("Your {brand} listing was taken down",
+			"{service} was taken down.",
+			"Your listing was taken down",
+			"We've taken down \u201c{service}\u201d. Travellers can no longer see or book it.",
+			"Review your listings",
+			"Upcoming bookings that still stand are yours to honour; if you cancel one, the guest is refunded in full. "+vendorSupportNote,
+			vendorBookingFooter),
+		Preview: one(func(src copySource) mail.Email {
+			return serviceTakenDownMail(src, sampleService, "The photos don't match the tour on offer.", 2, 0, samplePortalURL+"/services")
+		}),
+	},
+	{
+		Key:  emailVendorServiceReinstated,
+		Vars: []copyVar{varService},
+		Slots: standard("Your {brand} listing is back",
+			"{service} is back on {brand}.",
+			"Your listing is back",
+			"We've reinstated \u201c{service}\u201d. Dates cancelled by the takedown stay cancelled, so add new ones if you need them.",
+			"Review your listings",
+			vendorSupportNote,
+			vendorBookingFooter),
+		Preview: one(func(src copySource) mail.Email {
+			return serviceReinstatedMail(src, sampleService, true, samplePortalURL+"/services")
+		}),
+	},
+	{
 		Key:  emailVendorPayoutPaid,
 		Vars: []copyVar{{"amount", "The payout amount", sampleAmount}},
 		Slots: standard("Your {brand} payout is on its way",

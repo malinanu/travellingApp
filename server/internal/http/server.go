@@ -2,9 +2,9 @@
 package httpapi
 
 import (
+	"context"
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
-	"context"
 	"log"
 	"net/http"
 	"net/http/pprof"
@@ -25,25 +25,25 @@ import (
 	"github.com/spotto/server/internal/config"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/gemini"
-	"github.com/spotto/server/internal/mail"
-	"github.com/spotto/server/internal/payments"
-	"github.com/spotto/server/internal/payhere"
-	"github.com/spotto/server/internal/media"
 	"github.com/spotto/server/internal/googleplaces"
+	"github.com/spotto/server/internal/mail"
+	"github.com/spotto/server/internal/media"
+	"github.com/spotto/server/internal/messaging"
+	"github.com/spotto/server/internal/payhere"
+	"github.com/spotto/server/internal/payments"
 	"github.com/spotto/server/internal/placedetails"
 	"github.com/spotto/server/internal/reelextract"
 	"github.com/spotto/server/internal/store/postgres"
-	"github.com/spotto/server/internal/messaging"
 	"github.com/spotto/server/internal/verifymsg"
 	"github.com/spotto/server/internal/weather"
 	"github.com/spotto/server/internal/youtube"
 )
 
 type Server struct {
-	Store   *postgres.Store
-	Tokens  *auth.Tokens
-	TOTPKey []byte // AES-256 key for encrypting TOTP secrets at rest
-	IsProduction bool
+	Store                  *postgres.Store
+	Tokens                 *auth.Tokens
+	TOTPKey                []byte // AES-256 key for encrypting TOTP secrets at rest
+	IsProduction           bool
 	DefaultLocationMirissa bool
 	// OutboxRelay is true when KAFKA_BROKERS is set, so the worker publishes
 	// outbox events. Without it, pending events are pruned (outbox.go).
@@ -164,7 +164,7 @@ type Server struct {
 	// Media uploads to Cloudflare R2; nil when R2 isn't configured, in which
 	// case the /media endpoints report 501 instead of failing startup.
 	Media media.Uploader
-	
+
 	// PayHere signs checkouts and verifies payment callbacks; nil when
 	// PAYHERE_MERCHANT_ID/SECRET aren't set (billing endpoints then 503).
 	PayHere *payhere.Client
@@ -181,10 +181,10 @@ type Server struct {
 	// pushSenderOverride replaces the FCM client in tests.
 	pushSenderOverride pushSender
 
-	loginLimit    *loginLimiter // guards /auth/login (key: ip+email)
-	totpLimit     *loginLimiter // guards /auth/2fa/login-verify (key: ip+userID)
-	resetLimit    *loginLimiter // guards /auth/forgot-password (key: ip+email)
-	grantPinLimit *loginLimiter // guards /vendor/profile-grants/{id}/redeem (key: ip+userID) â€” a 6-digit PIN only has 10^6 possibilities
+	loginLimit      *loginLimiter // guards /auth/login (key: ip+email)
+	totpLimit       *loginLimiter // guards /auth/2fa/login-verify (key: ip+userID)
+	resetLimit      *loginLimiter // guards /auth/forgot-password (key: ip+email)
+	grantPinLimit   *loginLimiter // guards /vendor/profile-grants/{id}/redeem (key: ip+userID) â€” a 6-digit PIN only has 10^6 possibilities
 	phoneCheckLimit *loginLimiter // guards GET /me/phone/check (key: userID) — stops it being used to look up which numbers have accounts
 	emailTestLimit  *rateLimiter  // template-manager test sends per admin (admin_email_templates.go)
 	// Verify delivers phone-verification codes (WhatsApp, text.lk, Twilio)
@@ -198,12 +198,12 @@ type Server struct {
 	// WhatsApp webhook secrets (see handleWhatsAppWebhook).
 	whatsAppAppSecret   string
 	whatsAppVerifyToken string
-	analyticsLimit *rateLimiter // guards /analytics/events (key: userID)
-	guideLimit    *dynamicRateLimiter // guards /guide/chat (key: userID or clientIP)
-	voiceLimit    *rateLimiter        // guards /voice-search/turn (key: userID)
-	globalLimit   *dynamicRateLimiter
-	oauthCodes    *authCodeStore
-	GroupHub      *GroupHub
+	analyticsLimit      *rateLimiter        // guards /analytics/events (key: userID)
+	guideLimit          *dynamicRateLimiter // guards /guide/chat (key: userID or clientIP)
+	voiceLimit          *rateLimiter        // guards /voice-search/turn (key: userID)
+	globalLimit         *dynamicRateLimiter
+	oauthCodes          *authCodeStore
+	GroupHub            *GroupHub
 
 	// Payments holds the gateways bookings can be paid through; with none,
 	// paid bookings are refused (production without a configured gateway).
@@ -258,65 +258,65 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 	}
 
 	s := &Server{
-		Store:   store,
-		Tokens:  tokens,
-		TOTPKey:              cfg.TOTPEncryptionKey,
-		Payments:             buildGateways(cfg),
-		FxMarginBps:          cfg.PayPalFxMarginBps,
-		FxSourceURL:          cfg.FxSourceURL,
-		FxAutoApply:          cfg.FxAutoApply,
-		PayoutKey:            cfg.PayoutEncryptionKey,
-		IsProduction:         cfg.IsProduction(),
-		OutboxRelay:          len(cfg.KafkaBrokers) > 0,
+		Store:        store,
+		Tokens:       tokens,
+		TOTPKey:      cfg.TOTPEncryptionKey,
+		Payments:     buildGateways(cfg),
+		FxMarginBps:  cfg.PayPalFxMarginBps,
+		FxSourceURL:  cfg.FxSourceURL,
+		FxAutoApply:  cfg.FxAutoApply,
+		PayoutKey:    cfg.PayoutEncryptionKey,
+		IsProduction: cfg.IsProduction(),
+		OutboxRelay:  len(cfg.KafkaBrokers) > 0,
 		Mail: mail.New(mail.Config{
 			Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Pass: cfg.SMTPPass, From: cfg.EmailFrom,
 			ReplyTo: cfg.EmailReplyTo, Provider: cfg.EmailProvider, ResendAPIKey: cfg.ResendAPIKey,
 		}),
-		OpsInbox:             cfg.EmailOpsInbox,
-		UnsubscribeMailto:    cfg.EmailUnsubscribeMailto,
-		ResendWebhookSecret:  cfg.ResendWebhookSecret,
-		River:                newInsertOnlyClient(store),
-		VendorAppURL:         cfg.VendorAppURL,
-		AdminAppURL:          cfg.AdminAppURL,
-		PublicAPIURL:         cfg.PublicAPIURL,
+		OpsInbox:               cfg.EmailOpsInbox,
+		UnsubscribeMailto:      cfg.EmailUnsubscribeMailto,
+		ResendWebhookSecret:    cfg.ResendWebhookSecret,
+		River:                  newInsertOnlyClient(store),
+		VendorAppURL:           cfg.VendorAppURL,
+		AdminAppURL:            cfg.AdminAppURL,
+		PublicAPIURL:           cfg.PublicAPIURL,
 		DefaultLocationMirissa: cfg.DefaultLocationMirissa,
-		SuperAdminEmails:     superAdminSet(cfg.SuperAdminEmails),
-		AdminRequire2FA:      cfg.AdminRequire2FA,
-		GoogleCalendarAPIKey: cfg.GoogleCalendarAPIKey,
-		TomorrowIOAPIKey:     cfg.TomorrowIOAPIKey,
-		GeminiAPIKey:         cfg.GeminiAPIKey,
-		Gemini:               gemini.NewClient(cfg.GeminiAPIKey, cfg.GeminiChatModel, cfg.GeminiEmbedModel),
-		WeatherCache:         weather.NewCache(),
+		SuperAdminEmails:       superAdminSet(cfg.SuperAdminEmails),
+		AdminRequire2FA:        cfg.AdminRequire2FA,
+		GoogleCalendarAPIKey:   cfg.GoogleCalendarAPIKey,
+		TomorrowIOAPIKey:       cfg.TomorrowIOAPIKey,
+		GeminiAPIKey:           cfg.GeminiAPIKey,
+		Gemini:                 gemini.NewClient(cfg.GeminiAPIKey, cfg.GeminiChatModel, cfg.GeminiEmbedModel),
+		WeatherCache:           weather.NewCache(),
 		// config.Load() falls back to GoogleCalendarAPIKey when GOOGLE_PLACES_API_KEY
 		// is unset, so Places and Calendar keys can be independently restricted in GCP.
-		GooglePlacesAPIKey: cfg.GooglePlacesAPIKey,
-		PlaceDetailsCache:  placedetails.NewCache(),
-		placesCache:        &placesCache{ttl: cfg.PlacesCacheTTL},
-		Cache:              sharedCache,
+		GooglePlacesAPIKey:    cfg.GooglePlacesAPIKey,
+		PlaceDetailsCache:     placedetails.NewCache(),
+		placesCache:           &placesCache{ttl: cfg.PlacesCacheTTL},
+		Cache:                 sharedCache,
 		InspirationDailyLimit: cfg.InspirationDailyLimit,
-		TranscribeModel:      cfg.GeminiTranscribeModel,
+		TranscribeModel:       cfg.GeminiTranscribeModel,
 		PayHere: payhere.New(payhere.Config{
 			MerchantID: cfg.PayHereMerchantID, MerchantSecret: cfg.PayHereMerchantSecret,
 			AppMerchantSecret: cfg.PayHereAppMerchantSecret, Sandbox: cfg.PayHereSandbox,
 			AppID: cfg.PayHereAppID, AppSecret: cfg.PayHereAppSecret,
 		}),
 		PayHereChargingEnabled: cfg.PayHereChargingEnabled,
-		loginLimit:         newLoginLimiter(5, 15*time.Minute).shared("login", sharedCache, limiterDB(store)),
-		totpLimit:          newLoginLimiter(5, 15*time.Minute).shared("totp", sharedCache, limiterDB(store)),
-		resetLimit:         newLoginLimiter(5, 15*time.Minute).shared("reset", sharedCache, limiterDB(store)),
-		grantPinLimit:      newLoginLimiter(5, 15*time.Minute).shared("grantpin", sharedCache, limiterDB(store)),
-		phoneCheckLimit:    newLoginLimiter(30, time.Hour).shared("phonecheck", sharedCache, limiterDB(store)),
+		loginLimit:             newLoginLimiter(5, 15*time.Minute).shared("login", sharedCache, limiterDB(store)),
+		totpLimit:              newLoginLimiter(5, 15*time.Minute).shared("totp", sharedCache, limiterDB(store)),
+		resetLimit:             newLoginLimiter(5, 15*time.Minute).shared("reset", sharedCache, limiterDB(store)),
+		grantPinLimit:          newLoginLimiter(5, 15*time.Minute).shared("grantpin", sharedCache, limiterDB(store)),
+		phoneCheckLimit:        newLoginLimiter(30, time.Hour).shared("phonecheck", sharedCache, limiterDB(store)),
 		// The app flushes about every 30s; 20/min allows bursts on resume.
-		analyticsLimit:     newRateLimiterWithCache(20, time.Minute, "analytics", sharedCache),
+		analyticsLimit:      newRateLimiterWithCache(20, time.Minute, "analytics", sharedCache),
 		msgProviders:        msgProviders,
 		Verify:              msgProviders,
 		whatsAppAppSecret:   cfg.WhatsAppAppSecret,
 		whatsAppVerifyToken: cfg.WhatsAppWebhookVerifyToken,
-		guideLimit:         newDynamicRateLimiter(initialGuideLimit, 1*time.Minute).shared("guide", sharedCache),
-		voiceLimit:         newRateLimiterWithCache(voiceRateLimit, time.Minute, "voice", sharedCache),
-		globalLimit:        newDynamicRateLimiter(initialLimit, 1*time.Minute).shared("global", sharedCache),
-		oauthCodes:         newAuthCodeStore(authCodeBackend(store)),
-		GroupHub:           NewGroupHub(),
+		guideLimit:          newDynamicRateLimiter(initialGuideLimit, 1*time.Minute).shared("guide", sharedCache),
+		voiceLimit:          newRateLimiterWithCache(voiceRateLimit, time.Minute, "voice", sharedCache),
+		globalLimit:         newDynamicRateLimiter(initialLimit, 1*time.Minute).shared("global", sharedCache),
+		oauthCodes:          newAuthCodeStore(authCodeBackend(store)),
+		GroupHub:            NewGroupHub(),
 	}
 	appleAudience := cfg.AppleBundleID
 	if appleAudience == "" {
@@ -513,6 +513,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	// The shared tag list (taxonomy.go): every tag, occasion, time block,
 	// budget tier and area ID. Public: onboarding reads it before sign-in.
 	r.With(publicCORS).Get("/api/v1/taxonomy", s.handleTaxonomy)
+	s.registerDiscoveryRoutes(r)     // discovery.go: Today's plan options, quick searches, guide prompts
 	s.registerCoreTagPublicRoutes(r) // core_tags.go: Core Engine tags and synonyms
 
 	// The locals matching engine (match.go): the top places for the moment
@@ -550,8 +551,11 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Post("/auth/verify-email", s.handleVerifyEmail)
 	r.Get("/verify-email", s.handleVerifyEmailPage)
 	r.Post("/verify-email", s.handleVerifyEmailPage)
-	s.registerUnsubscribeRoutes(r) // email_unsubscribe.go: one-click List-Unsubscribe
-	s.registerEmailPreferenceRoutes(r) // email_preferences.go: footer "Email preferences" page
+	s.registerUnsubscribeRoutes(r)        // email_unsubscribe.go: one-click List-Unsubscribe
+	s.registerEmailPreferenceRoutes(r)    // email_preferences.go: footer "Email preferences" page
+	s.registerVendorStatementLinkRoute(r) // vendor_statement.go: signed monthly statement PDF link
+	s.registerNewsletterRoutes(r)         // newsletter_confirm.go: newsletter confirm link page
+	s.registerBroadcastPublicRoutes(r)    // email_broadcasts.go: a broadcast's unsubscribe link
 	// PDF receipts, invoices and statements, and their signed links (documents.go).
 	s.registerDocumentRoutes(r)
 	// Browser reset page for travellers (no web app) — see reset_page.go.
@@ -615,7 +619,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Put("/me/notification-prefs", s.handleUpdateNotificationPrefs)
 		r.Post("/me/push-token", s.handleRegisterPushToken)
 		r.Delete("/me/push-token", s.handleUnregisterPushToken)
-		s.registerPushSettingsRoutes(r) // /me/push-settings (push_delivery.go)
+		s.registerPushSettingsRoutes(r)     // /me/push-settings (push_delivery.go)
 		s.registerTravellerSupportRoutes(r) // /me/support (support_inbox.go)
 		r.Get("/me/payment-methods", s.handleListPaymentMethods)
 		// Saved cards are tokenised by PayHere; card numbers never reach us.
@@ -785,6 +789,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Patch("/vendor/bookings/{id}/status", s.handleSetBookingStatus)
 			r.Get("/vendor/earnings", s.handleVendorEarnings)
 			r.Get("/vendor/statement", s.handleVendorStatement)
+			r.Get("/vendor/monthly-statement", s.handleVendorMonthlyStatement) // vendor_statement.go
 			r.Get("/vendor/payout-account", s.handleGetPayoutAccount)
 			r.Get("/vendor/growth", s.handleVendorGrowth)
 			r.Post("/vendor/growth/flash-sale", s.handleVendorFlashSale)
@@ -855,7 +860,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/messaging", s.handleAdminMessagingSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/matching", s.handleAdminMatchSettings)
 		s.registerAdminTripRoutes(r)
-		s.registerRankingAdminRoutes(r) // unified ranking switch (ranking_unified.go)
+		s.registerServiceAdminRoutes(r)  // admin_services.go: experiences oversight and takedown
+		s.registerRankingAdminRoutes(r)  // unified ranking switch (ranking_unified.go)
 		s.registerTripPlanAdminRoutes(r) // trip_plan.go: visitor matching settings
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/analytics", s.handleAdminAnalyticsSettings)
 		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings", s.handleAdminPutSettings)
@@ -871,6 +877,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		s.registerProcessingQueueRoutes(r)  // processing_queues.go: thumbnails, BR cert, transcripts
 		s.registerRetentionAdminRoutes(r)   // data_retention.go: keep periods, storage orphan report
 		s.registerReelQueueAdminRoutes(r)   // reel_queue.go: reel extraction queue, cookie check, daily limit
+		s.registerOpsAlertAdminRoutes(r)    // ops_alerts.go: internal alert switches, test alert
 		s.registerSMSHealthAdminRoutes(r)   // sms_health.go: SMS/WhatsApp send log
 		r.Get("/admin/search", s.handleAdminSearch)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors", s.handleAdminVendors)
@@ -1017,6 +1024,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/archive", s.handleAdminArchiveSignupOption)
 		r.With(s.RequireAdminPermission(PermSignupOptionsManage)).Post("/admin/signup-options/{kind}/{slug}/restore", s.handleAdminRestoreSignupOption)
 		s.registerAdminTaxonomyListRoutes(r) // vibe tags and U7 interest chips (taxonomy_lists.go)
+		s.registerAdminDiscoveryRoutes(r)    // discovery merchandising (discovery.go)
 		s.registerAdminCoreTagRoutes(r)      // Core Engine tags: synonyms, merge, usage (core_tags.go)
 
 		// Command Center User Access Controls
@@ -1120,7 +1128,10 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		s.mountEmailTemplateRoutes(r) // admin_email_templates.go
 		// Email automation switches and timings (email_automation.go).
 		s.registerEmailAutomationRoutes(r)
-		s.registerLeadsAdminRoutes(r) // admin_leads.go: website contact messages and newsletter subscribers
+		s.registerGrowthTipsRoutes(r)     // growth_tips_broadcast.go: growth tips emails to vendors
+		s.registerLeadsAdminRoutes(r)     // admin_leads.go: website contact messages and newsletter subscribers
+		s.registerEmailHealthRoutes(r)    // email_health.go: Emails > Health
+		s.registerBroadcastAdminRoutes(r) // email_broadcasts.go: broadcast composer
 
 		// Handing a business account over to its real owner. Super-admins
 		// can always; other admins only once a super-admin grants it.
@@ -1144,8 +1155,6 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 }
-
-
 
 // youtubeClient is nil without a key, so YouTube links skip the API.
 func youtubeClient(key string) *youtube.Client {
