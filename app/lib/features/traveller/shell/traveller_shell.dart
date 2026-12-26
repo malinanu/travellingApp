@@ -67,7 +67,7 @@ class _TravellerShellState extends ConsumerState<TravellerShell> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                'Near ${nearbyGuide.item.title}',
+                                "You're at ${nearbyGuide.atName}",
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -77,7 +77,9 @@ class _TravellerShellState extends ConsumerState<TravellerShell> {
                                 ),
                               ),
                               Text(
-                                '${nearbyGuide.distanceMeters.round()}m away · Audio guide ready',
+                                'Play the audio guide "${nearbyGuide.item.title}"?',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   color: Colors.white70,
                                   fontSize: 11.5,
@@ -89,9 +91,7 @@ class _TravellerShellState extends ConsumerState<TravellerShell> {
                         TextButton(
                           onPressed: () {
                             final id = nearbyGuide.item.id;
-                            ref.read(dismissedProximityGuidesProvider.notifier).update(
-                                  (s) => {...s, id},
-                                );
+                            ref.read(guidePromptHistoryProvider.notifier).dismiss(id);
                             context.push('/story/$id');
                           },
                           child: const Text(
@@ -107,9 +107,7 @@ class _TravellerShellState extends ConsumerState<TravellerShell> {
                           icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
                           onPressed: () {
                             final id = nearbyGuide.item.id;
-                            ref.read(dismissedProximityGuidesProvider.notifier).update(
-                                  (s) => {...s, id},
-                                );
+                            ref.read(guidePromptHistoryProvider.notifier).dismiss(id);
                           },
                         ),
                       ],

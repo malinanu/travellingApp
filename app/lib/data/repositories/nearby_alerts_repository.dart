@@ -12,7 +12,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:native_geofence/native_geofence.dart';
 
+import '../../core/audio/guide_proximity.dart';
 import '../../core/location/nearby_alerts.dart';
+import '../../core/remote_config/remote_app_config.dart';
 import '../catalog/trip_catalog.dart';
 import '../models/inspiration.dart';
 import 'inspiration_repository.dart';
@@ -109,18 +111,21 @@ class NearbyAlertsNotifier extends Notifier<NearbyAlertsState> {
   /// Re-registers the regions around the nearest saved places.
   Future<void> sync() async {
     if (!ref.read(localStoreProvider).getBool(kNearbyEnabledKey)) return;
-    final spots = currentSpots();
+    final perm = await Geolocator.checkPermission();
+    Position? pos;
+    if (perm != LocationPermission.denied && perm != LocationPermission.deniedForever) {
+      try {
+        pos = await Geolocator.getLastKnownPosition();
+      } catch (_) {}
+    }
+    final spots = [...currentSpots(), ...await _guideSpots(pos)];
+    if (!ref.mounted) return;
     await ref.read(localStoreProvider).setString(kNearbySpotsKey, jsonEncode([for (final s in spots) s.toJson()]));
 
-    final perm = await Geolocator.checkPermission();
     if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
       state = const NearbyAlertsState(enabled: true, issue: NearbyAlertsIssue.locationDenied);
       return;
     }
-    Position? pos;
-    try {
-      pos = await Geolocator.getLastKnownPosition();
-    } catch (_) {}
     final watch = spotsToWatch(spots, lat: pos?.latitude, lng: pos?.longitude, max: maxNearbyRegions(defaultTargetPlatform));
 
     var registered = 0;
@@ -148,6 +153,33 @@ class NearbyAlertsNotifier extends Notifier<NearbyAlertsState> {
       watching: registered,
       issue: perm != LocationPermission.always && watch.isNotEmpty ? NearbyAlertsIssue.needsAlwaysLocation : null,
     );
+  }
+
+  /// The nearest audio guides, when the admin has guide prompts on. They
+  /// share the phone's region budget with the saved places.
+  Future<List<NearbySpot>> _guideSpots(Position? pos) async {
+    final cfg = ref.read(remoteAppConfigProvider);
+    if (!cfg.flagOn(AppFlags.guideProximity)) return const [];
+    try {
+      final guides = await ref.read(audioGuidesFeedProvider.future).timeout(const Duration(seconds: 10));
+      if (!ref.mounted) return const [];
+      final g = cfg.guideProximity;
+      return guideSpotsToWatch(
+        items: guides,
+        placeCoords: ref.read(guidePlaceCoordsProvider),
+        lat: pos?.latitude,
+        lng: pos?.longitude,
+        max: g.maxWatched,
+        placeRadiusMeters: g.placeRadiusMeters,
+        regionRadiusMeters: g.regionRadiusMeters,
+      );
+    } catch (e) {
+      // Offline: watch the saved places alone; a failed fetch is retried
+      // on the next sync.
+      if (ref.mounted) ref.invalidate(audioGuidesFeedProvider);
+      debugPrint('nearby alerts: audio guides unavailable: $e');
+      return const [];
+    }
   }
 
   Future<void> _ensurePlugin() async {

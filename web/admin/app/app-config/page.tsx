@@ -6,7 +6,7 @@
 // saved as a whole; every save is in the audit log with what changed.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, LifeBuoy, Mic, Power, Smartphone, ToggleLeft } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Headphones, LifeBuoy, Mic, Power, Smartphone, ToggleLeft } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { BRAND_NAME } from '@spotto/shared';
 
@@ -23,6 +23,16 @@ const VOICE_MIN_QUESTIONS = 1;
 const VOICE_MAX_QUESTIONS = 5;
 const VOICE_DEFAULT_QUESTIONS = 3;
 
+// Keep in step with Guide* in server/internal/domain/guide_proximity.go.
+interface GuideProximity { placeRadiusMeters: number; regionRadiusMeters: number; maxWatched: number; cooldownHours: number }
+const GUIDE_FIELDS: { key: keyof GuideProximity; label: string; min: number; max: number; def: number }[] = [
+  { key: 'placeRadiusMeters', label: 'At a guide place within (metres)', min: 50, max: 2000, def: 300 },
+  { key: 'regionRadiusMeters', label: 'Near a guide area within (metres)', min: 100, max: 5000, def: 800 },
+  { key: 'maxWatched', label: 'Guides the phone watches when closed', min: 1, max: 10, def: 5 },
+  { key: 'cooldownHours', label: 'Ask again about a guide after (hours)', min: 1, max: 168, def: 24 },
+];
+const GUIDE_DEFAULTS: GuideProximity = { placeRadiusMeters: 300, regionRadiusMeters: 800, maxWatched: 5, cooldownHours: 24 };
+
 interface PlatformConfig { minVersion: string; latestVersion: string; storeUrl: string }
 interface AppConfig {
   android: PlatformConfig;
@@ -32,6 +42,7 @@ interface AppConfig {
   flags: Record<string, boolean>;
   links: { supportEmail: string; supportWhatsApp: string; supportUrl: string; privacyUrl: string; termsUrl: string };
   voiceSearch?: { maxQuestions: number };
+  guideProximity?: GuideProximity;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -204,6 +215,22 @@ function AppConfigEditor() {
           </select>
         </Field>
         <p className="text-[11.5px] text-muted font-semibold mt-2">Switch the whole feature off under Feature switches.</p>
+      </Section>
+
+      <Section icon={<Headphones size={15} />} title="Audio guide nearby prompt">
+        <p className="text-[12px] text-muted font-semibold mb-3">
+          &ldquo;You&rsquo;re at &hellip; play the audio guide?&rdquo; for travellers who turned on Nearby alerts. A banner while the app is open, a notification when it&rsquo;s closed. The phone works it out; the location isn&rsquo;t sent.
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {GUIDE_FIELDS.map((f) => (
+            <Field key={f.key} label={`${f.label}, ${f.min} to ${f.max}`}>
+              <input type="number" className="input w-32 py-1.5" min={f.min} max={f.max} disabled={!canManage}
+                value={draft.guideProximity?.[f.key] || f.def}
+                onChange={(e) => set((c) => { c.guideProximity = { ...GUIDE_DEFAULTS, ...c.guideProximity, [f.key]: Number(e.target.value) }; })} />
+            </Field>
+          ))}
+        </div>
+        <p className="text-[11.5px] text-muted font-semibold mt-2">Closed-app guides share the phone&rsquo;s limit with saved places (20 on iPhone). Switch the whole feature off under Feature switches.</p>
       </Section>
 
       <Section icon={<LifeBuoy size={15} />} title="Support and legal links">
