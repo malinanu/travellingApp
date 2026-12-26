@@ -2,7 +2,8 @@
 
 // Ads & brand campaigns: review vendor-submitted campaigns, create campaigns
 // for invoiced deals (brands such as beverage companies), pause or end
-// campaigns, and set ad pricing.
+// campaigns, set ad pricing, and size the sponsored slot and its relevance
+// floor.
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Megaphone, Plus } from 'lucide-react';
@@ -16,8 +17,8 @@ import {
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 
-type Tab = 'review' | 'running' | 'all' | 'pricing';
-const TAB_STATUSES: Record<Exclude<Tab, 'pricing'>, AdStatus[]> = {
+type Tab = 'review' | 'running' | 'all' | 'pricing' | 'slot';
+const TAB_STATUSES: Record<Exclude<Tab, 'pricing' | 'slot'>, AdStatus[]> = {
   review: ['pending_review'],
   running: ['live', 'scheduled', 'paused', 'pending_payment'],
   all: [],
@@ -47,11 +48,11 @@ function AdsAdmin() {
     staleTime: 3600_000,
   });
   const pricing = useQuery<AdPricing>({ queryKey: ['admin-ad-pricing'], queryFn: () => api.get('/admin/ads/pricing') });
-  const statuses = tab === 'pricing' ? [] : TAB_STATUSES[tab];
+  const statuses = tab === 'pricing' || tab === 'slot' ? [] : TAB_STATUSES[tab];
   const list = useQuery<{ campaigns: AdCampaign[] }>({
     queryKey: ['admin-ads', tab],
     queryFn: () => api.get(`/admin/ads${statuses.length ? `?status=${statuses.join(',')}` : ''}`),
-    enabled: tab !== 'pricing',
+    enabled: tab !== 'pricing' && tab !== 'slot',
   });
 
   if (creating) {
@@ -91,7 +92,7 @@ function AdsAdmin() {
         )}
       </div>
       <div className="flex gap-1.5 mb-4">
-        {([['review', 'Needs review'], ['running', 'Running'], ['all', 'All'], ['pricing', 'Pricing']] as [Tab, string][]).map(([t, l]) => (
+        {([['review', 'Needs review'], ['running', 'Running'], ['all', 'All'], ['pricing', 'Pricing'], ['slot', 'Sponsored slot']] as [Tab, string][]).map(([t, l]) => (
           <button key={t} type="button" onClick={() => setTab(t)}
             className={`px-3.5 py-1.5 rounded-lg text-[13px] font-semibold border ${tab === t ? 'bg-accent text-white border-accent' : 'border-line text-ink-soft'}`}>
             {l}
@@ -100,6 +101,8 @@ function AdsAdmin() {
       </div>
       {tab === 'pricing' ? (
         <PricingForm pricing={pricing.data} canEdit={canManage} onSaved={() => pricing.refetch()} />
+      ) : tab === 'slot' ? (
+        <SponsoredSlotForm canEdit={canManage} />
       ) : list.isLoading ? (
         <div className={`${panel} p-8 text-center text-muted`}>Loading…</div>
       ) : campaigns.length === 0 ? (
@@ -332,6 +335,86 @@ function PricingForm({ pricing, canEdit, onSaved }: { pricing?: AdPricing; canEd
       </div>
       {msg && <p className="text-[13px] font-semibold">{msg}</p>}
       {canEdit && <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save pricing'}</button>}
+    </div>
+  );
+}
+
+// Sponsored slot: GET/PUT /admin/settings/sponsored-slot. Paid places that
+// pass the floor are labelled Sponsored and shown in their own slot; the
+// rest are shown as ordinary places where they rank on their own.
+type SponsoredSlotConfig = {
+  slots: number; position: number; minMatchPercent: number; minRating: number; minReviews: number; maxDistanceKm: number;
+};
+
+function SponsoredSlotForm({ canEdit }: { canEdit: boolean }) {
+  const q = useQuery<{ config: SponsoredSlotConfig; defaults: SponsoredSlotConfig }>({
+    queryKey: ['admin-sponsored-slot'],
+    queryFn: () => api.get('/admin/settings/sponsored-slot'),
+  });
+  const [c, setC] = useState<SponsoredSlotConfig | undefined>(q.data?.config);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  useEffect(() => { setC(q.data?.config); }, [q.data]);
+  if (!c) return <div className={`${panel} p-8 text-center text-muted`}>Loading…</div>;
+
+  async function save() {
+    setBusy(true);
+    setMsg('');
+    try {
+      await api.put('/admin/settings/sponsored-slot', c);
+      setMsg('Saved. Results use it within a minute; the app moves or resizes the slot next time it opens.');
+      q.refetch();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Could not save.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const label = 'block text-[12.5px] font-semibold text-ink-soft mb-1';
+  const hint = 'text-[12px] text-muted mt-1';
+  const num = (key: keyof SponsoredSlotConfig, min: number, max: number, step = 1) => (
+    <input type="number" min={min} max={max} step={step} className="input w-48" disabled={!canEdit} value={c[key]}
+      onChange={(e) => setC({ ...c, [key]: Math.min(max, Math.max(min, Number(e.target.value || 0))) })} />
+  );
+  const d = q.data?.defaults;
+  return (
+    <div className={`${panel} p-6 max-w-xl space-y-4`}>
+      <p className="text-[13px] text-muted">
+        Paid places (Growth and Pro packages) never move up a ranked list. Those that pass the floor below are labelled
+        Sponsored and shown in their own slot; the rest are shown as ordinary places, without a label, where they rank on their own.
+      </p>
+      <div>
+        <label className={label}>Places in the slot</label>
+        {num('slots', 0, 12)}
+        <p className={hint}>The Spots feed&apos;s Featured Partners row (Today&apos;s plan shows one). 0 turns the slot off.{d ? ` Default ${d.slots}.` : ''}</p>
+      </div>
+      <div>
+        <label className={label}>Feed sections above the slot</label>
+        {num('position', 0, 10)}
+        <p className={hint}>0 puts it at the top of the Spots feed.{d ? ` Default ${d.position}.` : ''}</p>
+      </div>
+      <div>
+        <label className={label}>Minimum match (%)</label>
+        {num('minMatchPercent', 0, 99)}
+        <p className={hint}>Where results are ranked by match (vibe sort, Today&apos;s plan).{d ? ` Default ${d.minMatchPercent}.` : ''}</p>
+      </div>
+      <div>
+        <label className={label}>Minimum rating</label>
+        {num('minRating', 0, 5, 0.1)}
+        <p className={hint}>Only judged once a place has the number of reviews below.{d ? ` Default ${d.minRating}.` : ''}</p>
+      </div>
+      <div>
+        <label className={label}>Reviews before rating counts</label>
+        {num('minReviews', 0, 10000)}
+      </div>
+      <div>
+        <label className={label}>Maximum distance (km)</label>
+        {num('maxDistanceKm', 0, 500)}
+        <p className={hint}>From the traveller, when their location is known. 0 = no limit.</p>
+      </div>
+      {msg && <p className="text-[13px] font-semibold">{msg}</p>}
+      {canEdit && <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>}
     </div>
   );
 }

@@ -23,6 +23,7 @@ import '../core/widgets/sheet_scaffold.dart';
 import '../data/catalog/tag_taxonomy.dart';
 import '../data/models/core_engine_models.dart';
 import '../data/repositories/repositories.dart';
+import 'engine_events.dart';
 import 'moment_predictor.dart';
 import 'override_memory.dart';
 import 'speech_input.dart';
@@ -340,6 +341,24 @@ class MomentOverrideNotifier extends Notifier<MomentOverrideState> {
     unawaited(_store.setJson(kMomentOverrideKey, s.toJson()));
     _schedule(s.expiresAt);
     if (!restore && s.fields.isNotEmpty) ref.read(overrideSessionProvider.notifier).recordUse(s.fields);
+    if (!restore) _logSet(s);
+  }
+
+  /// Event log (engine_events.dart): a typed or spoken "Something else"
+  /// with what it was parsed into, and the Just-now field changes it made.
+  void _logSet(MomentOverrideState s) {
+    final fields = [for (final f in s.fields) f.toJson()];
+    final source = s.source;
+    if ((source == MomentOverrideSource.text || source == MomentOverrideSource.voice) && s.customQuery != null) {
+      logEngineEvent(ref, EngineEventKind.somethingElseQuery, data: {
+        'text': s.customQuery,
+        'source': source!.name,
+        'parsed': {'momentId': s.activeMoment?.id, 'tags': s.intentTags, 'fields': fields},
+      });
+    }
+    if (fields.isNotEmpty) {
+      logEngineEvent(ref, EngineEventKind.overrideSet, data: {'source': source?.name, 'fields': fields});
+    }
   }
 
   void _schedule(DateTime? at) {
@@ -355,7 +374,7 @@ class MomentOverrideNotifier extends Notifier<MomentOverrideState> {
   void expireIfDue() {
     if (!ref.mounted) return;
     final until = state.expiresAt;
-    if (state.hasOverride && until != null && !_now().isBefore(until)) clear();
+    if (state.hasOverride && until != null && !_now().isBefore(until)) clear(reason: 'expired');
   }
 
   void applyPreset(Moment preset, {bool restore = false}) {
@@ -403,6 +422,10 @@ class MomentOverrideNotifier extends Notifier<MomentOverrideState> {
   /// Drops one field change (its chip's ✕); the rest of the override stays.
   void removeField(String key) {
     if (!state.fields.any((f) => f.key == key)) return;
+    logEngineEvent(ref, EngineEventKind.overrideRemoved, data: {
+      'fields': [for (final f in state.fields) if (f.key == key) f.toJson()],
+      'reason': 'removed',
+    });
     final s = MomentOverrideState(
       activeMoment: state.activeMoment,
       customQuery: state.customQuery,
@@ -416,7 +439,13 @@ class MomentOverrideNotifier extends Notifier<MomentOverrideState> {
     unawaited(_store.setJson(kMomentOverrideKey, s.toJson()));
   }
 
-  void clear() {
+  /// Ends the override. [reason] is for the event log: 'cleared' by the
+  /// traveller, or 'expired' after its 3 hours.
+  void clear({String reason = 'cleared'}) {
+    if (state.fields.isNotEmpty) {
+      logEngineEvent(ref, EngineEventKind.overrideRemoved,
+          data: {'fields': [for (final f in state.fields) f.toJson()], 'reason': reason});
+    }
     _timer?.cancel();
     _timer = null;
     state = MomentOverrideState.empty;

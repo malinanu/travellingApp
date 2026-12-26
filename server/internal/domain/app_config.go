@@ -16,6 +16,9 @@ type AppConfig struct {
 	AskAgain      AppAskAgain       `json:"askAgain"`
 	UpdatedAt     *time.Time        `json:"updatedAt,omitempty"`
 	UpdatedBy     string            `json:"updatedBy,omitempty"`
+
+	// GuideProximity tunes the "You're at … play the audio guide?" prompt.
+	GuideProximity AppGuideProximity `json:"guideProximity"`
 }
 
 // AppPlatformConfig holds one store's versions. Below MinVersion the app
@@ -123,6 +126,9 @@ const (
 	FlagPostVisitFeedback = "post_visit_feedback"
 	// FlagVoiceSearch is the talking search behind the "Something else" mic.
 	FlagVoiceSearch = "voice_search"
+	// FlagGuideProximity is the prompt to play an audio guide when the
+	// traveller is at one of its places.
+	FlagGuideProximity = "guide_proximity"
 )
 
 // AppFeatureFlags is the catalog of flags. Only these keys can be saved.
@@ -132,6 +138,7 @@ var AppFeatureFlags = []AppFeatureFlag{
 	{Key: FlagBookings, Label: "New bookings", Description: "Booking experiences in the app. When off, no new bookings or payments start; existing bookings can still be viewed and cancelled.", Default: true},
 	{Key: FlagPostVisitFeedback, Label: "Post-visit feedback", Description: "The \"How was …?\" card an hour after a deal is redeemed or a reservation starts. When off, the app stops asking; answers already given still count.", Default: true},
 	{Key: FlagVoiceSearch, Label: "Voice search conversation", Description: "Tapping the mic in \"Something else\" starts a short spoken chat: a few questions, then matching places. Uses the AI model on every turn. When off, the mic just fills in the text box as before.", Default: true},
+	{Key: FlagGuideProximity, Label: "Audio guide nearby prompt", Description: "\"You're at … play the audio guide?\" when a traveller with Nearby alerts on reaches a guide's place: a banner while the app is open, a notification when it's closed. Worked out on the phone; the location isn't sent. When off, no guide prompts.", Default: true},
 }
 
 // FlagOn reports whether a flag is on, falling back to its catalog default.

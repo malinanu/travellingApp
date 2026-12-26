@@ -17,6 +17,10 @@ interface Draft {
   stillOpenMinutes: string;
   roadFactor: string;
   maxResults: string;
+  guestMin: string;
+  guestStrong: string;
+  guestShare: string;
+  guestStrongShare: string;
 }
 
 const weightRows: { key: keyof MatchWeights; label: string; hint: string }[] = [
@@ -32,6 +36,7 @@ function pct(n: number): string {
 }
 
 function draftFrom(c: MatchConfig): Draft {
+  const g = c.guestVibe ?? { minAnswers: 10, strongAnswers: 30, guestShare: 0.5, strongGuestShare: 0.7 };
   return {
     weights: {
       occasion: pct(c.weights.occasion), vibe: pct(c.weights.vibe), distance: pct(c.weights.distance),
@@ -44,6 +49,10 @@ function draftFrom(c: MatchConfig): Draft {
     stillOpenMinutes: String(c.stillOpenMinutes),
     roadFactor: String(c.roadFactor),
     maxResults: String(c.maxResults),
+    guestMin: String(g.minAnswers),
+    guestStrong: String(g.strongAnswers),
+    guestShare: pct(g.guestShare),
+    guestStrongShare: pct(g.strongGuestShare),
   };
 }
 
@@ -71,12 +80,23 @@ function configFrom(d: Draft): { config?: MatchConfig; error?: string } {
     stillOpenMinutes: num(d.stillOpenMinutes),
     roadFactor: num(d.roadFactor),
     maxResults: num(d.maxResults),
+    guestVibe: {
+      minAnswers: num(d.guestMin),
+      strongAnswers: num(d.guestStrong),
+      guestShare: num(d.guestShare) / 100,
+      strongGuestShare: num(d.guestStrongShare) / 100,
+    },
   };
   if (Number.isNaN(config.weatherPoints) || config.weatherPoints < 0 || config.weatherPoints > 20) return { error: 'Rain points must be 0 to 20.' };
   if (!Number.isInteger(config.minCandidates) || config.minCandidates < 1 || config.minCandidates > 50) return { error: 'Places needed before widening must be a whole number from 1 to 50.' };
   if (!Number.isInteger(config.stillOpenMinutes) || config.stillOpenMinutes < 0 || config.stillOpenMinutes > 180) return { error: 'Still-open minutes must be a whole number from 0 to 180.' };
   if (Number.isNaN(config.roadFactor) || config.roadFactor < 1 || config.roadFactor > 3) return { error: 'Road factor must be from 1 to 3.' };
   if (!Number.isInteger(config.maxResults) || config.maxResults < 1 || config.maxResults > 30) return { error: 'Results shown must be a whole number from 1 to 30.' };
+  const g = config.guestVibe!;
+  if (!Number.isInteger(g.minAnswers) || g.minAnswers < 1 || g.minAnswers > 1000) return { error: 'Guest answers before correcting must be a whole number from 1 to 1000.' };
+  if (!Number.isInteger(g.strongAnswers) || g.strongAnswers < g.minAnswers || g.strongAnswers > 10000) return { error: 'Guest answers for the bigger say must be a whole number, at least the first one.' };
+  if ([g.guestShare, g.strongGuestShare].some((v) => Number.isNaN(v) || v < 0 || v > 1)) return { error: 'Guest shares are percents from 0 to 100.' };
+  if (g.strongGuestShare < g.guestShare) return { error: 'The bigger guest share can\u2019t be smaller than the first.' };
   return { config };
 }
 
@@ -159,6 +179,21 @@ export default function MatchingSettingsPanel() {
             'Straight-line distance × this = travel distance.')}
           {field('match-max', 'Results shown', draft.maxResults, (v) => set({ maxResults: v }),
             'Cards and map pins for one search.')}
+        </div>
+
+        <h3 className="text-sm font-semibold text-[color:var(--ink)] mb-2">Guest-reported vibe</h3>
+        <p className="text-xs text-[var(--muted)] mb-2">
+          Post-visit answers (quieter / as expected / livelier) move a mode&apos;s energy: matching uses a blend of the vendor&apos;s value and the guests&apos;.
+        </p>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-5">
+          {field('match-guest-min', 'Answers before correcting', draft.guestMin, (v) => set({ guestMin: v }),
+            'Until then the vendor\u2019s own energy is used.')}
+          {field('match-guest-share', 'Guest share', draft.guestShare, (v) => set({ guestShare: v }),
+            'Weight of the guests\u2019 value from then on.', '%')}
+          {field('match-guest-strong', 'Answers for a bigger say', draft.guestStrong, (v) => set({ guestStrong: v }),
+            'From this many answers the bigger share applies.')}
+          {field('match-guest-strong-share', 'Bigger guest share', draft.guestStrongShare, (v) => set({ guestStrongShare: v }),
+            'Weight of the guests\u2019 value from then on.', '%')}
         </div>
 
         <h3 className="text-sm font-semibold text-[color:var(--ink)] mb-2">Rain</h3>

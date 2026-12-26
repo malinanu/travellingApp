@@ -88,15 +88,21 @@ type RatingStat struct {
 	Sum   float64
 }
 
-// PlaceRatingStats returns the in-app review count and rating sum for each
-// place that has reviews.
+// PlaceRatingStats returns the in-app rating count and sum for each place
+// that has ratings: reviews plus the star ratings from the post-visit card
+// (spec section 10: "ratings from the card feed the quality score").
 func (s *Store) PlaceRatingStats(ctx context.Context, placeIDs []string) (map[string]RatingStat, error) {
 	out := map[string]RatingStat{}
 	if len(placeIDs) == 0 {
 		return out, nil
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT place_id, count(*), COALESCE(sum(rating), 0)::float8
-		FROM reviews WHERE place_id = ANY($1) GROUP BY place_id`, placeIDs)
+		FROM (
+			SELECT place_id, rating FROM reviews WHERE place_id = ANY($1)
+			UNION ALL
+			SELECT place_id, rating FROM post_visit_feedback WHERE place_id = ANY($1) AND rating IS NOT NULL
+		) r
+		GROUP BY place_id`, placeIDs)
 	if err != nil {
 		return nil, err
 	}

@@ -425,6 +425,8 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.logEngineEvents(r.Context(), c.Subject, domain.EngineEvent{Kind: domain.EngineReservation,
+		PlaceID: created.PlaceID, VendorID: created.VendorID, Data: map[string]any{"bookingId": created.ID}})
 
 	if created.Status == domain.BookingConfirmed {
 		// Free: confirmed now. A paid booking is confirmed by its payment.

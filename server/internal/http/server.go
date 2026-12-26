@@ -710,6 +710,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/me/visit-feedback/pending", s.handlePendingVisitFeedback)
 		r.With(s.requireAppFlag(domain.FlagPostVisitFeedback)).Post("/me/visit-feedback", s.handleAnswerVisitFeedback)
 		r.Post("/me/visit-feedback/dismiss", s.handleDismissVisitFeedback)
+		s.registerEngineEventRoutes(r) // engine_events.go: POST /me/engine-events
 	})
 
 	// Vendor (approved vendors only, checked in handlers where relevant).
@@ -865,9 +866,10 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/messaging", s.handleAdminMessagingSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/matching", s.handleAdminMatchSettings)
 		s.registerAdminTripRoutes(r)
-		s.registerServiceAdminRoutes(r)  // admin_services.go: experiences oversight and takedown
-		s.registerRankingAdminRoutes(r)  // unified ranking switch (ranking_unified.go)
-		s.registerTripPlanAdminRoutes(r) // trip_plan.go: visitor matching settings
+		s.registerRankingAdminRoutes(r)       // unified ranking switch (ranking_unified.go)
+		s.registerSponsoredSlotAdminRoutes(r) // sponsored slot size, position and floor (sponsored_slot.go)
+		s.registerServiceAdminRoutes(r)       // admin_services.go: experiences oversight and takedown
+		s.registerTripPlanAdminRoutes(r)      // trip_plan.go: visitor matching settings
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/analytics", s.handleAdminAnalyticsSettings)
 		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings", s.handleAdminPutSettings)
 		r.With(s.RequireAdminPermission("settings.manage_limits")).Put("/admin/settings/analytics", s.handleAdminPutAnalyticsSettings)

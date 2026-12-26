@@ -205,6 +205,7 @@ func (s *Server) runMatch(ctx context.Context, req matchRequest, target time.Tim
 		}
 		resp.Results = append(resp.Results, matchResultJSON{Result: res, Place: place})
 	}
+	applySponsoredFloorToMatches(resp.Results, s.sponsoredSlotConfig(ctx))
 	return resp, nil
 }
 
@@ -399,6 +400,7 @@ func (s *Server) candidatesFor(ctx context.Context, nearby []matchNear) ([]match
 		c.Fallback = &fb
 		out = append(out, c)
 	}
+	s.applyGuestVibe(ctx, out) // engine_events.go: post-visit vibe correction
 	return out, nil
 }
 

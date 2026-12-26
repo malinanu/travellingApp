@@ -3,6 +3,8 @@ package httpapi
 import (
 	"testing"
 	"time"
+
+	"github.com/spotto/server/internal/domain"
 )
 
 // A boosted place wins the sponsored slot over an earlier sponsored one,
@@ -17,12 +19,12 @@ func TestSponsoredSlotPrefersLiveBoost(t *testing.T) {
 		}
 	}
 	live := mk(now.Add(time.Hour))
-	markSponsoredSlotAt(live, now)
+	applySponsoredSlotAt(live, domain.SponsoredSlotConfig{Slots: 1}, now)
 	if live[2]["sponsoredSlot"] != true || live[1]["sponsoredSlot"] != nil {
 		t.Fatalf("live boost should win: %v", live)
 	}
 	stale := mk(now.Add(-time.Hour))
-	markSponsoredSlotAt(stale, now)
+	applySponsoredSlotAt(stale, domain.SponsoredSlotConfig{Slots: 1}, now)
 	if stale[1]["sponsoredSlot"] != true || stale[2]["sponsoredSlot"] != nil {
 		t.Fatalf("expired boost should not win: %v", stale)
 	}

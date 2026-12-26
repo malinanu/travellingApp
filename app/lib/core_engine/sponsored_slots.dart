@@ -26,3 +26,9 @@ List<Place> sponsoredSlot(Iterable<Place> places, {int limit = 8, DateTime? now}
     ...sponsored.where((p) => !isBoosted(p, now: at)),
   ].take(limit).toList();
 }
+
+/// Where the labelled slot goes in a feed whose sections run from
+/// [sectionsStart] to [sectionsEnd]: [position] sections above it, or last
+/// when fewer are shown.
+int sponsoredSectionIndex({required int sectionsStart, required int sectionsEnd, required int position}) =>
+    sectionsStart + position.clamp(0, sectionsEnd - sectionsStart);

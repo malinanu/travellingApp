@@ -23,6 +23,47 @@ abstract final class AppFlags {
   static const bookings = 'bookings';
   static const postVisitFeedback = 'post_visit_feedback';
   static const voiceSearch = 'voice_search';
+  static const guideProximity = 'guide_proximity';
+}
+
+/// Distances and limits for the "You're at … play the audio guide?"
+/// prompt (core/audio/guide_proximity.dart), set on the admin App config
+/// page. Keep the defaults and ranges in step with
+/// server/internal/domain/guide_proximity.go.
+class GuideProximityConfig {
+  final double placeRadiusMeters;
+  final double regionRadiusMeters;
+  final int maxWatched;
+  final Duration cooldown;
+  const GuideProximityConfig({
+    this.placeRadiusMeters = 300,
+    this.regionRadiusMeters = 800,
+    this.maxWatched = 5,
+    this.cooldown = const Duration(hours: 24),
+  });
+
+  factory GuideProximityConfig.fromJson(Object? raw) {
+    final m = raw is Map ? raw : const {};
+    int pick(String key, int min, int max, int fallback) {
+      final v = m[key];
+      final n = v is num ? v.toInt() : null;
+      return n == null || n < min || n > max ? fallback : n;
+    }
+
+    return GuideProximityConfig(
+      placeRadiusMeters: pick('placeRadiusMeters', 50, 2000, 300).toDouble(),
+      regionRadiusMeters: pick('regionRadiusMeters', 100, 5000, 800).toDouble(),
+      maxWatched: pick('maxWatched', 1, 10, 5),
+      cooldown: Duration(hours: pick('cooldownHours', 1, 168, 24)),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'placeRadiusMeters': placeRadiusMeters.round(),
+        'regionRadiusMeters': regionRadiusMeters.round(),
+        'maxWatched': maxWatched,
+        'cooldownHours': cooldown.inHours,
+      };
 }
 
 class PlatformVersions {
@@ -83,6 +124,29 @@ class AppLinks {
       };
 }
 
+/// The sponsored slot, set by admins at Ads > Sponsored slot: how many paid
+/// places the Spots feed's Featured Partners row holds (0 = no slot) and how
+/// many feed sections sit above it. The server applies the relevance floor:
+/// paid places below it reach the app unlabelled, as ordinary places.
+class SponsoredSlotSettings {
+  final int slots;
+  final int position;
+  const SponsoredSlotSettings({this.slots = 8, this.position = 2});
+
+  factory SponsoredSlotSettings.fromJson(Object? raw) {
+    final m = raw is Map ? raw : const {};
+    const d = SponsoredSlotSettings();
+    int pick(String key, int fallback, int max) {
+      final v = m[key];
+      return v is num ? v.toInt().clamp(0, max) : fallback;
+    }
+
+    return SponsoredSlotSettings(slots: pick('slots', d.slots, 12), position: pick('position', d.position, 10));
+  }
+
+  Map<String, dynamic> toJson() => {'slots': slots, 'position': position};
+}
+
 /// How skipped onboarding questions are asked again (admin App config
 /// page). Out-of-range or missing values fall back to the spec's defaults.
 class AskAgainConfig {
@@ -120,6 +184,8 @@ class RemoteAppConfig {
   final DateTime? maintenanceEndsAt;
   final Map<String, bool> flags;
   final AppLinks links;
+  final SponsoredSlotSettings sponsoredSlot;
+  final GuideProximityConfig guideProximity;
   final AskAgainConfig askAgain;
 
   const RemoteAppConfig({
@@ -131,6 +197,8 @@ class RemoteAppConfig {
     this.maintenanceEndsAt,
     this.flags = const {},
     this.links = const AppLinks(),
+    this.sponsoredSlot = const SponsoredSlotSettings(),
+    this.guideProximity = const GuideProximityConfig(),
     this.askAgain = const AskAgainConfig(),
   });
 
@@ -146,6 +214,8 @@ class RemoteAppConfig {
       maintenanceEndsAt: m['endsAt'] is String ? DateTime.tryParse(m['endsAt'] as String)?.toLocal() : null,
       flags: {for (final e in f.entries) if (e.key is String && e.value is bool) e.key as String: e.value as bool},
       links: AppLinks.fromJson(j['links']),
+      sponsoredSlot: SponsoredSlotSettings.fromJson(j['sponsoredSlot']),
+      guideProximity: GuideProximityConfig.fromJson(j['guideProximity']),
       askAgain: AskAgainConfig.fromJson(j['askAgain']),
     );
   }
@@ -159,6 +229,8 @@ class RemoteAppConfig {
         'updateMessage': updateMessage,
         'flags': flags,
         'links': links.toJson(),
+        'sponsoredSlot': sponsoredSlot.toJson(),
+        'guideProximity': guideProximity.toJson(),
         'askAgain': askAgain.toJson(),
       };
 

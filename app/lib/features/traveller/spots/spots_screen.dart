@@ -9,6 +9,7 @@ import 'package:geolocator/geolocator.dart';
 import '../../../core/analytics/place_events.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/l10n/l10n_provider.dart';
+import '../../../core/remote_config/remote_app_config.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/utils/vibe_matching.dart';
 import '../../../core/widgets/category_icons.dart';
@@ -458,6 +459,8 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
       // Ranked carousels (nearest, matched, top rated) are organic only;
       // sponsored places get their own labelled "Featured Partners" slot.
       final organic = organicOnly(filtered);
+      final slotSettings = ref.watch(remoteAppConfigProvider.select((c) => c.sponsoredSlot));
+      final sectionsStart = slivers.length;
 
       // 1. Nearest to you
       final nearPlaces = sorted
@@ -511,9 +514,12 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
       ));
 
       // 3. Featured Partners / Sponsored Ads: the labelled sponsored slot.
-      final sponsoredPlaces = sponsoredSlot(filtered);
+      // Its size and how many sections sit above it are set by admins; it's
+      // placed once the other sections are known.
+      final sponsoredPlaces = sponsoredSlot(filtered, limit: slotSettings.slots);
+      Widget? sponsoredSliver;
       if (sponsoredPlaces.isNotEmpty) {
-        slivers.add(SliverToBoxAdapter(
+        sponsoredSliver = SliverToBoxAdapter(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -527,7 +533,7 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
               const SizedBox(height: 24),
             ],
           ),
-        ));
+        );
       }
 
       // 4. Hot Deals & Perks
@@ -611,6 +617,14 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
             ],
           ),
         ));
+      }
+
+      if (sponsoredSliver != null) {
+        slivers.insert(
+          sponsoredSectionIndex(
+              sectionsStart: sectionsStart, sectionsEnd: slivers.length, position: slotSettings.position),
+          sponsoredSliver,
+        );
       }
 
       // 8. Remaining Spots: 120fps Virtualized Continuous SliverGrid

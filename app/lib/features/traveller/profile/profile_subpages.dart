@@ -850,7 +850,7 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
           const Divider(height: 1),
           toggleRow(
             'Nearby saved-place alerts',
-            "A heads-up when you're close to a place you saved",
+            "A heads-up when you're close to a place you saved or an audio guide",
             Icons.notifications_active_outlined,
             value: ref.watch(nearbyAlertsProvider).enabled,
             onChanged: (on) => on

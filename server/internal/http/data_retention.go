@@ -65,6 +65,9 @@ var retentionPolicies = []retentionPolicy{
 	// The admin AI usage page reads 30 days.
 	{name: "ai_usage_events", table: "ai_usage_events", defDays: 90, minDays: 31, rollup: "ai_usage_daily",
 		what: "Raw AI call log; daily totals are kept"},
+	// Core engine events (engine_events.go); learning reads recent weeks.
+	{name: "engine_events", table: "engine_events", defDays: 400, minDays: 90,
+		what: "Matching activity per traveller (impressions, chips, overrides, prompts)"},
 	{name: "r2_orphan_reports", table: "r2_orphan_reports", defDays: 180, minDays: 7,
 		what: "Old storage orphan reports"},
 }
