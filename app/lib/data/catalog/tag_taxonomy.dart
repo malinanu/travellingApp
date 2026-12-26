@@ -1,6 +1,13 @@
 // Canonical Sri Lanka tag taxonomy configuration for Spotto's Core Engine.
 // Covers activity, vibe, food, stay, and transport tags with normalization
 // and lookup helpers.
+//
+// The live list comes from the server (GET /api/v1/taxonomy/tags, edited by
+// admins under Settings > Core Engine tags) and is swapped in with
+// [TagTaxonomyConfig.apply] by coreTagTaxonomyProvider. [canonicalTags] is
+// the bundled fallback the app starts on; it is also the seed of the
+// server's core_tags table (migration 186), and a server test keeps the two
+// in step.
 
 /// Top-level classification for every canonical tag in the Sri Lanka taxonomy.
 enum TagCategory {
@@ -528,13 +535,16 @@ class TagTaxonomyConfig {
     ),
   ];
 
-  static final Map<String, TagDefinition> _byId = {
-    for (final tag in canonicalTags) tag.id: tag,
-  };
+  static List<TagDefinition> _tags = canonicalTags;
+  static Map<String, TagDefinition> _byId = _indexById(canonicalTags);
+  static Map<String, TagDefinition> _byAliasOrId = _indexByKey(canonicalTags);
 
-  static final Map<String, TagDefinition> _byAliasOrId = () {
+  static Map<String, TagDefinition> _indexById(List<TagDefinition> tags) =>
+      Map<String, TagDefinition>.unmodifiable({for (final tag in tags) tag.id: tag});
+
+  static Map<String, TagDefinition> _indexByKey(List<TagDefinition> tags) {
     final map = <String, TagDefinition>{};
-    for (final tag in canonicalTags) {
+    for (final tag in tags) {
       map[_normalizeKey(tag.id)] = tag;
       map[_normalizeKey(tag.label)] = tag;
       for (final alias in tag.aliases) {
@@ -542,17 +552,53 @@ class TagTaxonomyConfig {
       }
     }
     return Map<String, TagDefinition>.unmodifiable(map);
-  }();
+  }
 
+  // Must match coretags.NormalizeKey on the server.
   static String _normalizeKey(String raw) =>
       raw.trim().toLowerCase().replaceAll('_', '-').replaceAll(RegExp(r'\s+'), '-');
 
-  /// All canonical tags indexed by their canonical [TagDefinition.id].
-  static Map<String, TagDefinition> get byId => Map.unmodifiable(_byId);
+  /// The tags in use: the server's list once [apply]ed, else [canonicalTags].
+  static List<TagDefinition> get tags => _tags;
 
-  /// Returns all canonical tags in [category].
+  /// Switches every lookup ([resolve], [normalizeAll], ...) to [tags], e.g.
+  /// the list from GET /api/v1/taxonomy/tags. An empty list is ignored.
+  static void apply(List<TagDefinition> tags) {
+    if (tags.isEmpty) return;
+    _tags = identical(tags, canonicalTags) ? canonicalTags : List<TagDefinition>.unmodifiable(tags);
+    _byId = _indexById(_tags);
+    _byAliasOrId = _indexByKey(_tags);
+  }
+
+  /// Goes back to the bundled [canonicalTags].
+  static void resetToBundled() => apply(canonicalTags);
+
+  /// The tags in a GET /api/v1/taxonomy/tags document, or null when [json]
+  /// isn't one (not a map, no tags, or a tag without an id or label).
+  static List<TagDefinition>? parseDocument(Object? json) {
+    if (json is! Map) return null;
+    final raw = json['tags'];
+    if (raw is! List || raw.isEmpty) return null;
+    final out = <TagDefinition>[];
+    try {
+      for (final t in raw) {
+        if (t is! Map) return null;
+        final def = TagDefinition.fromJson(t.cast<String, dynamic>());
+        if (def.id.trim().isEmpty || def.label.trim().isEmpty) return null;
+        out.add(def);
+      }
+    } catch (_) {
+      return null;
+    }
+    return out;
+  }
+
+  /// All tags in use indexed by their canonical [TagDefinition.id].
+  static Map<String, TagDefinition> get byId => _byId;
+
+  /// Returns all tags in use in [category].
   static List<TagDefinition> byCategory(TagCategory category) => [
-        for (final tag in canonicalTags)
+        for (final tag in _tags)
           if (tag.category == category) tag,
       ];
 
