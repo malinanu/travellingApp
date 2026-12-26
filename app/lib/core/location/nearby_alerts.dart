@@ -24,6 +24,9 @@ const kNearbyHistoryKey = 'spotto_nearby_history';
 /// Android allows 100 geofences per app; iOS 20 regions.
 int maxNearbyRegions(TargetPlatform platform) => platform == TargetPlatform.iOS ? 20 : 90;
 
+/// Kind of a watched audio guide (core/audio/guide_proximity.dart).
+const kGuideSpotKind = 'guide';
+
 /// Food and drink alerts fire closer in: people decide on those on foot.
 double nearbyRadiusMeters(String kind) => switch (kind) {
       'eat' || 'drink' => 250,
@@ -42,8 +45,16 @@ class NearbySpot {
   final String? placeId;
   final String? geoPlaceId;
 
-  /// Where the traveller saved it from, e.g. "a Phuket reel".
+  /// Where the traveller saved it from, e.g. "a Phuket reel". For an
+  /// audio guide, the guide's title.
   final String source;
+
+  /// The audio guide to open when the alert is tapped.
+  final String? storyId;
+
+  /// Watched radius, when it isn't the kind's usual one (audio guides use
+  /// the admin's setting).
+  final double? radiusMeters;
 
   const NearbySpot({
     required this.id,
@@ -54,6 +65,8 @@ class NearbySpot {
     this.placeId,
     this.geoPlaceId,
     this.source = '',
+    this.storyId,
+    this.radiusMeters,
   });
 
   Map<String, dynamic> toJson() => {
@@ -65,6 +78,8 @@ class NearbySpot {
         if (placeId != null) 'placeId': placeId,
         if (geoPlaceId != null) 'geoPlaceId': geoPlaceId,
         'source': source,
+        if (storyId != null) 'storyId': storyId,
+        if (radiusMeters != null) 'radiusMeters': radiusMeters,
       };
 
   factory NearbySpot.fromJson(Map<String, dynamic> j) => NearbySpot(
@@ -76,6 +91,8 @@ class NearbySpot {
         placeId: j['placeId'] as String?,
         geoPlaceId: j['geoPlaceId'] as String?,
         source: j['source'] as String? ?? '',
+        storyId: j['storyId'] as String?,
+        radiusMeters: (j['radiusMeters'] as num?)?.toDouble(),
       );
 }
 
@@ -140,6 +157,10 @@ class NearbyAlertHistory {
   // A spot that fits today's plan: its source says how well, e.g.
   // "94% match for Coffee & work".
   if (s.kind == 'plan') return ('✨ ${s.name} is close by', s.source);
+  if (s.kind == kGuideSpotKind) {
+    final guide = s.source.isNotEmpty ? s.source : 'the audio guide';
+    return ('🎧 You\'re at ${s.name}', 'Play $guide?');
+  }
   final saved = s.source.isNotEmpty ? 'You saved it from ${s.source}.' : 'It\'s on your saved list.';
   return switch (s.kind) {
     'eat' => ('🍜 You\'re near ${s.name}', '$saved A good stop to eat while you\'re here.'),
@@ -204,7 +225,7 @@ Future<void> _showAlert(NearbySpot s) async {
     title: title,
     body: body,
     notificationDetails: const NotificationDetails(android: _channel, iOS: DarwinNotificationDetails()),
-    payload: jsonEncode({'spotId': s.id, 'placeId': ?s.placeId, 'geoPlaceId': ?s.geoPlaceId}),
+    payload: jsonEncode({'spotId': s.id, 'placeId': ?s.placeId, 'geoPlaceId': ?s.geoPlaceId, 'storyId': ?s.storyId}),
   );
 }
 
@@ -244,7 +265,7 @@ Future<void> onNearbyGeofence(GeofenceCallbackParams params) async {
 Geofence nearbyGeofence(NearbySpot s) => Geofence(
       id: s.id,
       location: Location(latitude: s.lat, longitude: s.lng),
-      radiusMeters: nearbyRadiusMeters(s.kind),
+      radiusMeters: s.radiusMeters ?? nearbyRadiusMeters(s.kind),
       triggers: const {GeofenceEvent.enter},
       // No alert for places the traveller is already standing at when the
       // list syncs; only for ones they walk up to.

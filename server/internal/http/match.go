@@ -205,6 +205,7 @@ func (s *Server) runMatch(ctx context.Context, req matchRequest, target time.Tim
 		}
 		resp.Results = append(resp.Results, matchResultJSON{Result: res, Place: place})
 	}
+	applySponsoredFloorToMatches(resp.Results, s.sponsoredSlotConfig(ctx))
 	return resp, nil
 }
 

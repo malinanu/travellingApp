@@ -122,6 +122,7 @@ func TestAdminAppConfig(t *testing.T) {
 			m["links"] = map[string]any{"supportEmail": "a@b.dev", "privacyUrl": "http://x.dev/p", "termsUrl": "https://x.dev/t"}
 		},
 		"no privacy link": func(m map[string]any) { m["links"] = map[string]any{"supportEmail": "a@b.dev", "termsUrl": "https://x.dev/t"} },
+		"guide radius too big": func(m map[string]any) { m["guideProximity"] = map[string]any{"placeRadiusMeters": 99999} },
 		"bad whatsapp": func(m map[string]any) {
 			m["links"] = map[string]any{"supportEmail": "a@b.dev", "supportWhatsApp": "0771234567", "privacyUrl": "https://x.dev/p", "termsUrl": "https://x.dev/t"}
 		},
@@ -156,6 +157,10 @@ func TestAdminAppConfig(t *testing.T) {
 	}
 	if f := app["flags"].(map[string]any); f["local_guide"] != false || f["bookings"] != true {
 		t.Fatalf("public flags = %v (unsent flags keep their default)", f)
+	}
+	// Guide proximity: never sent by this panel body, so defaults.
+	if g := app["guideProximity"].(map[string]any); g["placeRadiusMeters"] != float64(domain.GuidePlaceRadiusDefault) || g["maxWatched"] != float64(domain.GuideMaxWatchedDefault) {
+		t.Fatalf("public guideProximity = %v, want defaults", g)
 	}
 	if _, leaked := app["updatedBy"]; leaked {
 		t.Fatal("public config leaks updatedBy")

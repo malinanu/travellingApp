@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/storage/local_store.dart';
+import '../data/catalog/discovery.dart';
 import '../data/catalog/sri_lanka_areas.dart';
 import '../data/catalog/tag_taxonomy.dart';
 import '../data/models/core_engine_models.dart';
@@ -139,24 +140,44 @@ final List<Occasion> kOccasions = [
 
 Occasion? occasionById(String? id) => kOccasions.where((o) => o.id == id).firstOrNull;
 
-/// The occasions in the order to offer them at [now]: drinks first on a
-/// Friday or Saturday evening, dinner first on other evenings, coffee and
-/// work first in the day.
-List<Occasion> occasionsForDay(DateTime now) {
+/// The occasions to lift to the front at [now]: drinks first on a Friday
+/// or Saturday evening, dinner first on other evenings, coffee and work
+/// first in the day.
+List<String> _leadOccasionIds(DateTime now) {
   final evening = now.hour >= 16;
   final weekend = now.weekday == DateTime.friday || now.weekday == DateTime.saturday;
-  final List<String> first;
-  if (evening && weekend) {
-    first = ['drinks_friends', 'dinner_date', 'live_music'];
-  } else if (evening) {
-    first = ['dinner_date', 'family_dinner', 'drinks_friends'];
-  } else {
-    first = ['coffee_work', 'explore', 'family_dinner'];
-  }
+  if (evening && weekend) return ['drinks_friends', 'dinner_date', 'live_music'];
+  if (evening) return ['dinner_date', 'family_dinner', 'drinks_friends'];
+  return ['coffee_work', 'explore', 'family_dinner'];
+}
+
+/// The occasions in the order to offer them at [now] (the bundled list,
+/// used until the admin's list arrives).
+List<Occasion> occasionsForDay(DateTime now) {
+  final first = _leadOccasionIds(now);
   return [
     for (final id in first) occasionById(id)!,
     for (final o in kOccasions)
       if (!first.contains(o.id)) o,
+  ];
+}
+
+/// The admin's Today's-plan options in the order to offer them at [now]:
+/// dated ones (a festival, a Poya day) first in the admin's order, then the
+/// built-in plans that suit the time of day, then the rest in the admin's
+/// order.
+List<DiscoveryItem> planItemsForDay(List<DiscoveryItem> items, DateTime now) {
+  final first = _leadOccasionIds(now);
+  final dated = [for (final it in items) if (it.scheduled) it];
+  final rest = [for (final it in items) if (!it.scheduled) it];
+  final lead = [
+    for (final id in first) ...rest.where((it) => it.builtIn && it.key == id),
+  ];
+  return [
+    ...dated,
+    ...lead,
+    for (final it in rest)
+      if (!lead.contains(it)) it,
   ];
 }
 
@@ -177,14 +198,34 @@ class TodaysPlan {
   /// "Skip today": no plan, and don't ask again until tomorrow.
   final bool skipped;
 
-  const TodaysPlan({required this.day, this.occasionId, this.customQuery, this.refines = const {}, this.skipped = false});
+  /// The admin's option it came from (discovery list), if any.
+  final String? itemKey;
+
+  /// The admin's wording for it, shown instead of the built-in one.
+  final String? label;
+
+  const TodaysPlan({
+    required this.day,
+    this.occasionId,
+    this.customQuery,
+    this.refines = const {},
+    this.skipped = false,
+    this.itemKey,
+    this.label,
+  });
 
   bool get isActive => occasionId != null || (customQuery?.isNotEmpty ?? false);
 
   Occasion? get occasion => occasionById(occasionId);
 
-  TodaysPlan withRefines(Set<String> r) =>
-      TodaysPlan(day: day, occasionId: occasionId, customQuery: customQuery, refines: r, skipped: skipped);
+  TodaysPlan withRefines(Set<String> r) => TodaysPlan(
+      day: day,
+      occasionId: occasionId,
+      customQuery: customQuery,
+      refines: r,
+      skipped: skipped,
+      itemKey: itemKey,
+      label: label);
 
   Map<String, dynamic> toJson() => {
         'day': day,
@@ -192,6 +233,8 @@ class TodaysPlan {
         'customQuery': ?customQuery,
         'refines': refines.toList(),
         'skipped': skipped,
+        'itemKey': ?itemKey,
+        'label': ?label,
       };
 
   factory TodaysPlan.fromJson(Map<String, dynamic> j) => TodaysPlan(
@@ -200,6 +243,8 @@ class TodaysPlan {
         customQuery: j['customQuery'] is String ? j['customQuery'] as String : null,
         refines: {for (final r in (j['refines'] is List ? j['refines'] as List : const [])) if (r is String) r},
         skipped: j['skipped'] == true,
+        itemKey: j['itemKey'] is String ? j['itemKey'] as String : null,
+        label: j['label'] is String && (j['label'] as String).isNotEmpty ? j['label'] as String : null,
       );
 }
 
@@ -240,6 +285,22 @@ class TodaysPlanNotifier extends Notifier<TodaysPlan?> {
     _set(TodaysPlan(day: _today, occasionId: occasion.id));
   }
 
+  /// An option from the admin's list. One that reuses a built-in plan
+  /// matches exactly like it (server matching included); a typed one runs
+  /// its phrase as if the traveller had typed it. [label] is its wording in
+  /// the app's language; an untouched built-in keeps the app's own.
+  void chooseItem(DiscoveryItem item, {String? label}) {
+    final shown = item.untouchedBuiltIn ? null : label ?? item.label;
+    final occasion = occasionById(item.moment);
+    if (occasion != null) {
+      _set(TodaysPlan(day: _today, occasionId: occasion.id, itemKey: item.key, label: shown));
+      return;
+    }
+    final phrase = item.planPhrase.trim();
+    if (phrase.isEmpty) return;
+    _set(TodaysPlan(day: _today, customQuery: phrase, itemKey: item.key, label: shown));
+  }
+
   void chooseCustom(String query) {
     final q = query.trim();
     if (q.isEmpty) return;
@@ -276,7 +337,21 @@ class TodaysPlanNotifier extends Notifier<TodaysPlan?> {
     final o = plan.occasion;
     final overrides = ref.read(momentOverrideProvider.notifier);
     if (o != null) {
-      overrides.applyPreset(o.moment, restore: restore);
+      final label = plan.label;
+      overrides.applyPreset(
+        label == null
+            ? o.moment
+            : Moment(
+                id: o.moment.id,
+                title: label,
+                subtitle: o.moment.subtitle,
+                areaId: o.moment.areaId,
+                tags: o.moment.tags,
+                bestTimeSlots: o.moment.bestTimeSlots,
+                relevanceScore: o.moment.relevanceScore,
+              ),
+        restore: restore,
+      );
     } else if (plan.customQuery != null) {
       overrides.applyCustomText(plan.customQuery!, timeSlot: ref.read(timeFilterProvider), restore: restore);
     }

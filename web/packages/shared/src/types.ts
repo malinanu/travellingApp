@@ -603,8 +603,50 @@ export interface BookableService {
    * own hours apply). */
   availability?: ServiceAvailabilityDoc;
   active: boolean;
+  /** Set while an admin has taken the service down: it stays off, whatever
+   * the vendor does, until an admin reinstates it. */
+  takenDownAt?: string;
+  /** The admin's note to the vendor about the takedown. */
+  takedownReason?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Admin Experiences page: status of a service. */
+export type AdminServiceStatus = 'live' | 'paused' | 'taken_down' | 'archived';
+
+/** One service in the admin Experiences list. */
+export interface AdminServiceRow {
+  service: BookableService;
+  status: AdminServiceStatus;
+  vendorName: string;
+  vendorCategory: string;
+  vendorTown: string;
+  vendorRegion: string;
+  vendorStatus: string;
+  bookingsTotal: number;
+  upcomingBookings: number;
+  nextOccurrenceAt?: string;
+}
+
+export interface AdminServicesPage {
+  items: AdminServiceRow[];
+  total: number;
+  counts: Partial<Record<AdminServiceStatus, number>>;
+}
+
+/** GET /admin/services/{id}. */
+export interface AdminServiceDetail {
+  service: BookableService;
+  status: AdminServiceStatus;
+  vendor: { id: string; name: string; category: string; town: string; status: string };
+  photos: Media[];
+  occurrences: ServiceOccurrence[];
+  bookingCounts: Partial<Record<BookingStatus, number>>;
+  upcomingBookings: number;
+  recentBookings: Booking[];
+  reports: { id: string; reason: string; details: string; createdAt: string }[];
+  takenDownBy: string;
 }
 
 /** One dated run of a service: a departure, an event night. */
@@ -2305,4 +2347,66 @@ export function quoteAdPrice(p: AdPricing, impressions: number, placements: AdPl
   let price = Math.ceil((impressions * cpm) / 1000);
   if (hasVideo) price += Math.floor((price * p.videoSurchargeBps) / 10000);
   return Math.max(price, p.minSpendMinor);
+}
+
+// ---- Investor metrics (GET /admin/metrics/*, permission metrics.view) ----
+
+/** A headline number. format: count | decimal | percent | lkr (minor units). */
+export interface MetricTile {
+  id: string;
+  label: string;
+  value: number;
+  previous: number | null;
+  format: 'count' | 'decimal' | 'percent' | 'lkr';
+  definition: string;
+}
+
+export interface MetricsPeriod {
+  from: string;
+  to: string;
+  previousFrom: string;
+  previousTo: string;
+  days: number;
+  filters: { platform: string; segment: string; area: string };
+}
+
+export interface MetricsDay {
+  day: string;
+  dau: number;
+  wau: number;
+  mau: number;
+  newUsers: number;
+}
+
+export interface MetricsOverview {
+  period: MetricsPeriod;
+  rollup: { ready: boolean; updatedAt?: string; historyFrom?: string };
+  areas: { area: string; users: number }[];
+  tiles: MetricTile[];
+  daily: MetricsDay[];
+  note: string;
+  activity: string;
+}
+
+export interface MetricsCohorts {
+  period: MetricsPeriod;
+  weeks: number;
+  cohorts: { week: string; size: number; retained: number[] }[];
+  average: number[];
+  definition: string;
+  note: string;
+}
+
+export interface MetricsFunnel {
+  period: MetricsPeriod;
+  steps: { id: string; label: string; count: number; definition: string }[];
+  definition: string;
+  note: string;
+}
+
+export interface MetricsMarketplace {
+  period: MetricsPeriod;
+  currency: string;
+  tiles: MetricTile[];
+  note: string;
 }

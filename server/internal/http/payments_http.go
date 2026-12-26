@@ -418,6 +418,7 @@ func (s *Server) refundAtGateway(ctx context.Context, rf postgres.Refund) string
 	case err != nil:
 		log.Printf("payments: refund %s failed: %v", rf.ID, err)
 		s.Store.SetRefundStatus(ctx, rf.ID, "failed", "")
+		s.alertRefundFailed(ctx, rf) // email_lifecycle_send.go
 		return "failed"
 	default:
 		s.Store.SetRefundStatus(ctx, rf.ID, "succeeded", res.GatewayRefundID)

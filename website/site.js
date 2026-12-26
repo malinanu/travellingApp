@@ -1253,6 +1253,29 @@
     else loadPage();
   }
 
+  /* ---------- Legal pages (terms.html, privacy.html) — Spotto API ----------
+     The version published from the admin panel (Help centre & legal)
+     replaces the built-in copy; until one is published, or when the API
+     can't be reached, the built-in copy stays. */
+  var legalDoc = document.getElementById('legalDoc');
+  if (legalDoc && legalDoc.getAttribute('data-legal')) {
+    var legalApi = (localApi || legalDoc.getAttribute('data-api') || baseApi || '').replace(/\/$/, '');
+    if (legalApi) {
+      fetch(legalApi + '/legal/' + encodeURIComponent(legalDoc.getAttribute('data-legal')), { headers: { Accept: 'application/json' } })
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (doc) {
+          if (!doc || typeof doc.body !== 'string' || !doc.body.trim()) return;
+          legalDoc.innerHTML = renderMarkdown(doc.body, function (u) { return legalApi + u; });
+          var lead = document.getElementById('legalLead');
+          if (lead) {
+            var when = doc.publishedAt ? new Date(doc.publishedAt) : null;
+            lead.textContent = 'Version ' + doc.version + (when && !isNaN(when) ? '. Last updated ' + when.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) + '.' : '.');
+          }
+        })
+        .catch(function () { /* keep the built-in copy */ });
+    }
+  }
+
   /* Markdown for story bodies */
   function renderMarkdown(md, resolve) {
     var esc = function (s) {

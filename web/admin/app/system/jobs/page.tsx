@@ -17,6 +17,7 @@ import Shell, { hasAdminPerm, useMe } from '../../../components/shell';
 import { InlineErrorBanner } from '../../../components/route-status';
 import { api } from '../../../lib/api';
 import ReelQueueSection from './reel-queue';
+import AlertsSection from './alerts';
 
 type Problem = { code: string; detail: string };
 type JobProblem = {
@@ -281,6 +282,8 @@ export default function SystemJobsPage() {
           </tbody>
         </table>
       </Section>
+
+      <AlertsSection canManage={hasAdminPerm(me, 'jobs.alerts')} />
 
       <ReelQueueSection canManage={canManage} />
 

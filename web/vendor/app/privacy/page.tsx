@@ -2,13 +2,16 @@ import { BRAND_NAME, BRAND_PARTNERS_EMAIL } from '@spotto/shared/brand';
 import type { Metadata } from 'next';
 
 import LegalPage from '../../components/legal-page';
+import PublishedLegal from '../../components/published-legal';
 
 export const metadata: Metadata = {
   title: `Privacy Policy · ${BRAND_NAME} Vendor Portal`,
   description: `What ${BRAND_NAME} collects about vendor accounts and businesses, and how it is used.`,
 };
 
-export default function PrivacyPage() {
+// The built-in copy, shown until a version is published from the admin
+// panel (Help centre & legal).
+function BuiltInPrivacyPage() {
   return (
     <LegalPage
       title="Privacy Policy"
@@ -107,4 +110,8 @@ export default function PrivacyPage() {
       ]}
     />
   );
+}
+
+export default function PrivacyPage() {
+  return <PublishedLegal type="privacy"><BuiltInPrivacyPage /></PublishedLegal>;
 }
