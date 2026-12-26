@@ -237,7 +237,7 @@ func TestHelpCentreAndLegal(t *testing.T) {
 	// out-of-date version is ignored (they'll be asked).
 	register := func(email string, version int) string {
 		t.Helper()
-		b, _ := json.Marshal(map[string]any{"email": email, "password": "Str0ng-pass-91", "name": "HL", "acceptedTermsVersion": version})
+		b, _ := json.Marshal(map[string]any{"email": email, "password": "Brand-new-pass-1", "name": "HL", "acceptedTermsVersion": version})
 		res, err := http.Post(srv.URL+"/auth/register", "application/json", bytes.NewReader(b))
 		if err != nil {
 			t.Fatal(err)
