@@ -552,6 +552,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Post("/verify-email", s.handleVerifyEmailPage)
 	s.registerUnsubscribeRoutes(r) // email_unsubscribe.go: one-click List-Unsubscribe
 	s.registerEmailPreferenceRoutes(r) // email_preferences.go: footer "Email preferences" page
+	s.registerBroadcastPublicRoutes(r) // email_broadcasts.go: a broadcast's unsubscribe link
 	// PDF receipts, invoices and statements, and their signed links (documents.go).
 	s.registerDocumentRoutes(r)
 	// Browser reset page for travellers (no web app) — see reset_page.go.
@@ -1120,6 +1121,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		s.mountEmailTemplateRoutes(r) // admin_email_templates.go
 		// Email automation switches and timings (email_automation.go).
 		s.registerEmailAutomationRoutes(r)
+		s.registerBroadcastAdminRoutes(r) // email_broadcasts.go: broadcast composer
 		s.registerLeadsAdminRoutes(r) // admin_leads.go: website contact messages and newsletter subscribers
 
 		// Handing a business account over to its real owner. Super-admins
