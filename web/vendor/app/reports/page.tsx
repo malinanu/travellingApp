@@ -1,5 +1,5 @@
 'use client';
-import { BRAND_NAME } from '@spotto/shared';
+import { BRAND_NAME, downloadAuthed } from '@spotto/shared';
 
 // Reports — weekly traffic, a 6-week trend against the category median,
 // busiest hours and "What people look for" (top searches near you and busy
@@ -8,6 +8,7 @@ import { BRAND_NAME } from '@spotto/shared';
 // category comparisons only appear once at least 5 approved businesses share
 // the category (see Store.WeeklyProfileViews and vendor_insights.go).
 
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Award, Clock, Download, Eye, MapPin, Navigation, Sparkles, Ticket, LucideIcon } from 'lucide-react';
 
@@ -27,6 +28,14 @@ function hourLabel(h: number) {
   return `${h12}${ap}`;
 }
 
+/** "2026-11" for last month (local time). */
+function lastMonth() {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() - 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
 function dateRangeLabel() {
   const end = new Date();
   const start = new Date(end.getTime() - 6 * 86_400_000);
@@ -38,6 +47,7 @@ export default function ReportsPage() {
   const { data: me } = useMe();
   const isStaff = me?.vendorRole === 'staff';
   const { data: business } = useBusiness();
+  const [dealReportError, setDealReportError] = useState('');
   const { data: r, isError, refetch, isFetching } = useQuery<DashboardBlob>({
     queryKey: ['reports'],
     queryFn: () => api.get<DashboardBlob>('/vendor/reports'),
@@ -131,8 +141,26 @@ export default function ReportsPage() {
           >
             <Download size={15} /> Export PDF
           </button>
+          <button
+            className="rounded-xl border border-line bg-white px-3.5 py-2.5 font-extrabold text-[13.5px] flex items-center gap-1.5 hover:border-accent transition-colors"
+            title="Last month's monthly deals report: scanned visits, claims, busiest times"
+            onClick={async () => {
+              setDealReportError('');
+              const m = lastMonth();
+              try {
+                await downloadAuthed(api, `/vendor/deal-report?month=${m}&format=csv`, `deals-report-${m}.csv`);
+              } catch (e) {
+                setDealReportError(String(e).includes('402')
+                  ? 'The monthly deals report comes with a paid plan or your free period for deals.'
+                  : 'Couldn’t download the deals report. Try again.');
+              }
+            }}
+          >
+            <Download size={15} /> Deals report
+          </button>
         </div>
       </div>
+      {dealReportError && <p className="text-[12.5px] text-muted font-semibold -mt-3 mb-4">{dealReportError}</p>}
 
       {isError && !r && (
         <div className="mb-4">
