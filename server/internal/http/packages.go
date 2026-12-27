@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/spotto/server/internal/domain"
@@ -57,13 +58,17 @@ func (s *Server) handleAdminSavePackages(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		pkg.Currency = domain.PackageCurrency
-		if pkg.Slug == domain.FreePackageSlug && (pkg.MonthlyPrice != 0 || pkg.YearlyPrice != 0 || pkg.SixMonthPrice != 0) {
-			writeErr(w, http.StatusBadRequest, "the starter package must stay free: lapsed paid plans fall back to it")
+		// Every package is a vendor tier, and the tier sets what the vendor
+		// pays, so each needs a price.
+		if pkg.MonthlyPrice == 0 && pkg.YearlyPrice == 0 && pkg.SixMonthPrice == 0 {
+			writeErr(w, http.StatusBadRequest, "each tier needs a price: "+pkg.Name+" has none")
 			return
 		}
-		if pkg.Slug != domain.FreePackageSlug && pkg.MonthlyPrice == 0 && pkg.YearlyPrice == 0 && pkg.SixMonthPrice == 0 {
-			writeErr(w, http.StatusBadRequest, "only the starter package can be free")
-			return
+		for _, f := range pkg.Features {
+			if domain.SellsRanking(f) {
+				writeErr(w, http.StatusBadRequest, "no tier can offer better ranking: remove \""+f.Name+"\" from "+pkg.Name+". Paying never changes where a place ranks; use the sponsored slot instead.")
+				return
+			}
 		}
 		if pkg.ActiveOffers < -1 {
 			pkg.ActiveOffers = -1
@@ -103,14 +108,37 @@ func (s *Server) handleAdminSavePackages(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
-	if !seenSlugs[domain.FreePackageSlug] {
-		writeErr(w, http.StatusBadRequest, "the free starter package can't be removed: vendors without a paid plan use it")
+	if !seenSlugs[domain.DefaultTierSlug] {
+		writeErr(w, http.StatusBadRequest, "the "+domain.DefaultTierSlug+" tier can't be removed: new vendors start on it")
 		return
+	}
+	// Every vendor has exactly one tier, so a tier with vendors on it stays
+	// until they're moved.
+	counts, err := s.Store.VendorCountsByTier(r.Context())
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	if cur, err := s.Store.GetVendorPackages(r.Context()); err == nil {
+		for _, p := range cur.Packages {
+			if !seenSlugs[p.Slug] && counts[p.Slug] > 0 {
+				writeErr(w, http.StatusConflict, fmt.Sprintf("%d vendors are on the %s tier. Move them to another tier before removing it.", counts[p.Slug], p.Name))
+				return
+			}
+		}
 	}
 
 	if len(req.FeaturePool) == 0 {
 		req.FeaturePool = domain.DefaultMasterFeatures()
 	}
+	// The pool only offers features a tier may have.
+	pool := req.FeaturePool[:0:0]
+	for _, f := range req.FeaturePool {
+		if !domain.SellsRanking(f) {
+			pool = append(pool, f)
+		}
+	}
+	req.FeaturePool = pool
 
 	// A save without promotion settings (an older admin screen) keeps the
 	// ones already saved rather than wiping them.

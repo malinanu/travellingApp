@@ -1,7 +1,9 @@
 'use client';
 
 // Package Builder — Kanban / To-Do board style drag-and-drop feature allocator
-// and pricing manager for vendor tiers (dynamic multi-tier: Starter, Growth, Pro, Enterprise, etc.).
+// and pricing manager for vendor tiers (dynamic multi-tier: Small cafe, Mid-range, Upper range, etc.).
+// Every package is a tier an admin puts vendors into (Vendors page); the tier
+// sets what the vendor pays and its limits. No tier may sell better ranking.
 // Adheres strictly to stitch-design-taste and design-taste-frontend-v1:
 // - Strict typography and calibrated contrast
 // - Real spring-physics hover transitions
@@ -944,8 +946,6 @@ export default function PackageBuilder() {
                             min="0"
                             aria-label="Monthly price in rupees"
                             value={pkg.monthlyPrice}
-                            disabled={pkg.slug === 'starter'}
-                            title={pkg.slug === 'starter' ? 'The starter package is always free: lapsed plans fall back to it' : undefined}
                             onChange={(e) =>
                               updatePackageField(pkg.slug, 'monthlyPrice', Math.round(parseFloat(e.target.value) || 0))
                             }
@@ -964,8 +964,6 @@ export default function PackageBuilder() {
                             min="0"
                             aria-label="Yearly price in rupees"
                             value={pkg.yearlyPrice}
-                            disabled={pkg.slug === 'starter'}
-                            title={pkg.slug === 'starter' ? 'The starter package is always free: lapsed plans fall back to it' : undefined}
                             onChange={(e) =>
                               updatePackageField(pkg.slug, 'yearlyPrice', Math.round(parseFloat(e.target.value) || 0))
                             }
@@ -974,7 +972,7 @@ export default function PackageBuilder() {
                         </div>
                       </div>
 
-                      {pkg.slug !== 'starter' && (
+                      {(
                         <div className="col-span-2 p-2 rounded bg-black/5 dark:bg-white/5">
                           <span className="text-[10px] font-bold uppercase tracking-wider text-muted block">
                             Six months (seasonal)

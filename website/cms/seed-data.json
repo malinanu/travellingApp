@@ -64,13 +64,6 @@
       "icon": "Film"
     },
     {
-      "id": "feat_priority_ranking",
-      "name": "Priority Category Ranking",
-      "description": "Appear first in your town's category filters (cafes, surf schools, safaris).",
-      "category": "discovery",
-      "icon": "TrendingUp"
-    },
-    {
       "id": "feat_vip_golden_pin",
       "name": "VIP Golden Halo Map Pin",
       "description": "Highlighted golden pin styling standing out on the 3D island map.",
@@ -158,8 +151,7 @@
         "feat_stamp_cards",
         "feat_flash_sales",
         "feat_reservations",
-        "feat_promo_reel",
-        "feat_priority_ranking"
+        "feat_promo_reel"
       ],
       "excludedFeatures": [
         "feat_vip_golden_pin",
@@ -191,7 +183,6 @@
         "feat_flash_sales",
         "feat_reservations",
         "feat_promo_reel",
-        "feat_priority_ranking",
         "feat_vip_golden_pin",
         "feat_quest_sponsor",
         "feat_geo_heatmap",
