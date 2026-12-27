@@ -398,6 +398,10 @@ type Offer struct {
 	// directly when writing an Offer.
 	Claimed  int `json:"claimed"`
 	Redeemed int `json:"redeemed"`
+	// CustomerUsed is coupons whose customer answered "Did you use this
+	// deal?" with yes (Deals 4/8). Their word only, never added to
+	// Redeemed (staff scans).
+	CustomerUsed int `json:"customerUsed"`
 	// Views counts real traveller impressions (POST /offers/{id}/view).
 	Views int `json:"views"`
 	// UpdatedAt is used to pick a vendor's "headline" offer to sync into
@@ -458,6 +462,13 @@ type Claim struct {
 	// coupon, and RedeemedByName their name (joined).
 	RedeemedBy     string `json:"redeemedBy,omitempty"`
 	RedeemedByName string `json:"redeemedByName,omitempty"`
+	// ConfirmedByCustomer is the customer's own answer to "Did you use
+	// this deal?" (Deals 4/8): nil until they answer. It is kept apart
+	// from the staff scan above and never counts as a scanned visit.
+	ConfirmedByCustomer *bool `json:"confirmedByCustomer,omitempty"`
+	// CustomerAskedAt is when they answered or closed that question, so a
+	// coupon is asked about once.
+	CustomerAskedAt *time.Time `json:"customerAskedAt,omitempty"`
 	// Joined traveller display fields (not columns on claims).
 	TravellerName    string   `json:"travellerName,omitempty"`
 	TravellerCountry string   `json:"travellerCountry,omitempty"`

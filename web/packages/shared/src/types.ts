@@ -528,6 +528,9 @@ export interface Offer {
   claimed: number;
   /** Live-computed from real claims, not a stored counter. */
   redeemed: number;
+  /** Coupons whose customer said "yes, I used it" (their word, not a staff
+   * scan; never added to redeemed). */
+  customerUsed?: number;
   /** Real traveller impressions, via POST /offers/:id/view. */
   views: number;
   updatedAt?: string;
@@ -553,6 +556,9 @@ export interface Claim {
   /** The staff account that scanned it, and their name. */
   redeemedBy?: string;
   redeemedByName?: string;
+  /** The customer's answer to "Did you use this deal?": unset until they
+   * answer. Their word only, kept apart from the staff scan. */
+  confirmedByCustomer?: boolean;
   travellerName?: string;
   travellerCountry?: string;
   travellerStyle?: string;

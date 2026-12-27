@@ -720,6 +720,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.requireAppFlag(domain.FlagPostVisitFeedback)).Post("/me/visit-feedback", s.handleAnswerVisitFeedback)
 		r.Post("/me/visit-feedback/dismiss", s.handleDismissVisitFeedback)
 		s.registerEngineEventRoutes(r) // engine_events.go: POST /me/engine-events
+		s.registerDealUsedRoutes(r)    // deal_used.go: "Did you use this deal?"
 	})
 
 	// Vendor (approved vendors only, checked in handlers where relevant).

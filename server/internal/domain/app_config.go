@@ -129,6 +129,9 @@ const (
 	// FlagGuideProximity is the prompt to play an audio guide when the
 	// traveller is at one of its places.
 	FlagGuideProximity = "guide_proximity"
+	// FlagDealUsedQuestion is "Did you use this deal?" later the same day
+	// after a coupon is claimed (Deals 4/8).
+	FlagDealUsedQuestion = "deal_used_question"
 )
 
 // AppFeatureFlags is the catalog of flags. Only these keys can be saved.
@@ -138,6 +141,7 @@ var AppFeatureFlags = []AppFeatureFlag{
 	{Key: FlagBookings, Label: "New bookings", Description: "Booking experiences in the app. When off, no new bookings or payments start; existing bookings can still be viewed and cancelled.", Default: true},
 	{Key: FlagPostVisitFeedback, Label: "Post-visit feedback", Description: "The \"How was …?\" card an hour after a deal is redeemed or a reservation starts. When off, the app stops asking; answers already given still count.", Default: true},
 	{Key: FlagVoiceSearch, Label: "Voice search conversation", Description: "Tapping the mic in \"Something else\" starts a short spoken chat: a few questions, then matching places. Uses the AI model on every turn. When off, the mic just fills in the text box as before.", Default: true},
+	{Key: FlagDealUsedQuestion, Label: "\"Did you use this deal?\"", Description: "Later the same day a coupon is claimed (2 hours after, or when its time window ends), the app asks the customer whether they used it, inside the post-visit card when there is one. The answer is shown to vendors next to staff scans; it never counts as a scanned visit and never blocks the discount. When off, the app stops asking.", Default: true},
 	{Key: FlagGuideProximity, Label: "Audio guide nearby prompt", Description: "\"You're at … play the audio guide?\" when a traveller with Nearby alerts on reaches a guide's place: a banner while the app is open, a notification when it's closed. Worked out on the phone; the location isn't sent. When off, no guide prompts.", Default: true},
 }
 

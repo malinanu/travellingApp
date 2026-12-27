@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/remote_config/remote_app_config.dart';
 import '../data/repositories/repositories.dart';
+import 'deal_used_prompt.dart';
 import 'engine_events.dart';
 import '../features/traveller/vibe/ask_again_prompts.dart';
 import 'post_visit_feedback.dart';
@@ -27,6 +28,11 @@ class PendingVisit {
   final List<String> tags;
   final DateTime? visitTime;
 
+  /// Set when the card also asks "Did you use this deal?" (Deals 4/8):
+  /// the visit's coupon, and the deal's name.
+  final String? dealClaimId;
+  final String? dealLabel;
+
   const PendingVisit({
     required this.kind,
     required this.ref,
@@ -34,6 +40,8 @@ class PendingVisit {
     required this.name,
     this.tags = const [],
     this.visitTime,
+    this.dealClaimId,
+    this.dealLabel,
   });
 
   /// Identifies the visit across app opens.
@@ -45,6 +53,7 @@ class PendingVisit {
     final ref = raw['visitRef'];
     final placeId = raw['placeId'];
     if (kind == null || ref is! String || ref.isEmpty || placeId is! String || placeId.isEmpty) return null;
+    final hasDeal = raw['dealClaimId'] is String && (raw['dealClaimId'] as String).isNotEmpty;
     return PendingVisit(
       kind: kind,
       ref: ref,
@@ -52,6 +61,8 @@ class PendingVisit {
       name: (raw['name'] as String?)?.trim().isNotEmpty == true ? (raw['name'] as String).trim() : 'your visit',
       tags: [for (final t in (raw['tags'] as List? ?? const [])) if (t is String) t],
       visitTime: raw['visitTime'] is String ? DateTime.tryParse(raw['visitTime'] as String) : null,
+      dealClaimId: hasDeal ? raw['dealClaimId'] as String : null,
+      dealLabel: hasDeal ? (raw['dealLabel'] is String ? raw['dealLabel'] as String : '') : null,
     );
   }
 }
@@ -122,65 +133,123 @@ class _PostVisitFeedbackPromptState extends ConsumerState<PostVisitFeedbackPromp
   }
 
   Future<void> _check() async {
-    if (_busy || !mounted || !ref.read(postVisitFeedbackActiveProvider)) return;
+    if (_busy || !mounted) return;
+    final feedbackOn = ref.read(postVisitFeedbackActiveProvider);
+    final dealsOn = ref.read(dealUsedQuestionActiveProvider);
+    if (!feedbackOn && !dealsOn) return;
     _busy = true;
     try {
-      final api = ref.read(visitFeedbackApiProvider);
-      final List<PendingVisit> visits;
-      try {
-        visits = await api.pending();
-      } catch (_) {
-        return; // offline: ask on a later open
-      }
-      if (!mounted) return;
-      final store = ref.read(localStoreProvider);
-      final asked = [for (final k in store.getJsonList(kAskedVisitsKey) ?? const []) if (k is String) k];
-      PendingVisit? next;
-      for (final v in visits) {
-        if (!asked.contains(v.key)) {
-          next = v;
-          break;
-        }
-      }
-      if (next == null) return;
-      // Remembered before showing, so the card never shows twice for a visit.
-      final updated = [...asked, next.key];
-      await store.setJsonList(
-        kAskedVisitsKey,
-        updated.length > _maxAskedVisits ? updated.sublist(updated.length - _maxAskedVisits) : updated,
-      );
-      if (!mounted) return;
-      final prompt = {'prompt': EnginePrompts.postVisitFeedback, 'visitKind': next.kind.wireName};
-      logEngineEventW(ref, EngineEventKind.promptShown, placeId: next.placeId, data: prompt);
-      final result = await showPostVisitFeedbackSheet(
-        context,
-        placeId: next.placeId,
-        placeName: next.name,
-        visitKind: next.kind,
-        visitRef: next.ref,
-        logger: ref.read(postVisitFeedbackLoggerProvider),
-      );
-      if (mounted) {
-        logEngineEventW(ref, result == null ? EngineEventKind.promptDismissed : EngineEventKind.promptAccepted,
-            placeId: next.placeId, data: prompt);
-      }
-      try {
-        if (result == null) {
-          await api.dismiss(next);
-        } else {
-          await api.answer(result);
-        }
-      } catch (_) {
-        // Not sent (offline, or already answered elsewhere); not asked again.
-      }
-      if (result != null && mounted) await ref.read(learnedTagWeightsProvider.notifier).learn(result, next.tags);
-      // Ask-again P3: the skipped this-or-that pairs, right after an answer.
-      if (result != null && mounted) await maybeAskThisOrThat(context, ref);
+      // One prompt per open: the card (which may carry the deal question),
+      // or else a deal question on its own.
+      if (feedbackOn && await _askFeedback(dealsOn)) return;
+      if (dealsOn && mounted) await _askDealUsed();
     } catch (e) {
-      debugPrint('post-visit feedback: $e');
+      debugPrint('post-visit prompt: $e');
     } finally {
       _busy = false;
     }
+  }
+
+  /// Asks "Did you use this deal?" on its own for the newest coupon not
+  /// asked about yet. Returns whether it showed.
+  Future<bool> _askDealUsed() async {
+    final api = ref.read(dealCheckApiProvider);
+    final List<PendingDealCheck> checks;
+    try {
+      checks = await api.pending();
+    } catch (_) {
+      return false; // offline: ask on a later open
+    }
+    if (!mounted) return false;
+    final asked = _asked();
+    PendingDealCheck? next;
+    for (final c in checks) {
+      if (!asked.contains(c.key)) {
+        next = c;
+        break;
+      }
+    }
+    if (next == null) return false;
+    // Remembered before showing, so it never shows twice for a coupon.
+    await _remember(asked, next.key);
+    if (!mounted) return true;
+    final prompt = {'prompt': EnginePrompts.dealUsed};
+    logEngineEventW(ref, EngineEventKind.promptShown, placeId: next.placeId, data: prompt);
+    final used = await showDealUsedSheet(context, next);
+    if (mounted) {
+      logEngineEventW(ref, used == null ? EngineEventKind.promptDismissed : EngineEventKind.promptAccepted,
+          placeId: next.placeId, data: prompt);
+    }
+    try {
+      await api.answer(next.claimId, used);
+    } catch (_) {
+      // Not sent (offline, or already answered); not asked again here.
+    }
+    return true;
+  }
+
+  List<String> _asked() =>
+      [for (final k in ref.read(localStoreProvider).getJsonList(kAskedVisitsKey) ?? const []) if (k is String) k];
+
+  Future<void> _remember(List<String> asked, String key) async {
+    final updated = [...asked, key];
+    await ref.read(localStoreProvider).setJsonList(
+          kAskedVisitsKey,
+          updated.length > _maxAskedVisits ? updated.sublist(updated.length - _maxAskedVisits) : updated,
+        );
+  }
+
+  /// Shows the post-visit card for the newest visit not asked about yet.
+  /// Returns whether it showed.
+  Future<bool> _askFeedback(bool dealsOn) async {
+    final api = ref.read(visitFeedbackApiProvider);
+    final List<PendingVisit> visits;
+    try {
+      visits = await api.pending();
+    } catch (_) {
+      return false; // offline: ask on a later open
+    }
+    if (!mounted) return false;
+    final asked = _asked();
+    PendingVisit? next;
+    for (final v in visits) {
+      if (!asked.contains(v.key)) {
+        next = v;
+        break;
+      }
+    }
+    if (next == null) return false;
+    // Remembered before showing, so the card never shows twice for a visit.
+    await _remember(asked, next.key);
+    if (!mounted) return true;
+    final prompt = {'prompt': EnginePrompts.postVisitFeedback, 'visitKind': next.kind.wireName};
+    logEngineEventW(ref, EngineEventKind.promptShown, placeId: next.placeId, data: prompt);
+    final result = await showPostVisitFeedbackSheet(
+      context,
+      placeId: next.placeId,
+      placeName: next.name,
+      visitKind: next.kind,
+      visitRef: next.ref,
+      logger: ref.read(postVisitFeedbackLoggerProvider),
+      dealLabel: dealsOn && next.dealClaimId != null ? next.dealLabel ?? '' : null,
+    );
+    if (mounted) {
+      logEngineEventW(ref, result == null ? EngineEventKind.promptDismissed : EngineEventKind.promptAccepted,
+          placeId: next.placeId, data: prompt);
+    }
+    try {
+      if (result == null) {
+        await api.dismiss(next);
+      } else {
+        await api.answer(result);
+      }
+    } catch (_) {
+      // Not sent (offline, or already answered elsewhere); not asked again.
+    }
+    if (result != null && mounted) await ref.read(learnedTagWeightsProvider.notifier).learn(result, next.tags);
+    // Ask-again P3: the skipped this-or-that pairs, right after an answer.
+    if (result != null && mounted) await maybeAskThisOrThat(context, ref);
+    return true;
   }
 
   @override

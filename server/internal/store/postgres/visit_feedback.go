@@ -26,21 +26,28 @@ var ErrFeedbackDone = errors.New("feedback already given for this visit")
 // not visits.
 const visitFeedbackVisitsSQL = `
 	WITH visits AS (
-		SELECT 'claim' AS kind, c.id AS ref, c.place_id, c.vendor_id, c.redeemed_at AS visit_time
+		SELECT 'claim' AS kind, c.id AS ref, c.place_id, c.vendor_id, c.redeemed_at AS visit_time,
+		       c.id AS deal_claim_id
 		FROM claims c
 		WHERE c.traveller_id = $1 AND c.status = 'redeemed' AND c.redeemed_at IS NOT NULL
 		  AND NOT EXISTS (SELECT 1 FROM booking_offers bo WHERE bo.claim_id = c.id)
 		UNION ALL
-		SELECT 'booking', b.id, b.place_id, b.vendor_id, COALESCE(b.checked_in_at, b.start_at)
+		SELECT 'booking', b.id, b.place_id, b.vendor_id, COALESCE(b.checked_in_at, b.start_at),
+		       (SELECT bo.claim_id FROM booking_offers bo WHERE bo.booking_id = b.id)
 		FROM bookings b
 		WHERE b.traveller_id = $1 AND b.status IN ('confirmed', 'completed')
 	)
 	SELECT v.kind, v.ref, v.visit_time,
 	       COALESCE(p.id, v.place_id), COALESCE(v.vendor_id, ''),
 	       COALESCE(NULLIF(p.name, ''), ven.name, ''),
-	       COALESCE(p.data->'tags', '[]'::jsonb)
+	       COALESCE(p.data->'tags', '[]'::jsonb),
+	       COALESCE(dc.id, ''), COALESCE(dc.offer_label, '')
 	FROM visits v
 	LEFT JOIN vendors ven ON ven.id = v.vendor_id
+	-- Deals 4/8: the visit's coupon, while "Did you use this deal?" is
+	-- still to ask (the card asks it too, so there is one prompt).
+	LEFT JOIN claims dc ON dc.id = v.deal_claim_id AND dc.customer_asked_at IS NULL
+		AND dc.status <> 'void' AND dc.traveller_id = $1
 	LEFT JOIN LATERAL (
 		SELECT pl.id, pl.name, pl.data FROM places pl
 		WHERE (v.place_id <> '' AND pl.id = v.place_id)
@@ -61,7 +68,8 @@ func scanPendingVisits(rows pgx.Rows) ([]domain.PendingVisitFeedback, error) {
 	for rows.Next() {
 		var p domain.PendingVisitFeedback
 		var tagsRaw []byte
-		if err := rows.Scan(&p.VisitKind, &p.VisitRef, &p.VisitTime, &p.PlaceID, &p.VendorID, &p.Name, &tagsRaw); err != nil {
+		if err := rows.Scan(&p.VisitKind, &p.VisitRef, &p.VisitTime, &p.PlaceID, &p.VendorID, &p.Name, &tagsRaw,
+			&p.DealClaimID, &p.DealLabel); err != nil {
 			return nil, err
 		}
 		p.Tags = []string{}
