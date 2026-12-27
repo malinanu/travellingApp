@@ -403,8 +403,7 @@ class BusinessDrawerBody extends ConsumerWidget {
                   ),
                 ),
               ],
-              if ((place.deal.active || place.deal.upcoming) &&
-                  !ref.watch(redeemedDealsProvider).contains(place.id)) ...[
+              if ((place.deal.active || place.deal.upcoming) && _dealCardVisible(ref, place)) ...[
                 _DealCard(place: place, claimedCode: claimedCode),
                 const SizedBox(height: 14),
               ],
@@ -1200,6 +1199,19 @@ String dealStartLabel(AppStrings l10n, DateTime startsAt, {DateTime? now}) {
   return l10n.dealStartsAt(when);
 }
 
+/// How long a used deal's card keeps showing "Confirmed" after the staff
+/// scan (while the traveller is likely still at the venue).
+const _confirmedShownFor = Duration(hours: 2);
+
+/// A used deal's card stays hidden, except for a while after the scan,
+/// when it shows as confirmed.
+bool _dealCardVisible(WidgetRef ref, Place place) {
+  final key = dealKey(place);
+  if (!ref.watch(redeemedDealsProvider).contains(key)) return true;
+  final at = ref.read(redeemedDealsProvider.notifier).confirmedAt(key);
+  return at != null && DateTime.now().difference(at) < _confirmedShownFor;
+}
+
 class DealCard extends ConsumerStatefulWidget {
   final Place place;
   final String? claimedCode;
@@ -1244,6 +1256,8 @@ class _DealCardState extends ConsumerState<DealCard> {
     super.dispose();
   }
 
+  // Polls the coupon while it's on screen, so the card turns to
+  // "Confirmed" moments after staff scan it (no push needed).
   void _startPolling(String code) {
     _stopPolling();
     _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) => _checkStatus(code));
@@ -1258,12 +1272,19 @@ class _DealCardState extends ConsumerState<DealCard> {
     if (!mounted || _polling) return;
     _polling = true;
     try {
-      final res = await ref.read(apiProvider).dio.get('/claims/$code/status');
+      // The traveller's own coupon by id; older cached codes fall back to
+      // the public status by code.
+      final id = ref.read(couponsProvider)[widget.place.id]?.id ?? '';
+      final res = await ref.read(apiProvider).dio.get(id.isNotEmpty ? '/me/claims/$id' : '/claims/$code/status');
       if (!mounted) return;
       final status = (res.data as Map?)?['status'] as String?;
       if (status == 'redeemed') {
         _stopPolling();
         _handleRedeemed();
+      } else if (status == 'expired') {
+        // Its window ended unused: the deal card offers the deal again.
+        _stopPolling();
+        ref.read(claimsProvider.notifier).removeClaim(widget.place.id);
       }
     } catch (_) {
       // Background poll silently retries next interval
@@ -1294,7 +1315,9 @@ class _DealCardState extends ConsumerState<DealCard> {
     );
   }
 
-  void _handleRedeemed() {
+  /// [scanned]: staff scanned the coupon, so the card shows it confirmed.
+  /// A coupon the traveller marked used themselves just goes away.
+  void _handleRedeemed({bool scanned = true}) {
     if (!mounted) return;
     HapticFeedback.mediumImpact();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -1304,7 +1327,7 @@ class _DealCardState extends ConsumerState<DealCard> {
         behavior: SnackBarBehavior.floating,
       ),
     );
-    ref.read(redeemedDealsProvider.notifier).markRedeemed(widget.place.id);
+    ref.read(redeemedDealsProvider.notifier).markRedeemed(dealKey(widget.place), confirmed: scanned);
     ref.read(claimsProvider.notifier).removeClaim(widget.place.id);
   }
 
@@ -1355,7 +1378,7 @@ class _DealCardState extends ConsumerState<DealCard> {
     );
     if (confirmed == true && mounted) {
       _stopPolling();
-      _handleRedeemed();
+      _handleRedeemed(scanned: false);
     }
   }
 
@@ -1375,8 +1398,14 @@ class _DealCardState extends ConsumerState<DealCard> {
     final l10n = ref.watch(l10nProvider);
     final claimed = claimedCode != null;
 
-    if (ref.watch(redeemedDealsProvider).contains(place.id)) {
-      return const SizedBox.shrink();
+    final coupon = ref.watch(couponsProvider)[place.id];
+    final key = dealKey(place);
+    if (ref.watch(redeemedDealsProvider).contains(key)) {
+      final at = ref.read(redeemedDealsProvider.notifier).confirmedAt(key);
+      if (at == null || DateTime.now().difference(at) >= _confirmedShownFor) {
+        return const SizedBox.shrink();
+      }
+      return _ConfirmedDealCard(place: place, confirmedAt: at);
     }
 
     return AnimatedContainer(
@@ -1448,43 +1477,51 @@ class _DealCardState extends ConsumerState<DealCard> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    // Middle QR & code block
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: QrImageView(data: claimedCode, size: 76, gapless: false),
+                    // Middle QR & code block: the QR carries the coupon's
+                    // unguessable token (older coupons: the short code),
+                    // big enough for a phone camera at the counter.
+                    Center(
+                      child: Container(
+                        key: const Key('deal_card_qr'),
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(l10n.showAtCounter, style: text.labelMedium?.copyWith(color: SpottoColors.paleTeal)),
-                              const SizedBox(height: 4),
-                              Text(
-                                claimedCode,
-                                style: text.headlineSmall?.copyWith(
-                                  color: Colors.white,
-                                  letterSpacing: 2,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Vendor scans this to apply discount',
-                                style: text.bodySmall?.copyWith(color: Colors.white60, fontSize: 11),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                        child: QrImageView(data: coupon?.qrData ?? claimedCode, size: 150, gapless: false),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      l10n.showAtCounter,
+                      textAlign: TextAlign.center,
+                      style: text.labelMedium?.copyWith(color: SpottoColors.paleTeal),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      claimedCode,
+                      textAlign: TextAlign.center,
+                      style: text.headlineSmall?.copyWith(
+                        color: Colors.white,
+                        letterSpacing: 2,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      [
+                        (coupon?.placeName ?? '').isNotEmpty ? coupon!.placeName : place.name,
+                        if (coupon?.expiresAt != null) l10n.couponUseBy(_couponTime(coupon!.expiresAt!)),
+                      ].join(' · '),
+                      key: const Key('deal_card_venue_expiry'),
+                      textAlign: TextAlign.center,
+                      style: text.bodySmall?.copyWith(color: Colors.white70),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      l10n.couponShowBeforeBill,
+                      textAlign: TextAlign.center,
+                      style: text.bodySmall?.copyWith(color: SpottoColors.sun, fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 10),
                     // Bottom action row: "Mark as used" manual fallback & Dismiss
@@ -1665,6 +1702,7 @@ class _DealCardState extends ConsumerState<DealCard> {
                 ),
                 if ((place.deal.start ?? '').isNotEmpty ||
                     (place.deal.end ?? '').isNotEmpty ||
+                    (place.deal.hours ?? '').isNotEmpty ||
                     place.deal.reservationRequired) ...[
                   const SizedBox(height: 6),
                   Wrap(
@@ -1675,6 +1713,12 @@ class _DealCardState extends ConsumerState<DealCard> {
                         Text(
                           '${place.deal.start ?? 'Now'} – ${place.deal.end ?? 'Until ended'}',
                           style: text.labelSmall?.copyWith(color: SpottoColors.muted),
+                        ),
+                      if ((place.deal.hours ?? '').isNotEmpty)
+                        Text(
+                          l10n.dealDailyHours(place.deal.hours!),
+                          key: const Key('deal_card_hours'),
+                          style: text.labelSmall?.copyWith(color: SpottoColors.inkSoft, fontWeight: FontWeight.w700),
                         ),
                       if (place.deal.reservationRequired)
                         Text(
@@ -1696,6 +1740,63 @@ class _DealCardState extends ConsumerState<DealCard> {
                 ],
               ],
             ),
+    );
+  }
+}
+
+/// "5:00 PM" today, "Tue 5:00 PM" another day, in the phone's 12/24-hour
+/// style.
+String _couponTime(DateTime at) {
+  final now = DateTime.now();
+  final hm = DateFormat.jm().format(at);
+  final sameDay = at.year == now.year && at.month == now.month && at.day == now.day;
+  return sameDay ? hm : '${DateFormat.E().format(at)} $hm';
+}
+
+/// A deal card after staff scanned the coupon: the visit is confirmed.
+class _ConfirmedDealCard extends ConsumerWidget {
+  final Place place;
+  final DateTime confirmedAt;
+  const _ConfirmedDealCard({required this.place, required this.confirmedAt});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = Theme.of(context).textTheme;
+    final l10n = ref.watch(l10nProvider);
+    return Container(
+      key: const Key('deal_card_confirmed'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE7F6EC),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFF9FD8B2), width: 1.5),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.check_circle_rounded, color: Color(0xFF16803C), size: 28),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${l10n.couponConfirmed} · ${DateFormat.jm().format(confirmedAt)}',
+                  style: text.titleSmall?.copyWith(color: const Color(0xFF16803C), fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  place.deal.label ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodySmall?.copyWith(color: SpottoColors.ink),
+                ),
+                Text(l10n.couponConfirmedNote, style: text.bodySmall?.copyWith(color: SpottoColors.inkSoft)),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

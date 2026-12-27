@@ -882,6 +882,7 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 	// on the rare code collision (unique index on code).
 	for range 5 {
 		claim.Code = newClaimCode()
+		claim.Token = newCouponToken()
 		got, created, err := s.Store.ClaimOnce(r.Context(), claim, offerLimit)
 		switch {
 		case err == nil && created:
@@ -890,10 +891,11 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 					log.Printf("claim notification vendor=%s: %v", *place.VendorID, err)
 				}
 			}
-			writeJSON(w, http.StatusCreated, got)
+			got.PlaceName = place.Name
+			writeJSON(w, http.StatusCreated, couponFor(got, now))
 			return
 		case err == nil:
-			writeJSON(w, http.StatusOK, got)
+			writeJSON(w, http.StatusOK, couponFor(got, now))
 			return
 		case errors.Is(err, postgres.ErrClaimRedeemed):
 			if claim.OfferID != nil {
@@ -932,7 +934,7 @@ func (s *Server) handleMyClaims(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
-	active := make([]domain.Claim, 0, len(claims))
+	active := make([]travellerCoupon, 0, len(claims))
 	for _, clm := range claims {
 		// A coupon past the end of its window no longer works (the
 		// offer_schedules job marks it expired within a minute).
@@ -940,10 +942,37 @@ func (s *Server) handleMyClaims(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if clm.Status == domain.ClaimClaimed && !dead[clm.ID] {
-			active = append(active, clm)
+			active = append(active, couponFor(clm, now))
 		}
 	}
 	writeJSON(w, http.StatusOK, active)
+}
+
+// travellerCoupon is a claimed coupon as its own traveller sees it: the
+// claim plus the QR token only they are sent, with status "expired" once
+// its window has ended (before the scheduler gets to it).
+type travellerCoupon struct {
+	domain.Claim
+	Token string `json:"token,omitempty"`
+}
+
+func couponFor(c domain.Claim, now time.Time) travellerCoupon {
+	if c.Status == domain.ClaimClaimed && c.ExpiresAt != nil && !now.Before(*c.ExpiresAt) {
+		c.Status = domain.ClaimExpired
+	}
+	return travellerCoupon{Claim: c, Token: c.Token}
+}
+
+// handleMyClaim is one of the caller's own coupons, for the coupon screen
+// to see when staff have scanned it (status "redeemed": confirmed).
+func (s *Server) handleMyClaim(w http.ResponseWriter, r *http.Request) {
+	c := auth.FromContext(r.Context())
+	clm, err := s.Store.ClaimByID(r.Context(), chi.URLParam(r, "id"))
+	if err != nil || clm.TravellerID != c.Subject {
+		writeErr(w, http.StatusNotFound, "coupon not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, couponFor(clm, time.Now()))
 }
 
 func (s *Server) handleClaimStatus(w http.ResponseWriter, r *http.Request) {

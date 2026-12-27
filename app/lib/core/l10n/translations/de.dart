@@ -305,6 +305,16 @@ class DeStrings implements AppStrings {
   @override
   String dealStartsAt(String when) => 'Ab $when';
   @override
+  String get couponShowBeforeBill => 'Zeig diesen Code, bevor du nach der Rechnung fragst.';
+  @override
+  String couponUseBy(String when) => 'Gültig bis $when';
+  @override
+  String get couponConfirmed => 'Bestätigt';
+  @override
+  String get couponConfirmedNote => 'Dein Besuch ist bestätigt. Viel Spaß mit dem Angebot!';
+  @override
+  String dealDailyHours(String hours) => 'Täglich $hours';
+  @override
   String get dealReserveHint => 'Buche unten, um dieses Angebot freizuschalten. Den Code bekommst du mit deiner Buchung.';
   @override
   String get bookingDealCode => 'Angebotscode: zum Einlösen vorzeigen';

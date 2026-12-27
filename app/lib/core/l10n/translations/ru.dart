@@ -305,6 +305,16 @@ class RuStrings implements AppStrings {
   @override
   String dealStartsAt(String when) => 'С $when';
   @override
+  String get couponShowBeforeBill => 'Покажите этот код до того, как попросите счёт.';
+  @override
+  String couponUseBy(String when) => 'Действует до $when';
+  @override
+  String get couponConfirmed => 'Подтверждено';
+  @override
+  String get couponConfirmedNote => 'Ваш визит подтверждён. Приятного пользования!';
+  @override
+  String dealDailyHours(String hours) => 'Ежедневно $hours';
+  @override
   String get dealReserveHint => 'Забронируйте ниже, чтобы открыть это предложение. Код придёт вместе с бронью.';
   @override
   String get bookingDealCode => 'Код предложения: покажите, чтобы воспользоваться';

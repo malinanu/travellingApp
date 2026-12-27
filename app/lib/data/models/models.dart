@@ -149,6 +149,9 @@ class Deal {
   final String? serviceId;
   /// A scheduled deal that hasn't gone live yet (startsAt is in the future).
   final bool upcoming;
+  /// The deal's daily hours, e.g. "2:00 PM - 5:00 PM" (Sri Lankan time);
+  /// null when it runs all day.
+  final String? hours;
 
   const Deal({
     this.id,
@@ -164,6 +167,7 @@ class Deal {
     this.reservationRequired = false,
     this.serviceId,
     this.upcoming = false,
+    this.hours,
   });
   static const none = Deal(active: false);
 
@@ -184,7 +188,62 @@ class Deal {
         reservationRequired: json['reservationRequired'] as bool? ?? false,
         serviceId: json['serviceId'] as String?,
         upcoming: json['upcoming'] as bool? ?? false,
+        hours: json['hours'] as String?,
       );
+}
+
+/// A claimed deal coupon as the server sends it to its traveller
+/// (POST /claims, GET /me/claims). [token] is what the QR code carries
+/// (older coupons have none and show their short [code]).
+class ClaimedCoupon {
+  final String id;
+  final String code;
+  final String token;
+  final String placeId;
+  final String? offerId;
+  final String offerLabel;
+  final String placeName;
+  final String status; // claimed | redeemed | expired
+  final DateTime? expiresAt;
+
+  const ClaimedCoupon({
+    required this.id,
+    required this.code,
+    this.token = '',
+    required this.placeId,
+    this.offerId,
+    this.offerLabel = '',
+    this.placeName = '',
+    this.status = 'claimed',
+    this.expiresAt,
+  });
+
+  /// What the QR code shows: the unguessable token, else the short code.
+  String get qrData => token.isNotEmpty ? token : code;
+
+  factory ClaimedCoupon.fromJson(Map<String, dynamic> json) => ClaimedCoupon(
+        id: json['id'] as String? ?? '',
+        code: json['code'] as String? ?? '',
+        token: json['token'] as String? ?? '',
+        placeId: json['placeId'] as String? ?? '',
+        offerId: json['offerId'] as String?,
+        offerLabel: json['offerLabel'] as String? ?? '',
+        placeName: json['placeName'] as String? ?? '',
+        status: json['status'] as String? ?? 'claimed',
+        expiresAt: DateTime.tryParse(json['expiresAt'] as String? ?? '')?.toLocal(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'code': code,
+        'token': token,
+        'placeId': placeId,
+        'offerId': ?offerId,
+        'offerLabel': offerLabel,
+        'placeName': placeName,
+        'status': status,
+        if (expiresAt != null) 'expiresAt': expiresAt!.toUtc().toIso8601String(),
+      };
 }
 
 /// The deal a reserve-to-unlock booking carries. [code] is empty until the

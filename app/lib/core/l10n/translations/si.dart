@@ -305,6 +305,16 @@ class SiStrings implements AppStrings {
   @override
   String dealStartsAt(String when) => '$when සිට';
   @override
+  String get couponShowBeforeBill => 'බිල්පත ඉල්ලීමට පෙර මෙම කේතය පෙන්වන්න.';
+  @override
+  String couponUseBy(String when) => '$when දක්වා භාවිත කරන්න';
+  @override
+  String get couponConfirmed => 'තහවුරුයි';
+  @override
+  String get couponConfirmedNote => 'ඔබගේ පැමිණීම තහවුරු කළා. දීමනාව භුක්ති විඳින්න!';
+  @override
+  String dealDailyHours(String hours) => 'දිනපතා $hours';
+  @override
   String get dealReserveHint => 'මෙම දීමනාව ලබා ගැනීමට පහතින් වෙන්කරන්න. කේතය ඔබේ වෙන්කිරීම සමඟ ලැබේ.';
   @override
   String get bookingDealCode => 'දීමනා කේතය: දීමනාව ලබා ගැනීමට මෙය පෙන්වන්න';

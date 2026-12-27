@@ -305,6 +305,16 @@ class NlStrings implements AppStrings {
   @override
   String dealStartsAt(String when) => 'Vanaf $when';
   @override
+  String get couponShowBeforeBill => 'Laat deze code zien voordat je om de rekening vraagt.';
+  @override
+  String couponUseBy(String when) => 'Gebruiken vóór $when';
+  @override
+  String get couponConfirmed => 'Bevestigd';
+  @override
+  String get couponConfirmedNote => 'Je bezoek is bevestigd. Geniet van de deal!';
+  @override
+  String dealDailyHours(String hours) => 'Dagelijks $hours';
+  @override
   String get dealReserveHint => 'Boek hieronder om deze deal te ontgrendelen. Je code komt met je boeking.';
   @override
   String get bookingDealCode => 'Dealcode: laat dit zien om de deal te gebruiken';
