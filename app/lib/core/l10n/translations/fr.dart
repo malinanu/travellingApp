@@ -313,6 +313,26 @@ class FrStrings implements AppStrings {
   @override
   String get couponConfirmedNote => 'Votre visite est confirmée. Profitez de l\'offre !';
   @override
+  String get loyaltyCardTitle => 'Carte de fidélité';
+  @override
+  String loyaltyStamps(int stamps, int needed) => '$stamps tampons sur $needed';
+  @override
+  String loyaltyReward(String reward) => 'Récompense : $reward';
+  @override
+  String loyaltyRewardReady(String reward) => 'Récompense prête : $reward';
+  @override
+  String get loyaltyShowCard => 'Montrer la carte';
+  @override
+  String get loyaltyScanHint => 'Montrez ceci au personnel pour un tampon. Le code change toutes les quelques minutes, une capture d\'écran ne marche pas.';
+  @override
+  String get loyaltyRewardHint => 'Montrez ceci au personnel quand il vous donne votre récompense.';
+  @override
+  String get loyaltyStampAdded => 'Tampon ajouté !';
+  @override
+  String get loyaltyRewardGiven => 'Profitez de votre récompense !';
+  @override
+  String get loyaltySignIn => 'Connectez-vous pour collecter des tampons.';
+  @override
   String dealDailyHours(String hours) => 'Tous les jours $hours';
   @override
   String get dealReserveHint => 'Réservez ci-dessous pour débloquer cette offre. Le code arrive avec votre réservation.';

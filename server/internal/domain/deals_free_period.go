@@ -39,12 +39,26 @@ type DealsSettings struct {
 	// no subscription, a running deal with no end date gets one this many
 	// days later (deals with an end date run to it). 0 lets them run on.
 	OpenEndedDealDays int `json:"openEndedDealDays"`
+
+	// Loyalty card (Deals 8/8, loyalty.go).
+	// LoyaltyStampGapMinutes: a second scan of the same traveller's card
+	// at the same venue inside this many minutes adds no stamp.
+	LoyaltyStampGapMinutes int `json:"loyaltyStampGapMinutes"`
+	// LoyaltySameVisitMinutes: a loyalty scan and a coupon scan of the
+	// same traveller this close together are one visit.
+	LoyaltySameVisitMinutes int `json:"loyaltySameVisitMinutes"`
+	// LoyaltyQRSeconds is how long a personal loyalty QR works; the app
+	// shows a new one before it runs out.
+	LoyaltyQRSeconds int `json:"loyaltyQrSeconds"`
 }
 
 // DealsSettingsDefaults: 30 visits in a month or 6 months, a heads-up at
-// 5 visits or 14 days left, open-ended deals end 30 days after.
+// 5 visits or 14 days left, open-ended deals end 30 days after; loyalty
+// stamps at most one per 30 minutes, a coupon within 60 minutes is the same
+// visit, a loyalty QR works for 2 minutes.
 func DealsSettingsDefaults() DealsSettings {
-	return DealsSettings{FreeVisitsPerMonth: 30, FreeMonths: 6, WarnVisitsLeft: 5, WarnDaysLeft: 14, OpenEndedDealDays: 30}
+	return DealsSettings{FreeVisitsPerMonth: 30, FreeMonths: 6, WarnVisitsLeft: 5, WarnDaysLeft: 14, OpenEndedDealDays: 30,
+		LoyaltyStampGapMinutes: 30, LoyaltySameVisitMinutes: 60, LoyaltyQRSeconds: 120}
 }
 
 // Validate reports what's wrong with admin-entered settings.
@@ -60,6 +74,12 @@ func (d DealsSettings) Validate() error {
 		return fmt.Errorf("the days heads-up must be between 0 (off) and 90")
 	case d.OpenEndedDealDays < 0 || d.OpenEndedDealDays > 365:
 		return fmt.Errorf("days before an open-ended deal ends must be between 0 (keep running) and 365")
+	case d.LoyaltyStampGapMinutes < 1 || d.LoyaltyStampGapMinutes > 24*60:
+		return fmt.Errorf("minutes between loyalty stamps must be between 1 and 1,440")
+	case d.LoyaltySameVisitMinutes < 1 || d.LoyaltySameVisitMinutes > 24*60:
+		return fmt.Errorf("minutes for one visit must be between 1 and 1,440")
+	case d.LoyaltyQRSeconds < 30 || d.LoyaltyQRSeconds > 900:
+		return fmt.Errorf("seconds a loyalty QR works must be between 30 and 900")
 	}
 	return nil
 }

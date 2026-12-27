@@ -230,7 +230,47 @@ export interface DealsSettings {
   /** Days after the free period before a running deal with no end date
    * ends, for vendors without a plan; 0 = keeps running. */
   openEndedDealDays: number;
+  /** Loyalty card: a second scan of a traveller inside this many minutes adds no stamp. */
+  loyaltyStampGapMinutes: number;
+  /** Loyalty card: a coupon used this close to a stamp is the same visit. */
+  loyaltySameVisitMinutes: number;
+  /** Loyalty card: how long a personal QR works before the app shows a new one. */
+  loyaltyQrSeconds: number;
 }
+
+/** A vendor's loyalty card setup (GET/PUT /vendor/loyalty). */
+export interface LoyaltyProgram {
+  stampsNeeded: number;
+  reward: string;
+  active: boolean;
+  updatedAt?: string;
+}
+
+export interface VendorLoyalty {
+  /** Null until the vendor sets a card up. */
+  program: LoyaltyProgram | null;
+  /** Travellers see the card and staff can stamp it now. */
+  offered: boolean;
+  dealsAccess: VendorDealsAccess;
+  stats: {
+    holders: number;
+    rewardsWaiting: number;
+    stampsThisMonth: number;
+    rewardsGivenThisMonth: number;
+    stampsWithCouponThisMonth: number;
+  };
+  limits: {
+    minStamps: number;
+    maxStamps: number;
+    maxRewardLength: number;
+    stampGapMinutes: number;
+    sameVisitMinutes: number;
+  };
+}
+
+/** What happened on a loyalty card scan. */
+export type LoyaltyScanStep =
+  | 'stamped' | 'reward_earned' | 'reward_given' | 'too_soon' | 'paused' | 'qr_used' | 'qr_expired';
 
 /** Current Vibe reading for a place — 1-5 per dimension (0 = no data yet),
  * averaged from real traveller check-ins. See sampleSize for how many
@@ -599,7 +639,7 @@ export interface Claim {
   travellerStyle?: string;
 }
 
-export type ValidateResult = 'valid' | 'already_redeemed' | 'wrong_vendor' | 'unknown' | 'not_paid' | 'cancelled' | 'booking_cancelled' | 'expired' | 'outside_window';
+export type ValidateResult = 'valid' | 'already_redeemed' | 'wrong_vendor' | 'unknown' | 'not_paid' | 'cancelled' | 'booking_cancelled' | 'expired' | 'outside_window' | 'loyalty';
 
 export interface ValidateResponse {
   result: ValidateResult;
@@ -618,6 +658,17 @@ export interface ValidateResponse {
   hours?: string;
   /** Deal coupons: the line explaining the result ("This coupon is for another venue."). */
   reason?: string;
+  /** Set with result 'loyalty': a traveller's loyalty card QR was scanned. */
+  loyalty?: {
+    step: LoyaltyScanStep;
+    stamps: number;
+    stampsNeeded: number;
+    reward: string;
+    status: 'collecting' | 'reward_ready' | 'redeemed' | '';
+    travellerName: string;
+    /** A coupon was used in the same visit (that visit is counted once, by the coupon). */
+    withCoupon: boolean;
+  };
 }
 
 export type BookingServiceType = 'session' | 'table' | 'stay' | 'rental' | 'experience' | 'event';

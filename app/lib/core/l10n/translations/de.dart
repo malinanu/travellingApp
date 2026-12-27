@@ -313,6 +313,26 @@ class DeStrings implements AppStrings {
   @override
   String get couponConfirmedNote => 'Dein Besuch ist bestätigt. Viel Spaß mit dem Angebot!';
   @override
+  String get loyaltyCardTitle => 'Treuekarte';
+  @override
+  String loyaltyStamps(int stamps, int needed) => '$stamps von $needed Stempeln';
+  @override
+  String loyaltyReward(String reward) => 'Belohnung: $reward';
+  @override
+  String loyaltyRewardReady(String reward) => 'Belohnung bereit: $reward';
+  @override
+  String get loyaltyShowCard => 'Karte zeigen';
+  @override
+  String get loyaltyScanHint => 'Zeig das dem Personal für einen Stempel. Der Code ändert sich alle paar Minuten, ein Screenshot funktioniert nicht.';
+  @override
+  String get loyaltyRewardHint => 'Zeig das dem Personal, wenn du deine Belohnung bekommst.';
+  @override
+  String get loyaltyStampAdded => 'Stempel hinzugefügt!';
+  @override
+  String get loyaltyRewardGiven => 'Viel Spaß mit deiner Belohnung!';
+  @override
+  String get loyaltySignIn => 'Melde dich an, um Stempel zu sammeln.';
+  @override
   String dealDailyHours(String hours) => 'Täglich $hours';
   @override
   String get dealReserveHint => 'Buche unten, um dieses Angebot freizuschalten. Den Code bekommst du mit deiner Buchung.';

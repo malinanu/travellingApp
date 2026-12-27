@@ -42,6 +42,7 @@ import '../../../data/repositories/repositories.dart';
 import '../stories/story_paywall.dart' show StoryResultRow;
 import '../../../data/vendor_categories.dart';
 import '../bookings/booking_payment.dart';
+import 'loyalty_card.dart';
 import '../vibe/finish_vibe.dart';
 
 /// Shared cap for both the review-photo picker and the traveller-photo
@@ -398,6 +399,9 @@ class BusinessDrawerBody extends ConsumerWidget {
                 _DealCard(place: place, claimedCode: claimedCode),
                 const SizedBox(height: 14),
               ],
+              // loyalty card (stamps scanned like a coupon; hidden when the
+              // place offers none)
+              LoyaltyCardSection(key: ValueKey('loyalty_${place.id}'), placeId: place.id),
 
               // upcoming events at this venue/host
               _PlaceEventsSection(place: place),

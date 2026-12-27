@@ -313,6 +313,26 @@ class NlStrings implements AppStrings {
   @override
   String get couponConfirmedNote => 'Je bezoek is bevestigd. Geniet van de deal!';
   @override
+  String get loyaltyCardTitle => 'Spaarkaart';
+  @override
+  String loyaltyStamps(int stamps, int needed) => '$stamps van $needed stempels';
+  @override
+  String loyaltyReward(String reward) => 'Beloning: $reward';
+  @override
+  String loyaltyRewardReady(String reward) => 'Beloning klaar: $reward';
+  @override
+  String get loyaltyShowCard => 'Kaart tonen';
+  @override
+  String get loyaltyScanHint => 'Laat dit aan het personeel zien voor een stempel. De code verandert om de paar minuten, een screenshot werkt niet.';
+  @override
+  String get loyaltyRewardHint => 'Laat dit aan het personeel zien als je je beloning krijgt.';
+  @override
+  String get loyaltyStampAdded => 'Stempel toegevoegd!';
+  @override
+  String get loyaltyRewardGiven => 'Geniet van je beloning!';
+  @override
+  String get loyaltySignIn => 'Log in om stempels te sparen.';
+  @override
   String dealDailyHours(String hours) => 'Dagelijks $hours';
   @override
   String get dealReserveHint => 'Boek hieronder om deze deal te ontgrendelen. Je code komt met je boeking.';

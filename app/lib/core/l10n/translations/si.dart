@@ -313,6 +313,26 @@ class SiStrings implements AppStrings {
   @override
   String get couponConfirmedNote => 'ඔබගේ පැමිණීම තහවුරු කළා. දීමනාව භුක්ති විඳින්න!';
   @override
+  String get loyaltyCardTitle => 'පක්ෂපාතී කාඩ්පත';
+  @override
+  String loyaltyStamps(int stamps, int needed) => 'මුද්‍රා $needed න් $stamps';
+  @override
+  String loyaltyReward(String reward) => 'ත්‍යාගය: $reward';
+  @override
+  String loyaltyRewardReady(String reward) => 'ත්‍යාගය සූදානම්: $reward';
+  @override
+  String get loyaltyShowCard => 'කාඩ්පත පෙන්වන්න';
+  @override
+  String get loyaltyScanHint => 'මුද්‍රාවක් සඳහා මෙය කාර්ය මණ්ඩලයට පෙන්වන්න. කේතය මිනිත්තු කිහිපයකට වරක් වෙනස් වේ, තිර රුවක් ක්‍රියා නොකරයි.';
+  @override
+  String get loyaltyRewardHint => 'ඔබේ ත්‍යාගය දෙන විට මෙය කාර්ය මණ්ඩලයට පෙන්වන්න.';
+  @override
+  String get loyaltyStampAdded => 'මුද්‍රාව එකතු කළා!';
+  @override
+  String get loyaltyRewardGiven => 'ඔබේ ත්‍යාගය භුක්ති විඳින්න!';
+  @override
+  String get loyaltySignIn => 'මුද්‍රා එකතු කිරීමට පුරනය වන්න.';
+  @override
   String dealDailyHours(String hours) => 'දිනපතා $hours';
   @override
   String get dealReserveHint => 'මෙම දීමනාව ලබා ගැනීමට පහතින් වෙන්කරන්න. කේතය ඔබේ වෙන්කිරීම සමඟ ලැබේ.';

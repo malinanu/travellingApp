@@ -4,6 +4,8 @@
 // 1. Store Deals (Always-on vouchers, discounts, bundles on profile & map)
 // 2. Flash Beacon (Live push blast to travellers nearby for slow dead hours;
 //    radius and cooldown come from the API)
+// 3. Loyalty card (stamps collected with the same scanner as coupons;
+//    components/loyalty-card.tsx)
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -38,6 +40,7 @@ import {
 } from '@spotto/shared';
 import { DealsFreePeriodNotice } from '../../components/deals-free-period';
 import { LoadError } from '../../components/load-error';
+import { LoyaltyCardPanel } from '../../components/loyalty-card';
 import Shell, { useBusiness, useMe } from '../../components/shell';
 import OfferDetailDrawer from '../../components/offer-detail-drawer';
 import { api } from '../../lib/api';
@@ -141,8 +144,8 @@ function OffersPageInner() {
   const searchParams = useSearchParams();
   const q = (searchParams.get('q') ?? '').trim().toLowerCase();
   const initialTab = searchParams.get('tab');
-  const [activeTab, setActiveTab] = useState<'deals' | 'flash'>(
-    initialTab === 'flash' ? initialTab : 'deals'
+  const [activeTab, setActiveTab] = useState<'deals' | 'flash' | 'loyalty'>(
+    initialTab === 'flash' || initialTab === 'loyalty' ? initialTab : 'deals'
   );
 
   const { data: me } = useMe();
@@ -421,7 +424,7 @@ function OffersPageInner() {
     .filter((o) => filter === 'all' || o.status === filter || (filter === 'live' && o.status === 'ending'))
     .filter((o) => !q || o.title.toLowerCase().includes(q) || o.value.toLowerCase().includes(q));
 
-  const handleTabChange = (tab: 'deals' | 'flash') => {
+  const handleTabChange = (tab: 'deals' | 'flash' | 'loyalty') => {
     setActiveTab(tab);
     const url = new URL(window.location.href);
     if (tab === 'deals') url.searchParams.delete('tab');
@@ -470,6 +473,16 @@ function OffersPageInner() {
           >
             <Zap size={14} />
             <span>Flash<span className="hidden sm:inline"> Beacon</span></span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleTabChange('loyalty')}
+            className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-[13px] font-extrabold whitespace-nowrap shrink-0 transition-all ${
+              activeTab === 'loyalty' ? 'bg-white text-ink shadow-xs' : 'text-muted hover:text-ink'
+            }`}
+          >
+            <Gift size={14} className={activeTab === 'loyalty' ? 'text-accent' : ''} />
+            <span>Loyalty<span className="hidden sm:inline"> card</span></span>
           </button>
         </div>
       </div>
@@ -991,6 +1004,9 @@ function OffersPageInner() {
           )}
         </div>
       )}
+
+      {/* TAB 3: LOYALTY CARD (stamps via the coupon scanner)           */}
+      {activeTab === 'loyalty' && <LoyaltyCardPanel canEdit={!isStaff} />}
 
       {/* ───────────────────────────────────────────────────────────── */}
       {/* TAB 2: FLASH BEACON (Real-time dead-hour push blast)          */}

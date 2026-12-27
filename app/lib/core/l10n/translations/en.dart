@@ -313,6 +313,26 @@ class EnStrings implements AppStrings {
   @override
   String get couponConfirmedNote => 'Your visit is confirmed. Enjoy the deal!';
   @override
+  String get loyaltyCardTitle => 'Loyalty card';
+  @override
+  String loyaltyStamps(int stamps, int needed) => '$stamps of $needed stamps';
+  @override
+  String loyaltyReward(String reward) => 'Reward: $reward';
+  @override
+  String loyaltyRewardReady(String reward) => 'Reward ready: $reward';
+  @override
+  String get loyaltyShowCard => 'Show card';
+  @override
+  String get loyaltyScanHint => 'Show this to staff for a stamp. It changes every few minutes, so a screenshot won\'t work.';
+  @override
+  String get loyaltyRewardHint => 'Show this to staff when they give you your reward.';
+  @override
+  String get loyaltyStampAdded => 'Stamp added!';
+  @override
+  String get loyaltyRewardGiven => 'Enjoy your reward!';
+  @override
+  String get loyaltySignIn => 'Sign in to collect stamps.';
+  @override
   String dealDailyHours(String hours) => 'Daily $hours';
   @override
   String get dealReserveHint => 'Book below to unlock this deal. Your code comes with your booking.';

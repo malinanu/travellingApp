@@ -89,6 +89,28 @@ export default function DealsSettingsForm() {
           {d ? ` Default ${d.openEndedDealDays}.` : ''}
         </p>
       </div>
+      <div className="pt-2 border-t border-line">
+        <h3 className="text-[14px] font-extrabold mt-2">Loyalty card</h3>
+        <p className="text-[13px] text-muted mt-1">
+          Vendors set the stamps and reward; staff stamp the card with the coupon scanner. A loyalty scan counts as a
+          visit above only when the guest also used a coupon in the same visit, and then once.
+        </p>
+      </div>
+      <div>
+        <label className={label}>Minutes before the same guest can get another stamp</label>
+        {num('loyaltyStampGapMinutes', 1, 1440)}
+        <p className={hint}>Stops two stamps in one visit.{d ? ` Default ${d.loyaltyStampGapMinutes}.` : ''}</p>
+      </div>
+      <div>
+        <label className={label}>Minutes a coupon and a stamp count as one visit</label>
+        {num('loyaltySameVisitMinutes', 1, 1440)}
+        <p className={hint}>{d ? `Default ${d.loyaltySameVisitMinutes}.` : ''}</p>
+      </div>
+      <div>
+        <label className={label}>Seconds a guest&apos;s loyalty QR works</label>
+        {num('loyaltyQrSeconds', 30, 900)}
+        <p className={hint}>The app shows a new QR before it runs out, so a screenshot can&apos;t be reused.{d ? ` Default ${d.loyaltyQrSeconds}.` : ''}</p>
+      </div>
       {msg && <p className="text-[13px] font-semibold">{msg}</p>}
       {canEdit && <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>}
     </div>
