@@ -103,21 +103,19 @@ func TestVendorPackagesEndpoints(t *testing.T) {
 		growth := cfg.Packages[1]
 		pro := cfg.Packages[2]
 
-		if starter.MonthlyPrice != 0 || starter.Currency != "LKR" {
-			t.Errorf("expected Starter to be free in LKR, got %d %s", starter.MonthlyPrice, starter.Currency)
+		// The default tiers: small cafe, mid-range and upper range.
+		if starter.Name != "Small cafe" || starter.MonthlyPrice != 3000 || starter.YearlyPrice != 30000 || starter.Currency != "LKR" {
+			t.Errorf("small cafe tier: %s %d/%d %s", starter.Name, starter.MonthlyPrice, starter.YearlyPrice, starter.Currency)
 		}
-		if growth.MonthlyPrice != 2900 || growth.YearlyPrice != 29000 {
-			t.Errorf("expected Growth LKR 2900/29000, got %d/%d", growth.MonthlyPrice, growth.YearlyPrice)
+		if growth.Name != "Mid-range" || growth.MonthlyPrice != 6000 || growth.YearlyPrice != 60000 {
+			t.Errorf("mid-range tier: %s %d/%d", growth.Name, growth.MonthlyPrice, growth.YearlyPrice)
 		}
-		if pro.MonthlyPrice != 5900 || pro.YearlyPrice != 59000 {
-			t.Errorf("expected Pro LKR 5900/59000, got %d/%d", pro.MonthlyPrice, pro.YearlyPrice)
+		if pro.Name != "Upper range" || pro.MonthlyPrice != 12000 || pro.YearlyPrice != 120000 {
+			t.Errorf("upper range tier: %s %d/%d", pro.Name, pro.MonthlyPrice, pro.YearlyPrice)
 		}
-
-		if growth.Badge != "Most Popular" {
-			t.Errorf("expected Growth badge 'Most Popular', got %q", growth.Badge)
-		}
-		if !growth.Highlighted {
-			t.Errorf("expected Growth tier to be highlighted")
+		// Vendors don't pick a tier, so none is sold as "Most Popular".
+		if growth.Badge != "" || growth.Highlighted {
+			t.Errorf("mid-range tier still badged: %q %v", growth.Badge, growth.Highlighted)
 		}
 
 		// Verify feature pool presence
@@ -429,7 +427,8 @@ func TestVendorPackagesEndpoints(t *testing.T) {
 		}
 	})
 
-	// 7. Test deleting a package tier
+	// 7. Test deleting a package tier no vendor is on (the enterprise tier
+	// made above; a tier with vendors stays, see vendor_tiers_test.go)
 	t.Run("admin deletes a package tier and remaining packages are published", func(t *testing.T) {
 		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/admin/packages", nil)
 		req.Header.Set("Authorization", "Bearer "+adminToken)
@@ -443,7 +442,7 @@ func TestVendorPackagesEndpoints(t *testing.T) {
 
 		remaining := make([]domain.VendorPackage, 0)
 		for _, p := range currentCfg.Packages {
-			if p.Slug != "pro" {
+			if p.Slug != "enterprise" {
 				remaining = append(remaining, p)
 			}
 		}
@@ -472,12 +471,12 @@ func TestVendorPackagesEndpoints(t *testing.T) {
 		var pubCfg domain.PackagesConfig
 		_ = json.NewDecoder(pubRes.Body).Decode(&pubCfg)
 		for _, p := range pubCfg.Packages {
-			if p.Slug == "pro" {
-				t.Errorf("expected pro to be deleted, but still found in public packages")
+			if p.Slug == "enterprise" {
+				t.Errorf("expected enterprise to be deleted, but still found in public packages")
 			}
 		}
 
-		// The free starter tier is where lapsed plans land, so it can't go.
+		// New vendors start on the starter tier, so it can't go.
 		noStarter := domain.DefaultPackagesConfig()
 		noStarter.Packages = noStarter.Packages[1:]
 		b, _ := json.Marshal(noStarter)
@@ -530,15 +529,8 @@ func TestVendorPackagesPublicAndMemoryStore(t *testing.T) {
 	growth := pkgCfg.Packages[1]
 	pro := pkgCfg.Packages[2]
 
-	if starter.MonthlyPrice != 0 || growth.MonthlyPrice != 2900 || pro.MonthlyPrice != 5900 {
+	if starter.MonthlyPrice != 3000 || growth.MonthlyPrice != 6000 || pro.MonthlyPrice != 12000 {
 		t.Errorf("unexpected tier pricing: starter=%v, growth=%v, pro=%v", starter.MonthlyPrice, growth.MonthlyPrice, pro.MonthlyPrice)
-	}
-
-	if growth.Badge != "Most Popular" {
-		t.Errorf("expected Growth badge 'Most Popular', got %q", growth.Badge)
-	}
-	if !growth.Highlighted {
-		t.Errorf("expected Growth tier to be highlighted")
 	}
 
 	// 2. GET /api/v1/packages alias via httptest.NewRecorder

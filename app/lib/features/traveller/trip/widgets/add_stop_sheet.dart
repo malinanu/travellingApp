@@ -1,4 +1,5 @@
-// Add-stop bottom sheet: search local catalog, Google Places search, style suggestions, custom stop.
+// Add-stop bottom sheet: the user's saved places, search local catalog,
+// Google Places search, style suggestions, custom stop.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,8 @@ import '../../../../core/widgets/press_scale.dart';
 import '../../../../core/widgets/sheet_scaffold.dart';
 import '../../../../core/widgets/spotto_icons.dart';
 import '../../../../data/catalog/trip_catalog.dart';
+import '../../../../data/models/inspiration.dart';
+import '../../../../data/repositories/inspiration_repository.dart';
 import '../../../../data/repositories/repositories.dart';
 import 'package:spotto/core/brand.g.dart';
 
@@ -81,6 +84,14 @@ class _AddStopSheetState extends ConsumerState<_AddStopSheet> {
         .take(5)
         .toList();
     final catalogList = query.isNotEmpty ? results : suggested;
+    // Saved for later (bookmarks and saved inspiration places), newest
+    // first, leaving out those already on this day.
+    final saved = query.isEmpty
+        ? [
+            for (final sp in ref.watch(savedPlacesProvider))
+              if (sp.name.isNotEmpty && !_onThisDay(sp, currentDay.stops)) sp,
+          ]
+        : const <SavedPlace>[];
 
     return SheetScaffold(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
@@ -113,6 +124,28 @@ class _AddStopSheetState extends ConsumerState<_AddStopSheet> {
               ),
             ),
             const SizedBox(height: 12),
+            if (saved.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8, left: 4),
+                child: Row(
+                  children: [
+                    const Icon(Icons.bookmark, size: 13, color: SpottoColors.accent),
+                    const SizedBox(width: 5),
+                    Text('YOUR SAVED PLACES',
+                        style: text.labelSmall?.copyWith(color: SpottoColors.muted, letterSpacing: 0.6)),
+                  ],
+                ),
+              ),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.24),
+                child: ListView(
+                  key: const ValueKey('add-stop-saved'),
+                  shrinkWrap: true,
+                  children: [for (final sp in saved) _savedRow(sp)],
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
             if (query.isEmpty && suggested.isNotEmpty)
       Padding(
         padding: const EdgeInsets.only(bottom: 8, left: 4),
@@ -187,6 +220,70 @@ class _AddStopSheetState extends ConsumerState<_AddStopSheet> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  static bool _onThisDay(SavedPlace sp, List<TripStop> stops) => stops.any((s) =>
+      (sp.placeId != null && s.placeId == sp.placeId) ||
+      (s.custom != null && s.custom!.name.trim().toLowerCase() == sp.name.trim().toLowerCase()));
+
+  /// Adds a saved place to this day: as the app's own place when it is one,
+  /// else at its saved position, else by name.
+  void _addSaved(SavedPlace sp) {
+    final notifier = ref.read(tripProvider.notifier);
+    final place = sp.placeId == null ? null : ref.read(placesProvider).where((x) => x.id == sp.placeId).firstOrNull;
+    final lat = sp.lat, lng = sp.lng;
+    if (place != null) {
+      notifier.addPlaceStop(widget.dayIx, place);
+    } else if (lat != null && lng != null && (lat != 0 || lng != 0)) {
+      notifier.addGeoStop(widget.dayIx, name: sp.name, lat: lat, lng: lng);
+    } else {
+      notifier.addCustomStop(widget.dayIx, sp.name);
+    }
+    Navigator.of(context).pop();
+  }
+
+  Widget _savedRow(SavedPlace sp) {
+    final text = Theme.of(context).textTheme;
+    final where = sp.city.isNotEmpty ? sp.city : 'Saved place';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: PressScale(
+        key: ValueKey('add-saved-${sp.id}'),
+        onTap: () => _addSaved(sp),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: SpottoColors.line, width: 1.5),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: SpottoColors.accentTint,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.bookmark_outline, size: 19, color: SpottoColors.accent),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(sp.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.titleSmall),
+                    Text(where, style: text.bodySmall?.copyWith(color: SpottoColors.muted)),
+                  ],
+                ),
+              ),
+              const Icon(Icons.add, size: 18, color: SpottoColors.accent),
+            ],
+          ),
         ),
       ),
     );

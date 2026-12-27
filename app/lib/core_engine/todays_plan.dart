@@ -313,10 +313,25 @@ class TodaysPlanNotifier extends Notifier<TodaysPlan?> {
     _set(TodaysPlan(day: _today, customQuery: phrase, itemKey: item.key, label: shown));
   }
 
+  /// A typed or spoken request ("find me a dinner place"). Its matches show
+  /// on the Discover map like an occasion's. When the request names a time
+  /// of day ("dinner", "tonight", "breakfast"), the map's time switch moves
+  /// there first, so a dinner request isn't ranked against morning hours.
   void chooseCustom(String query) {
     final q = query.trim();
     if (q.isEmpty) return;
+    final slot = timeSlotForQuery(q);
+    if (slot != null) ref.read(timeFilterProvider.notifier).state = slot;
     _set(TodaysPlan(day: _today, customQuery: q));
+  }
+
+  /// Voice search found [matches] for [query]: they become today's plan and
+  /// show on the map as they are (the server ranked them).
+  void chooseVoiceResults(String query, List<VibeMatch> matches) {
+    final q = query.trim();
+    if (q.isEmpty) return;
+    ref.read(voiceSearchResultsProvider.notifier).set(VoiceSearchResults(query: q, matches: matches));
+    chooseCustom(q);
   }
 
   void skip() {
@@ -580,6 +595,8 @@ VibeMatchSlots computeVibeMatchSlots({
   final moment = occasion?.moment ?? custom;
   if (moment == null || !center.lat.isFinite || !center.lng.isFinite) return (ranked: const <VibeMatch>[], sponsored: null);
   final momentTags = TagTaxonomyConfig.normalizeAll(moment.tags).toSet();
+  final rawQuery = occasion == null ? moment.metadata['rawQuery'] : null;
+  final customCategories = rawQuery is String ? categoriesForQuery(rawQuery) : const <String>{};
   final chips = [
     for (final c in occasion?.refines ?? const <RefineChip>[_openNow, _deals])
       if (refines.contains(c.id)) c,
@@ -592,8 +609,9 @@ VibeMatchSlots computeVibeMatchSlots({
     final km = SriLankaAreas.distanceKm(center.lat, center.lng, p.lat, p.lng);
     if (km > radiusKm) continue;
     final tags = engine.tagsOf(p);
-    final categoryHit = occasion != null &&
-        (occasion.categoryIds.contains(p.categoryId) || occasion.categoryIds.contains(p.type));
+    final categoryHit = occasion != null
+        ? occasion.categoryIds.contains(p.categoryId) || occasion.categoryIds.contains(p.type)
+        : customCategories.contains(p.categoryId) || customCategories.contains(p.type);
     final tagHit = tags.any(momentTags.contains);
     if (!categoryHit && !tagHit) continue;
     if (!chips.every((c) => c.test(p, tags))) continue;
@@ -614,6 +632,81 @@ VibeMatchSlots computeVibeMatchSlots({
   });
   return splitSponsoredMatches(out);
 }
+
+/// The places a voice search found, kept for the request they answer so
+/// the map shows the server's ranking for that plan. Not saved: after a
+/// restart the plan's words are ranked on the device again.
+class VoiceSearchResults {
+  final String query;
+  final List<VibeMatch> matches;
+  const VoiceSearchResults({required this.query, required this.matches});
+}
+
+class VoiceSearchResultsNotifier extends Notifier<VoiceSearchResults?> {
+  @override
+  VoiceSearchResults? build() => null;
+
+  void set(VoiceSearchResults? r) => state = r;
+}
+
+final voiceSearchResultsProvider =
+    NotifierProvider<VoiceSearchResultsNotifier, VoiceSearchResults?>(VoiceSearchResultsNotifier.new);
+
+List<String> _queryWords(String q) =>
+    q.toLowerCase().replaceAll(RegExp(r'[^a-z0-9\s-]'), ' ').split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+
+const _kSlotWords = {
+  'breakfast': MomentTimeSlots.morning,
+  'brunch': MomentTimeSlots.morning,
+  'morning': MomentTimeSlots.morning,
+  'sunrise': MomentTimeSlots.morning,
+  'lunch': MomentTimeSlots.afternoon,
+  'afternoon': MomentTimeSlots.afternoon,
+  'dinner': MomentTimeSlots.evening,
+  'supper': MomentTimeSlots.evening,
+  'evening': MomentTimeSlots.evening,
+  'tonight': MomentTimeSlots.evening,
+  'night': MomentTimeSlots.evening,
+  'sunset': MomentTimeSlots.evening,
+};
+
+/// The Discover time switch (morning, afternoon, evening) a request names,
+/// or null when it names none.
+String? timeSlotForQuery(String query) {
+  for (final w in _queryWords(query)) {
+    final slot = _kSlotWords[w];
+    if (slot != null) return slot;
+  }
+  return null;
+}
+
+const _kCategoryWords = {
+  'dinner': {'restaurants'},
+  'lunch': {'restaurants'},
+  'breakfast': {'restaurants', 'coffee'},
+  'brunch': {'restaurants', 'coffee'},
+  'supper': {'restaurants'},
+  'eat': {'restaurants'},
+  'food': {'restaurants'},
+  'meal': {'restaurants'},
+  'hungry': {'restaurants'},
+  'restaurant': {'restaurants'},
+  'restaurants': {'restaurants'},
+  'coffee': {'coffee'},
+  'cafe': {'coffee'},
+  'drinks': {'bars', 'nightlife'},
+  'bar': {'bars', 'nightlife'},
+  'pub': {'bars', 'nightlife'},
+  'cocktails': {'bars', 'nightlife'},
+  'beer': {'bars', 'nightlife'},
+  'music': {'live-music'},
+};
+
+/// Vendor categories a typed or spoken request asks for ("a dinner place"
+/// is any restaurant, tagged or not).
+Set<String> categoriesForQuery(String query) => {
+      for (final w in _queryWords(query)) ...?_kCategoryWords[w],
+    };
 
 /// The server's matching engine (POST /api/v1/match, internal/matching).
 const kMatchPath = '/api/v1/match';
@@ -816,6 +909,19 @@ final vibeMatchesProvider = Provider<VibeMatches>((ref) {
   final deviceOk = device != null && device.$2 == DeviceLocationResult.granted;
   final center = deviceOk ? device.$1 : ref.watch(mapCenterProvider);
   if (center == null) return VibeMatches(radiusKm: radiusKm);
+
+  // A voice search's own results for this request: the server ranked them.
+  final voice = ref.watch(voiceSearchResultsProvider);
+  if (plan.occasion == null && voice != null && voice.query == plan.customQuery?.trim()) {
+    final slots = splitSponsoredMatches(refineServerMatches(voice.matches, plan), trim: false);
+    return VibeMatches(
+      center: center,
+      centerIsDevice: deviceOk,
+      radiusKm: radiusKm,
+      matches: slots.ranked,
+      sponsored: slots.sponsored,
+    );
+  }
 
   final serverAsync = ref.watch(serverVibeMatchesProvider);
   // While the server is asked, its saved answer (if any) stands in, so the

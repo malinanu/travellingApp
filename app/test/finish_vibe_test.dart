@@ -128,7 +128,10 @@ Widget _app(_Harness h, {DateTime? now, Widget? home}) {
         builder: (context, state) => Consumer(
           builder: (context, ref, _) {
             final asked = [for (final s in (state.uri.queryParameters['steps'] ?? '').split(',')) ?int.tryParse(s)];
-            final steps = asked.isNotEmpty ? asked : stepsForSkipped(ref.read(matchProfileProvider).skippedQuestions);
+            final profile = ref.read(matchProfileProvider);
+            final steps = asked.isNotEmpty
+                ? asked
+                : stepsForSkipped(profile.skippedQuestions, visitor: profile.isVisitor);
             return LocalsOnboardingScreen(onlySteps: steps);
           },
         ),
@@ -173,6 +176,9 @@ void main() {
     test('skipped questions map to their screens', () {
       expect(stepsForSkipped(['U6.alcohol', 'U2', 'U4.style', 'U4.energy', 'U1.work']), [1, 2, 4, 6]);
       expect(stepsForSkipped(const []), isEmpty);
+      // A visitor is never asked U1, so it is neither counted nor opened.
+      expect(stepsForSkipped(['U1', 'U5'], visitor: true), [5]);
+      expect(stepsForSkipped(['U1'], visitor: true), isEmpty);
     });
 
     test('Friday evening is 17:00–22:30 Sri Lanka time', () {
@@ -194,7 +200,8 @@ void main() {
     test('each trigger asks its own question', () {
       const all = ['U2', 'U5', 'U6', 'U7'];
       expect(pickVibePrompt(all, later, VibePromptContext(now: _tuesday, foodPlace: true)), VibePrompt.dietary);
-      expect(pickVibePrompt(all, later, VibePromptContext(now: _tuesday, liveMusicPlace: true)), VibePrompt.interests);
+      // Interests is asked back on the list (ask-again P2), not in the sheet.
+      expect(pickVibePrompt(['U7'], later, VibePromptContext(now: _tuesday, placesViewedThisSession: 5)), isNull);
       expect(pickVibePrompt(all, later, VibePromptContext(now: _fridayEvening)), VibePrompt.company);
       expect(pickVibePrompt(all, later, VibePromptContext(now: _tuesday, placesViewedThisSession: 2)), isNull);
       expect(
@@ -231,6 +238,13 @@ void main() {
       expect(find.byKey(const Key('finish_vibe_card')), findsOneWidget);
       expect(find.text('Finish your vibe for better matches'), findsOneWidget);
       expect(find.text('71% done · 2 quick questions left'), findsOneWidget);
+    });
+
+    testWidgets('a visitor\'s count leaves out U1, which they are never asked', (tester) async {
+      final h = await _harness(profile: {..._profile(skipped: ['U1', 'U5']), 'user_kind': 'visitor'});
+      await tester.pumpWidget(_app(h));
+      await tester.pumpAndSettle();
+      expect(find.text('71% done · 1 quick question left'), findsOneWidget);
     });
 
     testWidgets('uses the spec line when everything was skipped', (tester) async {

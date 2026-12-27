@@ -59,7 +59,7 @@ const (
 	SubActive    = "active"    // paid up to CurrentPeriodEnd
 	SubPastDue   = "past_due"  // a renewal failed; in the grace period
 	SubCancelled = "cancelled" // won't renew; active until CurrentPeriodEnd
-	SubExpired   = "expired"   // ended; vendor is on the free package
+	SubExpired   = "expired"   // ended; the vendor keeps its tier
 )
 
 // Payment order kinds (payment_orders.kind).
@@ -68,12 +68,12 @@ const (
 	OrderCardPreapproval    = "card_preapproval"
 )
 
-// BillingGracePeriod is how long a vendor keeps a paid plan after a failed
-// renewal before being moved to the free package.
+// BillingGracePeriod is how long a paid plan stays active after a failed
+// renewal before it ends.
 const BillingGracePeriod = 7 * 24 * time.Hour
 
-// VendorSubscription is a vendor's paid plan. A vendor with no row is on
-// the free package.
+// VendorSubscription is a vendor's paid plan for its tier. A vendor with
+// no row has never paid.
 type VendorSubscription struct {
 	VendorID              string     `json:"vendorId"`
 	PackageSlug           string     `json:"packageSlug"`

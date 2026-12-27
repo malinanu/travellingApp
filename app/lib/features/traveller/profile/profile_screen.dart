@@ -45,7 +45,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   String? _nameError;
   late Set<String> _styles;
   late List<String> _interests;
-  TagCategory? _interestCategory;
   final Map<String, bool> _notif = {'deals': true, 'quest': true, 'group': true, 'email': false};
   bool _savedFlash = false;
   // Auto-save: debounced while editing, plus an immediate flush() wired to
@@ -449,73 +448,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   const SizedBox(height: 22),
 
                   sectionCard(context, l10n.interests, [
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: Pill(
-                              label: 'All',
-                              selected: _interestCategory == null,
-                              onTap: () => setState(() => _interestCategory = null),
-                            ),
-                          ),
-                          for (final cat in options.interestCategories)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: Pill(
-                                label: cat.label,
-                                icon: iconForTagCategory(cat),
-                                selected: _interestCategory == cat,
-                                onTap: () => setState(() => _interestCategory = cat),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final it in options.interestsIn(_interestCategory))
-                          PressScale(
-                            scale: 0.95,
-                            onTap: () {
-                              setState(
-                                () => _interests.contains(it.slug) ? _interests.remove(it.slug) : _interests.add(it.slug),
-                              );
-                              _saver.schedule();
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
-                              decoration: BoxDecoration(
-                                color: _interests.contains(it.slug) ? SpottoColors.accent : SpottoColors.sand,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    it.iconData,
-                                    size: 15,
-                                    color: _interests.contains(it.slug) ? Colors.white : SpottoColors.ink,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    it.labelFor(lang),
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: _interests.contains(it.slug) ? Colors.white : SpottoColors.ink,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                      ],
+                    InterestsPicker(
+                      options: options,
+                      selected: _interests,
+                      languageCode: lang,
+                      onToggle: (slug) {
+                        setState(() => _interests.contains(slug) ? _interests.remove(slug) : _interests.add(slug));
+                        _saver.schedule();
+                      },
                     ),
                   ]),
                   const SizedBox(height: 22),
@@ -793,4 +733,198 @@ Widget profRow(
       ),
     ),
   );
+}
+
+/// How many interests a category shows before "View more".
+const kInterestsCollapsedCount = 8;
+
+/// Profile > Interests: one tab per category (no "All"), a few chips each,
+/// and "View more" for the rest. The tab row scrolls sideways and fades at
+/// the edge that has more, so a cut-off tab reads as "swipe for more".
+class InterestsPicker extends StatefulWidget {
+  const InterestsPicker({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.languageCode,
+    required this.onToggle,
+  });
+
+  final SignupOptions options;
+  final List<String> selected;
+  final String languageCode;
+  final ValueChanged<String> onToggle;
+
+  @override
+  State<InterestsPicker> createState() => _InterestsPickerState();
+}
+
+class _InterestsPickerState extends State<InterestsPicker> {
+  TagCategory? _category;
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final categories = widget.options.interestCategories;
+    if (categories.isEmpty) return const SizedBox.shrink();
+    final category = categories.contains(_category) ? _category! : categories.first;
+    final items = widget.options.interestsIn(category);
+    final shown = _expanded ? items : items.take(kInterestsCollapsedCount).toList();
+    final hidden = items.length - shown.length;
+    int picked(TagCategory c) => widget.options.interestsIn(c).where((o) => widget.selected.contains(o.slug)).length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        EdgeFadeScroll(
+          key: const Key('profile_interest_tabs'),
+          child: Row(
+            children: [
+              for (final cat in categories)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Pill(
+                    key: Key('profile_interest_tab_${cat.name}'),
+                    label: picked(cat) > 0 ? '${cat.label} · ${picked(cat)}' : cat.label,
+                    icon: iconForTagCategory(cat),
+                    selected: cat == category,
+                    onTap: () => setState(() {
+                      _category = cat;
+                      _expanded = false;
+                    }),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final it in shown)
+              PressScale(
+                scale: 0.95,
+                onTap: () => widget.onToggle(it.slug),
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
+                  decoration: BoxDecoration(
+                    color: widget.selected.contains(it.slug) ? SpottoColors.accent : SpottoColors.sand,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        it.iconData,
+                        size: 15,
+                        color: widget.selected.contains(it.slug) ? Colors.white : SpottoColors.ink,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          it.labelFor(widget.languageCode),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: widget.selected.contains(it.slug) ? Colors.white : SpottoColors.ink,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+        if (hidden > 0 || _expanded && items.length > kInterestsCollapsedCount)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: TextButton(
+              key: const Key('profile_interests_more'),
+              onPressed: () => setState(() => _expanded = !_expanded),
+              style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
+              child: Text(
+                _expanded ? 'Show less' : 'View more ($hidden)',
+                style: const TextStyle(color: SpottoColors.accent, fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// A sideways scroll row that fades out at whichever edge has more to see.
+class EdgeFadeScroll extends StatefulWidget {
+  const EdgeFadeScroll({super.key, required this.child, this.fade = 28});
+  final Widget child;
+  final double fade;
+
+  @override
+  State<EdgeFadeScroll> createState() => _EdgeFadeScrollState();
+}
+
+class _EdgeFadeScrollState extends State<EdgeFadeScroll> {
+  final _controller = ScrollController();
+  bool _moreBefore = false;
+  bool _moreAfter = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_update);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _update());
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _update() {
+    if (!mounted || !_controller.hasClients) return;
+    final pos = _controller.position;
+    if (!pos.hasContentDimensions) return;
+    final before = pos.extentBefore > 1, after = pos.extentAfter > 1;
+    if (before != _moreBefore || after != _moreAfter) {
+      setState(() {
+        _moreBefore = before;
+        _moreAfter = after;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (_) {
+        _update();
+        return false;
+      },
+      child: LayoutBuilder(builder: (context, box) {
+        final w = box.maxWidth.isFinite && box.maxWidth > 0 ? box.maxWidth : 1.0;
+        final f = (widget.fade / w).clamp(0.0, 0.5);
+        return ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (rect) => LinearGradient(
+            colors: [
+              _moreBefore ? Colors.transparent : Colors.black,
+              Colors.black,
+              Colors.black,
+              _moreAfter ? Colors.transparent : Colors.black,
+            ],
+            stops: [0, f, 1 - f, 1],
+          ).createShader(rect),
+          child: SingleChildScrollView(
+            controller: _controller,
+            scrollDirection: Axis.horizontal,
+            child: widget.child,
+          ),
+        );
+      }),
+    );
+  }
 }

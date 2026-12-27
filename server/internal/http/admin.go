@@ -79,16 +79,22 @@ func (s *Server) handleAdminPutSettings(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]int{"rateLimitRPM": body.RateLimitRPM})
 }
 
+// handleAdminVendors lists vendors, optionally by ?status= and ?tier= (a
+// tier slug).
 func (s *Server) handleAdminVendors(w http.ResponseWriter, r *http.Request) {
 	vendors, err := s.Store.AdminVendors(r.Context(), r.URL.Query().Get("status"))
 	if err != nil {
 		storeErr(w, err)
 		return
 	}
-	if vendors == nil {
-		vendors = []domain.Vendor{}
+	out := []domain.Vendor{}
+	tier := strings.TrimSpace(r.URL.Query().Get("tier"))
+	for _, v := range vendors {
+		if tier == "" || strings.EqualFold(v.Tier, tier) {
+			out = append(out, v)
+		}
 	}
-	writeJSON(w, http.StatusOK, vendors)
+	writeJSON(w, http.StatusOK, out)
 }
 
 // handleAdminVendorsMap powers the geo page's vendor pins: every vendor with
@@ -422,14 +428,31 @@ func (s *Server) handleAdminVendorTakedown(w http.ResponseWriter, r *http.Reques
 func (s *Server) vendorStatusHandler(status domain.VendorStatus, action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
-		// An optional note to the business, sent in the status email.
+		// An optional note to the business, sent in the status email, and
+		// (approval only) the tier the admin picked for the vendor.
 		var req struct {
 			Reason string `json:"reason"`
+			Tier   string `json:"tier"`
 		}
 		if r.ContentLength != 0 && !readJSON(w, r, &req) {
 			return
 		}
 		reason := sanitizeText(req.Reason, adminReasonMax)
+		if action == "vendor.approve" && strings.TrimSpace(req.Tier) != "" {
+			tier, ok := s.tierInCatalogue(w, r.Context(), req.Tier)
+			if !ok {
+				return
+			}
+			res, err := s.setTiers(r.Context(), []string{id}, tier, domain.TierSourceApproval, "")
+			if err != nil {
+				storeErr(w, err)
+				return
+			}
+			if len(res.Missing) > 0 {
+				writeErr(w, http.StatusNotFound, "not found")
+				return
+			}
+		}
 		prev, err := s.Store.ChangeVendorStatus(r.Context(), id, status)
 		if err != nil {
 			storeErr(w, err)

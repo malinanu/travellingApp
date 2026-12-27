@@ -91,20 +91,20 @@ function Inbox() {
       {showCanned && <CannedRepliesPanel canEdit={canReply} />}
 
       <div className="flex flex-wrap items-center gap-2">
-        <select value={audience} onChange={(e) => setAudience(e.target.value)} className="input py-1.5 text-sm" aria-label="Audience">
+        <select value={audience} onChange={(e) => setAudience(e.target.value)} className="input w-auto py-1.5 text-sm" aria-label="Audience">
           <option value="">Everyone</option>
           <option value="traveller">Travellers</option>
           <option value="vendor">Vendors</option>
         </select>
-        <select value={category} onChange={(e) => setCategory(e.target.value)} className="input py-1.5 text-sm" aria-label="Category">
+        <select value={category} onChange={(e) => setCategory(e.target.value)} className="input w-auto py-1.5 text-sm" aria-label="Category">
           <option value="">Any category</option>
           {Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-        <select value={status} onChange={(e) => setStatus(e.target.value)} className="input py-1.5 text-sm" aria-label="Status">
+        <select value={status} onChange={(e) => setStatus(e.target.value)} className="input w-auto py-1.5 text-sm" aria-label="Status">
           <option value="">Any status</option>
           {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-        <select value={assignee} onChange={(e) => setAssignee(e.target.value)} className="input py-1.5 text-sm" aria-label="Assignee">
+        <select value={assignee} onChange={(e) => setAssignee(e.target.value)} className="input w-auto py-1.5 text-sm" aria-label="Assignee">
           <option value="">Anyone</option>
           <option value="me">Assigned to me</option>
           <option value="none">Unassigned</option>
@@ -242,10 +242,10 @@ function TicketPane({ id, canReply, meta }: { id: string; canReply: boolean; met
 
       {canReply && (
         <div className="flex flex-wrap gap-2 text-sm">
-          <select value={t.status} onChange={(e) => update.mutate({ status: e.target.value })} className="input py-1.5" aria-label="Ticket status">
+          <select value={t.status} onChange={(e) => update.mutate({ status: e.target.value })} className="input w-auto py-1.5" aria-label="Ticket status">
             {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
-          <select value={t.assigneeId ?? ''} onChange={(e) => update.mutate({ assigneeId: e.target.value })} className="input py-1.5" aria-label="Assignee">
+          <select value={t.assigneeId ?? ''} onChange={(e) => update.mutate({ assigneeId: e.target.value })} className="input w-auto py-1.5" aria-label="Assignee">
             <option value="">Unassigned</option>
             {meta?.assignees.map((a) => <option key={a.id} value={a.id}>{a.name || a.email}</option>)}
           </select>

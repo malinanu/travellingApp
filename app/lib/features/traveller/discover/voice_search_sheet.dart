@@ -94,15 +94,21 @@ class _VoiceSearchSheetState extends ConsumerState<VoiceSearchSheet> {
       setState(() {
         _summary = reply.matches.isEmpty ? kVoiceNoPlaces : reply.summary;
         _matches = reply.matches;
-        _stage = _VoiceStage.results;
+        _stage = reply.matches.isEmpty ? _VoiceStage.heardNothing : _VoiceStage.results;
       });
       await _speaker.speak(_summary, sinhala: widget.appInSinhala);
+      // Places found: close and show them on the map (numbered pins and a
+      // small card) instead of a long list over it.
+      if (_live && context.mounted && reply.matches.isNotEmpty) {
+        _closing = true;
+        Navigator.of(context).pop(VoiceSearchOutcome.results(voiceFallbackQuery(_turns), reply.matches));
+      }
     } catch (_) {
       // Signed out, switched off, offline or the AI failed: hand back what
       // they said so the plain search runs instead.
       if (mounted && !_closing) {
         _closing = true;
-        Navigator.of(context).pop(voiceFallbackQuery(_turns));
+        Navigator.of(context).pop(VoiceSearchOutcome.fallback(voiceFallbackQuery(_turns)));
       }
     }
   }
@@ -123,6 +129,7 @@ class _VoiceSearchSheetState extends ConsumerState<VoiceSearchSheet> {
     if (!_live) return;
     setState(() {
       _heard = '';
+      _summary = '';
       _listening = true;
       _stage = _VoiceStage.listening;
     });
@@ -164,7 +171,7 @@ class _VoiceSearchSheetState extends ConsumerState<VoiceSearchSheet> {
         _VoiceStage.thinking => 'Thinking…',
         _VoiceStage.speaking => '',
         _VoiceStage.listening => _heard.isEmpty ? 'Listening…' : _heard,
-        _VoiceStage.heardNothing => kVoiceHeardNothing,
+        _VoiceStage.heardNothing => _summary.isNotEmpty ? _summary : kVoiceHeardNothing,
         _VoiceStage.results => _summary,
       };
 
@@ -295,15 +302,31 @@ class _MatchRow extends StatelessWidget {
   }
 }
 
-/// Opens the voice conversation. Returns the words to run as a plain voice
-/// search when the conversation couldn't run, or null otherwise.
-Future<String?> showVoiceSearchSheet(
+/// How a voice conversation ended.
+class VoiceSearchOutcome {
+  /// Everything they said, in order.
+  final String query;
+
+  /// The places found; empty when the conversation couldn't run and
+  /// [query] should go to the plain search instead.
+  final List<VibeMatch> matches;
+
+  const VoiceSearchOutcome.results(this.query, this.matches);
+  const VoiceSearchOutcome.fallback(this.query) : matches = const [];
+
+  bool get hasResults => matches.isNotEmpty;
+}
+
+/// Opens the voice conversation. Returns the places it found (to show on
+/// the map), the words to run as a plain search when it couldn't run, or
+/// null when it was closed.
+Future<VoiceSearchOutcome?> showVoiceSearchSheet(
   BuildContext context, {
   required String firstUtterance,
   required SpeechRecognizer recognizer,
   bool appInSinhala = false,
 }) {
-  return showModalBottomSheet<String>(
+  return showModalBottomSheet<VoiceSearchOutcome>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,

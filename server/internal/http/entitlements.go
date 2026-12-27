@@ -71,7 +71,7 @@ func (s *Server) resolveVendorEntitlements(ctx context.Context, v domain.Vendor)
 func ResolveEntitlementsForPackages(rawTier string, cfg domain.PackagesConfig) VendorEntitlements {
 	tier := strings.ToLower(strings.TrimSpace(rawTier))
 	if tier == "" {
-		tier = "starter"
+		tier = domain.DefaultTierSlug
 	}
 
 	var matched *domain.VendorPackage
@@ -181,11 +181,13 @@ func (s *Server) requireFeature(w http.ResponseWriter, r *http.Request, v domain
 	return false
 }
 
-// sponsoredFeature reports whether a package feature grants a sponsored
-// placement in the traveller feed.
+// sponsoredFeature reports whether a package feature makes the vendor
+// eligible for the labelled sponsored slot (domain.FeatSponsoredSlot, and
+// older sponsor/featured/top-spot features). It never moves a place within
+// ranked results: the slot is separate (sponsored_slot.go).
 func sponsoredFeature(id string) bool {
 	fid := strings.ToLower(id)
-	for _, k := range []string{"sponsor", "featured", "priority_ranking", "top_spot"} {
+	for _, k := range []string{"sponsor", "featured", "top_spot"} {
 		if strings.Contains(fid, k) {
 			return true
 		}

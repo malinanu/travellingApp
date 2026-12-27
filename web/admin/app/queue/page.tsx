@@ -12,6 +12,7 @@ import { useSearchParams } from 'next/navigation';
 import { useConfirm, type Vendor } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
+import { TierSelect, useVendorTiers } from '../../components/vendor-tier';
 import { api } from '../../lib/api';
 
 type Action = 'approve' | 'reject' | 'edits';
@@ -43,6 +44,7 @@ interface PendingUndo {
   id: string;
   action: Action;
   reason?: string;
+  tier?: string;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -75,10 +77,22 @@ export default function QueuePage() {
   }, [visible, selectedId]);
   const selected = visible.find((v) => v.id === selectedId) ?? null;
 
+  // The tier the selected vendor is approved on (starts on its current one).
+  const { data: tierData } = useVendorTiers();
+  const [approveTier, setApproveTier] = useState('');
+  useEffect(() => {
+    setApproveTier(selected?.tier ?? '');
+  }, [selected?.id, selected?.tier]);
+
   const runAction = useMutation({
-    mutationFn: ({ id, action, reason }: { id: string; action: Action; reason?: string }) =>
-      api.post(`/admin/vendors/${id}/${ACTION_ENDPOINT[action]}`, reason ? { reason } : undefined),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-vendors'] }),
+    mutationFn: ({ id, action, reason, tier }: { id: string; action: Action; reason?: string; tier?: string }) =>
+      api.post(`/admin/vendors/${id}/${ACTION_ENDPOINT[action]}`, reason || tier
+        ? { ...(reason ? { reason } : {}), ...(tier ? { tier } : {}) }
+        : undefined),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-vendors'] });
+      qc.invalidateQueries({ queryKey: ['admin-vendor-tiers'] });
+    },
   });
 
   const act = useCallback(
@@ -97,6 +111,7 @@ export default function QueuePage() {
         if (typeof answer !== 'string') return;
         reason = answer;
       }
+      const tier = action === 'approve' && approveTier ? approveTier : undefined;
       // Optimistically hide the row; auto-advance selection.
       setRemovedIds((prev) => new Set(prev).add(id));
       const idx = visible.findIndex((v) => v.id === id);
@@ -105,14 +120,14 @@ export default function QueuePage() {
 
       if (pendingRef.current) clearTimeout(pendingRef.current.timer);
       const timer = setTimeout(() => {
-        runAction.mutate({ id, action, reason });
+        runAction.mutate({ id, action, reason, tier });
         pendingRef.current = null;
         setToast(null);
       }, 6000);
-      pendingRef.current = { id, action, reason, timer };
-      setToast({ id, action, reason, timer });
+      pendingRef.current = { id, action, reason, tier, timer };
+      setToast({ id, action, reason, tier, timer });
     },
-    [visible, runAction, confirm, can],
+    [visible, runAction, confirm, can, approveTier],
   );
 
   const undo = () => {
@@ -131,7 +146,7 @@ export default function QueuePage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!selected || askingRef.current) return;
-      if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) return;
       if (e.key === 'a') act(selected.id, 'approve');
       if (e.key === 'r') act(selected.id, 'reject');
       if (e.key === 'e') act(selected.id, 'edits');
@@ -217,9 +232,14 @@ export default function QueuePage() {
 
             <div className="flex gap-3">
               {can('approve') && (
-                <button className="btn btn-primary flex-1 py-2.5 flex items-center justify-center gap-2" onClick={() => act(selected.id, 'approve')}>
-                  <CheckCircle2 size={16} /> Approve <kbd className="opacity-60">A</kbd>
-                </button>
+                <>
+                  {(tierData?.tiers.length ?? 0) > 0 && (
+                    <TierSelect label="Tier to approve on" value={approveTier} onChange={setApproveTier} tiers={tierData!.tiers} />
+                  )}
+                  <button className="btn btn-primary flex-1 py-2.5 flex items-center justify-center gap-2" onClick={() => act(selected.id, 'approve')}>
+                    <CheckCircle2 size={16} /> Approve <kbd className="opacity-60">A</kbd>
+                  </button>
+                </>
               )}
               {can('edits') && (
                 <button className="btn flex-1 py-2.5 flex items-center justify-center gap-2" onClick={() => act(selected.id, 'edits')}>
