@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // PackageFeature represents a distinct feature capability that can be allocated
 // to a vendor tier or held in the master feature pool.
@@ -12,17 +15,21 @@ type PackageFeature struct {
 	Icon        string `json:"icon"`
 }
 
-// VendorPackage represents a subscription tier for local business vendors.
+// VendorPackage is one vendor tier. An admin puts every vendor into one
+// tier (vendors.tier holds its slug), which sets the price the vendor pays
+// and the plan limits below. Slugs are stable ids: the default tiers keep
+// the slugs of the packages they replaced (starter, growth, pro), so
+// vendors, subscriptions and saved catalogues stay valid; names and prices
+// are what admins see and edit.
 type VendorPackage struct {
 	ID      string `json:"id"`
-	Slug    string `json:"slug"` // starter | growth | pro
-	Name    string `json:"name"` // Free | Growth | Pro
+	Slug    string `json:"slug"` // starter | growth | pro by default
+	Name    string `json:"name"` // Small cafe | Mid-range | Upper range by default
 	Tagline string `json:"tagline"`
 	// Prices are whole rupees in Currency (always LKR, what PayHere charges).
-	// The starter package must stay free: it's where lapsed plans land.
 	Currency     string `json:"currency"`
-	MonthlyPrice int    `json:"monthlyPrice"` // 0 | 2900 | 5900
-	YearlyPrice  int    `json:"yearlyPrice"`  // 0 | 29000 | 59000
+	MonthlyPrice int    `json:"monthlyPrice"` // 3000 | 6000 | 12000 by default
+	YearlyPrice  int    `json:"yearlyPrice"`  // 30000 | 60000 | 120000 by default
 	// SixMonthPrice is the seasonal package: one charge for six months.
 	// 0 means the package isn't offered on six-month billing, which is the
 	// default until an admin sets a price.
@@ -103,8 +110,10 @@ type PackagesConfig struct {
 }
 
 // CurrentCatalogueVersion: 1 added the analytics features, included
-// promotions and promotion settings.
-const CurrentCatalogueVersion = 1
+// promotions and promotion settings. 2 turned the packages into admin-set
+// vendor tiers (small cafe, mid-range, upper range) and replaced Priority
+// Category Ranking with the sponsored slot it actually gave.
+const CurrentCatalogueVersion = 2
 
 // DefaultMasterFeatures provides the canonical master pool of all Spotto features.
 func DefaultMasterFeatures() []PackageFeature {
@@ -201,11 +210,11 @@ func DefaultMasterFeatures() []PackageFeature {
 			Icon:        "Users",
 		},
 		{
-			ID:          "feat_priority_ranking",
-			Name:        "Priority Category Ranking",
-			Description: "Promoted placement near the top of category lists (e.g. #1 cafe in Mirissa).",
-			Category:    "discovery",
-			Icon:        "TrendingUp",
+			ID:          FeatSponsoredSlot,
+			Name:        "Sponsored Slot",
+			Description: "Can appear in the separate Sponsored slot, always labelled, when relevant to the traveller. Never changes your place in matches or search results.",
+			Category:    "marketing",
+			Icon:        "Radio",
 		},
 		{
 			ID:          "feat_quest_sponsorship",
@@ -257,15 +266,63 @@ func DefaultMasterFeatures() []PackageFeature {
 const (
 	FeatAnalyticsBasic = "feat_analytics_basic"
 	FeatAnalyticsFull  = "feat_analytics_full"
+	// FeatSponsoredSlot makes the vendor eligible for the labelled
+	// sponsored slot (which has its own relevance floor). It replaced
+	// LegacyFeatPriorityRanking, which sold "top of category lists" but
+	// only ever gave this slot.
+	FeatSponsoredSlot         = "feat_sponsored_slot"
+	LegacyFeatPriorityRanking = "feat_priority_ranking"
 )
 
 // Package slugs and billing constants.
 const (
 	PackageCurrency = "LKR"
-	// FreePackageSlug is the tier every vendor starts on and falls back to
-	// when a paid plan lapses.
-	FreePackageSlug = "starter"
+	// DefaultTierSlug is the tier a new vendor starts on (small cafe by
+	// default) until an admin picks another when approving it.
+	DefaultTierSlug = "starter"
 )
+
+// SellsRanking reports whether a catalogue feature claims to buy a better
+// position in matches or rankings, which no package may offer: paying
+// never changes where a place ranks. Sponsored placement is a separate,
+// labelled slot and doesn't count.
+func SellsRanking(f PackageFeature) bool {
+	if strings.EqualFold(f.ID, LegacyFeatPriorityRanking) {
+		return true
+	}
+	for _, s := range []string{f.ID, f.Name} {
+		if strings.Contains(strings.ToLower(s), "rank") {
+			return true
+		}
+	}
+	return false
+}
+
+// Tier returns the vendor's tier from the catalogue: the package with
+// slug, or the default tier (then the first package) when slug isn't one.
+// It's the one place the tier price and limits are read from.
+func (c PackagesConfig) Tier(slug string) (VendorPackage, bool) {
+	slug = strings.ToLower(strings.TrimSpace(slug))
+	for _, p := range c.Packages {
+		if strings.EqualFold(p.Slug, slug) || (slug != "" && strings.EqualFold(p.ID, slug)) {
+			return p, true
+		}
+	}
+	if p, ok := c.Package(DefaultTierSlug); ok {
+		return p, false
+	}
+	if len(c.Packages) > 0 {
+		return c.Packages[0], false
+	}
+	return VendorPackage{}, false
+}
+
+// TierPrice is the vendor's tier price for one billing interval, in whole
+// rupees (0 = not sold on that interval).
+func (c PackagesConfig) TierPrice(slug, interval string) int {
+	p, _ := c.Tier(slug)
+	return p.Price(interval)
+}
 
 // Package returns the package with this slug.
 func (c PackagesConfig) Package(slug string) (VendorPackage, bool) {
@@ -294,9 +351,17 @@ func (p VendorPackage) Offers(interval string) bool {
 	return ValidInterval(interval) && p.Price(interval) > 0
 }
 
-// DefaultPackagesConfig generates the default vendor packages (Free,
-// LKR 2,900 and LKR 5,900 a month; yearly is 10x monthly) and their
-// initial feature allocations.
+// Default tier prices, in whole rupees a month: test prices the admin
+// changes in the package builder. Yearly is 10x monthly.
+const (
+	DefaultSmallCafeMonthly  = 3000
+	DefaultMidRangeMonthly   = 6000
+	DefaultUpperRangeMonthly = 12000
+)
+
+// DefaultPackagesConfig generates the default vendor tiers (small cafe,
+// mid-range and upper range at LKR 3,000, 6,000 and 12,000 a month) and
+// their initial feature allocations.
 func DefaultPackagesConfig() PackagesConfig {
 	features := DefaultMasterFeatures()
 	fMap := make(map[string]PackageFeature, len(features))
@@ -322,7 +387,7 @@ func DefaultPackagesConfig() PackagesConfig {
 		fMap["feat_reservations"],
 		fMap["feat_promo_reel"],
 		fMap["feat_team_seats_3"],
-		fMap["feat_priority_ranking"],
+		fMap[FeatSponsoredSlot],
 		fMap[FeatAnalyticsBasic],
 	}
 
@@ -348,11 +413,11 @@ func DefaultPackagesConfig() PackagesConfig {
 			{
 				ID:                 "pkg_starter",
 				Slug:               "starter",
-				Name:               "Free",
-				Tagline:            "For getting verified and visible on the map",
+				Name:               "Small cafe",
+				Tagline:            "For small cafes and independent spots",
 				Currency:           PackageCurrency,
-				MonthlyPrice:       0,
-				YearlyPrice:        0,
+				MonthlyPrice:       DefaultSmallCafeMonthly,
+				YearlyPrice:        DefaultSmallCafeMonthly * 10,
 				Badge:              "",
 				Highlighted:        false,
 				ActiveOffers:       1,
@@ -373,13 +438,13 @@ func DefaultPackagesConfig() PackagesConfig {
 			{
 				ID:                 "pkg_growth",
 				Slug:               "growth",
-				Name:               "Growth",
-				Tagline:            "For busy spots driving recurring footfall and flash sales",
+				Name:               "Mid-range",
+				Tagline:            "For busy mid-range venues driving repeat visits and flash sales",
 				Currency:           PackageCurrency,
-				MonthlyPrice:       2900,
-				YearlyPrice:        29000,
-				Badge:              "Most Popular",
-				Highlighted:        true,
+				MonthlyPrice:       DefaultMidRangeMonthly,
+				YearlyPrice:        DefaultMidRangeMonthly * 10,
+				Badge:              "",
+				Highlighted:        false,
 				ActiveOffers:       5,
 				FlashSalesPerMonth: 2,
 				TeamSeats:          3,
@@ -396,12 +461,12 @@ func DefaultPackagesConfig() PackagesConfig {
 			{
 				ID:                 "pkg_pro",
 				Slug:               "pro",
-				Name:               "Pro",
-				Tagline:            "For premier venues seeking regional leadership and quest fame",
+				Name:               "Upper range",
+				Tagline:            "For upper-range venues, hotels and restaurants",
 				Currency:           PackageCurrency,
-				MonthlyPrice:       5900,
-				YearlyPrice:        59000,
-				Badge:              "Best Value",
+				MonthlyPrice:       DefaultUpperRangeMonthly,
+				YearlyPrice:        DefaultUpperRangeMonthly * 10,
+				Badge:              "",
 				Highlighted:        false,
 				ActiveOffers:       -1, // unlimited
 				FlashSalesPerMonth: -1, // unlimited
@@ -424,16 +489,43 @@ func DefaultPackagesConfig() PackagesConfig {
 }
 
 // UpgradeCatalogue brings a config saved before CurrentCatalogueVersion up
-// to date without undoing the admin's edits: catalogue features the saved
-// pool lacks are added to it, and to each default package (by slug) that
-// gets them by default, unless the admin excluded them there; included
-// promotions and promotion settings get their defaults. A config that is
-// already current is returned unchanged. Packages the admin created get
-// no new features: what they include is the admin's call.
+// to date without undoing the admin's edits. A config that is already
+// current is returned unchanged.
+//
+// Version 1: catalogue features the saved pool lacks are added to it, and
+// to each default package (by slug) that gets them by default, unless the
+// admin excluded them there; included promotions and promotion settings
+// get their defaults. Packages the admin created get no new features:
+// what they include is the admin's call.
+//
+// Version 2: Priority Category Ranking is replaced, in the pool and in
+// every package, by the Sponsored Slot feature (the only thing it ever
+// gave), and the default packages still on their old names and prices
+// become the default tiers (Free -> Small cafe, Growth -> Mid-range, Pro ->
+// Upper range). A name or price the admin changed is kept.
 func UpgradeCatalogue(cfg PackagesConfig) PackagesConfig {
 	if cfg.CatalogueVersion >= CurrentCatalogueVersion {
 		return cfg
 	}
+	pkgs := make([]VendorPackage, len(cfg.Packages))
+	copy(pkgs, cfg.Packages)
+	cfg.Packages = pkgs
+	cfg.FeaturePool = append([]PackageFeature(nil), cfg.FeaturePool...)
+	if cfg.CatalogueVersion < 2 {
+		cfg = replacePriorityRanking(cfg)
+	}
+	if cfg.CatalogueVersion < 1 {
+		cfg = addCatalogueFeatures(cfg)
+	}
+	if cfg.CatalogueVersion < 2 {
+		cfg = renameDefaultTiers(cfg)
+	}
+	cfg.CatalogueVersion = CurrentCatalogueVersion
+	return cfg
+}
+
+// addCatalogueFeatures is the version 1 upgrade (see UpgradeCatalogue).
+func addCatalogueFeatures(cfg PackagesConfig) PackagesConfig {
 	def := DefaultPackagesConfig()
 	inPool := map[string]bool{}
 	for _, f := range cfg.FeaturePool {
@@ -443,13 +535,15 @@ func UpgradeCatalogue(cfg PackagesConfig) PackagesConfig {
 	for _, f := range def.FeaturePool {
 		if !inPool[f.ID] {
 			cfg.FeaturePool = append(cfg.FeaturePool, f)
-			added[f.ID] = f
+			// The sponsored slot is a version 2 feature: packages get it
+			// only in place of the ranking feature they had.
+			if f.ID != FeatSponsoredSlot {
+				added[f.ID] = f
+			}
 		}
 	}
-	pkgs := make([]VendorPackage, len(cfg.Packages))
-	copy(pkgs, cfg.Packages)
-	for i := range pkgs {
-		p := &pkgs[i]
+	for i := range cfg.Packages {
+		p := &cfg.Packages[i]
 		d, ok := def.Package(p.Slug)
 		if !ok {
 			continue
@@ -480,10 +574,95 @@ func UpgradeCatalogue(cfg PackagesConfig) PackagesConfig {
 			p.IncludedPromotionsPerMonth = d.IncludedPromotionsPerMonth
 		}
 	}
-	cfg.Packages = pkgs
 	if cfg.Promotions == (PromotionSettings{}) {
 		cfg.Promotions = DefaultPromotionSettings()
 	}
-	cfg.CatalogueVersion = CurrentCatalogueVersion
+	return cfg
+}
+
+// sponsoredSlotFeature is the catalogue's Sponsored Slot feature.
+func sponsoredSlotFeature() PackageFeature {
+	for _, f := range DefaultMasterFeatures() {
+		if f.ID == FeatSponsoredSlot {
+			return f
+		}
+	}
+	return PackageFeature{ID: FeatSponsoredSlot, Name: "Sponsored Slot", Category: "marketing", Icon: "Radio"}
+}
+
+// replacePriorityRanking swaps the ranking feature for the sponsored slot
+// in the pool and in each package's included and excluded features, so a
+// package keeps exactly the sponsored-slot eligibility it had.
+func replacePriorityRanking(cfg PackagesConfig) PackagesConfig {
+	slot := sponsoredSlotFeature()
+	swap := func(feats []PackageFeature) []PackageFeature {
+		out := make([]PackageFeature, 0, len(feats))
+		seen := map[string]bool{}
+		for _, f := range feats {
+			if strings.EqualFold(f.ID, LegacyFeatPriorityRanking) {
+				f = slot
+			}
+			if seen[f.ID] {
+				continue
+			}
+			seen[f.ID] = true
+			out = append(out, f)
+		}
+		return out
+	}
+	cfg.FeaturePool = swap(cfg.FeaturePool)
+	for i := range cfg.Packages {
+		p := &cfg.Packages[i]
+		p.Features = swap(p.Features)
+		ex := make([]string, 0, len(p.ExcludedFeatures))
+		seen := map[string]bool{}
+		for _, id := range p.ExcludedFeatures {
+			if strings.EqualFold(id, LegacyFeatPriorityRanking) {
+				id = FeatSponsoredSlot
+			}
+			if !seen[id] {
+				seen[id] = true
+				ex = append(ex, id)
+			}
+		}
+		p.ExcludedFeatures = ex
+	}
+	return cfg
+}
+
+// renameDefaultTiers moves default packages that still carry their old
+// name and prices to the default tier names and prices.
+func renameDefaultTiers(cfg PackagesConfig) PackagesConfig {
+	type legacy struct {
+		name, tagline, badge string
+		monthly, yearly      int
+	}
+	old := map[string]legacy{
+		"starter": {"Free", "For getting verified and visible on the map", "", 0, 0},
+		"growth":  {"Growth", "For busy spots driving recurring footfall and flash sales", "Most Popular", 2900, 29000},
+		"pro":     {"Pro", "For premier venues seeking regional leadership and quest fame", "Best Value", 5900, 59000},
+	}
+	def := DefaultPackagesConfig()
+	for i := range cfg.Packages {
+		p := &cfg.Packages[i]
+		o, ok := old[p.Slug]
+		d, okDef := def.Package(p.Slug)
+		if !ok || !okDef {
+			continue
+		}
+		if p.Name == o.name {
+			p.Name = d.Name
+		}
+		if p.Tagline == o.tagline {
+			p.Tagline = d.Tagline
+		}
+		if p.Badge == o.badge {
+			// Vendors don't pick a tier, so "Most Popular" sells nothing.
+			p.Badge, p.Highlighted = d.Badge, d.Highlighted
+		}
+		if p.MonthlyPrice == o.monthly && p.YearlyPrice == o.yearly {
+			p.MonthlyPrice, p.YearlyPrice = d.MonthlyPrice, d.YearlyPrice
+		}
+	}
 	return cfg
 }

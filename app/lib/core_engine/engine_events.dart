@@ -38,6 +38,9 @@ enum EngineEventKind {
 abstract final class EnginePrompts {
   static const postVisitFeedback = 'post_visit_feedback';
   static const overrideSuggestion = 'override_suggestion';
+
+  /// Ask-again P2, "Want more nights like this?".
+  static const moreLikeThis = 'more_like_this';
 }
 
 const kEngineEventsPath = '/me/engine-events';
