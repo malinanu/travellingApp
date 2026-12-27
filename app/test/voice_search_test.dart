@@ -65,14 +65,16 @@ Map<String, dynamic> _matchBody(List<String> names) => {
       ],
     };
 
-Future<String?> _runSheet(
+const _notPopped = VoiceSearchOutcome.fallback('not popped');
+
+Future<VoiceSearchOutcome?> _runSheet(
   WidgetTester tester, {
   required VoiceTurnSender sender,
   required SpeechRecognizer recognizer,
   required VoiceSpeaker speaker,
   String first = 'somewhere for dinner',
 }) async {
-  String? fallback = 'not popped';
+  VoiceSearchOutcome? fallback = _notPopped;
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -167,7 +169,7 @@ void main() {
     expect(find.byType(SomethingElseSheet), findsNothing);
   });
 
-  testWidgets('asks a question aloud, listens, then shows and reads the places', (tester) async {
+  testWidgets('asks a question aloud, listens, reads the places and hands them to the map', (tester) async {
     final calls = <List<VoiceTurn>>[];
     LatLngAt? sentAt;
     Future<VoiceSearchReply> sender(List<VoiceTurn> turns, {LatLngAt? at, bool sinhala = false}) async {
@@ -193,9 +195,12 @@ void main() {
     ]);
     expect(sentAt, (lat: 6.9271, lng: 79.8612));
     expect(speaker.spoken, ['Who are you going with?', 'Here are quiet places for two.']);
-    expect(find.text('Kumbuk Cafe'), findsOneWidget);
-    expect(find.text('88%'), findsOneWidget);
-    expect(fallback, 'not popped');
+    // The sheet closes; the places go on the map as numbered pins.
+    expect(find.byType(VoiceSearchSheet), findsNothing);
+    expect(fallback?.hasResults, isTrue);
+    expect(fallback?.matches.map((m) => m.place.name), ['Kumbuk Cafe']);
+    expect(fallback?.matches.single.percent, 88);
+    expect(fallback?.query, 'somewhere for dinner, just the two of us');
   });
 
   testWidgets('when it hears nothing, it shows the mic to try again', (tester) async {
@@ -224,7 +229,8 @@ void main() {
       speaker: _FakeSpeaker(),
     );
 
-    expect(fallback, 'somewhere for dinner');
+    expect(fallback?.query, 'somewhere for dinner');
+    expect(fallback?.hasResults, isFalse);
     expect(find.byType(VoiceSearchSheet), findsNothing);
   });
 }

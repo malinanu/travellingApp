@@ -2115,14 +2115,37 @@ final weatherSnapshotProvider = FutureProvider.family<WeatherSnapshot, LatLngAt>
 /// weather fetch. Not autoDispose: keeps the snapshot warm for the session.
 /// Saves each result so the next launch can show it via
 /// [cachedWeatherProvider] while this one is still loading.
+///
+/// Riverpod's own retry is off app-wide (main.dart), so one failed /weather
+/// call used to leave the Discover chip at "--°" until the app restarted.
+/// A failure now tries again after [kWeatherRetryDelays], the last delay
+/// repeating, until a call succeeds.
 final currentWeatherProvider = FutureProvider<WeatherSnapshot>((ref) async {
   final store = ref.read(localStoreProvider); // before the awaits, see dailyQuestProvider
   final at = await ref.watch(weatherLocationProvider.future);
-  final json = await ref.watch(_weatherJsonProvider(at).future);
-  final snapshot = WeatherSnapshot.fromJson(json);
-  store.setJson(StoreKeys.weather, {'at': DateTime.now().millisecondsSinceEpoch, 'data': json});
-  return snapshot;
+  try {
+    final json = await ref.watch(_weatherJsonProvider(at).future);
+    final snapshot = WeatherSnapshot.fromJson(json);
+    _weatherFailures = 0;
+    store.setJson(StoreKeys.weather, {'at': DateTime.now().millisecondsSinceEpoch, 'data': json});
+    return snapshot;
+  } catch (e) {
+    final delay = kWeatherRetryDelays[_weatherFailures.clamp(0, kWeatherRetryDelays.length - 1)];
+    _weatherFailures++;
+    debugPrint('currentWeatherProvider: /weather failed (try $_weatherFailures), retrying in ${delay.inSeconds}s: $e');
+    final retry = Timer(delay, () {
+      ref.invalidate(_weatherJsonProvider(at));
+      ref.invalidateSelf();
+    });
+    ref.onDispose(retry.cancel);
+    rethrow;
+  }
 });
+
+/// Waits between /weather retries after a failure; the last one repeats.
+const kWeatherRetryDelays = [Duration(seconds: 5), Duration(seconds: 20), Duration(minutes: 1), Duration(minutes: 5)];
+
+int _weatherFailures = 0;
 
 /// How old a saved weather snapshot can be and still be shown at launch.
 const kCachedWeatherMaxAge = Duration(hours: 1);
