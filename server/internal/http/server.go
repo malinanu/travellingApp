@@ -807,6 +807,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Get("/vendor/growth", s.handleVendorGrowth)
 			r.Post("/vendor/growth/flash-sale", s.handleVendorFlashSale)
 			r.Get("/vendor/reports", s.handleVendorReports)
+			r.Get("/vendor/deal-report", s.handleVendorDealReport) // deal_report.go
 			r.Get("/vendor/insights/search-trends", s.handleVendorSearchTrends)
 			r.Get("/vendor/performance", s.handleVendorPerformance)
 			r.Get("/vendor/promotions", s.handleVendorPromotions)
