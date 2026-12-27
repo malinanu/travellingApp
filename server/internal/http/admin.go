@@ -87,12 +87,23 @@ func (s *Server) handleAdminVendors(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
+	if err := s.fillDealsAccess(r.Context(), vendors); err != nil {
+		storeErr(w, err)
+		return
+	}
 	out := []domain.Vendor{}
 	tier := strings.TrimSpace(r.URL.Query().Get("tier"))
+	// ?deals= not_started | free | subscribed | needs_subscription
+	// (domain.VendorDealsAccess.Status).
+	deals := strings.TrimSpace(r.URL.Query().Get("deals"))
 	for _, v := range vendors {
-		if tier == "" || strings.EqualFold(v.Tier, tier) {
-			out = append(out, v)
+		if tier != "" && !strings.EqualFold(v.Tier, tier) {
+			continue
 		}
+		if deals != "" && (v.DealsAccess == nil || v.DealsAccess.Status != deals) {
+			continue
+		}
+		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, out)
 }

@@ -746,6 +746,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Put("/vendor/sponsorship", s.handlePutSponsorship)
 		r.Get("/vendor/menu", s.handleVendorMenu)
 		r.Get("/vendor/offers", s.handleVendorOffers)
+		r.Get("/vendor/deals-access", s.handleVendorDealsAccess) // free period for deals (deals_free_period.go)
 		r.Get("/vendor/events", s.handleVendorListEvents)
 		r.Get("/vendor/entitlements", s.handleVendorEntitlements)
 		r.Get("/vendor/offers/{id}/claims", s.handleOfferClaims)
@@ -880,6 +881,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		s.registerAdminTripRoutes(r)
 		s.registerRankingAdminRoutes(r)       // unified ranking switch (ranking_unified.go)
 		s.registerSponsoredSlotAdminRoutes(r) // sponsored slot size, position and floor (sponsored_slot.go)
+		s.registerDealsSettingsRoutes(r)      // free period for deals (deals_free_period.go)
 		s.registerServiceAdminRoutes(r)       // admin_services.go: experiences oversight and takedown
 		s.registerTripPlanAdminRoutes(r)      // trip_plan.go: visitor matching settings
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/analytics", s.handleAdminAnalyticsSettings)
@@ -911,6 +913,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("vendors.moderate_reviews")).Delete("/admin/reviews/{id}", s.handleAdminDeleteReview)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/stats", s.handleAdminVendorStats)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/offers", s.handleAdminVendorOffers)
+		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/deals-access", s.handleAdminVendorDealsAccess)
 		r.With(s.RequireAdminPermission("vendors.view")).Get("/admin/offers", s.handleAdminOffers)
 		r.With(s.RequireAdminPermission("vendors.view")).Get("/admin/deal-numbers", s.handleAdminDealNumbers)
 		r.With(s.RequireAdminPermission("vendors.takedown")).Post("/admin/offers/{id}/takedown", s.handleAdminOfferTakedown)

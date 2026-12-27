@@ -139,7 +139,7 @@
       "activeOffers": 5,
       "flashSalesPerMonth": 2,
       "teamSeats": 3,
-      "ctaText": "Start 14-day trial",
+      "ctaText": "Get started",
       "ctaLink": "businesses.html#get-started",
       "sortOrder": 2,
       "features": [
@@ -202,8 +202,8 @@
       "sortOrder": 1
     },
     {
-      "question": "What happens when my Premium trial ends?",
-      "answer": "You drop back to Starter automatically. Your listing, photos and review history stay exactly as they are; you just lose the Premium tools until you subscribe.",
+      "question": "How does the free period for deals work?",
+      "answer": "Listing your business is always free. Deals are free until staff scan 30 visits at your counter in one month, or 6 months after your first deal, whichever comes first. Only scans of a coupon by your staff count, not claims. After that, new deals need your tier's plan. Your listing, photos and reviews stay exactly as they are, and deals already running keep going until they end.",
       "category": "pricing",
       "sortOrder": 2
     },
@@ -215,13 +215,13 @@
     },
     {
       "question": "How does Spotto keep listings honest?",
-      "answer": "Paying never buys a better rating or a fake review. Boosts change where you appear, clearly labelled, but every spot on the map got there because a local reviewer rated it worth a traveller's time.",
+      "answer": "Paying never buys a better rating, a fake review or a better place in search results. Boosts only add you to a separate slot labelled Sponsored, and every spot on the map got there because a local reviewer rated it worth a traveller's time.",
       "category": "pricing",
       "sortOrder": 4
     },
     {
       "question": "My business is seasonal. Can I pause?",
-      "answer": "Yes. Premium can be paused for up to four months a year. Your listing stays live on Starter while you're closed, and your stamp cards pick up where they left off.",
+      "answer": "Pick six-month seasonal billing where your tier offers it, or cancel your plan when you close. Your listing stays live and free while you're closed, and deals come back when you pay for your plan again.",
       "category": "pricing",
       "sortOrder": 5
     },

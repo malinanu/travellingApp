@@ -53,6 +53,7 @@ var taskIntervalBounds = map[string]intervalBounds{
 	"place_hours":               {time.Minute, time.Hour},             // default 5m
 	"vendor_reports":            {15 * time.Minute, 24 * time.Hour},   // default 1h
 	"billing_expiry":            {15 * time.Minute, 12 * time.Hour},   // default 1h
+	dealsFreePeriodTask:         {15 * time.Minute, 12 * time.Hour},   // default 1h
 	"housekeeping":              {15 * time.Minute, 24 * time.Hour},   // default 1h
 	"outbox_retention":          {15 * time.Minute, 24 * time.Hour},   // default 1h
 	"presence_prune":            {time.Hour, 7 * 24 * time.Hour},      // default 24h

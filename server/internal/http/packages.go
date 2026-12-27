@@ -14,7 +14,12 @@ func (s *Server) handlePublicPackages(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, cfg)
+	// The pricing page also says how long deals are free.
+	deals := s.dealsSettings(r.Context())
+	writeJSON(w, http.StatusOK, struct {
+		domain.PackagesConfig
+		FreePeriod publicFreePeriod `json:"freePeriod"`
+	}{cfg, publicFreePeriod{VisitsPerMonth: deals.FreeVisitsPerMonth, Months: deals.FreeMonths}})
 }
 
 // handleAdminGetPackages returns the full package configuration and feature pool for the Command Center.

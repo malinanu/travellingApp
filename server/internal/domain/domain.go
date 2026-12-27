@@ -269,6 +269,9 @@ type Vendor struct {
 	// from the vendor-entered Wi-Fi/speed "Connectivity & vibe" card in the
 	// profile page, which is self-reported, not traveller check-in data.
 	Vibe *VibeAggregate `json:"vibe,omitempty"`
+	// DealsAccess is the vendor's free period for deals and whether it can
+	// put out new deals, filled only for the admin vendor list.
+	DealsAccess *VendorDealsAccess `json:"dealsAccess,omitempty"`
 }
 
 type DailyQuest struct {

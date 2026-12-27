@@ -246,6 +246,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: func(ctx context.Context) error { s.RunVendorReports(ctx, time.Now()); return nil }},
 		{name: "billing_expiry", every: billingSchedulerInterval, runOnStart: true, timeout: 15 * time.Minute,
 			run: func(ctx context.Context) error { s.RunBillingExpiry(ctx, time.Now()); return nil }},
+		{name: dealsFreePeriodTask, every: dealsFreePeriodInterval, runOnStart: true, timeout: 15 * time.Minute,
+			run: s.runDealsFreePeriod}, // deals_free_period.go
 		{name: "housekeeping", every: housekeepingInterval, runOnStart: true, timeout: 15 * time.Minute,
 			run: func(ctx context.Context) error { s.RunHousekeeping(ctx, time.Now()); return nil }},
 		{name: "outbox_retention", every: outboxRetentionInterval, runOnStart: true, timeout: 15 * time.Minute,

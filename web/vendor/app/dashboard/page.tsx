@@ -15,6 +15,7 @@ import { timeAgo, type Claim, type DashboardBlob, type Offer, type OfferStatus, 
 import { LoadError } from '../../components/load-error';
 import Shell, { useBusiness, useMe } from '../../components/shell';
 import OfferDetailDrawer from '../../components/offer-detail-drawer';
+import { DealsFreePeriodNotice } from '../../components/deals-free-period';
 import { api } from '../../lib/api';
 
 const ACCENT = '#0b6f86';
@@ -132,6 +133,8 @@ export default function DashboardPage() {
             </p>
           </div>
         )}
+
+        {business?.status === 'approved' && <DealsFreePeriodNotice enabled={vendorReady && !isStaff} />}
 
         {dashError && !dash && (
           <LoadError what="your numbers" onRetry={() => refetchDash()} retrying={dashFetching} />
