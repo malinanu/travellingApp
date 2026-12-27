@@ -190,6 +190,22 @@ func TestMonthlyDealReport(t *testing.T) {
 		}
 	})
 
+	t.Run("not once the free period has ended", func(t *testing.T) {
+		exec(`DELETE FROM vendor_deal_report_sends WHERE vendor_id = $1`, f.vendor.ID)
+		exec(`INSERT INTO vendor_free_periods (vendor_id, first_deal_at, ended_at, end_reason)
+			VALUES ($1, $2, $3, 'visits') ON CONFLICT (vendor_id) DO UPDATE
+			SET first_deal_at = EXCLUDED.first_deal_at, ended_at = EXCLUDED.ended_at, end_reason = EXCLUDED.end_reason`,
+			f.vendor.ID, st, time.Date(2026, 11, 20, 0, 0, 0, 0, col))
+		t.Cleanup(func() { f.store.Pool.Exec(ctx, `DELETE FROM vendor_free_periods WHERE vendor_id = $1`, f.vendor.ID) })
+		if got := run(sendAt.Add(3 * time.Hour)); got != 0 {
+			t.Errorf("ended free period, no subscription: %d sent", got)
+		}
+		if code := doReqJSON(t, f.srv, http.MethodGet, "/vendor/deal-report?month=2026-11", f.vendorTk, nil, nil); code != http.StatusPaymentRequired {
+			t.Errorf("portal report after the free period: %d, want 402", code)
+		}
+		exec(`DELETE FROM vendor_free_periods WHERE vendor_id = $1`, f.vendor.ID)
+	})
+
 	t.Run("the minimum is admin-settable", func(t *testing.T) {
 		setAuto(map[string]any{"enabled": true, "timings": map[string]int{"min_count": 6}})
 		var rep struct {
