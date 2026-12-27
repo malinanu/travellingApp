@@ -305,6 +305,16 @@ class FrStrings implements AppStrings {
   @override
   String dealStartsAt(String when) => 'À partir de $when';
   @override
+  String get couponShowBeforeBill => 'Montrez ce code avant de demander l\'addition.';
+  @override
+  String couponUseBy(String when) => 'À utiliser avant $when';
+  @override
+  String get couponConfirmed => 'Confirmé';
+  @override
+  String get couponConfirmedNote => 'Votre visite est confirmée. Profitez de l\'offre !';
+  @override
+  String dealDailyHours(String hours) => 'Tous les jours $hours';
+  @override
   String get dealReserveHint => 'Réservez ci-dessous pour débloquer cette offre. Le code arrive avec votre réservation.';
   @override
   String get bookingDealCode => 'Code de l\'offre : à montrer pour en profiter';

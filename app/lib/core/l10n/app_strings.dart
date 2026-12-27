@@ -160,6 +160,15 @@ abstract class AppStrings {
   String get bookedShowAtCheckIn;
   String get reserveToUnlock;
   String dealStartsAt(String when);
+  /// On a claimed coupon: show it before the bill, so the discount goes on it.
+  String get couponShowBeforeBill;
+  /// On a claimed coupon: when it stops working ("Use by 5:00 PM").
+  String couponUseBy(String when);
+  /// The coupon card once staff have scanned it.
+  String get couponConfirmed;
+  String get couponConfirmedNote;
+  /// A deal's daily hours ("Daily 2:00 PM - 5:00 PM").
+  String dealDailyHours(String hours);
   String get dealReserveHint;
   String get bookingDealCode;
   String get bookingDealPending;

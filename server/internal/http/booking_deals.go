@@ -205,6 +205,7 @@ func (s *Server) issueBookingDealClaim(ctx context.Context, b domain.Booking) (d
 	}
 	for range 5 {
 		claim.Code = newClaimCode()
+		claim.Token = newCouponToken()
 		c, err := s.Store.IssueBookingDealClaim(ctx, b.ID, claim)
 		if err == nil {
 			return c, true

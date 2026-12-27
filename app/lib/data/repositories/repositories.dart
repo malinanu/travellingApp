@@ -483,7 +483,9 @@ class AuthNotifier extends Notifier<bool> {
     store.remove(StoreKeys.prefs);
     ref.read(matchProfileProvider.notifier).clear();
     store.remove(StoreKeys.claims);
+    store.remove(StoreKeys.coupons);
     store.remove(StoreKeys.redeemedDeals);
+    store.remove(StoreKeys.redeemedDealTimes);
     store.remove(StoreKeys.trip);
     // Other trips sync to the account (/me/trips), so they leave with it
     // and come back on sign-in; never pushed into the next account.
@@ -506,6 +508,7 @@ class AuthNotifier extends Notifier<bool> {
     ref.invalidate(favoritesProvider);
     ref.invalidate(prefsProvider);
     ref.invalidate(claimsProvider);
+    ref.invalidate(couponsProvider);
     ref.invalidate(redeemedDealsProvider);
     ref.invalidate(tripProvider);
     ref.invalidate(savedTripsProvider);
@@ -1713,6 +1716,11 @@ final savedTripsProvider = NotifierProvider<SavedTripsNotifier, List<Trip>>(Save
 
 // ── deal claims (server-issued single-use SPOTTO codes) ───────────
 
+/// The key a redeemed deal is remembered by: the place and the deal, so a
+/// new deal at the same place can still be claimed after an earlier one
+/// was used.
+String dealKey(Place place) => place.deal.id != null ? '${place.id}|${place.deal.id}' : place.id;
+
 class ClaimsNotifier extends Notifier<Map<String, String>> {
   @override
   Map<String, String> build() {
@@ -1725,27 +1733,30 @@ class ClaimsNotifier extends Notifier<Map<String, String>> {
     if (!ref.read(authProvider)) return;
     try {
       final res = await ref.read(apiProvider).dio.get('/me/claims');
-      final active = <String, String>{
+      final coupons = <String, ClaimedCoupon>{
         for (final c in (res.data as List))
           if ((c as Map)['status'] == null || c['status'] == 'claimed')
-            (c['placeId'] as String): (c['code'] as String),
+            (c['placeId'] as String): ClaimedCoupon.fromJson(Map<String, dynamic>.from(c)),
       };
-      state = active;
+      state = {for (final e in coupons.entries) e.key: e.value.code};
       await ref.read(localStoreProvider).setJson(StoreKeys.claims, state);
+      ref.read(couponsProvider.notifier).replaceAll(coupons);
     } catch (_) {}
   }
 
   void removeClaim(String placeId) {
+    ref.read(couponsProvider.notifier).remove(placeId);
     if (!state.containsKey(placeId)) return;
     final updated = Map<String, String>.from(state)..remove(placeId);
     state = updated;
     ref.read(localStoreProvider).setJson(StoreKeys.claims, state);
   }
 
-  /// Claims a place's deal on the server → unique single-use code.
-  /// Throws on network failure (callers show an error state). offerId
-  /// links the claim back to the specific vendor Offer (when the deal
-  /// came from one) so the vendor sees real claimed/redeemed stats for it.
+  /// Claims a place's deal on the server → a free personal coupon (short
+  /// code plus the QR token). Throws on network failure (callers show an
+  /// error state). offerId links the claim back to the specific vendor
+  /// Offer (when the deal came from one) so the vendor sees real
+  /// claimed/redeemed stats for it. No payment is ever asked for.
   Future<String> claim(String placeId, {String? offerId, String offerLabel = '', String offerValue = ''}) async {
     final existing = state[placeId];
     if (existing != null) return existing;
@@ -1756,25 +1767,68 @@ class ClaimsNotifier extends Notifier<Map<String, String>> {
           '/claims',
           data: {'placeId': placeId, 'offerId': ?offerId, 'offerLabel': offerLabel, 'offerValue': offerValue},
         );
-    final code = (res.data as Map)['code'] as String;
-    state = {...state, placeId: code};
+    final coupon = ClaimedCoupon.fromJson(Map<String, dynamic>.from(res.data as Map));
+    state = {...state, placeId: coupon.code};
     ref.read(localStoreProvider).setJson(StoreKeys.claims, state);
-    return code;
+    ref.read(couponsProvider.notifier).put(placeId, coupon);
+    return coupon.code;
   }
 
   String? codeFor(String placeId) => state[placeId];
 
   /// Records a deal code the server issued some other way (a reserve-to-
-  /// unlock deal's code comes with its confirmed booking, not a claim).
+  /// unlock deal's code comes with its confirmed booking, not a claim),
+  /// then fetches the coupon's details (QR token, expiry) in the
+  /// background.
   void adopt(String placeId, String code) {
     if (state[placeId] == code) return;
     state = {...state, placeId: code};
     ref.read(localStoreProvider).setJson(StoreKeys.claims, state);
+    Future.microtask(_pull);
   }
 }
 
 final claimsProvider = NotifierProvider<ClaimsNotifier, Map<String, String>>(ClaimsNotifier.new);
 
+/// The details of each claimed coupon by place (QR token, venue, expiry),
+/// kept beside [claimsProvider]'s codes and cached for offline use.
+class CouponsNotifier extends Notifier<Map<String, ClaimedCoupon>> {
+  @override
+  Map<String, ClaimedCoupon> build() {
+    final json = ref.read(localStoreProvider).getJson(StoreKeys.coupons);
+    final out = <String, ClaimedCoupon>{};
+    json?.forEach((k, v) {
+      if (v is Map) out[k] = ClaimedCoupon.fromJson(Map<String, dynamic>.from(v));
+    });
+    return out;
+  }
+
+  void _save() => ref.read(localStoreProvider).setJson(StoreKeys.coupons, {
+        for (final e in state.entries) e.key: e.value.toJson(),
+      });
+
+  void put(String placeId, ClaimedCoupon coupon) {
+    state = {...state, placeId: coupon};
+    _save();
+  }
+
+  void replaceAll(Map<String, ClaimedCoupon> coupons) {
+    state = coupons;
+    _save();
+  }
+
+  void remove(String placeId) {
+    if (!state.containsKey(placeId)) return;
+    state = Map<String, ClaimedCoupon>.from(state)..remove(placeId);
+    _save();
+  }
+}
+
+final couponsProvider = NotifierProvider<CouponsNotifier, Map<String, ClaimedCoupon>>(CouponsNotifier.new);
+
+/// Deals the traveller has used, by [dealKey], with when each was
+/// confirmed so the deal card can show "Confirmed" for a while after the
+/// staff scan.
 class RedeemedDealsNotifier extends Notifier<Set<String>> {
   @override
   Set<String> build() {
@@ -1782,13 +1836,26 @@ class RedeemedDealsNotifier extends Notifier<Set<String>> {
     return list != null ? list.cast<String>().toSet() : <String>{};
   }
 
-  void markRedeemed(String placeId) {
-    if (state.contains(placeId)) return;
-    state = {...state, placeId};
-    ref.read(localStoreProvider).setJsonList(StoreKeys.redeemedDeals, state.toList());
+  /// [confirmed]: staff scanned it (the card shows "Confirmed" for a
+  /// while); false for one the traveller marked used themselves.
+  void markRedeemed(String key, {bool confirmed = true}) {
+    final store = ref.read(localStoreProvider);
+    if (confirmed) {
+      final times = store.getJson(StoreKeys.redeemedDealTimes) ?? <String, dynamic>{};
+      store.setJson(StoreKeys.redeemedDealTimes, {...times, key: DateTime.now().toUtc().toIso8601String()});
+    }
+    if (state.contains(key)) return;
+    state = {...state, key};
+    store.setJsonList(StoreKeys.redeemedDeals, state.toList());
   }
 
-  bool isRedeemed(String placeId) => state.contains(placeId);
+  bool isRedeemed(String key) => state.contains(key);
+
+  /// When the deal [key] was confirmed, if known.
+  DateTime? confirmedAt(String key) {
+    final v = ref.read(localStoreProvider).getJson(StoreKeys.redeemedDealTimes)?[key];
+    return v is String ? DateTime.tryParse(v)?.toLocal() : null;
+  }
 }
 
 final redeemedDealsProvider = NotifierProvider<RedeemedDealsNotifier, Set<String>>(RedeemedDealsNotifier.new);

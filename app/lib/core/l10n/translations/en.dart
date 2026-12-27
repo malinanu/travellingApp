@@ -305,6 +305,16 @@ class EnStrings implements AppStrings {
   @override
   String dealStartsAt(String when) => 'Starts $when';
   @override
+  String get couponShowBeforeBill => 'Show this code before you ask for the bill.';
+  @override
+  String couponUseBy(String when) => 'Use by $when';
+  @override
+  String get couponConfirmed => 'Confirmed';
+  @override
+  String get couponConfirmedNote => 'Your visit is confirmed. Enjoy the deal!';
+  @override
+  String dealDailyHours(String hours) => 'Daily $hours';
+  @override
   String get dealReserveHint => 'Book below to unlock this deal. Your code comes with your booking.';
   @override
   String get bookingDealCode => 'Deal code: show this to use your deal';

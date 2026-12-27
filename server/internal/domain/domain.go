@@ -448,6 +448,12 @@ type Claim struct {
 	// in, set only for a deal with a per-day limit, so that day's coupons
 	// can be counted.
 	PeriodStart *time.Time `json:"-"`
+	// Token is what the coupon's QR code carries ("DEAL-" + 128 random
+	// bits), so a QR can't be guessed. Only the traveller who holds the
+	// coupon is sent it (see travellerCoupon); empty on older codes.
+	Token string `json:"-"`
+	// PlaceName is the venue's name (joined, not a column on claims).
+	PlaceName string `json:"placeName,omitempty"`
 	// Joined traveller display fields (not columns on claims).
 	TravellerName    string   `json:"travellerName,omitempty"`
 	TravellerCountry string   `json:"travellerCountry,omitempty"`

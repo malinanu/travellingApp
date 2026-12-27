@@ -674,6 +674,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/me/quest", s.handleGetQuest)
 		r.Post("/claims", s.handleCreateClaim)
 		r.Get("/me/claims", s.handleMyClaims)
+		r.Get("/me/claims/{id}", s.handleMyClaim)
 		r.With(s.requireAppFlag(domain.FlagBookings)).Post("/bookings", s.handleCreateBooking)
 		r.Post("/bookings/{id}/cancel", s.handleCancelMyBooking)
 		r.Get("/bookings/{id}/status", s.handleBookingStatus)

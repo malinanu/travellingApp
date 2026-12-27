@@ -2298,16 +2298,16 @@ func (s *Store) PlaceByVendorID(ctx context.Context, vendorID string) (domain.Pl
 
 // claimCols joins traveller display fields for vendor-facing views.
 const claimCols = `c.id, c.code, c.place_id, c.offer_id, c.offer_label, c.offer_value, c.vendor_id, c.traveller_id, c.status, c.claimed_at, c.redeemed_at,
-	c.expires_at, c.period_start,
+	c.expires_at, c.period_start, COALESCE(c.token,''), COALESCE(p.name,''),
 	COALESCE(u.name,''), COALESCE(u.country,''), COALESCE(u.travel_style,'[]'::jsonb)`
-const claimFrom = ` FROM claims c LEFT JOIN users u ON u.id = c.traveller_id `
+const claimFrom = ` FROM claims c LEFT JOIN users u ON u.id = c.traveller_id LEFT JOIN places p ON p.id = c.place_id `
 
 func scanClaim(row pgx.Row) (domain.Claim, error) {
 	var c domain.Claim
 	var travelStyle []byte
 	err := row.Scan(&c.ID, &c.Code, &c.PlaceID, &c.OfferID, &c.OfferLabel, &c.OfferValue,
 		&c.VendorID, &c.TravellerID, &c.Status, &c.ClaimedAt, &c.RedeemedAt,
-		&c.ExpiresAt, &c.PeriodStart,
+		&c.ExpiresAt, &c.PeriodStart, &c.Token, &c.PlaceName,
 		&c.TravellerName, &c.TravellerCountry, &travelStyle)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
@@ -2322,12 +2322,12 @@ func scanClaim(row pgx.Row) (domain.Claim, error) {
 // insertClaimSQL writes every stored claim column; insertClaimArgs pairs
 // with it.
 const insertClaimSQL = `
-		INSERT INTO claims (id, code, place_id, offer_id, offer_label, offer_value, vendor_id, traveller_id, status, claimed_at, redeemed_at, expires_at, period_start)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`
+		INSERT INTO claims (id, code, place_id, offer_id, offer_label, offer_value, vendor_id, traveller_id, status, claimed_at, redeemed_at, expires_at, period_start, token)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''))`
 
 func insertClaimArgs(c domain.Claim) []any {
 	return []any{c.ID, c.Code, c.PlaceID, c.OfferID, c.OfferLabel, c.OfferValue, c.VendorID, c.TravellerID,
-		c.Status, c.ClaimedAt, c.RedeemedAt, c.ExpiresAt, c.PeriodStart}
+		c.Status, c.ClaimedAt, c.RedeemedAt, c.ExpiresAt, c.PeriodStart, c.Token}
 }
 
 func (s *Store) CreateClaim(ctx context.Context, c domain.Claim) error {
@@ -2349,6 +2349,12 @@ func (s *Store) ClaimByCode(ctx context.Context, code string) (domain.Claim, err
 		`SELECT `+claimCols+claimFrom+`WHERE upper(c.code)=upper($1)`, code))
 }
 
+// ClaimByToken finds the coupon a QR code's token belongs to.
+func (s *Store) ClaimByToken(ctx context.Context, token string) (domain.Claim, error) {
+	return scanClaim(s.Pool.QueryRow(ctx,
+		`SELECT `+claimCols+claimFrom+`WHERE c.token=$1`, token))
+}
+
 func (s *Store) ClaimsByTraveller(ctx context.Context, travellerID string) ([]domain.Claim, error) {
 	return s.claimList(ctx,
 		`SELECT `+claimCols+claimFrom+`WHERE c.traveller_id=$1 ORDER BY c.claimed_at DESC`, travellerID)
@@ -2368,7 +2374,7 @@ func (s *Store) RedeemClaim(ctx context.Context, id string) (domain.Claim, error
 			WHERE id=$1 AND status='claimed' AND (expires_at IS NULL OR expires_at > now())
 			RETURNING *
 		)
-		SELECT `+claimCols+` FROM upd c LEFT JOIN users u ON u.id = c.traveller_id`, id))
+		SELECT `+claimCols+` FROM upd c LEFT JOIN users u ON u.id = c.traveller_id LEFT JOIN places p ON p.id = c.place_id`, id))
 }
 
 func (s *Store) RedemptionsByVendor(ctx context.Context, vendorID string, after *string) ([]domain.Claim, error) {

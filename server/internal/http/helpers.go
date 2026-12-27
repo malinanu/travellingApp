@@ -3,6 +3,7 @@
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base32"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -101,6 +102,19 @@ func newClaimCode() string {
 		out[i] = codeAlphabet[int(v)%len(codeAlphabet)]
 	}
 	return "SPOTTO-" + string(out)
+}
+
+// couponTokenPrefix starts every coupon QR token, so the scanner can tell
+// a QR from a typed short code.
+const couponTokenPrefix = "DEAL-"
+
+// newCouponToken returns DEAL- and 128 random bits in base32: what a
+// coupon's QR code carries. Unlike the short SPOTTO- code it can't be
+// guessed.
+func newCouponToken() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return couponTokenPrefix + base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b)
 }
 
 // newBookingCode returns BOOK-XXXX â€” a distinct namespace from

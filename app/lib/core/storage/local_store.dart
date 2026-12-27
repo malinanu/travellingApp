@@ -23,7 +23,9 @@ abstract final class StoreKeys {
   static const tripDayPlans = 'spotto_trip_day_plans'; // last day-planner response per trip day, for offline
   static const serverMatches = 'spotto_server_matches'; // last /api/v1/match response per query, for offline
   static const claims = 'spotto_claims'; // placeId -> claimed deal code
-  static const redeemedDeals = 'spotto_redeemed_deals'; // placeIds of redeemed/used offers
+  static const redeemedDeals = 'spotto_redeemed_deals'; // dealKeys of redeemed/used offers
+  static const redeemedDealTimes = 'spotto_redeemed_deal_times'; // dealKey -> ISO time it was confirmed
+  static const coupons = 'spotto_coupons'; // placeId -> claimed coupon (QR token, venue, expiry)
   static const bookings = 'spotto_bookings'; // last good /me/bookings response
   static const places = 'spotto_places'; // last good /places response
   static const placesEtag = 'spotto_places_etag'; // ETag for conditional GET /places
