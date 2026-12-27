@@ -82,7 +82,7 @@ void main() {
 
     List<Map<String, Object?>> ofKind(String kind) => [for (final e in tracker.queued) if (e['kind'] == kind) e];
 
-    test('occasion chip changes, from and to', () async {
+    test('occasion chip changes, from and to, with the engine occasion', () async {
       final c = await container();
       final plan = c.read(todaysPlanProvider.notifier);
       plan.choose(occasionById('drinks_friends')!);
@@ -90,8 +90,8 @@ void main() {
       plan.choose(occasionById('dinner_date')!);
       final chips = ofKind('chip_change');
       expect(chips.map((e) => e['data']), [
-        {'from': null, 'to': 'drinks_friends'},
-        {'from': 'drinks_friends', 'to': 'dinner_date'},
+        {'from': null, 'to': 'drinks_friends', 'occasion': 'occ_drinks'},
+        {'from': 'drinks_friends', 'to': 'dinner_date', 'occasion': 'occ_date_night'},
       ]);
       // Picking an occasion is a chip change, not a Just-now override.
       expect(ofKind('override_set'), isEmpty);

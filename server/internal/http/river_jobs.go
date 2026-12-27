@@ -294,6 +294,10 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: func(ctx context.Context) error { return s.RunOpsAlerts(ctx, time.Now()) }},
 		{name: textLKBalanceTask, every: textLKBalanceInterval, runOnStart: true, timeout: 2 * time.Minute,
 			run: s.runTextLKBalanceCheck}, // sms_health.go
+		{name: postVisitPushTask, every: postVisitPushInterval, timeout: 5 * time.Minute,
+			run: s.runPostVisitPush}, // post_visit_push.go
+		{name: engineLearningTask, every: engineLearningInterval, timeout: engineLearningBudget + 5*time.Minute,
+			run: s.runEngineLearning}, // engine_learning.go
 	}
 }
 

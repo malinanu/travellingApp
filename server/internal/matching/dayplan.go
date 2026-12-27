@@ -299,6 +299,7 @@ func tripRadiusSteps(steps []float64, maxKm float64) []float64 {
 func PlanDay(cands []Candidate, in DayPlanInput, p Profile, cfg Config, vcfg VisitorConfig) []SlotPlan {
 	vcfg = vcfg.Normalize()
 	cfg = cfg.Normalize()
+	p = p.withLearning(cfg.Learning)
 	cfg.RadiusStepsKm = tripRadiusSteps(vcfg.RadiusStepsKm, in.RadiusKm)
 	if cfg.MaxResults < vcfg.PicksPerSlot {
 		cfg.MaxResults = vcfg.PicksPerSlot

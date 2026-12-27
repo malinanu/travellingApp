@@ -238,6 +238,41 @@ void main() {
     expect(deals.answers['clm_6'], isNull);
   });
 
+  testWidgets('a tapped "How was …?" push opens that visit\'s card first', (tester) async {
+    final api = _FakeApi([
+      const PendingVisit(kind: VisitKind.booking, ref: 'bkg_new', placeId: 'plc_bar', name: 'Sunset Bar'),
+      _kottu,
+    ]);
+    await openApp(tester, api, active: false); // nothing asked yet on this open
+    // Same device storage, app now active: the push names the older visit.
+    await tester.pumpWidget(ProviderScope(
+      key: UniqueKey(),
+      overrides: [
+        localStoreProvider.overrideWithValue(store),
+        visitFeedbackApiProvider.overrideWithValue(api),
+        postVisitFeedbackActiveProvider.overrideWithValue(true),
+        dealUsedQuestionActiveProvider.overrideWithValue(false),
+        postVisitFeedbackLoggerProvider.overrideWithValue(
+          PostVisitFeedbackLogger(tracker: PlaceEventTracker(autoFlush: false, send: (_) async {})),
+        ),
+      ],
+      child: Consumer(builder: (context, ref, _) {
+        ref.read(postVisitRequestProvider.notifier).request('claim:clm_1');
+        return const MaterialApp(home: Scaffold(body: PostVisitFeedbackPrompt(child: Text('Home'))));
+      }),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('How was Kottu Corner?'), findsOneWidget);
+    expect(find.text('How was Sunset Bar?'), findsNothing);
+  });
+
+  test('visitKeyFromPush reads only well-formed "How was …?" pushes', () {
+    expect(visitKeyFromPush({'type': 'visit_feedback', 'visitKind': 'booking', 'visitRef': 'bkg_1'}), 'booking:bkg_1');
+    expect(visitKeyFromPush({'type': 'visit_feedback', 'visitKind': 'claim', 'visitRef': '../x'}), isNull);
+    expect(visitKeyFromPush({'type': 'visit_feedback', 'visitKind': 'trip', 'visitRef': 'a'}), isNull);
+    expect(visitKeyFromPush({'type': 'deal_confirmed', 'visitKind': 'claim', 'visitRef': 'a'}), isNull);
+  });
+
   test('PendingVisit.fromJson reads the deal question', () {
     final v = PendingVisit.fromJson({
       'visitKind': 'claim',
