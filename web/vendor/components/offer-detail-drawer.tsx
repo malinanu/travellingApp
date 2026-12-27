@@ -17,7 +17,7 @@ import { Donut } from '@spotto/charts';
 import { timeAgo, useConfirm, type Claim, type Offer, type OfferStatus } from '@spotto/shared';
 import { api } from '../lib/api';
 import { LoadError } from './load-error';
-import { StatusPill, TYPE_ICON } from '../lib/offer-ui';
+import { StatusPill, TYPE_ICON, couponsLeftLabel } from '../lib/offer-ui';
 
 const STYLE_DOT: Record<string, string> = {
   'Digital Nomad': '#0b6f86',
@@ -167,12 +167,12 @@ export default function OfferDetailDrawer({
               </div>
               <div className="min-w-0">
                 <p className="font-extrabold text-[15px]">
-                  {offer.limit > 0 ? `of ${offer.limit} available` : 'Unlimited claims'}
+                  {couponsLeftLabel(offer)}
                 </p>
                 <p className="text-[12.5px] text-muted font-semibold mt-1 leading-relaxed">
                   {offer.limit > 0
-                    ? `${Math.max(offer.limit - offer.claimed, 0)} spot${offer.limit - offer.claimed === 1 ? '' : 's'} left before this offer is fully claimed.`
-                    : 'This offer has no claim cap — every eligible traveler can claim it.'}
+                    ? `${offer.limitPer === 'day' ? `${offer.limit} free coupons a day` : `${offer.limit} free coupons in total`}. Unused coupons expire at the end of the deal's hours and go back to the deal.`
+                    : 'This offer has no coupon cap — every eligible traveler can claim it.'}
                 </p>
                 <p className="text-[12.5px] text-muted font-semibold mt-3 flex items-center gap-1.5">
                   <Calendar size={12} />
@@ -213,6 +213,7 @@ export default function OfferDetailDrawer({
                 {claims.map((c, i) => {
                   const dotColor = c.travellerStyle ? STYLE_DOT[c.travellerStyle] ?? '#6c8582' : null;
                   const redeemed = c.status === 'redeemed';
+                  const expired = c.status === 'expired';
                   return (
                     <div key={c.id} className={`flex items-center gap-3 py-3 ${i ? 'border-t border-line' : ''}`}>
                       <span className="w-9 h-9 rounded-full bg-sand text-ink flex items-center justify-center text-[12px] font-extrabold shrink-0">
@@ -232,7 +233,7 @@ export default function OfferDetailDrawer({
                         <span className={`text-[11px] font-extrabold uppercase rounded-full px-2 py-0.5 ${
                           redeemed ? 'bg-[#e7f6ec] text-[#16803c]' : 'bg-sand text-muted'
                         }`}>
-                          {redeemed ? 'Redeemed' : 'Claimed'}
+                          {redeemed ? 'Redeemed' : expired ? 'Expired' : 'Claimed'}
                         </span>
                         <p className="text-[11px] text-muted font-semibold mt-1">
                           {timeAgo(redeemed ? c.redeemedAt : c.claimedAt)}

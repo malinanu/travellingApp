@@ -98,11 +98,7 @@ func (s *Store) IssueBookingDealClaim(ctx context.Context, bookingID string, new
 		return c, tx.Commit(ctx)
 	}
 	c := newClaim
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO claims (id, code, place_id, offer_id, offer_label, offer_value, vendor_id, traveller_id, status, claimed_at, redeemed_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		c.ID, c.Code, c.PlaceID, c.OfferID, c.OfferLabel, c.OfferValue, c.VendorID, c.TravellerID,
-		c.Status, c.ClaimedAt, c.RedeemedAt); err != nil {
+	if _, err := tx.Exec(ctx, insertClaimSQL, insertClaimArgs(c)...); err != nil {
 		return domain.Claim{}, err
 	}
 	if _, err := tx.Exec(ctx,

@@ -200,6 +200,26 @@ function ResultCard({ r, code, onReset }: { r: ValidateResponse; code: string; o
           </p>
         </div>
       )}
+      {r.result === 'expired' && (
+        <div className={`${base} bg-sand border border-line`}>
+          <p className="flex items-center gap-2 font-extrabold text-lg">
+            <XCircle size={22} /> Coupon expired
+          </p>
+          <p className="mt-2 text-[14px] font-semibold text-muted">
+            {code} wasn&rsquo;t used before its deal&rsquo;s time window ended{r.expiresAt ? ` (${timeAgo(r.expiresAt)})` : ''}, so this visit isn&rsquo;t counted.
+          </p>
+        </div>
+      )}
+      {r.result === 'outside_window' && (
+        <div className={`${base} bg-[#fdf0cd] border border-sun/50`}>
+          <p className="flex items-center gap-2 text-[#a97b00] font-extrabold text-lg">
+            <CircleSlash size={22} /> Outside the deal&rsquo;s hours
+          </p>
+          <p className="mt-2 text-[14px] font-semibold">
+            This deal runs {r.hours ? `${r.hours} each day` : 'at set times'}, so this visit isn&rsquo;t counted. The coupon still works inside those hours.
+          </p>
+        </div>
+      )}
       {r.result === 'wrong_vendor' && (
         <div className={`${base} bg-[#fde4d8] border border-coral/40`}>
           <p className="flex items-center gap-2 text-coral font-extrabold text-lg">

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -53,7 +54,60 @@ func offerClaimableNow(o domain.Offer, now time.Time) string {
 	if o.EndsAt != nil && !now.Before(*o.EndsAt) {
 		return "This deal has ended."
 	}
+	if o.WindowAt(now) == nil {
+		return dealHoursMessage(o, now)
+	}
 	return ""
+}
+
+// dealHoursMessage tells the traveller when a deal with daily hours runs,
+// for a claim outside them.
+func dealHoursMessage(o domain.Offer, now time.Time) string {
+	msg := "This deal runs " + o.DailyWindowLabel() + " each day."
+	if next := o.NextWindowStart(now); next != nil {
+		at := inSriLanka(*next)
+		day := "today"
+		if y, m, d := inSriLanka(now).Date(); at.Year() != y || at.Month() != m || at.Day() != d {
+			day = "tomorrow"
+		}
+		msg += " Next from " + at.Format("3:04 PM") + " " + day + "."
+	}
+	return msg
+}
+
+// normalizeOfferWindow checks and tidies a deal's daily hours and limit
+// period before it's saved. It writes the error response and returns false
+// when they can't be saved.
+func normalizeOfferWindow(w http.ResponseWriter, o *domain.Offer) bool {
+	o.DailyStart, o.DailyEnd = strings.TrimSpace(o.DailyStart), strings.TrimSpace(o.DailyEnd)
+	if o.DailyStart != "" || o.DailyEnd != "" {
+		s, ok1 := domain.ParseClock(o.DailyStart)
+		e, ok2 := domain.ParseClock(o.DailyEnd)
+		if !ok1 || !ok2 {
+			writeErr(w, http.StatusBadRequest, "daily hours need a start and an end time (HH:MM)")
+			return false
+		}
+		if s == e {
+			// Same start and end is all day.
+			o.DailyStart, o.DailyEnd = "", ""
+		} else {
+			o.DailyStart = fmt.Sprintf("%02d:%02d", s/60, s%60)
+			o.DailyEnd = fmt.Sprintf("%02d:%02d", e/60, e%60)
+		}
+	}
+	switch o.LimitPer {
+	case "", domain.LimitPerTotal:
+		o.LimitPer = domain.LimitPerTotal
+	case domain.LimitPerDay:
+	default:
+		writeErr(w, http.StatusBadRequest, "limitPer must be total or day")
+		return false
+	}
+	if o.Limit < 0 {
+		writeErr(w, http.StatusBadRequest, "limit can't be negative")
+		return false
+	}
+	return true
 }
 
 // offerUnlocksWithBooking reports whether o is a reserve-to-unlock deal,
@@ -95,8 +149,11 @@ func (s *Server) bookingOfferFor(ctx context.Context, offerID string, svc domain
 	default:
 		return o, "This deal has ended."
 	}
-	if o.Limit > 0 && o.Claimed >= o.Limit {
-		return o, "This deal has reached its claim limit."
+	if o.Limit > 0 {
+		offers := []domain.Offer{o}
+		if err := s.Store.FillCouponsLeft(ctx, offers, time.Now()); err == nil && offers[0].CouponsLeft != nil && *offers[0].CouponsLeft <= 0 {
+			return o, "This deal has reached its claim limit."
+		}
 	}
 	if o.StartsAt != nil && startAt.Before(*o.StartsAt) {
 		return o, "This deal is for bookings from " + inSriLanka(*o.StartsAt).Format("Mon 2 Jan, 3:04 PM") + ". Pick a later time."

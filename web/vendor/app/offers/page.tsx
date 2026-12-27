@@ -40,7 +40,7 @@ import { LoadError } from '../../components/load-error';
 import Shell, { useBusiness, useMe } from '../../components/shell';
 import OfferDetailDrawer from '../../components/offer-detail-drawer';
 import { api } from '../../lib/api';
-import { StatusPill, TYPE_ICON } from '../../lib/offer-ui';
+import { StatusPill, TYPE_ICON, couponsLeftLabel } from '../../lib/offer-ui';
 
 const DISCOUNT_TYPES: { id: string; apiType: string; label: string; icon: LucideIcon }[] = [
   { id: 'pct', apiType: 'Percentage', label: 'Percentage off', icon: Percent },
@@ -85,6 +85,27 @@ function to12h(hhmm: string) {
   const ap = h >= 12 ? 'PM' : 'AM';
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}:${String(m).padStart(2, '0')} ${ap}`;
+}
+
+// toLocalInput turns an ISO instant into a datetime-local value in the
+// browser's time (slicing the UTC string would shift it on every save).
+function toLocalInput(iso: string) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+// presetEnd is when a "Today" / "This weekend" deal stops: today's (or
+// this Sunday's) end time, the next day's when the hours run past midnight.
+// Local browser time, like the Scheduled start/end inputs.
+function presetEnd(duration: 'today' | 'weekend', startHHMM: string, endHHMM: string): Date {
+  const d = new Date();
+  if (duration === 'weekend') d.setDate(d.getDate() + ((7 - d.getDay()) % 7));
+  const [eh, em] = endHHMM.split(':').map(Number);
+  d.setHours(eh || 0, em || 0, 0, 0);
+  if (endHHMM <= startHHMM) d.setDate(d.getDate() + 1);
+  return d;
 }
 
 function valueFor(typeId: string, percent: string, amount: string, freeText: string, bundleText: string) {
@@ -179,6 +200,11 @@ function OffersPageInner() {
   const [serviceId, setServiceId] = useState('');
   const [limit, setLimit] = useState(50);
   const [unlimited, setUnlimited] = useState(false);
+  // What the limit counts: all coupons, or each day's.
+  const [limitPer, setLimitPer] = useState<'total' | 'day'>('total');
+  // Start/End time are real daily hours (claimable and usable only then)
+  // unless the vendor turns them off for an all-day deal.
+  const [dailyOnly, setDailyOnly] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const { errors: fieldErrors, check, clear, fieldProps } = useRequiredFields();
 
@@ -247,6 +273,8 @@ function OffersPageInner() {
     setServiceId('');
     setLimit(50);
     setUnlimited(false);
+    setLimitPer('total');
+    setDailyOnly(true);
     setError(null);
     check({});
   };
@@ -276,16 +304,18 @@ function OffersPageInner() {
     setFreeText(tId === 'freebie' ? o.value : '');
     setBundleText(tId === 'bundle' ? o.value : '');
     setDuration('custom');
-    setStartTime(o.start.match(/\d{1,2}:\d{2}/)?.[0] ?? '09:00');
-    setEndTime(o.end.match(/\d{1,2}:\d{2}/)?.[0] ?? '17:00');
-    setStartsAtLocal(o.startsAt ? o.startsAt.slice(0, 16) : '');
-    setEndsAtLocal(o.endsAt ? o.endsAt.slice(0, 16) : '');
+    setStartTime(o.dailyStart || (o.start.match(/\d{1,2}:\d{2}/)?.[0] ?? '09:00'));
+    setEndTime(o.dailyEnd || (o.end.match(/\d{1,2}:\d{2}/)?.[0] ?? '17:00'));
+    setDailyOnly(!!(o.dailyStart && o.dailyEnd));
+    setStartsAtLocal(o.startsAt ? toLocalInput(o.startsAt) : '');
+    setEndsAtLocal(o.endsAt ? toLocalInput(o.endsAt) : '');
     setOfferCategory(o.category || 'general');
     setTerms(o.terms || '');
     setReservationRequired(!!o.reservationRequired);
     setServiceId(o.serviceId || '');
     setLimit(o.limit || 50);
     setUnlimited(o.limit === 0);
+    setLimitPer(o.limitPer === 'day' ? 'day' : 'total');
     setError(null);
     check({});
     setActiveTab('deals');
@@ -296,6 +326,19 @@ function OffersPageInner() {
   const computedValue = valueFor(typeId, percent, amount, freeText, bundleText);
   const computedLimit = unlimited ? 0 : limit;
 
+  // "Next 2 hours" is one stretch from now; the other presets and Custom
+  // run between Start and End time each day (Sri Lankan time on the
+  // server), and Today / This weekend also stop at their last day's end.
+  const hasDailyHours = duration !== 'next2h' && dailyOnly && startTime !== endTime;
+  const schedule = (): { startsAt?: string; endsAt?: string } => {
+    const out: { startsAt?: string; endsAt?: string } = {};
+    if (startsAtLocal) out.startsAt = new Date(startsAtLocal).toISOString();
+    if (endsAtLocal) out.endsAt = new Date(endsAtLocal).toISOString();
+    else if (duration === 'next2h') out.endsAt = new Date(Date.now() + 120 * 60_000).toISOString();
+    else if (duration === 'today' || duration === 'weekend') out.endsAt = presetEnd(duration, startTime, endTime).toISOString();
+    return out;
+  };
+
   const save = useMutation({
     mutationFn: ({ status }: { status: 'live' | 'draft'; resetAfter: boolean }) => {
       const body = {
@@ -305,13 +348,15 @@ function OffersPageInner() {
         status,
         start: startsAtLocal ? new Date(startsAtLocal).toLocaleString() : `${dayLabel} ${to12h(startTime)}`,
         end: endsAtLocal ? new Date(endsAtLocal).toLocaleString() : `${dayLabel} ${to12h(endTime)}`,
-        ...(startsAtLocal ? { startsAt: new Date(startsAtLocal).toISOString() } : {}),
-        ...(endsAtLocal ? { endsAt: new Date(endsAtLocal).toISOString() } : {}),
+        ...schedule(),
+        dailyStart: hasDailyHours ? startTime : '',
+        dailyEnd: hasDailyHours ? endTime : '',
         ...(terms.trim() ? { terms: terms.trim() } : {}),
         category: offerCategory,
         reservationRequired,
         ...(reservationRequired && serviceId ? { serviceId } : {}),
         limit: computedLimit,
+        limitPer: computedLimit > 0 ? limitPer : 'total',
       };
       return editingId ? api.put(`/vendor/offers/${editingId}`, body) : api.post('/vendor/offers', body);
     },
@@ -331,10 +376,10 @@ function OffersPageInner() {
     }
     setDirty(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [typeId, title, percent, amount, freeText, bundleText, duration, startTime, endTime, limit, unlimited]);
+  }, [typeId, title, percent, amount, freeText, bundleText, duration, startTime, endTime, limit, unlimited, limitPer, dailyOnly]);
 
   useAutoSave({
-    deps: [typeId, title, percent, amount, freeText, bundleText, duration, startTime, endTime, limit, unlimited],
+    deps: [typeId, title, percent, amount, freeText, bundleText, duration, startTime, endTime, limit, unlimited, limitPer, dailyOnly],
     dirty: dirty && canAutoSaveOffer,
     onSave: () => {
       // An emptied title or value glows instead of being auto-saved.
@@ -649,7 +694,7 @@ function OffersPageInner() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 mb-5">
+                <div className="grid grid-cols-2 gap-3 mb-2">
                   <div>
                     <label className="block text-[13px] font-extrabold mb-1.5">Start time</label>
                     <input
@@ -675,6 +720,21 @@ function OffersPageInner() {
                     />
                   </div>
                 </div>
+                {duration !== 'next2h' ? (
+                  <label className="flex items-center gap-2.5 cursor-pointer select-none mb-5">
+                    <input
+                      type="checkbox"
+                      checked={dailyOnly}
+                      onChange={(e) => setDailyOnly(e.target.checked)}
+                      className="h-4 w-4 accent-accent rounded"
+                    />
+                    <span className="text-[12.5px] font-semibold text-muted">
+                      Only between these times each day (Sri Lankan time). Coupons can&rsquo;t be claimed or used outside them, and unused ones expire at the end time.
+                    </span>
+                  </label>
+                ) : (
+                  <p className="text-[12.5px] font-semibold text-muted mb-5">Runs for the next 2 hours. Unused coupons expire when it ends.</p>
+                )}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-5">
                   <div>
@@ -769,18 +829,28 @@ function OffersPageInner() {
                 </div>
 
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-[13px] font-extrabold">Claim limit</label>
-                  <span className="text-[11.5px] text-muted font-semibold">cap how many travelers can claim</span>
+                  <label className="text-[13px] font-extrabold">Coupon limit</label>
+                  <span className="text-[11.5px] text-muted font-semibold">how many free coupons travelers can claim</span>
                 </div>
                 <div className="flex gap-2">
                   <input
-                    className="input flex-1"
+                    className="input flex-1 min-w-0"
                     type="number"
                     min={1}
                     value={limit}
                     disabled={unlimited}
                     onChange={(e) => setLimit(Number(e.target.value))}
                   />
+                  <select
+                    className="input w-auto"
+                    aria-label="Limit counts"
+                    value={limitPer}
+                    disabled={unlimited}
+                    onChange={(e) => setLimitPer(e.target.value === 'day' ? 'day' : 'total')}
+                  >
+                    <option value="total">in total</option>
+                    <option value="day">per day</option>
+                  </select>
                   <button
                     type="button"
                     onClick={() => setUnlimited((v) => !v)}
@@ -822,8 +892,8 @@ function OffersPageInner() {
                     <p className="font-extrabold text-[14px] truncate">{business?.name ?? 'Your business'}</p>
                     <p className="text-[13px] font-semibold text-muted truncate">{title || 'Offer title'}</p>
                     <p className="text-[11.5px] text-muted font-semibold mt-1">
-                      {DURATIONS.find((d) => d.id === duration)?.label} ·{' '}
-                      {unlimited ? 'Unlimited claims' : `${limit} claims left`}
+                      {hasDailyHours ? `${to12h(startTime)} – ${to12h(endTime)}` : DURATIONS.find((d) => d.id === duration)?.label} ·{' '}
+                      {unlimited ? 'Unlimited coupons' : `${limit} coupons${limitPer === 'day' ? ' a day' : ''}`}
                     </p>
                   </div>
                 </div>
@@ -1097,7 +1167,9 @@ function OfferCard({
   readOnly?: boolean;
 }) {
   const Icon = TYPE_ICON[offer.type] ?? Tag;
-  const pct = offer.limit > 0 ? Math.min(100, Math.round((offer.claimed / offer.limit) * 100)) : 0;
+  // The bar fills as coupons go (today's, for a per-day limit).
+  const used = offer.limit > 0 ? offer.limit - (offer.couponsLeft ?? offer.limit) : 0;
+  const pct = offer.limit > 0 ? Math.min(100, Math.round((used / offer.limit) * 100)) : 0;
   const barColor = offer.status === 'ending' ? '#eaa200' : offer.status === 'live' ? undefined : '#cbd5d3';
 
   return (
@@ -1124,8 +1196,8 @@ function OfferCard({
       ) : (
         <>
           <div className="flex items-center justify-between text-[12.5px] font-bold mb-1">
-            <span>{offer.limit > 0 ? `${offer.claimed}/${offer.limit} claimed` : `${offer.claimed} claimed · unlimited`}</span>
-            <span className="text-accent">{offer.redeemed} redeemed</span>
+            <span>{couponsLeftLabel(offer)}</span>
+            <span className="text-accent">{offer.claimed} claimed · {offer.redeemed} redeemed</span>
           </div>
           {offer.limit > 0 && (
             <div className="h-2 rounded-full bg-line overflow-hidden mb-2.5">
@@ -1137,6 +1209,7 @@ function OfferCard({
 
       <p className="text-[12px] text-muted font-semibold flex items-center gap-1.5 mb-3">
         <Calendar size={12} /> {offer.status === 'draft' ? 'Schedule set on publish' : `${offer.start} → ${offer.end}`}
+        {offer.dailyStart && offer.dailyEnd && ` · daily ${to12h(offer.dailyStart)} – ${to12h(offer.dailyEnd)}`}
       </p>
 
       {!readOnly && (
