@@ -1902,7 +1902,7 @@ func (s *Store) VendorsPendingBRCertVerify(ctx context.Context) ([]domain.Vendor
 
 // ---- offers ----
 
-const offerCols = `id, vendor_id, title, type, value, status, start_at, end_at, starts_at, ends_at, terms, category, reservation_required, service_id, lim, views, updated_at`
+const offerCols = `id, vendor_id, title, type, value, status, start_at, end_at, starts_at, ends_at, terms, category, reservation_required, service_id, lim, views, updated_at, daily_start, daily_end, limit_per`
 
 // scanOffer does NOT populate Claimed/Redeemed — those are live-computed
 // from the claims table (see ClaimCountsByOfferIDs) and merged in by
@@ -1911,7 +1911,7 @@ func scanOffer(row pgx.Row) (domain.Offer, error) {
 	var o domain.Offer
 	err := row.Scan(&o.ID, &o.VendorID, &o.Title, &o.Type, &o.Value, &o.Status,
 		&o.StartAt, &o.EndAt, &o.StartsAt, &o.EndsAt, &o.Terms, &o.Category, &o.ReservationRequired, &o.ServiceID,
-		&o.Limit, &o.Views, &o.UpdatedAt)
+		&o.Limit, &o.Views, &o.UpdatedAt, &o.DailyStart, &o.DailyEnd, &o.LimitPer)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return o, ErrNotFound
 	}
@@ -1923,8 +1923,8 @@ func scanOffer(row pgx.Row) (domain.Offer, error) {
 // reset a offer's real view count).
 func (s *Store) UpsertOffer(ctx context.Context, o domain.Offer) error {
 	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO offers (id, vendor_id, title, type, value, status, start_at, end_at, starts_at, ends_at, terms, category, reservation_required, lim, service_id, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15, now())
+		INSERT INTO offers (id, vendor_id, title, type, value, status, start_at, end_at, starts_at, ends_at, terms, category, reservation_required, lim, service_id, daily_start, daily_end, limit_per, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, now())
 		ON CONFLICT (id) DO UPDATE SET
 			title=EXCLUDED.title, type=EXCLUDED.type, value=EXCLUDED.value,
 			status=CASE WHEN offers.taken_down_at IS NULL THEN EXCLUDED.status ELSE offers.status END,
@@ -1933,11 +1933,21 @@ func (s *Store) UpsertOffer(ctx context.Context, o domain.Offer) error {
 			terms=EXCLUDED.terms, category=EXCLUDED.category,
 			reservation_required=EXCLUDED.reservation_required,
 			service_id=EXCLUDED.service_id,
-			lim=EXCLUDED.lim, updated_at=now()
+			lim=EXCLUDED.lim, daily_start=EXCLUDED.daily_start, daily_end=EXCLUDED.daily_end,
+			limit_per=EXCLUDED.limit_per, updated_at=now()
 		WHERE offers.vendor_id = EXCLUDED.vendor_id`,
 		o.ID, o.VendorID, o.Title, o.Type, o.Value, o.Status, o.StartAt, o.EndAt,
-		o.StartsAt, o.EndsAt, o.Terms, o.Category, o.ReservationRequired, o.Limit, o.ServiceID)
+		o.StartsAt, o.EndsAt, o.Terms, o.Category, o.ReservationRequired, o.Limit, o.ServiceID,
+		o.DailyStart, o.DailyEnd, limitPerOrTotal(o.LimitPer))
 	return err
+}
+
+// limitPerOrTotal stores an unset LimitPer as the default, "total".
+func limitPerOrTotal(per string) string {
+	if per == domain.LimitPerDay {
+		return per
+	}
+	return domain.LimitPerTotal
 }
 
 // OfferCounts holds live claimed/redeemed totals for one offer.
@@ -2288,6 +2298,7 @@ func (s *Store) PlaceByVendorID(ctx context.Context, vendorID string) (domain.Pl
 
 // claimCols joins traveller display fields for vendor-facing views.
 const claimCols = `c.id, c.code, c.place_id, c.offer_id, c.offer_label, c.offer_value, c.vendor_id, c.traveller_id, c.status, c.claimed_at, c.redeemed_at,
+	c.expires_at, c.period_start,
 	COALESCE(u.name,''), COALESCE(u.country,''), COALESCE(u.travel_style,'[]'::jsonb)`
 const claimFrom = ` FROM claims c LEFT JOIN users u ON u.id = c.traveller_id `
 
@@ -2296,6 +2307,7 @@ func scanClaim(row pgx.Row) (domain.Claim, error) {
 	var travelStyle []byte
 	err := row.Scan(&c.ID, &c.Code, &c.PlaceID, &c.OfferID, &c.OfferLabel, &c.OfferValue,
 		&c.VendorID, &c.TravellerID, &c.Status, &c.ClaimedAt, &c.RedeemedAt,
+		&c.ExpiresAt, &c.PeriodStart,
 		&c.TravellerName, &c.TravellerCountry, &travelStyle)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
@@ -2307,12 +2319,19 @@ func scanClaim(row pgx.Row) (domain.Claim, error) {
 	return c, nil
 }
 
+// insertClaimSQL writes every stored claim column; insertClaimArgs pairs
+// with it.
+const insertClaimSQL = `
+		INSERT INTO claims (id, code, place_id, offer_id, offer_label, offer_value, vendor_id, traveller_id, status, claimed_at, redeemed_at, expires_at, period_start)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`
+
+func insertClaimArgs(c domain.Claim) []any {
+	return []any{c.ID, c.Code, c.PlaceID, c.OfferID, c.OfferLabel, c.OfferValue, c.VendorID, c.TravellerID,
+		c.Status, c.ClaimedAt, c.RedeemedAt, c.ExpiresAt, c.PeriodStart}
+}
+
 func (s *Store) CreateClaim(ctx context.Context, c domain.Claim) error {
-	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO claims (id, code, place_id, offer_id, offer_label, offer_value, vendor_id, traveller_id, status, claimed_at, redeemed_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		c.ID, c.Code, c.PlaceID, c.OfferID, c.OfferLabel, c.OfferValue, c.VendorID, c.TravellerID,
-		c.Status, c.ClaimedAt, c.RedeemedAt)
+	_, err := s.Pool.Exec(ctx, insertClaimSQL, insertClaimArgs(c)...)
 	return err
 }
 
@@ -2346,7 +2365,7 @@ func (s *Store) RedeemClaim(ctx context.Context, id string) (domain.Claim, error
 	return scanClaim(s.Pool.QueryRow(ctx, `
 		WITH upd AS (
 			UPDATE claims SET status='redeemed', redeemed_at=now()
-			WHERE id=$1 AND status='claimed'
+			WHERE id=$1 AND status='claimed' AND (expires_at IS NULL OR expires_at > now())
 			RETURNING *
 		)
 		SELECT `+claimCols+` FROM upd c LEFT JOIN users u ON u.id = c.traveller_id`, id))

@@ -326,6 +326,10 @@ func (s *Server) handleVendorOffers(w http.ResponseWriter, r *http.Request) {
 	if offers == nil {
 		offers = []domain.Offer{}
 	}
+	if err := s.Store.FillCouponsLeft(r.Context(), offers, time.Now()); err != nil {
+		storeErr(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, offers)
 }
 
@@ -349,6 +353,9 @@ func (s *Server) handleCreateOffer(w http.ResponseWriter, r *http.Request) {
 	o.ID = newID("off")
 	o.VendorID = v.ID
 	if !s.normalizeOfferService(w, r, v.ID, &o) {
+		return
+	}
+	if !normalizeOfferWindow(w, &o) {
 		return
 	}
 	if o.Status == "" {
@@ -393,6 +400,9 @@ func (s *Server) handleUpdateOffer(w http.ResponseWriter, r *http.Request) {
 	o.ID = existing.ID
 	o.VendorID = v.ID
 	if !s.normalizeOfferService(w, r, v.ID, &o) {
+		return
+	}
+	if !normalizeOfferWindow(w, &o) {
 		return
 	}
 	if o.Status == "" {
@@ -932,6 +942,18 @@ func (s *Server) syncVendorPlace(ctx context.Context, v domain.Vendor) error {
 		if headline.EndAt != "" {
 			deal["end"] = headline.EndAt
 		}
+		// Daily hours ("HH:MM", Sri Lankan time) and the coupon limit,
+		// so the app can say when the deal runs and that coupons are
+		// limited. How many are left is read live when claiming.
+		if headline.HasDailyWindow() {
+			deal["dailyStart"] = headline.DailyStart
+			deal["dailyEnd"] = headline.DailyEnd
+			deal["hours"] = headline.DailyWindowLabel()
+		}
+		if headline.Limit > 0 {
+			deal["limit"] = headline.Limit
+			deal["limitPer"] = headline.LimitPer
+		}
 		data["deal"] = deal
 	} else {
 		data["deal"] = map[string]any{"id": nil, "active": false, "label": "", "tag": ""}
@@ -1113,7 +1135,9 @@ func pickLiveOffer(offers []domain.Offer) *domain.Offer {
 }
 
 // handleValidate marks a claim redeemed. Responses mirror the prototype's
-// validator states: valid / already_redeemed / wrong_vendor / unknown.
+// validator states: valid / already_redeemed / wrong_vendor / unknown, plus
+// expired (the coupon's window ended) and outside_window (the deal isn't
+// running now, for example a 2-5 PM deal shown at 6).
 func (s *Server) handleValidate(w http.ResponseWriter, r *http.Request) {
 	v, ok := s.requireApprovedVendor(w, r)
 	if !ok {
@@ -1165,7 +1189,9 @@ func (s *Server) handleValidate(w http.ResponseWriter, r *http.Request) {
 
 	// A deal code issued with a booking only works while that booking
 	// stands.
-	if st, err := s.Store.BookingStatusForClaim(r.Context(), claim.ID); err == nil && !postgres.BookingDealOpen(st) {
+	st, err := s.Store.BookingStatusForClaim(r.Context(), claim.ID)
+	fromBooking := err == nil
+	if fromBooking && !postgres.BookingDealOpen(st) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"result":        "booking_cancelled",
 			"bookingStatus": st,
@@ -1177,10 +1203,30 @@ func (s *Server) handleValidate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A coupon works once, inside its deal's hours, until its window ends.
+	now := time.Now()
+	if claim.Status == domain.ClaimExpired || (claim.ExpiresAt != nil && !now.Before(*claim.ExpiresAt)) {
+		writeJSON(w, http.StatusOK, map[string]any{"result": "expired", "expiresAt": claim.ExpiresAt, "claim": claim})
+		return
+	}
+	if claim.OfferID != nil && !fromBooking {
+		if o, err := s.Store.OfferByID(r.Context(), *claim.OfferID); err == nil && o.WindowAt(now) == nil {
+			writeJSON(w, http.StatusOK, map[string]any{"result": "outside_window", "hours": o.DailyWindowLabel(), "claim": claim})
+			return
+		} else if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+			storeErr(w, err)
+			return
+		}
+	}
+
 	redeemed, err := s.Store.RedeemClaim(r.Context(), claim.ID)
 	if errors.Is(err, postgres.ErrNotFound) {
-		// Lost the race with a concurrent redeem.
+		// Lost the race with a concurrent redeem (or it expired just now).
 		claim, _ = s.Store.ClaimByCode(r.Context(), code)
+		if claim.Status != domain.ClaimRedeemed {
+			writeJSON(w, http.StatusOK, map[string]any{"result": "expired", "expiresAt": claim.ExpiresAt, "claim": claim})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"result":     "already_redeemed",
 			"redeemedAt": claim.RedeemedAt,

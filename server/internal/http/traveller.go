@@ -809,8 +809,9 @@ func (s *Server) questStatus(ctx context.Context, travellerID string) (domain.Da
 	return quest, schedule, nil
 }
 
-// handleCreateClaim issues a unique single-use SPOTTO code, idempotent per
-// traveller+place (re-claiming returns the existing unredeemed code).
+// handleCreateClaim issues a unique single-use SPOTTO code, one per
+// traveller per deal (re-claiming returns the existing unused code; see
+// Store.ClaimOnce). A deal's coupon limit and hours are enforced here.
 func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 	c := auth.FromContext(r.Context())
 	var req struct {
@@ -827,23 +828,13 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if existing, err := s.Store.ClaimForTravellerPlace(r.Context(), c.Subject, req.PlaceID); err == nil {
-		if existing.Status == domain.ClaimClaimed {
-			writeJSON(w, http.StatusOK, existing)
-			return
-		}
-		if existing.Status == domain.ClaimRedeemed {
-			writeErr(w, http.StatusBadRequest, "you have already redeemed an offer at this spot")
-			return
-		}
-	}
-
 	place, err := s.Store.PlaceByID(r.Context(), req.PlaceID)
 	if err != nil {
 		storeErr(w, err)
 		return
 	}
 
+	now := time.Now()
 	claim := domain.Claim{
 		ID:          newID("clm"),
 		PlaceID:     place.ID,
@@ -852,7 +843,7 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 		VendorID:    place.VendorID,
 		TravellerID: c.Subject,
 		Status:      domain.ClaimClaimed,
-		ClaimedAt:   time.Now(),
+		ClaimedAt:   now,
 	}
 	offerLimit := 0
 	// Resolve offerId defensively â€” never fail the claim over a bad/stale
@@ -863,7 +854,8 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 			place.VendorID != nil && o.VendorID == *place.VendorID {
 			// A known offer has to be on now: a scheduled deal can't be
 			// claimed early, nor an ended one late.
-			if problem := offerClaimableNow(o, time.Now()); problem != "" {
+			// Daily hours count too (a 2-5 PM deal can't be claimed at 6).
+			if problem := offerClaimableNow(o, now); problem != "" {
 				writeJSON(w, http.StatusConflict, map[string]string{"error": problem, "code": "offer_not_live"})
 				return
 			}
@@ -877,11 +869,11 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 				})
 				return
 			}
-			if o.Limit > 0 && o.Claimed >= o.Limit {
-				writeErr(w, http.StatusBadRequest, "this offer has reached its claim limit")
-				return
-			}
 			claim.OfferID = &o.ID
+			// The coupon stops working when this window ends, and a
+			// per-day limit counts this day's window only.
+			claim.ExpiresAt = o.CouponExpiry(now)
+			claim.PeriodStart = o.CouponPeriodStart(now)
 			offerLimit = o.Limit
 		}
 	}
@@ -904,10 +896,18 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, got)
 			return
 		case errors.Is(err, postgres.ErrClaimRedeemed):
-			writeErr(w, http.StatusBadRequest, "you have already redeemed an offer at this spot")
+			if claim.OfferID != nil {
+				writeErr(w, http.StatusBadRequest, "you have already used this deal")
+			} else {
+				writeErr(w, http.StatusBadRequest, "you have already redeemed an offer at this spot")
+			}
 			return
 		case errors.Is(err, postgres.ErrOfferLimitReached):
-			writeErr(w, http.StatusBadRequest, "this offer has reached its claim limit")
+			if claim.PeriodStart != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "today's coupons for this deal are all taken", "code": "coupons_gone"})
+			} else {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "this offer has reached its claim limit", "code": "coupons_gone"})
+			}
 			return
 		case !postgres.IsUniqueViolation(err):
 			storeErr(w, err)
@@ -931,8 +931,14 @@ func (s *Server) handleMyClaims(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
+	now := time.Now()
 	active := make([]domain.Claim, 0, len(claims))
 	for _, clm := range claims {
+		// A coupon past the end of its window no longer works (the
+		// offer_schedules job marks it expired within a minute).
+		if clm.ExpiresAt != nil && !now.Before(*clm.ExpiresAt) {
+			continue
+		}
 		if clm.Status == domain.ClaimClaimed && !dead[clm.ID] {
 			active = append(active, clm)
 		}
@@ -956,10 +962,15 @@ func (s *Server) handleClaimStatus(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
+	status := claim.Status
+	if status == domain.ClaimClaimed && claim.ExpiresAt != nil && !time.Now().Before(*claim.ExpiresAt) {
+		status = domain.ClaimExpired
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"code":       claim.Code,
-		"status":     claim.Status,
+		"status":     status,
 		"redeemedAt": claim.RedeemedAt,
+		"expiresAt":  claim.ExpiresAt,
 	})
 }
 

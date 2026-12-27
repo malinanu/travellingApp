@@ -3,7 +3,7 @@
 export type Role = 'traveller' | 'vendor' | 'admin';
 export type VendorStatus = 'pending' | 'approved' | 'rejected' | 'edits' | 'suspended';
 export type OfferStatus = 'draft' | 'scheduled' | 'live' | 'ending' | 'ended';
-export type ClaimStatus = 'claimed' | 'redeemed';
+export type ClaimStatus = 'claimed' | 'redeemed' | 'expired' | 'void';
 
 export type VendorRole = 'owner' | 'staff' | 'manager';
 
@@ -513,7 +513,17 @@ export interface Offer {
   /** Reserve-to-unlock: the bookable service a traveller books to get this
    * deal's code. Only set when reservationRequired is true. */
   serviceId?: string;
+  /** Coupon limit; 0 means unlimited. */
   limit: number;
+  /** What `limit` counts: all coupons ('total', the default) or each day's ('day'). */
+  limitPer?: 'total' | 'day';
+  /** Daily hours, "HH:MM" Sri Lankan time (e.g. 14:00-17:00). Unset means all day.
+   * An end at or before the start runs past midnight. */
+  dailyStart?: string;
+  dailyEnd?: string;
+  /** Coupons that can still be claimed now (today's, for a per-day limit).
+   * Unset when the deal has no limit. Expired unused coupons come back. */
+  couponsLeft?: number;
   /** Live-computed from real claims, not a stored counter. */
   claimed: number;
   /** Live-computed from real claims, not a stored counter. */
@@ -536,12 +546,14 @@ export interface Claim {
   status: ClaimStatus;
   claimedAt: string;
   redeemedAt?: string;
+  /** When an unused coupon stops working (the end of its deal's window). */
+  expiresAt?: string;
   travellerName?: string;
   travellerCountry?: string;
   travellerStyle?: string;
 }
 
-export type ValidateResult = 'valid' | 'already_redeemed' | 'wrong_vendor' | 'unknown' | 'not_paid' | 'cancelled' | 'booking_cancelled';
+export type ValidateResult = 'valid' | 'already_redeemed' | 'wrong_vendor' | 'unknown' | 'not_paid' | 'cancelled' | 'booking_cancelled' | 'expired' | 'outside_window';
 
 export interface ValidateResponse {
   result: ValidateResult;
@@ -554,6 +566,10 @@ export interface ValidateResponse {
   /** Set with result 'booking_cancelled': the status of the booking that
    * unlocked this deal code. */
   bookingStatus?: BookingStatus;
+  /** Set with result 'expired': when the coupon's window ended. */
+  expiresAt?: string;
+  /** Set with result 'outside_window': the deal's daily hours, e.g. "2:00 PM - 5:00 PM". */
+  hours?: string;
 }
 
 export type BookingServiceType = 'session' | 'table' | 'stay' | 'rental' | 'experience' | 'event';

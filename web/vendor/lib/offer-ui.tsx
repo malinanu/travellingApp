@@ -4,7 +4,7 @@
 // renders the drawer, so the drawer can't import back from the page).
 import { BadgeDollarSign, CalendarClock, Gift, Package, Pencil, Percent, LucideIcon } from 'lucide-react';
 
-import type { OfferStatus } from '@spotto/shared';
+import type { Offer, OfferStatus } from '@spotto/shared';
 
 export const TYPE_ICON: Record<string, LucideIcon> = {
   Percentage: Percent,
@@ -39,4 +39,12 @@ export function StatusPill({ status }: { status: OfferStatus }) {
     );
   }
   return <span className="badge uppercase bg-black/5 dark:bg-white/5 text-muted border border-line">Ended</span>;
+}
+
+/** "4 of 10 left" / "4 of 10 left today" / "Unlimited coupons" for an
+ * offer's coupons (expired unused coupons come back to the deal). */
+export function couponsLeftLabel(o: Pick<Offer, 'limit' | 'limitPer' | 'couponsLeft'>) {
+  if (!o.limit) return 'Unlimited coupons';
+  const left = o.couponsLeft ?? o.limit;
+  return o.limitPer === 'day' ? `${left} of ${o.limit} left today` : `${left} of ${o.limit} left`;
 }

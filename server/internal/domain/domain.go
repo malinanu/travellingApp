@@ -379,6 +379,20 @@ type Offer struct {
 	// reservation in person when the code is shown.
 	ServiceID *string `json:"serviceId,omitempty"`
 	Limit               int         `json:"limit"`
+	// LimitPer says what Limit counts: "total" (the default, all coupons
+	// the deal ever hands out) or "day" (coupons per day's window, reset
+	// each day). See CouponPeriodStart.
+	LimitPer string `json:"limitPer,omitempty"`
+	// DailyStart/DailyEnd ("HH:MM", Sri Lankan time) limit the deal to
+	// those hours each day, for example 14:00-17:00. Both empty means all
+	// day. An end at or before the start runs past midnight (20:00-02:00).
+	// They work inside StartsAt/EndsAt, which still bound the whole deal.
+	DailyStart string `json:"dailyStart,omitempty"`
+	DailyEnd   string `json:"dailyEnd,omitempty"`
+	// CouponsLeft is how many coupons can still be claimed now (in this
+	// day's window for a per-day limit); nil when the deal has no limit.
+	// Computed on read (Store.FillCouponsLeft), never stored.
+	CouponsLeft *int `json:"couponsLeft,omitempty"`
 	// Claimed/Redeemed are live-computed from the claims table (see
 	// Store.ClaimCountsByOfferIDs), not stored columns — never set these
 	// directly when writing an Offer.
@@ -406,6 +420,9 @@ type ClaimStatus string
 const (
 	ClaimClaimed  ClaimStatus = "claimed"
 	ClaimRedeemed ClaimStatus = "redeemed"
+	// ClaimExpired is an unused coupon whose window ended (see
+	// Claim.ExpiresAt). It no longer counts against the deal's limit.
+	ClaimExpired ClaimStatus = "expired"
 )
 
 type Claim struct {
@@ -423,6 +440,14 @@ type Claim struct {
 	Status      ClaimStatus `json:"status"`
 	ClaimedAt   time.Time   `json:"claimedAt"`
 	RedeemedAt  *time.Time  `json:"redeemedAt,omitempty"`
+	// ExpiresAt is when an unused coupon stops working: the end of the
+	// deal's daily window it was claimed in, or the deal's end. Nil means
+	// it lasts while the deal does.
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	// PeriodStart is the start of the day's window the coupon was claimed
+	// in, set only for a deal with a per-day limit, so that day's coupons
+	// can be counted.
+	PeriodStart *time.Time `json:"-"`
 	// Joined traveller display fields (not columns on claims).
 	TravellerName    string   `json:"travellerName,omitempty"`
 	TravellerCountry string   `json:"travellerCountry,omitempty"`
