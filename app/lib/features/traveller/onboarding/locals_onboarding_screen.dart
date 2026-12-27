@@ -121,7 +121,11 @@ class LocalsOnboardingScreen extends ConsumerStatefulWidget {
   /// [editing].
   final List<int>? onlySteps;
 
-  const LocalsOnboardingScreen({super.key, this.editing = false, this.onlySteps});
+  /// U7 chips (int_*) to show already picked, on top of the saved answer
+  /// (ask-again P2 opens U7 with the chip for the results just seen).
+  final List<String> pickInterests;
+
+  const LocalsOnboardingScreen({super.key, this.editing = false, this.onlySteps, this.pickInterests = const []});
 
   @override
   ConsumerState<LocalsOnboardingScreen> createState() => _LocalsOnboardingScreenState();
@@ -178,6 +182,9 @@ class _LocalsOnboardingScreenState extends ConsumerState<LocalsOnboardingScreen>
       final until = profile.visitUntil;
       _visitUntil = until == null ? null : visitDateString(until);
       _prefill(profile.answers);
+    }
+    for (final id in widget.pickInterests) {
+      if (!_interests.contains(id)) _interests.add(id);
     }
     _step = _editing ? _sequence.first : 0;
     WidgetsBinding.instance.addPostFrameCallback((_) => _log('shown'));
