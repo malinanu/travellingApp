@@ -401,17 +401,21 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     );
     if (!mounted || result == null) return;
     final notifier = ref.read(momentOverrideProvider.notifier);
+    final plan = ref.read(todaysPlanProvider.notifier);
     if (result.startsConversation) {
-      // Voice search shows its own results; it only hands words back when
-      // it couldn't run, and then the plain voice search takes them.
-      final fallback = await showVoiceSearchSheet(
+      // Voice search: the places it found go on the map as numbered pins;
+      // when it couldn't run, its words go to the plain search instead.
+      final outcome = await showVoiceSearchSheet(
         context,
         firstUtterance: result.query ?? '',
         recognizer: speech,
         appInSinhala: sinhala,
       );
-      if (mounted && fallback != null && fallback.isNotEmpty) {
-        notifier.applyVoiceTranscript(fallback, timeSlot: time);
+      if (!mounted || outcome == null || outcome.query.isEmpty) return;
+      if (outcome.hasResults) {
+        plan.chooseVoiceResults(outcome.query, outcome.matches);
+      } else {
+        plan.chooseCustom(outcome.query);
       }
       return;
     }
@@ -425,10 +429,11 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     switch (source) {
       case MomentOverrideSource.preset:
         notifier.applyPreset(moment);
+      // A typed or spoken request shows its matches on the map (today's
+      // plan), not only as the moment card's words.
       case MomentOverrideSource.text:
-        notifier.applyCustomText(result.query ?? moment.title, timeSlot: time);
       case MomentOverrideSource.voice:
-        notifier.applyVoiceTranscript(result.query ?? moment.title, timeSlot: time);
+        plan.chooseCustom(result.query ?? moment.title);
     }
   }
 
@@ -776,8 +781,18 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     final timeLabel =
         data.timeSlots.firstWhere((t) => t.id == time, orElse: () => data.timeSlots.first).label.toLowerCase();
 
+    // A voice search can rank places the map hasn't loaded yet; they still
+    // get their numbered pin.
+    final loadedIds = {for (final p in places) p.id};
+    final mapPlaces = planActive
+        ? [
+            ...places,
+            for (final m in [...vibe.matches, ?vibe.sponsored])
+              if (!loadedIds.contains(m.place.id)) m.place,
+          ]
+        : places;
     final markers = _buildMapMarkers(
-      places: places,
+      places: mapPlaces,
       time: time,
       groupMode: groupMode,
       members: members,
@@ -973,14 +988,19 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(spottoIcon(weather?.now.icon ?? 'Sun'), size: 16, color: SpottoColors.sun),
-                          const SizedBox(width: 6),
                           // Current weather only. It used to add the selected
                           // Morning/Afternoon/Evening slot, so the chip changed
-                          // when the map filter below was tapped.
-                          Text(
-                            weather != null ? '${weather.now.temp.round()}°' : '--°',
-                            style: text.labelMedium?.copyWith(color: SpottoColors.ink, fontWeight: FontWeight.w700),
-                          ),
+                          // when the map filter below was tapped. With no
+                          // reading yet (loading, or retrying after a failed
+                          // call) it shows the icon alone, not "--°".
+                          if (weather != null) ...[
+                            const SizedBox(width: 6),
+                            Text(
+                              '${weather.now.temp.round()}°',
+                              key: const Key('discover_weather_temp'),
+                              style: text.labelMedium?.copyWith(color: SpottoColors.ink, fontWeight: FontWeight.w700),
+                            ),
+                          ],
                         ],
                       ),
                     ),

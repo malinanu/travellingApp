@@ -9,13 +9,15 @@
 //    screens (LocalsOnboardingScreen.onlySteps). Dismiss snoozes it for
 //    [kFinishVibeSnooze]; it never shows in the first session.
 //  * one question asked in context, as a small prompt in a place's sheet
-//    (VibeQuestionPrompt): dietary on a food place, interests on a
-//    live-music place, company on a Friday evening, budget once the user
-//    has opened [kPromptAfterPlacesViewed] places in a session.
-//  * two asked after something happens (ask_again_prompts.dart): the U4
-//    pairs right after a post-visit feedback answer (P3), and "Usually out
-//    with Friends? Make it your default." when the same company was picked
-//    in 3 of the last 5 sessions (P4, the server's override suggestion).
+//    (VibeQuestionPrompt): dietary on a food place, company on a Friday
+//    evening, budget once the user has opened [kPromptAfterPlacesViewed]
+//    places in a session.
+//  * three asked after something happens (ask_again_prompts.dart):
+//    interests back on the list after opening a live-music, party,
+//    drinks... place (P2, "Want more nights like this?"), the U4 pairs
+//    right after a post-visit feedback answer (P3), and "Usually out with
+//    Friends? Make it your default." when the same company was picked in 3
+//    of the last 5 sessions (P4, the server's override suggestion).
 //
 // All of them share the rules: never in the first session, at most one per
 // session and per Sri Lanka day, "Not now" hides a question for
@@ -83,8 +85,12 @@ int? stepForQuestion(String q) {
 }
 
 /// The onboarding screens to reopen for these skipped questions, in order.
-List<int> stepsForSkipped(Iterable<String> skipped) =>
-    ({for (final q in skipped) ?stepForQuestion(q)}.toList()..sort());
+/// A visitor is never asked U1 (home area), so it is left out for them
+/// even if a stale profile still lists it.
+List<int> stepsForSkipped(Iterable<String> skipped, {bool visitor = false}) => ({
+  for (final q in skipped)
+    if (stepForQuestion(q) case final s? when !(visitor && s == 1)) s,
+}.toList()..sort());
 
 /// Sri Lanka time (Asia/Colombo is UTC+05:30 all year, no DST). The
 /// returned DateTime is UTC-flagged; read its fields as Colombo wall time.
@@ -114,7 +120,8 @@ bool isFoodPlace(Place p) {
   return _foodWords.hasMatch('${p.type} ${p.categoryId}');
 }
 
-/// A place known for live music (scope 3A's "Want more nights like this?").
+/// A place known for live music (ask-again P2, "Want more nights like
+/// this?", in ask_again_prompts.dart).
 bool isLiveMusicPlace(Place p) {
   final t = [...p.tags, p.popularFor, p.special].join(' ').toLowerCase();
   return t.contains('live music') || t.contains('live_music') || t.contains('live band');
@@ -149,16 +156,10 @@ enum VibePrompt {
 @immutable
 class VibePromptContext {
   final bool foodPlace;
-  final bool liveMusicPlace;
   final int placesViewedThisSession;
   final DateTime now;
 
-  const VibePromptContext({
-    required this.now,
-    this.foodPlace = false,
-    this.liveMusicPlace = false,
-    this.placesViewedThisSession = 0,
-  });
+  const VibePromptContext({required this.now, this.foodPlace = false, this.placesViewedThisSession = 0});
 }
 
 /// Device-side bookkeeping for the card and the in-context prompts.
@@ -241,7 +242,7 @@ class FinishVibeState {
 bool showFinishVibeCard(MatchProfileState profile, FinishVibeState s, DateTime now) {
   final completion = profile.completion;
   if (completion == null || completion >= 100) return false;
-  if (stepsForSkipped(profile.skippedQuestions).isEmpty) return false;
+  if (stepsForSkipped(profile.skippedQuestions, visitor: profile.isVisitor).isEmpty) return false;
   if (s.firstSessionNow) return false;
   final until = s.cardSnoozedUntil;
   return until == null || !now.isBefore(until);
@@ -284,11 +285,11 @@ VibePrompt? pickVibePrompt(
     if (!_promptAllowed(p, skipped, s, c.now, limits)) continue;
     final fits = switch (p) {
       VibePrompt.dietary => c.foodPlace,
-      VibePrompt.interests => c.liveMusicPlace,
       VibePrompt.company => isFridayEvening(c.now),
       VibePrompt.budget => c.placesViewedThisSession >= kPromptAfterPlacesViewed,
-      // Asked after their own events, never from a place's sheet.
-      VibePrompt.thisOrThat || VibePrompt.usualCompany => false,
+      // Asked after their own events, never from a place's sheet (P2 shows
+      // once the sheet has closed and the list is back).
+      VibePrompt.interests || VibePrompt.thisOrThat || VibePrompt.usualCompany => false,
     };
     if (fits) return p;
   }
@@ -367,7 +368,6 @@ class FinishVibeNotifier extends Notifier<FinishVibeState> {
       VibePromptContext(
         now: now,
         foodPlace: isFoodPlace(place),
-        liveMusicPlace: isLiveMusicPlace(place),
         placesViewedThisSession: viewed,
       ),
       limits: _limits,
@@ -396,7 +396,7 @@ final finishVibeProvider = NotifierProvider<FinishVibeNotifier, FinishVibeState>
 /// Copy for the Home card: the spec's line when (almost) everything was
 /// skipped, otherwise the scope doc's "Finish your vibe".
 ({String title, String subtitle}) finishVibeCopy(MatchProfileState profile) {
-  final steps = stepsForSkipped(profile.skippedQuestions);
+  final steps = stepsForSkipped(profile.skippedQuestions, visitor: profile.isVisitor);
   final pct = profile.completion ?? 0;
   final left = steps.length == 1 ? '1 quick question left' : '${steps.length} quick questions left';
   // Every question after the required U1 skipped (or U1 too).
@@ -557,7 +557,6 @@ class _VibeQuestionPromptState extends ConsumerState<VibeQuestionPrompt> {
     }
     final (title, subtitle, body) = switch (p) {
       VibePrompt.dietary => ('Any food needs?', 'We only show food places that fit these.', _dietary(tx)),
-      VibePrompt.interests => ('Want more nights like this?', 'Tell us what you\'re into.', _interests()),
       VibePrompt.company => ('Who do you usually go out with?', 'Pick up to 3. We\'ll start with them.', _company(tx)),
       VibePrompt.budget => (
         'What do you usually spend per person?',
@@ -565,7 +564,9 @@ class _VibeQuestionPromptState extends ConsumerState<VibeQuestionPrompt> {
         _budget(tx),
       ),
       // Never picked for a place's sheet (pickVibePrompt).
-      VibePrompt.thisOrThat || VibePrompt.usualCompany => ('', '', const SizedBox.shrink()),
+      VibePrompt.interests ||
+      VibePrompt.thisOrThat ||
+      VibePrompt.usualCompany => ('', '', const SizedBox.shrink()),
     };
     return _frame(
       Column(
@@ -695,18 +696,5 @@ class _VibeQuestionPromptState extends ConsumerState<VibeQuestionPrompt> {
           onTap: _saving ? null : () => _save((a) => a.copyWith(budgetTier: b.tier)),
         ),
     ],
-  );
-
-  // Interests is a long list, so it opens the U7 screen on its own.
-  Widget _interests() => Align(
-    alignment: Alignment.centerLeft,
-    child: FilledButton(
-      key: const Key('vibe_prompt_open_interests'),
-      onPressed: () {
-        setState(() => _done = true);
-        openFinishVibe(context, steps: const [7]);
-      },
-      child: const Text('Pick interests'),
-    ),
   );
 }
