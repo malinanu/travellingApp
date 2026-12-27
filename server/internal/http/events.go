@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"sort"
 	"strconv"
@@ -230,10 +231,17 @@ func (s *Server) handleVendorUpdateEvent(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	before := existing
-	var req eventUpsertReq
-	if !readJSON(w, r, &req) {
+	var raw json.RawMessage
+	if !readJSON(w, r, &raw) {
 		return
 	}
+	var req eventUpsertReq
+	sent := map[string]json.RawMessage{}
+	if err := json.Unmarshal(raw, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	_ = json.Unmarshal(raw, &sent)
 	// Only an edit that makes the event take a plan slot (publishing a
 	// draft, moving a past event forward) is checked, so a vendor over
 	// their allowance after a downgrade can still fix a typo.
@@ -256,8 +264,19 @@ func (s *Server) handleVendorUpdateEvent(w http.ResponseWriter, r *http.Request)
 		existing.StartsAt = startsAt
 		existing.EndsAt = endsAt
 	}
-	existing.RecurrenceRule = strings.TrimSpace(req.RecurrenceRule)
-	existing.PriceMinor = req.PriceMinor
+	// A field the request leaves out keeps its value, so a body that only
+	// flips status (the Publish / Unpublish toggle) can't wipe the price or
+	// the repeat rule. Sending "" or 0 still clears them on purpose.
+	if _, ok := sent["recurrenceRule"]; ok {
+		existing.RecurrenceRule = strings.TrimSpace(req.RecurrenceRule)
+	}
+	if _, ok := sent["priceMinor"]; ok {
+		if req.PriceMinor < 0 {
+			writeErr(w, http.StatusBadRequest, "priceMinor must not be negative")
+			return
+		}
+		existing.PriceMinor = req.PriceMinor
+	}
 	if req.Currency != "" {
 		existing.Currency = strings.TrimSpace(req.Currency)
 	}
