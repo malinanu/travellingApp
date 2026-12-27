@@ -28,6 +28,7 @@ import { FIELD_VERIFY_PERM, FieldCheckPill, FieldVerificationTab, useFieldCheck 
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { VendorModesPanel } from '../../components/vendor-modes-panel';
+import { BulkTierBar, TierHistory, TierSelect, VendorTierControl, tierName, useVendorTiers } from '../../components/vendor-tier';
 import { api } from '../../lib/api';
 
 const STATUS_ORDER: VendorStatus[] = ['pending', 'approved', 'edits', 'suspended', 'rejected'];
@@ -71,7 +72,14 @@ export default function VendorsPage() {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<VendorStatus | 'all'>('all');
   const [category, setCategory] = useState('all');
+  const [tier, setTier] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(queryId);
+  // Vendors ticked for a bulk tier move.
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const { data: tierData } = useVendorTiers();
+  const tiers = tierData?.tiers ?? [];
+  const { data: me } = useMe();
+  const mayMoveTiers = hasAdminPerm(me, 'vendors.edit');
 
   useEffect(() => {
     if (queryId) setSelectedId(queryId);
@@ -88,10 +96,18 @@ export default function VendorsPage() {
     return vendors.filter((v) => {
       if (status !== 'all' && v.status !== status) return false;
       if (category !== 'all' && v.category !== category) return false;
+      if (tier && v.tier !== tier) return false;
       if (!q) return true;
       return `${v.name} ${v.town} ${v.owner}`.toLowerCase().includes(q);
     });
-  }, [vendors, query, status, category]);
+  }, [vendors, query, status, category, tier]);
+  // Only ticked vendors still in view are moved.
+  const pickedVisible = useMemo(() => visible.filter((v) => picked.has(v.id)).map((v) => v.id), [visible, picked]);
+  const togglePick = (id: string) => setPicked((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
   // Keep the selection valid as filters narrow the list — once it has
   // loaded, so a ?id= link (global search) isn't dropped before then.
@@ -103,13 +119,17 @@ export default function VendorsPage() {
 
   const [confirm, dialog] = useConfirm();
   const act = useMutation({
-    mutationFn: ({ id, action, reason }: { id: string; action: string; reason?: string }) =>
-      api.post(`/admin/vendors/${id}/${action}`, reason ? { reason } : undefined),
+    mutationFn: ({ id, action, reason, tier: pickTier }: { id: string; action: string; reason?: string; tier?: string }) =>
+      api.post(`/admin/vendors/${id}/${action}`, reason || pickTier
+        ? { ...(reason ? { reason } : {}), ...(pickTier ? { tier: pickTier } : {}) }
+        : undefined),
     // Refreshes this list, the approval queue, and the KPI strip's pending count.
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin-vendors'] });
       qc.invalidateQueries({ queryKey: ['admin-vendor-summary'] });
       qc.invalidateQueries({ queryKey: ['admin-kpis'] });
+      qc.invalidateQueries({ queryKey: ['admin-vendor-tiers'] });
+      qc.invalidateQueries({ queryKey: ['admin-vendor-tier-history'] });
     },
   });
 
@@ -188,28 +208,40 @@ export default function VendorsPage() {
               </optgroup>
             ))}
           </select>
+          {tiers.length > 0 && (
+            <TierSelect label="Filter by tier" value={tier} onChange={setTier} tiers={tiers} allLabel="All tiers" />
+          )}
         </div>
       </div>
+
+      {mayMoveTiers && <BulkTierBar ids={pickedVisible} onDone={() => setPicked(new Set())} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-5 items-start">
         <div className="panel overflow-hidden">
           <div className="max-h-[45vh] lg:max-h-[calc(100vh-220px)] overflow-y-auto">
             {visible.map((v) => (
-              <button
-                key={v.id}
-                onClick={() => setSelectedId(v.id)}
-                className="w-full text-left px-4 py-3 border-b border-line last:border-0 transition-colors"
-                style={{ background: selected?.id === v.id ? 'color-mix(in srgb, var(--accent) 10%, transparent)' : 'transparent' }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="font-bold text-[13.5px] truncate">{v.name}</p>
-                  <StatusBadge status={v.status} />
-                </div>
-                <p className="text-[12px] text-muted font-medium truncate">
-                  {v.category || 'uncategorised'} · {v.town || 'no town'}
-                </p>
-                <p className="text-[11px] text-muted font-semibold mt-0.5">Joined {timeAgo(v.submittedAt)}</p>
-              </button>
+              <div key={v.id} className="flex items-stretch border-b border-line last:border-0"
+                style={{ background: selected?.id === v.id ? 'color-mix(in srgb, var(--accent) 10%, transparent)' : 'transparent' }}>
+                {mayMoveTiers && (
+                  <label className="flex items-start pl-4 pt-3.5 cursor-pointer">
+                    <input type="checkbox" checked={picked.has(v.id)} onChange={() => togglePick(v.id)}
+                      aria-label={`Select ${v.name} to move tier`} />
+                  </label>
+                )}
+                <button
+                  onClick={() => setSelectedId(v.id)}
+                  className="flex-1 min-w-0 text-left px-4 py-3 transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-bold text-[13.5px] truncate">{v.name}</p>
+                    <StatusBadge status={v.status} />
+                  </div>
+                  <p className="text-[12px] text-muted font-medium truncate">
+                    {v.category || 'uncategorised'} · {v.town || 'no town'} · {tierName(tiers, v.tier)}
+                  </p>
+                  <p className="text-[11px] text-muted font-semibold mt-0.5">Joined {timeAgo(v.submittedAt)}</p>
+                </button>
+              </div>
             ))}
             {visible.length === 0 && (
               <p className="px-4 py-8 text-center text-muted font-semibold text-[13px]">
@@ -223,7 +255,7 @@ export default function VendorsPage() {
           <VendorMonitor
             vendor={selected}
             busy={act.isPending}
-            onAct={async (action) => {
+            onAct={async (action, pickTier) => {
               // These send the business an email; the note goes in it.
               const prompt = VENDOR_ACTION_PROMPT[action];
               let reason: string | undefined;
@@ -235,7 +267,7 @@ export default function VendorsPage() {
                 if (typeof answer !== 'string') return;
                 reason = answer;
               }
-              act.mutate({ id: selected.id, action, reason });
+              act.mutate({ id: selected.id, action, reason, tier: pickTier });
             }}
           />
         ) : (
@@ -276,14 +308,17 @@ function VendorMonitor({
 }: {
   vendor: Vendor;
   busy: boolean;
-  onAct: (action: string) => void;
+  /** pickTier goes with 'approve': the tier the vendor starts on. */
+  onAct: (action: string, pickTier?: string) => void;
 }) {
   const qc = useQueryClient();
   const [tab, setTab] = useState<DetailTab>('overview');
   const [editing, setEditing] = useState(false);
   const [takedownOpen, setTakedownOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [approveTier, setApproveTier] = useState(vendor.tier);
   const { data: me } = useMe();
+  const { data: tierData } = useVendorTiers();
 
   // Reset transient view state when the selected vendor changes.
   useEffect(() => {
@@ -291,7 +326,8 @@ function VendorMonitor({
     setEditing(false);
     setTakedownOpen(false);
     setDeleteOpen(false);
-  }, [vendor.id]);
+    setApproveTier(vendor.tier);
+  }, [vendor.id, vendor.tier]);
 
   const { data: fieldCheck } = useFieldCheck(vendor.id);
   const { data: stats } = useQuery<AdminVendorStats>({
@@ -333,10 +369,7 @@ function VendorMonitor({
         <div className="flex items-center gap-2 shrink-0">
           <StatusBadge status={vendor.status} />
           <FieldCheckPill vendorId={vendor.id} />
-          <span className="text-[10.5px] font-bold uppercase rounded-full px-2 py-0.5"
-            style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
-            {vendor.tier}
-          </span>
+          <VendorTierControl vendor={vendor} canEdit={hasAdminPerm(me, 'vendors.edit')} />
         </div>
       </div>
 
@@ -416,10 +449,16 @@ function VendorMonitor({
         {vendor.status === 'pending' || vendor.status === 'edits' ? (
           <>
             {hasAdminPerm(me, 'queue.approve') && (
-              <button className="btn btn-primary flex-1 py-2.5 flex items-center justify-center gap-2"
-                disabled={busy} onClick={() => onAct('approve')}>
-                <CheckCircle2 size={16} /> Approve
-              </button>
+              <>
+                {(tierData?.tiers.length ?? 0) > 0 && (
+                  <TierSelect label="Tier to approve on" value={approveTier} onChange={setApproveTier}
+                    tiers={tierData!.tiers} disabled={busy} />
+                )}
+                <button className="btn btn-primary flex-1 py-2.5 flex items-center justify-center gap-2"
+                  disabled={busy} onClick={() => onAct('approve', approveTier)}>
+                  <CheckCircle2 size={16} /> Approve
+                </button>
+              </>
             )}
             {hasAdminPerm(me, 'queue.request_edits') && (
               <button className="btn flex-1 py-2.5 flex items-center justify-center gap-2"
@@ -499,6 +538,7 @@ function OverviewTab({ vendor, stats }: { vendor: Vendor; stats?: AdminVendorSta
   const menu = vendor.menu;
   const activePreset = menu?.presets?.find((x) => x.id === menu.activePresetId) ?? menu?.presets?.[0];
   const menuItems = (activePreset?.sections ?? []).reduce((a, s) => a + s.items.length, 0);
+  const { data: tiers } = useVendorTiers();
   return (
     <>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -514,9 +554,9 @@ function OverviewTab({ vendor, stats }: { vendor: Vendor; stats?: AdminVendorSta
         <StatTile icon={Radio} label="Offers"
           value={stats ? `${stats.offersLive}` : '—'}
           sub={stats ? `live · ${stats.offersDraft} draft · ${stats.offers} total` : undefined} />
-        <StatTile icon={CreditCard} label="Subscription"
-          value={stats?.subTier ?? vendor.tier}
-          sub={stats?.subState ? `${stats.subState}${stats.subMrr ? ` · ${formatCurrency(stats.subMrr)}/mo` : ''}` : 'free plan'} />
+        <StatTile icon={CreditCard} label="Tier"
+          value={tierName(tiers?.tiers, vendor.tier)}
+          sub={stats?.subState ? `${stats.subState}${stats.subMrr ? ` · ${formatCurrency(stats.subMrr)}/mo` : ''}` : 'no paid plan yet'} />
         <StatTile icon={Users} label="Team"
           value={stats ? `${stats.teamTotal}` : '—'}
           sub={stats ? `${stats.teamManagers} mgr · ${stats.teamStaff} staff` : undefined} />
@@ -988,6 +1028,7 @@ function HandoverResult({ result }: { result: VendorLoginHandoverResult }) {
 const AUDIT_ACTION_LABEL: Record<string, string> = {
   'vendor.login_change': 'Login handed over',
   'vendor.modes_edit': 'Modes edited',
+  'vendor.tier_change': 'Tier changed',
 };
 
 function HistoryTab({ vendorId }: { vendorId: string }) {
@@ -995,9 +1036,19 @@ function HistoryTab({ vendorId }: { vendorId: string }) {
     queryKey: ['admin-vendor-audit', vendorId],
     queryFn: () => api.get<AdminAuditLogEntry[]>(`/admin/vendors/${vendorId}/audit`),
   });
-  if (isError) return <InlineErrorBanner message="Couldn't load history." />;
-  if (isLoading) return <TabEmpty label="Loading history…" />;
-  if (entries.length === 0) return <TabEmpty label="No admin actions on this vendor yet." />;
+  return (
+    <>
+      <TierHistory vendorId={vendorId} />
+      <p className="text-[11.5px] font-bold text-muted uppercase tracking-wide mb-2">Admin actions</p>
+      {isError ? <InlineErrorBanner message="Couldn't load history." />
+        : isLoading ? <TabEmpty label="Loading history…" />
+        : entries.length === 0 ? <TabEmpty label="No admin actions on this vendor yet." />
+        : <AuditEntries entries={entries} />}
+    </>
+  );
+}
+
+function AuditEntries({ entries }: { entries: AdminAuditLogEntry[] }) {
   return (
     <div className="space-y-2">
       {entries.map((e) => (

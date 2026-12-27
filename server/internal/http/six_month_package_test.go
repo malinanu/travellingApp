@@ -34,6 +34,7 @@ func (f *billingFixture) priceSixMonth(t *testing.T, slug string, price int) {
 func TestSixMonthPackageCheckoutAndRenewal(t *testing.T) {
 	f := newBillingFixture(t, true)
 	ctx := context.Background()
+	f.setTier(t, "growth")
 
 	// Off by default: no admin price, no six-month checkout.
 	if s, _ := f.checkout(t, "growth", domain.IntervalSixMonth); s != http.StatusBadRequest {
@@ -152,8 +153,15 @@ func TestSixMonthPackageAdminPricingAndPublicAPI(t *testing.T) {
 		return cfg
 	}
 
-	if s := put(set(get(), "starter", 5000)); s != http.StatusBadRequest {
-		t.Fatalf("pricing the free package for six months: status %d, want 400", s)
+	// Every tier needs a price; a six-month-only tier is fine.
+	unpriced := get()
+	for i := range unpriced.Packages {
+		if unpriced.Packages[i].Slug == "starter" {
+			unpriced.Packages[i].MonthlyPrice, unpriced.Packages[i].YearlyPrice, unpriced.Packages[i].SixMonthPrice = 0, 0, 0
+		}
+	}
+	if s := put(unpriced); s != http.StatusBadRequest {
+		t.Fatalf("a tier with no price: status %d, want 400", s)
 	}
 	if s := put(set(get(), "growth", -1)); s != http.StatusBadRequest {
 		t.Fatalf("negative six-month price: status %d, want 400", s)

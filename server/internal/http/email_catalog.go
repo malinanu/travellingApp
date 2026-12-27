@@ -94,7 +94,7 @@ var emailCatalog = []emailKind{
 	{emailAccountStatus, postgres.EmailTransactional, "traveller", "Account suspended, closed or active again"},
 	{emailBillingPlanActive, postgres.EmailTransactional, "vendor", "Paid plan is active"},
 	{emailBillingFailed, postgres.EmailTransactional, "vendor", "Plan payment failed"},
-	{emailBillingPlanEnded, postgres.EmailTransactional, "vendor", "Paid plan ended, back on Free"},
+	{emailBillingPlanEnded, postgres.EmailTransactional, "vendor", "Paid plan ended"},
 	{emailSupportTicketNew, postgres.EmailTransactional, "admin", "New vendor support question"},
 	{emailSupportReply, postgres.EmailTransactional, "vendor", "Support replied to a ticket"},
 	{emailVendorWeeklyReport, postgres.EmailNotification, "vendor", "Weekly performance report"},

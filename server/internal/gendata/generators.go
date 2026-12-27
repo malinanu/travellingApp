@@ -466,17 +466,17 @@ func genGroups(ctx context.Context, store *postgres.Store, travellers []domain.U
 	return created, nil
 }
 
-// genSubscriptions gives vendors generated on a paid tier a comped (manual)
-// plan. Demo data never invents PayHere payments, so admin revenue stays
+// genSubscriptions gives vendors generated on the mid-range and upper
+// tiers a comped (manual) plan for their tier. Demo data never invents PayHere payments, so admin revenue stays
 // at zero until real money moves.
 func genSubscriptions(ctx context.Context, store *postgres.Store, vendors []domain.Vendor, now time.Time) (int, error) {
 	created := 0
 	for _, v := range vendors {
-		if v.Tier == domain.FreePackageSlug || v.Tier == "" {
+		if v.Tier == domain.DefaultTierSlug || v.Tier == "" {
 			continue
 		}
 		until := now.Add(time.Duration(gofakeit.Number(3, 60)) * 24 * time.Hour)
-		if err := store.GrantManualPlan(ctx, v.ID, v.Tier, until); err != nil {
+		if _, err := store.GrantManualPlan(ctx, v.ID, until); err != nil {
 			return created, fmt.Errorf("plan for %s: %w", v.ID, err)
 		}
 		created++

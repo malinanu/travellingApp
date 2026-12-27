@@ -206,18 +206,19 @@ func TestWebhookLogReplaysPayHereBillingOnce(t *testing.T) {
 			(SELECT order_id FROM payment_orders WHERE vendor_id = $1)`, f.vendorID)
 		f.store.Pool.Exec(context.Background(), `DELETE FROM admin_audit_log WHERE actor_id = $1`, bilPrefix+"super")
 	})
+	f.setTier(t, "growth")
 	status, fields := f.checkout(t, "growth", "monthly")
 	if status != http.StatusOK {
 		t.Fatalf("checkout: %d", status)
 	}
 	orderID := fields["order_id"]
 	form := url.Values{"merchant_id": {testMerchantID}, "payhere_currency": {"LKR"}, "order_id": {orderID},
-		"payment_id": {"wh_p1"}, "payhere_amount": {"2900.00"}, "status_code": {"2"}, "subscription_id": {"wh_s1"},
+		"payment_id": {"wh_p1"}, "payhere_amount": {"6000.00"}, "status_code": {"2"}, "subscription_id": {"wh_s1"},
 		"recurring": {"1"}, "method": {"VISA"}}
 	form.Set("md5sig", f.ph.SignForTest(form))
 
 	// A forged callback is logged with an invalid signature.
-	if s := f.notify(t, map[string]string{"order_id": orderID, "payment_id": "wh_forged", "payhere_amount": "2900.00", "status_code": "2"}, false); s != http.StatusForbidden {
+	if s := f.notify(t, map[string]string{"order_id": orderID, "payment_id": "wh_forged", "payhere_amount": "6000.00", "status_code": "2"}, false); s != http.StatusForbidden {
 		t.Fatalf("forged: %d", s)
 	}
 	list, err := f.store.WebhookLogs(ctx, postgres.WebhookLogFilter{OrderRef: orderID})
