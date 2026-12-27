@@ -14,6 +14,7 @@ import { AlertTriangle, Check, CreditCard, Crown, Loader2, ShieldCheck, Sparkles
 
 import { formatCurrency, BRAND_NAME, INTERVAL_NOUN, packagePrice, sixMonthDeal } from '@spotto/shared';
 import type { BillingInterval, CheckoutForm, VendorBilling, VendorPackage } from '@spotto/shared';
+import { DealsFreePeriodCard } from '../../components/deals-free-period';
 import { LoadError } from '../../components/load-error';
 import Shell, { RoleLockedCard, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
@@ -195,6 +196,9 @@ export default function SubscriptionPage() {
         )}
       </div>
       {cancel.isError && <p className="text-[13px] font-bold text-coral mb-4">{(cancel.error as Error).message}</p>}
+
+      {/* Deals: free period, then the tier's plan (deals_free_period.go) */}
+      <DealsFreePeriodCard />
 
       {/* Interval toggle */}
       <div className="flex flex-wrap items-center gap-2 mb-4" role="radiogroup" aria-label="Billing interval">

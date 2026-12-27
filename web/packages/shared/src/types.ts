@@ -189,6 +189,47 @@ export interface Vendor {
    * from the vendor-entered Wi-Fi/speed "Connectivity & vibe" card, which
    * is self-reported, not traveller check-in data. */
   vibe?: VibeAggregate;
+  /** The free period for deals; only in the admin vendor list. */
+  dealsAccess?: VendorDealsAccess;
+}
+
+/** Where a vendor is with deals (GET /vendor/deals-access and
+ * /admin/vendors/{id}/deals-access). Listing is always free; deals are free
+ * until visitLimit staff-scanned visits in one calendar month or freeMonths
+ * after the first deal, whichever comes first. After that new deals need
+ * the tier's plan. */
+export type DealsAccessStatus = 'not_started' | 'free' | 'subscribed' | 'needs_subscription';
+
+export interface VendorDealsAccess {
+  status: DealsAccessStatus;
+  inFreePeriod: boolean;
+  subscribed: boolean;
+  canOfferDeals: boolean;
+  /** Staff-scanned visits this calendar month (Sri Lanka time). */
+  scannedThisMonth: number;
+  visitLimit: number;
+  /** When the free months run out; absent before the first deal or once ended. */
+  freeEndsAt?: string;
+  firstDealAt?: string;
+  freeMonths: number;
+  endedAt?: string;
+  endReason?: '' | 'visits' | 'months';
+  /** The tier deals need after the free period, and its monthly price (LKR). */
+  tierName?: string;
+  monthlyPrice: number;
+}
+
+/** Admin deals settings (GET/PUT /admin/settings/deals). */
+export interface DealsSettings {
+  freeVisitsPerMonth: number;
+  freeMonths: number;
+  /** Heads-up when this many visits are left in the month; 0 = off. */
+  warnVisitsLeft: number;
+  /** Heads-up this many days before the months run out; 0 = off. */
+  warnDaysLeft: number;
+  /** Days after the free period before a running deal with no end date
+   * ends, for vendors without a plan; 0 = keeps running. */
+  openEndedDealDays: number;
 }
 
 /** Current Vibe reading for a place — 1-5 per dimension (0 = no data yet),

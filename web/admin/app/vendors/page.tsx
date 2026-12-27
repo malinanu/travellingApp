@@ -22,6 +22,7 @@ import {
   type AdminVendorStats, type AdminVendorSummary, type AdminVendorTeam, type Claim, type Media,
   type MediaRole, type Offer, type Review, type User, type Vendor, type VendorLoginHandoverResult, type VendorProfile,
   type VendorStatus, type VibeAggregate, type VibeFeedbackResponse, useConfirm, useCategoryTaxonomy,
+  type DealsAccessStatus, type VendorDealsAccess,
 } from '@spotto/shared';
 import { BookingsTable } from '../../components/bookings-table';
 import { FIELD_VERIFY_PERM, FieldCheckPill, FieldVerificationTab, useFieldCheck } from '../../components/field-verification';
@@ -40,6 +41,33 @@ const STATUS_TONE: Record<VendorStatus, { bg: string; fg: string }> = {
   suspended: { bg: 'rgba(225,29,72,0.12)', fg: '#e11d48' },
   rejected: { bg: 'rgba(255,255,255,0.06)', fg: 'var(--muted)' },
 };
+
+// Deals 6/8: the free period for deals (deals_free_period.go).
+const DEALS_LABEL: Record<DealsAccessStatus, string> = {
+  not_started: 'No deal yet',
+  free: 'Free period',
+  subscribed: 'Paid plan',
+  needs_subscription: 'Ended, no plan',
+};
+
+function shortDate(iso?: string) {
+  return iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+}
+
+/** The list row's line: "free · 12/30 visits · ends 3 Jun 2027". */
+function dealsSummary(a: VendorDealsAccess) {
+  if (a.inFreePeriod) {
+    return `free · ${a.scannedThisMonth}/${a.visitLimit} visits this month${a.freeEndsAt ? ` · ends ${shortDate(a.freeEndsAt)}` : ''}${a.subscribed ? ' · paid plan' : ''}`;
+  }
+  return `${DEALS_LABEL[a.status].toLowerCase()}${a.endedAt ? ` · free period ended ${shortDate(a.endedAt)}` : ''}`;
+}
+
+function dealsDetail(a: VendorDealsAccess) {
+  if (a.status === 'not_started') return `starts with the first deal · ${a.freeMonths} months or ${a.visitLimit} visits a month`;
+  if (a.inFreePeriod) return `visits this month · ends ${shortDate(a.freeEndsAt)} at the latest`;
+  const why = a.endReason === 'visits' ? `${a.visitLimit} visits in a month` : `${a.freeMonths} months`;
+  return `ended ${shortDate(a.endedAt)} (${why})${a.subscribed ? '' : ' · no new deals'}`;
+}
 
 function StatusBadge({ status }: { status: VendorStatus }) {
   const tone = STATUS_TONE[status] ?? STATUS_TONE.rejected;
@@ -73,6 +101,7 @@ export default function VendorsPage() {
   const [status, setStatus] = useState<VendorStatus | 'all'>('all');
   const [category, setCategory] = useState('all');
   const [tier, setTier] = useState('');
+  const [deals, setDeals] = useState<DealsAccessStatus | ''>('');
   const [selectedId, setSelectedId] = useState<string | null>(queryId);
   // Vendors ticked for a bulk tier move.
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -97,10 +126,11 @@ export default function VendorsPage() {
       if (status !== 'all' && v.status !== status) return false;
       if (category !== 'all' && v.category !== category) return false;
       if (tier && v.tier !== tier) return false;
+      if (deals && v.dealsAccess?.status !== deals) return false;
       if (!q) return true;
       return `${v.name} ${v.town} ${v.owner}`.toLowerCase().includes(q);
     });
-  }, [vendors, query, status, category, tier]);
+  }, [vendors, query, status, category, tier, deals]);
   // Only ticked vendors still in view are moved.
   const pickedVisible = useMemo(() => visible.filter((v) => picked.has(v.id)).map((v) => v.id), [visible, picked]);
   const togglePick = (id: string) => setPicked((prev) => {
@@ -211,6 +241,13 @@ export default function VendorsPage() {
           {tiers.length > 0 && (
             <TierSelect label="Filter by tier" value={tier} onChange={setTier} tiers={tiers} allLabel="All tiers" />
           )}
+          <select value={deals} onChange={(e) => setDeals(e.target.value as DealsAccessStatus | '')}
+            aria-label="Filter by free period for deals"
+            className="rounded-lg px-2.5 py-1.5 text-[13px] font-semibold outline-none"
+            style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+            <option value="">All deals</option>
+            {(Object.keys(DEALS_LABEL) as DealsAccessStatus[]).map((k) => <option key={k} value={k}>{DEALS_LABEL[k]}</option>)}
+          </select>
         </div>
       </div>
 
@@ -239,6 +276,12 @@ export default function VendorsPage() {
                   <p className="text-[12px] text-muted font-medium truncate">
                     {v.category || 'uncategorised'} · {v.town || 'no town'} · {tierName(tiers, v.tier)}
                   </p>
+                  {v.dealsAccess && v.dealsAccess.status !== 'not_started' && (
+                    <p className="text-[11px] font-semibold mt-0.5"
+                      style={{ color: v.dealsAccess.status === 'needs_subscription' ? 'var(--coral, #dc4a2d)' : 'var(--muted)' }}>
+                      Deals: {dealsSummary(v.dealsAccess)}
+                    </p>
+                  )}
                   <p className="text-[11px] text-muted font-semibold mt-0.5">Joined {timeAgo(v.submittedAt)}</p>
                 </button>
               </div>
@@ -557,6 +600,13 @@ function OverviewTab({ vendor, stats }: { vendor: Vendor; stats?: AdminVendorSta
         <StatTile icon={CreditCard} label="Tier"
           value={tierName(tiers?.tiers, vendor.tier)}
           sub={stats?.subState ? `${stats.subState}${stats.subMrr ? ` · ${formatCurrency(stats.subMrr)}/mo` : ''}` : 'no paid plan yet'} />
+        {vendor.dealsAccess && (
+          <StatTile icon={Tag} label="Free deals"
+            value={vendor.dealsAccess.inFreePeriod
+              ? `${vendor.dealsAccess.scannedThisMonth} / ${vendor.dealsAccess.visitLimit}`
+              : DEALS_LABEL[vendor.dealsAccess.status]}
+            sub={dealsDetail(vendor.dealsAccess)} />
+        )}
         <StatTile icon={Users} label="Team"
           value={stats ? `${stats.teamTotal}` : '—'}
           sub={stats ? `${stats.teamManagers} mgr · ${stats.teamStaff} staff` : undefined} />

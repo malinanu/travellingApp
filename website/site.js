@@ -685,6 +685,28 @@
 
   hydratePricingPlans();
 
+  // The free period for deals (admin-set on the API): fill the numbers the
+  // pricing copy shows in [data-free-visits] / [data-free-months].
+  function hydrateFreePeriod() {
+    var spots = document.querySelectorAll('[data-free-visits], [data-free-months]');
+    if (!spots.length || !baseApi) return;
+    fetch(baseApi + '/packages', { headers: { 'Accept': 'application/json' } })
+      .then(function (res) { if (!res.ok) throw new Error('status ' + res.status); return res.json(); })
+      .then(function (data) {
+        var fp = data && data.freePeriod;
+        if (!fp) return;
+        var visits = Number(fp.visitsPerMonth), months = Number(fp.months);
+        document.querySelectorAll('[data-free-visits]').forEach(function (el) {
+          if (visits > 0) el.textContent = String(Math.round(visits));
+        });
+        document.querySelectorAll('[data-free-months]').forEach(function (el) {
+          if (months > 0) el.textContent = String(Math.round(months));
+        });
+      })
+      .catch(function () {});
+  }
+  hydrateFreePeriod();
+
   /* ---------- Page Content & Hero Hydration from CMS ---------- */
   function hydratePageContent(slug) {
     var endpoints = [];

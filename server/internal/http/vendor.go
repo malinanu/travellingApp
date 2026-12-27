@@ -368,6 +368,9 @@ func (s *Server) handleCreateOffer(w http.ResponseWriter, r *http.Request) {
 	if o.StartsAt != nil && o.StartsAt.After(time.Now()) && o.Status == domain.OfferLive {
 		o.Status = domain.OfferScheduled
 	}
+	if !s.dealPublishAllowed(w, r, v, o.Status, nil, o.EndsAt, true) {
+		return
+	}
 	if !s.offerWithinLimit(w, r, v, o.Status, "") {
 		return
 	}
@@ -375,6 +378,7 @@ func (s *Server) handleCreateOffer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 		return
 	}
+	s.noteDealPublished(r.Context(), v.ID, o.Status)
 	s.syncVendorPlaceBestEffort(r.Context(), v)
 	writeJSON(w, http.StatusCreated, o)
 }
@@ -415,6 +419,9 @@ func (s *Server) handleUpdateOffer(w http.ResponseWriter, r *http.Request) {
 	if o.StartsAt != nil && o.StartsAt.After(time.Now()) && o.Status == domain.OfferLive {
 		o.Status = domain.OfferScheduled
 	}
+	if !s.dealPublishAllowed(w, r, v, o.Status, &existing, o.EndsAt, true) {
+		return
+	}
 	if !s.offerWithinLimit(w, r, v, o.Status, existing.ID) {
 		return
 	}
@@ -422,6 +429,7 @@ func (s *Server) handleUpdateOffer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
 		return
 	}
+	s.noteDealPublished(r.Context(), v.ID, o.Status)
 	s.syncVendorPlaceBestEffort(r.Context(), v)
 	writeJSON(w, http.StatusOK, o)
 }
@@ -483,6 +491,14 @@ func (s *Server) handleOfferStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "unknown offer status")
 		return
 	}
+	existing, err := s.Store.OfferByID(r.Context(), chi.URLParam(r, "id"))
+	if err != nil || existing.VendorID != v.ID {
+		writeErr(w, http.StatusNotFound, "offer not found")
+		return
+	}
+	if !s.dealPublishAllowed(w, r, v, req.Status, &existing, nil, false) {
+		return
+	}
 	if !s.offerWithinLimit(w, r, v, req.Status, chi.URLParam(r, "id")) {
 		return
 	}
@@ -490,6 +506,7 @@ func (s *Server) handleOfferStatus(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
+	s.noteDealPublished(r.Context(), v.ID, req.Status)
 	s.syncVendorPlaceBestEffort(r.Context(), v)
 	writeJSON(w, http.StatusOK, map[string]string{"status": string(req.Status)})
 }

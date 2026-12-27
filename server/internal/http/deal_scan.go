@@ -180,6 +180,9 @@ func (s *Server) validateCoupon(w http.ResponseWriter, r *http.Request, v domain
 	}
 	s.pushDealConfirmed(context.WithoutCancel(ctx), redeemed)
 	respond("valid", "", nil)
+	// This visit (logged by respond) may be the one that ends the free
+	// period for deals, or brings it close: deals_free_period.go.
+	s.checkFreePeriod(context.WithoutCancel(ctx), v.ID, time.Now())
 }
 
 // pushDealConfirmed lets the traveller know staff confirmed their coupon

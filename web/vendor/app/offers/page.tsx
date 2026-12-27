@@ -36,6 +36,7 @@ import type { BookableService, GrowthBlob, Offer, OfferStatus } from '@spotto/sh
 import {
   EmptyState, FieldError, fieldErrorId, requiredRule, useAutoSave, useConfirm, useRequiredFields, type FieldRules, BRAND_NAME,
 } from '@spotto/shared';
+import { DealsFreePeriodNotice } from '../../components/deals-free-period';
 import { LoadError } from '../../components/load-error';
 import Shell, { useBusiness, useMe } from '../../components/shell';
 import OfferDetailDrawer from '../../components/offer-detail-drawer';
@@ -391,6 +392,8 @@ function OffersPageInner() {
     mutationFn: ({ id, status }: { id: string; status: OfferStatus }) =>
       api.patch(`/vendor/offers/${id}/status`, { status }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['offers'] }),
+    // e.g. putting a deal back out after the free period (402).
+    onError: (e) => window.alert(e instanceof Error ? e.message : 'Could not change the offer.'),
   });
 
   const remove = useMutation({
@@ -476,6 +479,11 @@ function OffersPageInner() {
       {/* ───────────────────────────────────────────────────────────── */}
       {activeTab === 'deals' && (
         <div>
+          {!isStaff && (
+            <div className="mb-5 empty:hidden">
+              <DealsFreePeriodNotice enabled={!isStaff} />
+            </div>
+          )}
           {!isStaff && (
             <div className="grid lg:grid-cols-[1fr_320px] gap-5 items-start mb-8">
               <div className="card p-4 sm:p-6">
