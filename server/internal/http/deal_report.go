@@ -76,8 +76,8 @@ func registerDealReportEmail() bool {
 //     after a failed renewal, or cancelled but paid until its period end.
 //     A vendor's tier alone doesn't count: since vendor tiers, every tier
 //     has a price, and a vendor without a subscription isn't paying.
-//   - Free period: Deals 6/8 tracks when it ends. Until that lands here,
-//     a vendor that has put a deal out is in it (nothing ends it yet).
+//   - Free period: a vendor that has put a deal out and whose free period
+//     for deals (Deals 6/8) hasn't ended at now.
 func (s *Server) monthlyDealReportEligible(ctx context.Context, v domain.Vendor, now time.Time) (bool, error) {
 	sub, err := s.Store.VendorSubscription(ctx, v.ID)
 	switch {
@@ -88,7 +88,7 @@ func (s *Server) monthlyDealReportEligible(ctx context.Context, v domain.Vendor,
 	case !errors.Is(err, postgres.ErrNotFound):
 		return false, err
 	}
-	return s.inDealsFreePeriod(ctx, v)
+	return s.inDealsFreePeriod(ctx, v, now)
 }
 
 // paidUntil reports whether sub still pays for the vendor's plan at now.
@@ -106,8 +106,16 @@ func paidUntil(sub domain.VendorSubscription, now time.Time) bool {
 }
 
 // inDealsFreePeriod: see monthlyDealReportEligible.
-func (s *Server) inDealsFreePeriod(ctx context.Context, v domain.Vendor) (bool, error) {
-	return s.Store.HasPublishedDeal(ctx, v.ID)
+func (s *Server) inDealsFreePeriod(ctx context.Context, v domain.Vendor, now time.Time) (bool, error) {
+	published, err := s.Store.HasPublishedDeal(ctx, v.ID)
+	if err != nil || !published {
+		return false, err
+	}
+	a, err := s.vendorDealsAccessAt(ctx, v.ID, now)
+	if err != nil {
+		return false, err
+	}
+	return a.InFreePeriod, nil
 }
 
 // buildDealReport is vendorID's report for the month starting at month,
