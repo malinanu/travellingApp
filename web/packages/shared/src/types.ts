@@ -1607,6 +1607,51 @@ export interface AdminOffersList {
   counts: Partial<Record<OfferStatus, number>>;
 }
 
+/** Deals 5/8: a deal's three numbers in a month, always shown apart and
+ * never added together. A claim is not a visit; customerConfirmed is the
+ * customer's "I used it"; staffScanned is the visit staff confirmed. All
+ * counted by the month the coupon was claimed (Sri Lanka time). */
+export interface DealNumbers {
+  claimed: number;
+  customerConfirmed: number;
+  staffScanned: number;
+}
+
+export interface DealMonthNumbers extends DealNumbers {
+  vendorId: string;
+  offerId: string;
+  offerTitle: string;
+  /** "2026-12" */
+  month: string;
+}
+
+/** GET /vendor/deal-numbers?months=6 */
+export interface VendorDealNumbers {
+  /** Oldest first. */
+  months: string[];
+  /** One entry per month in each deal. */
+  deals: { offerId: string; title: string; months: DealMonthNumbers[] }[];
+  totals: DealMonthNumbers[];
+}
+
+/** GET /admin/deal-numbers?month=2026-12&threshold=30&minClaims=10 */
+export interface AdminDealNumbers {
+  month: string;
+  /** Scan rate (percent) under which a vendor is flagged... */
+  threshold: number;
+  /** ...once it has at least this many claims in the month. */
+  minClaims: number;
+  vendors: (DealNumbers & {
+    vendorId: string;
+    vendorName: string;
+    deals: number;
+    /** staffScanned / claimed, percent; null with no claims. */
+    scanRate: number | null;
+    lowScanRate: boolean;
+  })[];
+  totals: DealNumbers;
+}
+
 /** GET /studio/content */
 export interface StudioContentList {
   items: ContentItem[];

@@ -85,7 +85,8 @@ function OffersMonitor() {
           <p className="text-[11px] font-extrabold uppercase tracking-wider text-muted">Vendors &amp; hosts</p>
           <h1 className="text-[22px] font-extrabold tracking-tight">Live offers monitor</h1>
           <p className="text-[13px] text-muted mt-0.5">
-            Review active vendor deals, watch claim velocity, and take down policy-violating offers.
+            Review active vendor deals, watch claim velocity, and take down policy-violating offers.{' '}
+            <Link href="/offers/numbers" className="font-bold text-accent hover:underline">Deal numbers by vendor</Link>
           </p>
         </div>
 
