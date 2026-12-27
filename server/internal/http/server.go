@@ -189,6 +189,7 @@ type Server struct {
 	totpLimit       *loginLimiter // guards /auth/2fa/login-verify (key: ip+userID)
 	resetLimit      *loginLimiter // guards /auth/forgot-password (key: ip+email)
 	grantPinLimit   *loginLimiter // guards /vendor/profile-grants/{id}/redeem (key: ip+userID) â€” a 6-digit PIN only has 10^6 possibilities
+	dealScanLimit   *loginLimiter // guards coupon scans at /vendor/validate (key: vendor+staff), codes that match no coupon
 	phoneCheckLimit *loginLimiter // guards GET /me/phone/check (key: userID) — stops it being used to look up which numbers have accounts
 	emailTestLimit  *rateLimiter  // template-manager test sends per admin (admin_email_templates.go)
 	// Verify delivers phone-verification codes (WhatsApp, text.lk, Twilio)
@@ -312,6 +313,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		resetLimit:             newLoginLimiter(5, 15*time.Minute).shared("reset", sharedCache, limiterDB(store)),
 		grantPinLimit:          newLoginLimiter(5, 15*time.Minute).shared("grantpin", sharedCache, limiterDB(store)),
 		phoneCheckLimit:        newLoginLimiter(30, time.Hour).shared("phonecheck", sharedCache, limiterDB(store)),
+		dealScanLimit:          newDealScanLimiter().shared("dealscan", sharedCache, limiterDB(store)),
 		// The app flushes about every 30s; 20/min allows bursts on resume.
 		analyticsLimit:      newRateLimiterWithCache(20, time.Minute, "analytics", sharedCache),
 		msgProviders:        msgProviders,

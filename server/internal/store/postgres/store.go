@@ -2299,15 +2299,17 @@ func (s *Store) PlaceByVendorID(ctx context.Context, vendorID string) (domain.Pl
 // claimCols joins traveller display fields for vendor-facing views.
 const claimCols = `c.id, c.code, c.place_id, c.offer_id, c.offer_label, c.offer_value, c.vendor_id, c.traveller_id, c.status, c.claimed_at, c.redeemed_at,
 	c.expires_at, c.period_start, COALESCE(c.token,''), COALESCE(p.name,''),
+	COALESCE(c.redeemed_by,''), COALESCE(rb.name,''),
 	COALESCE(u.name,''), COALESCE(u.country,''), COALESCE(u.travel_style,'[]'::jsonb)`
-const claimFrom = ` FROM claims c LEFT JOIN users u ON u.id = c.traveller_id LEFT JOIN places p ON p.id = c.place_id `
+const claimJoins = ` LEFT JOIN users u ON u.id = c.traveller_id LEFT JOIN places p ON p.id = c.place_id LEFT JOIN users rb ON rb.id = c.redeemed_by `
+const claimFrom = ` FROM claims c` + claimJoins
 
 func scanClaim(row pgx.Row) (domain.Claim, error) {
 	var c domain.Claim
 	var travelStyle []byte
 	err := row.Scan(&c.ID, &c.Code, &c.PlaceID, &c.OfferID, &c.OfferLabel, &c.OfferValue,
 		&c.VendorID, &c.TravellerID, &c.Status, &c.ClaimedAt, &c.RedeemedAt,
-		&c.ExpiresAt, &c.PeriodStart, &c.Token, &c.PlaceName,
+		&c.ExpiresAt, &c.PeriodStart, &c.Token, &c.PlaceName, &c.RedeemedBy, &c.RedeemedByName,
 		&c.TravellerName, &c.TravellerCountry, &travelStyle)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
@@ -2367,14 +2369,34 @@ func (s *Store) ClaimForTravellerPlace(ctx context.Context, travellerID, placeID
 		travellerID, placeID))
 }
 
-func (s *Store) RedeemClaim(ctx context.Context, id string) (domain.Claim, error) {
+// RedeemClaim confirms an unused, unexpired coupon, recording who scanned
+// it (by, a user id; may be empty). It's one conditional UPDATE, so two
+// scans of one code at once confirm it once: the loser gets ErrNotFound.
+func (s *Store) RedeemClaim(ctx context.Context, id, by string) (domain.Claim, error) {
 	return scanClaim(s.Pool.QueryRow(ctx, `
 		WITH upd AS (
-			UPDATE claims SET status='redeemed', redeemed_at=now()
+			UPDATE claims SET status='redeemed', redeemed_at=now(), redeemed_by=NULLIF($2,'')
 			WHERE id=$1 AND status='claimed' AND (expires_at IS NULL OR expires_at > now())
 			RETURNING *
 		)
-		SELECT `+claimCols+` FROM upd c LEFT JOIN users u ON u.id = c.traveller_id LEFT JOIN places p ON p.id = c.place_id`, id))
+		SELECT `+claimCols+` FROM upd c`+claimJoins, id, by))
+}
+
+// DealScan is one coupon scan at a vendor's counter, counted or refused.
+type DealScan struct {
+	VendorID  string
+	ScannedBy string
+	ClaimID   *string
+	Result    string
+	Via       string // "qr" or "code"
+}
+
+// LogDealScan records a coupon scan (deal_scans).
+func (s *Store) LogDealScan(ctx context.Context, d DealScan) error {
+	_, err := s.Pool.Exec(ctx, `
+		INSERT INTO deal_scans (vendor_id, scanned_by, claim_id, result, via) VALUES ($1,$2,$3,$4,$5)`,
+		d.VendorID, d.ScannedBy, d.ClaimID, d.Result, d.Via)
+	return err
 }
 
 func (s *Store) RedemptionsByVendor(ctx context.Context, vendorID string, after *string) ([]domain.Claim, error) {

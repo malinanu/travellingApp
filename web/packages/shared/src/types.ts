@@ -548,6 +548,11 @@ export interface Claim {
   redeemedAt?: string;
   /** When an unused coupon stops working (the end of its deal's window). */
   expiresAt?: string;
+  /** Venue the coupon is for. */
+  placeName?: string;
+  /** The staff account that scanned it, and their name. */
+  redeemedBy?: string;
+  redeemedByName?: string;
   travellerName?: string;
   travellerCountry?: string;
   travellerStyle?: string;
@@ -570,6 +575,8 @@ export interface ValidateResponse {
   expiresAt?: string;
   /** Set with result 'outside_window': the deal's daily hours, e.g. "2:00 PM - 5:00 PM". */
   hours?: string;
+  /** Deal coupons: the line explaining the result ("This coupon is for another venue."). */
+  reason?: string;
 }
 
 export type BookingServiceType = 'session' | 'table' | 'stay' | 'rental' | 'experience' | 'event';

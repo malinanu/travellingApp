@@ -454,6 +454,10 @@ type Claim struct {
 	Token string `json:"-"`
 	// PlaceName is the venue's name (joined, not a column on claims).
 	PlaceName string `json:"placeName,omitempty"`
+	// RedeemedBy is the vendor team member who scanned (confirmed) the
+	// coupon, and RedeemedByName their name (joined).
+	RedeemedBy     string `json:"redeemedBy,omitempty"`
+	RedeemedByName string `json:"redeemedByName,omitempty"`
 	// Joined traveller display fields (not columns on claims).
 	TravellerName    string   `json:"travellerName,omitempty"`
 	TravellerCountry string   `json:"travellerCountry,omitempty"`

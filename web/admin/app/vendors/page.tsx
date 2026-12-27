@@ -777,7 +777,8 @@ function ActivityTab({ vendorId, stats }: { vendorId: string; stats?: AdminVendo
               <p className="text-[11.5px] text-muted font-semibold">{c.offerLabel || c.code}</p>
             </div>
             <div className="flex items-center gap-3">
-              <p className="text-[11.5px] text-muted font-semibold">{c.redeemedAt ? timeAgo(c.redeemedAt) : ''}</p>
+              <p className="text-[11.5px] text-muted font-semibold text-right">{c.redeemedAt ? timeAgo(c.redeemedAt) : ''}
+                {c.redeemedByName ? <span className="block">Confirmed by {c.redeemedByName}</span> : null}</p>
               {canVoid && (
                 <button
                   onClick={() => voidClaim.mutate(c.id)}

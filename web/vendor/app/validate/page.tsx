@@ -4,6 +4,11 @@
 // plus manual SPOTTO-code entry, with the QRValidator.jsx result states:
 // valid / already redeemed / wrong vendor / unknown. Port of the Validate
 // mockup.
+//
+// Deal coupons: the traveller's coupon QR carries a long DEAL- token, and
+// its short SPOTTO- code is the typed fallback. Staff put the discount on
+// the bill by hand, so a refused coupon only means the visit isn't
+// counted; nothing here tells staff to refuse the discount.
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -113,7 +118,7 @@ export default function ValidatePage() {
                 <div>
                   <p className="font-extrabold text-[13.5px] text-accent">Fraud-safe</p>
                   <p className="text-[12.5px] font-semibold text-ink/80 mt-0.5">
-                    Each code can only be redeemed once. {BRAND_NAME} auto-expires it the moment you confirm.
+                    Each code can only be redeemed once. {BRAND_NAME} auto-expires it the moment you confirm, and the traveler sees it confirmed.
                   </p>
                 </div>
               </div>
@@ -127,8 +132,16 @@ export default function ValidatePage() {
   );
 }
 
-function ResultCard({ r, code, onReset }: { r: ValidateResponse; code: string; onReset: () => void }) {
+function ResultCard({ r, code: typed, onReset }: { r: ValidateResponse; code: string; onReset: () => void }) {
   const base = 'rounded-2xl p-6 text-left card';
+  // A scanned coupon QR is a long token: show its short code instead.
+  const code = r.claim?.code || (typed.startsWith('DEAL-') ? 'This coupon' : typed);
+  // Deal coupons that aren't counted: the discount is still staff's call.
+  const notCounted = (
+    <p className="mt-2 text-[12.5px] font-semibold text-muted">
+      This visit isn&rsquo;t counted. You can still give the discount as usual.
+    </p>
+  );
   return (
     <div>
       {r.result === 'valid' && r.claim && (
@@ -145,6 +158,11 @@ function ResultCard({ r, code, onReset }: { r: ValidateResponse; code: string; o
           )}
           <p className="mt-2 text-[14px] font-semibold">{r.claim.offerLabel}</p>
           <p className="text-[12.5px] text-muted font-bold">{r.claim.code || code}</p>
+          {!code.startsWith('QUEST-') && (
+            <p className="mt-3 text-[13px] font-semibold text-ink/80">
+              Visit counted. Take the discount off the bill as usual.
+            </p>
+          )}
         </div>
       )}
       {r.result === 'valid' && r.booking && (
@@ -163,11 +181,13 @@ function ResultCard({ r, code, onReset }: { r: ValidateResponse; code: string; o
       {r.result === 'already_redeemed' && (
         <div className={`${base} bg-[#fdf0cd] border border-sun/50`}>
           <p className="flex items-center gap-2 text-[#a97b00] font-extrabold text-lg">
-            <CircleSlash size={22} /> {r.booking ? 'Already checked in' : code.startsWith('QUEST-') ? 'Already claimed today' : 'Already redeemed'}
+            <CircleSlash size={22} /> {r.booking ? 'Already checked in' : code.startsWith('QUEST-') ? 'Already claimed today' : 'Already used'}
           </p>
           <p className="mt-2 text-[14px] font-semibold">
-            {code} was used {r.redeemedAt || r.claim?.redeemedAt || r.booking?.checkedInAt ? timeAgo(r.redeemedAt ?? r.claim?.redeemedAt ?? r.booking?.checkedInAt) : 'recently'}. Each code works once.
+            {code} was used {r.redeemedAt || r.claim?.redeemedAt || r.booking?.checkedInAt ? timeAgo(r.redeemedAt ?? r.claim?.redeemedAt ?? r.booking?.checkedInAt) : 'recently'}
+            {r.claim?.redeemedByName ? ` (scanned by ${r.claim.redeemedByName})` : ''}. Each code works once.
           </p>
+          {!r.booking && !code.startsWith('QUEST-') && notCounted}
         </div>
       )}
       {r.result === 'not_paid' && r.booking && (
@@ -196,8 +216,9 @@ function ResultCard({ r, code, onReset }: { r: ValidateResponse; code: string; o
             <XCircle size={22} /> Booking cancelled
           </p>
           <p className="mt-2 text-[14px] font-semibold text-muted">
-            {code} came with a reservation that was cancelled or missed, so this deal can&rsquo;t be used.
+            {code} came with a reservation that was cancelled or missed.
           </p>
+          {notCounted}
         </div>
       )}
       {r.result === 'expired' && (
@@ -206,28 +227,31 @@ function ResultCard({ r, code, onReset }: { r: ValidateResponse; code: string; o
             <XCircle size={22} /> Coupon expired
           </p>
           <p className="mt-2 text-[14px] font-semibold text-muted">
-            {code} wasn&rsquo;t used before its deal&rsquo;s time window ended{r.expiresAt ? ` (${timeAgo(r.expiresAt)})` : ''}, so this visit isn&rsquo;t counted.
+            {code} wasn&rsquo;t used before its deal&rsquo;s time window ended{r.expiresAt ? ` (${timeAgo(r.expiresAt)})` : ''}.
           </p>
+          {notCounted}
         </div>
       )}
       {r.result === 'outside_window' && (
         <div className={`${base} bg-[#fdf0cd] border border-sun/50`}>
           <p className="flex items-center gap-2 text-[#a97b00] font-extrabold text-lg">
-            <CircleSlash size={22} /> Outside the deal&rsquo;s hours
+            <CircleSlash size={22} /> Outside the time window
           </p>
           <p className="mt-2 text-[14px] font-semibold">
-            This deal runs {r.hours ? `${r.hours} each day` : 'at set times'}, so this visit isn&rsquo;t counted. The coupon still works inside those hours.
+            This deal runs {r.hours ? `${r.hours} each day` : 'at set times'}. The coupon still works inside those hours.
           </p>
+          {notCounted}
         </div>
       )}
       {r.result === 'wrong_vendor' && (
         <div className={`${base} bg-[#fde4d8] border border-coral/40`}>
           <p className="flex items-center gap-2 text-coral font-extrabold text-lg">
-            <XCircle size={22} /> Not your code
+            <XCircle size={22} /> For another venue
           </p>
           <p className="mt-2 text-[14px] font-semibold">
-            This code belongs to another business.
+            {r.reason || 'This code belongs to another business.'}
           </p>
+          {notCounted}
         </div>
       )}
       {r.result === 'unknown' && (
