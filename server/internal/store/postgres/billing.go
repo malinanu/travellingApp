@@ -207,9 +207,8 @@ func (s *Store) ApplySubscriptionPayment(ctx context.Context, ev BillingPaymentE
 			subID, periodEnd, cancelAtEnd); err != nil {
 			return out, err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE vendors SET tier = $2 WHERE id = $1`, vendorID, ev.Order.PackageSlug); err != nil {
-			return out, err
-		}
+		// The tier is the admin's call, so paying doesn't change it. The
+		// vendor portal only checks out the vendor's own tier.
 		if _, err := tx.Exec(ctx, `UPDATE payment_orders SET status = 'paid', updated_at = now() WHERE order_id = $1`, ev.Order.OrderID); err != nil {
 			return out, err
 		}
@@ -294,12 +293,11 @@ func (s *Store) commitWithCancel(ctx context.Context, tx pgx.Tx, vendorID string
 	return tx.Commit(ctx)
 }
 
+// expireInTx ends the vendor's paid plan. Their tier stays: only an admin
+// changes a tier (vendor_tiers.go).
 func expireInTx(ctx context.Context, tx pgx.Tx, vendorID string) error {
-	if _, err := tx.Exec(ctx, `UPDATE vendor_subscriptions SET status = 'expired', cancel_at_period_end = false,
-		updated_at = now() WHERE vendor_id = $1`, vendorID); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, `UPDATE vendors SET tier = $2 WHERE id = $1`, vendorID, domain.FreePackageSlug)
+	_, err := tx.Exec(ctx, `UPDATE vendor_subscriptions SET status = 'expired', cancel_at_period_end = false,
+		updated_at = now() WHERE vendor_id = $1`, vendorID)
 	return err
 }
 
@@ -355,7 +353,7 @@ func (s *Store) ScheduleVendorDowngrade(ctx context.Context, vendorID string) (s
 	return *subID, nil
 }
 
-// ExpireLapsedSubscriptions moves vendors back to the free package when:
+// ExpireLapsedSubscriptions ends paid plans (the vendor's tier stays) when:
 //   - a cancelled (or non-renewing, e.g. comped) plan reaches its period end;
 //   - a renewing plan's period ended more than `grace` ago with no renewal
 //     notification (PayHere never told us it was paid);
@@ -369,15 +367,11 @@ func (s *Store) ExpireLapsedSubscriptions(ctx context.Context, now time.Time, gr
 	}
 	defer tx.Rollback(ctx)
 	rows, err := tx.Query(ctx, `
-		WITH lapsed AS (
-			UPDATE vendor_subscriptions SET status = 'expired', cancel_at_period_end = false, updated_at = now()
-			WHERE ((status = 'cancelled' OR (status = 'active' AND cancel_at_period_end)) AND current_period_end <= $1)
-			   OR (status = 'active' AND NOT cancel_at_period_end AND current_period_end <= $1 - make_interval(secs => $2))
-			   OR (status = 'past_due' AND COALESCE(current_period_end, last_payment_failed_at) <= $1 - make_interval(secs => $2))
-			RETURNING vendor_id
-		)
-		UPDATE vendors v SET tier = $3 FROM lapsed WHERE v.id = lapsed.vendor_id
-		RETURNING v.id`, now, grace.Seconds(), domain.FreePackageSlug)
+		UPDATE vendor_subscriptions SET status = 'expired', cancel_at_period_end = false, updated_at = now()
+		WHERE ((status = 'cancelled' OR (status = 'active' AND cancel_at_period_end)) AND current_period_end <= $1)
+		   OR (status = 'active' AND NOT cancel_at_period_end AND current_period_end <= $1 - make_interval(secs => $2))
+		   OR (status = 'past_due' AND COALESCE(current_period_end, last_payment_failed_at) <= $1 - make_interval(secs => $2))
+		RETURNING vendor_id`, now, grace.Seconds())
 	if err != nil {
 		return nil, err
 	}
@@ -410,23 +404,25 @@ func (s *Store) ExpireLapsedSubscriptions(ctx context.Context, now time.Time, gr
 	return ids, nil
 }
 
-// GrantManualPlan comps a vendor a package until `until` with no payment
-// (admin action, audited by the caller). provider='manual' keeps it out of
-// revenue, and it doesn't renew: it ends at `until`. If the vendor had a
-// PayHere plan, the caller must cancel it (see the returned value of
-// VendorSubscription before calling).
-func (s *Store) GrantManualPlan(ctx context.Context, vendorID, slug string, until time.Time) error {
+// GrantManualPlan comps a vendor its own tier until `until` with no
+// payment (admin action, audited by the caller). provider='manual' keeps it
+// out of revenue, and it doesn't renew: it ends at `until`. The tier itself
+// doesn't change (see SetVendorTier). If the vendor had a PayHere plan, the
+// caller must cancel it (see the returned value of VendorSubscription
+// before calling). Returns the comped tier's slug.
+func (s *Store) GrantManualPlan(ctx context.Context, vendorID string, until time.Time) (string, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer tx.Rollback(ctx)
-	tag, err := tx.Exec(ctx, `UPDATE vendors SET tier = $2 WHERE id = $1`, vendorID, slug)
-	if err != nil {
-		return err
+	var slug string
+	err = tx.QueryRow(ctx, `SELECT tier FROM vendors WHERE id = $1 FOR UPDATE`, vendorID).Scan(&slug)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+	if err != nil {
+		return "", err
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO vendor_subscriptions (vendor_id, package_slug, status, amount, provider, current_period_end, cancel_at_period_end)
@@ -435,7 +431,7 @@ func (s *Store) GrantManualPlan(ctx context.Context, vendorID, slug string, unti
 			provider = 'manual', payhere_subscription_id = NULL, current_period_end = EXCLUDED.current_period_end,
 			cancel_at_period_end = true, last_payment_failed_at = NULL, updated_at = now()`,
 		vendorID, slug, until); err != nil {
-		return err
+		return "", err
 	}
 	if _, err := insertOutboxEvent(ctx, tx, domain.TopicBilling, vendorID, "subscription.granted", map[string]any{
 		"vendorId":    vendorID,
@@ -443,9 +439,9 @@ func (s *Store) GrantManualPlan(ctx context.Context, vendorID, slug string, unti
 		"until":       until,
 		"provider":    "manual",
 	}); err != nil {
-		return err
+		return "", err
 	}
-	return tx.Commit(ctx)
+	return slug, tx.Commit(ctx)
 }
 
 // TransactionsByVendor lists a vendor's billing history, newest first.

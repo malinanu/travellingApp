@@ -18,8 +18,8 @@ var (
 )
 
 // GetVendorPackages returns the vendor subscription packages and feature pool configuration.
-// If not yet saved in platform_settings, it returns the default packages
-// (Free, LKR 2,900, LKR 5,900 a month).
+// If not yet saved in platform_settings, it returns the default
+// tiers (small cafe, mid-range, upper range: LKR 3,000, 6,000, 12,000 a month).
 func (s *Store) GetVendorPackages(ctx context.Context) (domain.PackagesConfig, error) {
 	if s == nil || s.Pool == nil {
 		pkgMemMu.RLock()

@@ -921,6 +921,11 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission(PermFieldVerify)).Post("/admin/vendors/{id}/field-verification/complete", s.handleAdminCompleteFieldCheck)
 		r.With(s.RequireAdminPermission(PermFieldVerify)).Post("/admin/vendors/{id}/field-verification/reopen", s.handleAdminReopenFieldCheck)
 		r.With(s.RequireAdminPermission("vendors.edit")).Patch("/admin/vendors/{id}", s.handleAdminVendorEdit)
+		// Vendor tiers (vendor_tiers.go): the tier sets price and limits.
+		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendor-tiers", s.handleAdminVendorTiers)
+		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/tier-history", s.handleAdminVendorTierHistory)
+		r.With(s.RequireAdminPermission("vendors.edit")).Put("/admin/vendors/{id}/tier", s.handleAdminSetVendorTier)
+		r.With(s.RequireAdminPermission("vendors.edit")).Post("/admin/vendors/tier", s.handleAdminBulkVendorTier)
 		r.With(s.RequireAdminPermission("vendors.takedown")).Post("/admin/vendors/{id}/takedown", s.handleAdminVendorTakedown)
 		r.With(s.RequireAdminPermission("spots.view")).Get("/admin/places", s.handleAdminPlaces)
 		r.With(s.RequireAdminPermission("spots.view")).Get("/admin/places/{id}", s.handleAdminPlace)

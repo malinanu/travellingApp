@@ -291,15 +291,15 @@ var lifecycleEmailTemplates = []*emailTemplateDef{
 	{
 		Key: emailBillingRenewalSoon,
 		Vars: []copyVar{
-			{"plan", "The plan's name", "Growth"},
+			{"plan", "The plan's name", "Mid-range"},
 			{"date", "When it renews or ends", "15 January 2027"}},
 		Slots: []copySlot{
 			variant("subject_renewing", "Subject line when renewing", "Your {brand} {plan} plan renews on {date}", false),
 			variant("title_renewing", "Heading when renewing", "Your plan renews soon", false),
-			variant("intro_renewing", "Main text when renewing", "Your {brand} {plan} plan renews on {date}, and PayHere will charge the card you pay with.\n\nIf that card has expired or changed, update it at PayHere before then so your features don't pause. To change or cancel your plan, open Plan & billing.", true),
+			variant("intro_renewing", "Main text when renewing", "Your {brand} {plan} plan renews on {date}, and PayHere will charge the card you pay with.\n\nIf that card has expired or changed, update it at PayHere before then so your features don't pause. To cancel your plan, open Plan & billing.", true),
 			variant("subject_ending", "Subject line when ending", "Your {brand} {plan} plan ends on {date}", false),
 			variant("title_ending", "Heading when ending", "Your plan ends soon", false),
-			variant("intro_ending", "Main text when ending", "Your {brand} {plan} plan won't renew, so it ends on {date}. After that your business moves to the Free plan: your listing stays live, and paid features like extra offers and flash sales pause.\n\nWant to keep them? Choose a plan again from Plan & billing.", true),
+			variant("intro_ending", "Main text when ending", "Your {brand} {plan} plan won't renew, so it ends on {date}. Your business keeps its tier and your listing stays live.\n\nTo keep paying for your tier, open Plan & billing.", true),
 			slotOf("button", "Open Plan & billing"),
 			slotOf("footer", billingFooter),
 		},
