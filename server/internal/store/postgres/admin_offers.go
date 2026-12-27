@@ -43,10 +43,11 @@ func (s *Store) ListAdminOffers(ctx context.Context, status, q string) ([]domain
 
 	sql := `SELECT o.id, o.vendor_id, o.title, o.type, o.value, o.status, o.start_at, o.end_at,
 		       o.starts_at, o.ends_at, o.terms, o.category, o.reservation_required,
-		       o.offer_limit, o.views, o.updated_at,
-		       v.name, v.category, COALESCE(v.region, ''), v.status
+		       o.lim, o.views, o.updated_at,
+		       v.name, v.category, COALESCE(NULLIF(rg.name, ''), v.region_id, ''), v.status
 		FROM offers o
-		JOIN vendors v ON v.id = o.vendor_id`
+		JOIN vendors v ON v.id = o.vendor_id
+		LEFT JOIN regions rg ON rg.id = v.region_id`
 	if len(where) > 0 {
 		sql += " WHERE " + strings.Join(where, " AND ")
 	}
