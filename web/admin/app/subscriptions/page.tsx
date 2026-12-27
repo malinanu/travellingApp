@@ -2,8 +2,9 @@
 
 // Subscriptions: revenue tiles, state tabs and one row per vendor with its
 // plan. Money is LKR from real PayHere payments (/admin/kpis revenue);
-// "Grant plan" comps a plan for a set number of days without payment
-// (audited, never counted as revenue).
+// "Grant plan" comps the vendor's own tier for a set number of days
+// without payment (audited, never counted as revenue). The tier itself is
+// set on the vendor's page.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Gift } from 'lucide-react';
@@ -21,8 +22,9 @@ const STATE_STYLE: Record<string, string> = {
   active: '#16a34a', soon: '#d97706', cancelling: '#d97706', overdue: '#e11d48', pending: '#0b6f86',
   comp: '#0b6f86', free: '#6c8582',
 };
-// The free package can't be granted (the server refuses it).
-const FREE_PACKAGE_SLUG = 'starter';
+// "free" is the server's state for a vendor with no paid plan; every
+// vendor is on a tier, so it reads as "no plan".
+const STATE_LABEL: Record<string, string> = { free: 'no plan' };
 
 export default function SubscriptionsPage() {
   const qc = useQueryClient();
@@ -36,22 +38,20 @@ export default function SubscriptionsPage() {
   });
 
   const { data: kpis, isError: kpisFailed, refetch: refetchKpis } = useQuery<AdminKPIs>({ queryKey: ['kpis'], queryFn: () => api.get<AdminKPIs>('/admin/kpis') });
-  // Plan names and the grantable plans come from the packages admins edit.
+  // Tier names come from the packages admins edit.
   const { data: pkgConfig } = useQuery<PackagesConfig>({
     queryKey: ['admin-packages'],
     queryFn: () => api.get<PackagesConfig>('/admin/packages'),
   });
   const packages = [...(pkgConfig?.packages ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
   const planName = (slug: string) => packages.find((p) => p.slug === slug)?.name ?? slug;
-  const grantable = packages.filter((p) => p.slug !== FREE_PACKAGE_SLUG);
   const [granting, setGranting] = useState<Subscription | null>(null);
-  const [grantPkg, setGrantPkg] = useState('');
   const [grantDays, setGrantDays] = useState('30');
-  const pkgChoice = grantPkg || grantable[0]?.slug || '';
 
+  // A comp always covers the vendor's current tier (the server reads it).
   const grant = useMutation({
-    mutationFn: ({ id, pkg, days }: { id: string; pkg: string; days: number }) =>
-      api.post(`/admin/subscriptions/${id}/grant`, { package: pkg, days }),
+    mutationFn: ({ id, days }: { id: string; days: number }) =>
+      api.post(`/admin/subscriptions/${id}/grant`, { days }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin-subs'] });
       qc.invalidateQueries({ queryKey: ['kpis'] });
@@ -60,15 +60,14 @@ export default function SubscriptionsPage() {
   });
   const askGrant = (s: Subscription) => {
     grant.reset();
-    setGrantPkg('');
     setGrantDays('30');
     setGranting(s);
   };
   const submitGrant = (e: React.FormEvent) => {
     e.preventDefault();
     const days = Math.floor(Number(grantDays));
-    if (!granting || !pkgChoice || !days) return;
-    grant.mutate({ id: granting.id, pkg: pkgChoice, days });
+    if (!granting || !days) return;
+    grant.mutate({ id: granting.id, days });
   };
 
   const rev = kpis?.revenue;
@@ -130,7 +129,7 @@ export default function SubscriptionsPage() {
               color: tab === t ? '#fff' : 'var(--ink)',
               borderColor: tab === t ? 'var(--accent)' : 'var(--line)',
             }}>
-            {t}
+            {STATE_LABEL[t] ?? t}
           </button>
         ))}
       </div>
@@ -156,7 +155,7 @@ export default function SubscriptionsPage() {
                   {s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : s.since}
                 </td>
                 <td className="px-4 py-3">
-                  <span className="font-bold text-[12px] uppercase" style={{ color: STATE_STYLE[s.state] }}>{s.state}</span>
+                  <span className="font-bold text-[12px] uppercase" style={{ color: STATE_STYLE[s.state] }}>{STATE_LABEL[s.state] ?? s.state}</span>
                 </td>
                 <td className="px-4 py-3 text-right">
                   {canGrant && (s.state === 'free' || s.state === 'comp') && (
@@ -182,26 +181,14 @@ export default function SubscriptionsPage() {
           <div className="absolute inset-0 bg-black/40" onClick={() => setGranting(null)} />
           <form onSubmit={submitGrant} className="relative w-full max-w-md rounded-2xl bg-surface border border-line p-5 shadow-xl">
             <h3 className="font-extrabold text-[16px] text-ink">Grant a plan to {granting.vendor}</h3>
-            <p className="mt-1 text-[12.5px] font-semibold text-muted">No payment is taken, and it never counts as revenue.</p>
-            <label className="block mt-4">
-              <span className="text-[12px] font-extrabold text-muted">Plan</span>
-              <select
-                autoFocus
-                value={pkgChoice}
-                onChange={(e) => setGrantPkg(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-line bg-transparent px-3 py-2 text-[13.5px] text-ink outline-none focus:border-accent"
-              >
-                {grantable.map((p) => (
-                  <option key={p.slug} value={p.slug}>{p.name}</option>
-                ))}
-              </select>
-            </label>
-            {grantable.length === 0 && (
-              <p className="mt-1 text-[12px] font-semibold text-muted">No paid packages to grant yet. Add one in the Package Builder.</p>
-            )}
+            <p className="mt-1 text-[12.5px] font-semibold text-muted">
+              Comps their {granting.state === 'free' ? `${planName(granting.tier)} ` : ''}tier. No payment is taken, and it never counts as revenue.
+              To change the tier, open the vendor in Vendors.
+            </p>
             <label className="block mt-3">
               <span className="text-[12px] font-extrabold text-muted">For how many days? (1-366)</span>
               <input
+                autoFocus
                 type="number"
                 inputMode="numeric"
                 min={1}
@@ -222,7 +209,7 @@ export default function SubscriptionsPage() {
               </button>
               <button
                 type="submit"
-                disabled={!pkgChoice || !Number(grantDays) || grant.isPending}
+                disabled={!Number(grantDays) || grant.isPending}
                 className="rounded-xl px-4 py-2 text-[13.5px] font-extrabold text-white bg-accent hover:opacity-90 disabled:opacity-50"
               >
                 Grant plan

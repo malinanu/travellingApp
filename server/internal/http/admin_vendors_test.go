@@ -344,7 +344,12 @@ func seedVendorActivity(t *testing.T, store *postgres.Store, ctx context.Context
 		must(t, store.UpsertOffer(ctx, domain.Offer{ID: o.id, VendorID: v.ID, Title: "Seeded offer", Status: o.status}))
 	}
 
-	must(t, store.GrantManualPlan(ctx, v.ID, "growth", now.AddDate(0, 0, 30)))
+	if _, err := store.SetVendorTiers(ctx, postgres.TierChange{VendorIDs: []string{v.ID}, Tier: "growth", Source: domain.TierSourceAdmin}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.GrantManualPlan(ctx, v.ID, now.AddDate(0, 0, 30)); err != nil {
+		t.Fatal(err)
+	}
 
 	// Team: 1 owner + 1 manager + 1 staff.
 	pw, _ := auth.HashPassword("testpass123")

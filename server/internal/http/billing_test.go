@@ -7,6 +7,7 @@ package httpapi_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -92,7 +93,7 @@ func newBillingFixture(t *testing.T, payments bool) *billingFixture {
 	pw, _ := auth.HashPassword("testpass123")
 	vendorID := bilPrefix + "ven"
 	must(t, store.UpsertVendor(ctx, domain.Vendor{ID: vendorID, Name: "Billing Cafe", Category: "coffee", Town: "Galle",
-		Status: domain.VendorApproved, Tier: domain.FreePackageSlug, Flags: []string{}, SubmittedAt: now}))
+		Status: domain.VendorApproved, Tier: domain.DefaultTierSlug, Flags: []string{}, SubmittedAt: now}))
 	for _, u := range []domain.User{
 		{ID: bilPrefix + "owner", Email: "owner@" + bilPrefix + "dev", Name: "Nimal Perera", Role: domain.RoleVendor,
 			VendorID: &vendorID, VendorRole: domain.VendorRoleOwner},
@@ -164,14 +165,36 @@ func (f *billingFixture) tier(t *testing.T) string {
 	return tier
 }
 
+// setTier puts the vendor into a tier, as an admin does.
+func (f *billingFixture) setTier(t *testing.T, slug string) {
+	t.Helper()
+	if _, err := f.store.SetVendorTiers(context.Background(), postgres.TierChange{
+		VendorIDs: []string{f.vendorID}, Tier: slug, Source: domain.TierSourceAdmin}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// subStatus is the vendor's paid plan status, "" when it has none.
+func (f *billingFixture) subStatus(t *testing.T) string {
+	t.Helper()
+	s, err := f.store.VendorSubscription(context.Background(), f.vendorID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		return ""
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.Status
+}
+
 func TestBillingUnconfiguredRefusesCheckout(t *testing.T) {
 	f := newBillingFixture(t, false)
-	status, _ := f.checkout(t, "growth", "monthly")
+	status, _ := f.checkout(t, "", "monthly")
 	if status != http.StatusServiceUnavailable {
 		t.Fatalf("checkout without PayHere: status %d, want 503", status)
 	}
-	if f.tier(t) != domain.FreePackageSlug {
-		t.Fatal("tier changed without a payment")
+	if f.subStatus(t) != "" {
+		t.Fatal("plan started without a payment")
 	}
 	var n int
 	must(t, f.store.Pool.QueryRow(context.Background(),
@@ -188,7 +211,7 @@ func TestBillingUnconfiguredRefusesCheckout(t *testing.T) {
 func TestBillingMissingPublicAPIURLRefusesCheckoutAndPreapprove(t *testing.T) {
 	f := newBillingFixture(t, true)
 	f.api.PublicAPIURL = ""
-	if status, _ := f.checkout(t, "growth", "monthly"); status != http.StatusServiceUnavailable {
+	if status, _ := f.checkout(t, domain.DefaultTierSlug, "monthly"); status != http.StatusServiceUnavailable {
 		t.Fatalf("checkout without PUBLIC_API_URL: status %d, want 503", status)
 	}
 	if status := postAuthJSON(t, f.srv, "/me/payment-methods/preapprove", f.travTok, map[string]any{}, nil); status != http.StatusServiceUnavailable {
@@ -206,30 +229,35 @@ func TestBillingSubscriptionLifecycle(t *testing.T) {
 	f := newBillingFixture(t, true)
 	ctx := context.Background()
 
+	// A vendor can only pay for its own tier.
+	if status, _ := f.checkout(t, "growth", "monthly"); status != http.StatusConflict {
+		t.Fatalf("checkout of another tier: status %d, want 409", status)
+	}
+	f.setTier(t, "growth")
 	status, fields := f.checkout(t, "growth", "monthly")
 	if status != http.StatusOK {
 		t.Fatalf("checkout status %d", status)
 	}
 	orderID := fields["order_id"]
-	if fields["amount"] != "2900.00" || fields["currency"] != "LKR" || fields["recurrence"] != "1 Month" ||
+	if fields["amount"] != "6000.00" || fields["currency"] != "LKR" || fields["recurrence"] != "1 Month" ||
 		fields["notify_url"] != "https://api.test/billing/payhere/notify" || fields["first_name"] != "Nimal" {
 		t.Fatalf("checkout fields wrong: %v", fields)
 	}
-	if fields["hash"] != f.ph.CheckoutHash(orderID, 290000, "LKR") {
+	if fields["hash"] != f.ph.CheckoutHash(orderID, 600000, "LKR") {
 		t.Fatal("checkout hash doesn't match the PayHere formula")
 	}
-	if f.tier(t) != domain.FreePackageSlug {
-		t.Fatal("starting checkout must not change the plan")
+	if f.subStatus(t) != "" {
+		t.Fatal("starting checkout must not start the plan")
 	}
 
-	paid := map[string]string{"order_id": orderID, "payment_id": "p1", "payhere_amount": "2900.00",
+	paid := map[string]string{"order_id": orderID, "payment_id": "p1", "payhere_amount": "6000.00",
 		"status_code": "2", "subscription_id": "s1", "recurring": "1", "method": "VISA"}
 
 	// A forged callback is refused and changes nothing.
 	if s := f.notify(t, paid, false); s != http.StatusForbidden {
 		t.Fatalf("unsigned notify: status %d, want 403", s)
 	}
-	if f.tier(t) != domain.FreePackageSlug {
+	if f.subStatus(t) != "" {
 		t.Fatal("forged notify changed the plan")
 	}
 	// Signed, but for a smaller amount than the order: not applied.
@@ -237,21 +265,21 @@ func TestBillingSubscriptionLifecycle(t *testing.T) {
 	for k, v := range paid {
 		cheap[k] = v
 	}
-	cheap["payhere_amount"], cheap["payment_id"] = "29.00", "p-cheap"
+	cheap["payhere_amount"], cheap["payment_id"] = "60.00", "p-cheap"
 	if s := f.notify(t, cheap, true); s != http.StatusOK {
 		t.Fatalf("mismatched amount notify: status %d", s)
 	}
-	if f.tier(t) != domain.FreePackageSlug {
+	if f.subStatus(t) != "" {
 		t.Fatal("underpaid notify activated the plan")
 	}
 
-	// The real payment activates Growth for a month.
+	// The real payment activates the mid-range plan for a month.
 	before := time.Now()
 	if s := f.notify(t, paid, true); s != http.StatusOK {
 		t.Fatalf("notify status %d", s)
 	}
 	sub := f.sub(t)
-	if f.tier(t) != "growth" || sub.Status != domain.SubActive || sub.Amount != 2900 || sub.Provider != "payhere" {
+	if f.tier(t) != "growth" || sub.Status != domain.SubActive || sub.Amount != 6000 || sub.Provider != "payhere" {
 		t.Fatalf("after payment: tier %s, sub %+v", f.tier(t), sub)
 	}
 	firstEnd := *sub.CurrentPeriodEnd
@@ -272,7 +300,7 @@ func TestBillingSubscriptionLifecycle(t *testing.T) {
 	}
 
 	// Next month's renewal extends from the current period end.
-	renewal := map[string]string{"order_id": orderID, "payment_id": "p2", "payhere_amount": "2900.00",
+	renewal := map[string]string{"order_id": orderID, "payment_id": "p2", "payhere_amount": "6000.00",
 		"status_code": "2", "subscription_id": "s1", "recurring": "1"}
 	f.notify(t, renewal, true)
 	if got, want := *f.sub(t).CurrentPeriodEnd, firstEnd.AddDate(0, 1, 0); !got.Equal(want) {
@@ -304,12 +332,12 @@ func TestBillingSubscriptionLifecycle(t *testing.T) {
 	if st := getAuthJSON(t, f.srv, "/admin/kpis", f.superTok, &kpis); st != http.StatusOK {
 		t.Fatalf("admin kpis status %d", st)
 	}
-	if kpis.MRR < 2900 || kpis.ActiveSubs < 1 {
-		t.Fatalf("admin kpis %+v, want the 2900 plan counted", kpis)
+	if kpis.MRR < 6000 || kpis.ActiveSubs < 1 {
+		t.Fatalf("admin kpis %+v, want the 6000 plan counted", kpis)
 	}
 
 	// A renewal fails: past due, plan kept during the grace period.
-	f.notify(t, map[string]string{"order_id": orderID, "payment_id": "p3", "payhere_amount": "2900.00",
+	f.notify(t, map[string]string{"order_id": orderID, "payment_id": "p3", "payhere_amount": "6000.00",
 		"status_code": "-2", "subscription_id": "s1", "recurring": "1"}, true)
 	sub = f.sub(t)
 	if sub.Status != domain.SubPastDue || f.tier(t) != "growth" {
@@ -319,27 +347,33 @@ func TestBillingSubscriptionLifecycle(t *testing.T) {
 	if ids := f.api.RunBillingExpiry(ctx, sub.CurrentPeriodEnd.Add(3*24*time.Hour)); contains(ids, f.vendorID) {
 		t.Fatal("expired inside the grace period")
 	}
-	// ...after it, the vendor is back on Free.
+	// ...after it, the plan ends. The tier is the admin's, so it stays.
 	if ids := f.api.RunBillingExpiry(ctx, sub.CurrentPeriodEnd.Add(8*24*time.Hour)); !contains(ids, f.vendorID) {
 		t.Fatal("past-due plan didn't expire after the grace period")
 	}
-	if f.tier(t) != domain.FreePackageSlug || f.sub(t).Status != domain.SubExpired {
+	if f.tier(t) != "growth" || f.sub(t).Status != domain.SubExpired {
 		t.Fatalf("after expiry: tier %s status %s", f.tier(t), f.sub(t).Status)
 	}
 }
 
 func TestBillingPlanSwitchIgnoresOldRenewals(t *testing.T) {
 	f := newBillingFixture(t, true)
+	f.setTier(t, "growth")
 	_, growth := f.checkout(t, "growth", "monthly")
-	f.notify(t, map[string]string{"order_id": growth["order_id"], "payment_id": "g1", "payhere_amount": "2900.00",
+	f.notify(t, map[string]string{"order_id": growth["order_id"], "payment_id": "g1", "payhere_amount": "6000.00",
 		"status_code": "2", "subscription_id": "sub-growth", "recurring": "1"}, true)
 
-	// Upgrade to Pro yearly: a new recurring plan replaces the old one.
+	// An admin moves the vendor to the upper tier, and the vendor pays for
+	// it yearly: a new recurring plan replaces the old one.
+	f.setTier(t, "pro")
+	if s, _ := f.checkout(t, "growth", "monthly"); s != http.StatusConflict {
+		t.Fatalf("checkout of the old tier: status %d, want 409", s)
+	}
 	status, pro := f.checkout(t, "pro", "yearly")
-	if status != http.StatusOK || pro["amount"] != "59000.00" || pro["recurrence"] != "1 Year" {
+	if status != http.StatusOK || pro["amount"] != "120000.00" || pro["recurrence"] != "1 Year" {
 		t.Fatalf("pro checkout: %d %v", status, pro)
 	}
-	f.notify(t, map[string]string{"order_id": pro["order_id"], "payment_id": "pr1", "payhere_amount": "59000.00",
+	f.notify(t, map[string]string{"order_id": pro["order_id"], "payment_id": "pr1", "payhere_amount": "120000.00",
 		"status_code": "2", "subscription_id": "sub-pro", "recurring": "1"}, true)
 	if f.tier(t) != "pro" || f.sub(t).Interval != domain.IntervalYearly {
 		t.Fatalf("after upgrade: tier %s interval %s", f.tier(t), f.sub(t).Interval)
@@ -347,7 +381,7 @@ func TestBillingPlanSwitchIgnoresOldRenewals(t *testing.T) {
 
 	// The old Growth plan renews once more before PayHere stops it: the
 	// money is recorded, but the vendor stays on Pro.
-	f.notify(t, map[string]string{"order_id": growth["order_id"], "payment_id": "g2", "payhere_amount": "2900.00",
+	f.notify(t, map[string]string{"order_id": growth["order_id"], "payment_id": "g2", "payhere_amount": "6000.00",
 		"status_code": "2", "subscription_id": "sub-growth", "recurring": "1"}, true)
 	if f.tier(t) != "pro" || f.sub(t).PackageSlug != "pro" {
 		t.Fatalf("old plan's renewal switched the vendor back to %s", f.tier(t))
@@ -415,6 +449,12 @@ func TestBillingCardPreapprovalStoresOnlyAToken(t *testing.T) {
 func TestBillingAdminGrantIsACompNotRevenue(t *testing.T) {
 	f := newBillingFixture(t, true)
 	ctx := context.Background()
+	// A comp covers the vendor's own tier only.
+	if s := postAuthJSON(t, f.srv, "/admin/subscriptions/"+f.vendorID+"/grant", f.superTok,
+		map[string]any{"package": "growth", "days": 30}, nil); s != http.StatusBadRequest {
+		t.Fatalf("granting another tier: status %d, want 400", s)
+	}
+	f.setTier(t, "growth")
 	if s := postAuthJSON(t, f.srv, "/admin/subscriptions/"+f.vendorID+"/grant", f.superTok,
 		map[string]any{"package": "growth", "days": 30}, nil); s != http.StatusOK {
 		t.Fatalf("grant status %d", s)
@@ -434,12 +474,8 @@ func TestBillingAdminGrantIsACompNotRevenue(t *testing.T) {
 	if ids := f.api.RunBillingExpiry(ctx, sub.CurrentPeriodEnd.Add(time.Minute)); !contains(ids, f.vendorID) {
 		t.Fatal("comp didn't end on its date")
 	}
-	if f.tier(t) != domain.FreePackageSlug {
-		t.Fatal("vendor not back on Free after the comp")
-	}
-	if s := postAuthJSON(t, f.srv, "/admin/subscriptions/"+f.vendorID+"/grant", f.superTok,
-		map[string]any{"package": "starter", "days": 30}, nil); s != http.StatusBadRequest {
-		t.Fatalf("granting the free package: status %d, want 400", s)
+	if f.tier(t) != "growth" || f.sub(t).Status != domain.SubExpired {
+		t.Fatalf("after the comp: tier %s status %s, want the tier kept", f.tier(t), f.sub(t).Status)
 	}
 }
 
@@ -476,15 +512,16 @@ func TestBillingPendingThenSuccessAndChargeback(t *testing.T) {
 		t.Fatalf("PUT /vendor/business: %d", status)
 	}
 	if f.placeSponsored(t) {
-		t.Fatal("free plan place must not be sponsored")
+		t.Fatal("small cafe tier place must not be sponsored")
 	}
 
+	f.setTier(t, "growth")
 	st, fields := f.checkout(t, "growth", "monthly")
 	if st != http.StatusOK {
 		t.Fatalf("checkout status %d", st)
 	}
 	orderID := fields["order_id"]
-	base := map[string]string{"order_id": orderID, "payment_id": "pp-1", "payhere_amount": "2900.00",
+	base := map[string]string{"order_id": orderID, "payment_id": "pp-1", "payhere_amount": "6000.00",
 		"subscription_id": "ss-1", "recurring": "1", "method": "VISA"}
 	with := func(code string) map[string]string {
 		m := map[string]string{"status_code": code}
@@ -500,7 +537,7 @@ func TestBillingPendingThenSuccessAndChargeback(t *testing.T) {
 	if s := f.notifyCurrency(t, usd, "USD"); s != http.StatusOK {
 		t.Fatalf("usd notify status %d", s)
 	}
-	if f.tier(t) != domain.FreePackageSlug {
+	if f.subStatus(t) != "" {
 		t.Fatal("a notify in the wrong currency activated the plan")
 	}
 
@@ -508,7 +545,7 @@ func TestBillingPendingThenSuccessAndChargeback(t *testing.T) {
 	if s := f.notify(t, with("0"), true); s != http.StatusOK {
 		t.Fatalf("pending notify status %d", s)
 	}
-	if f.tier(t) != domain.FreePackageSlug {
+	if f.subStatus(t) != "" {
 		t.Fatal("a pending payment activated the plan")
 	}
 
@@ -520,7 +557,7 @@ func TestBillingPendingThenSuccessAndChargeback(t *testing.T) {
 		t.Fatalf("after pending->success: tier %s status %s", f.tier(t), f.sub(t).Status)
 	}
 	if !f.placeSponsored(t) {
-		t.Fatal("growth plan place should be sponsored after activation")
+		t.Fatal("mid-range tier place should be sponsored")
 	}
 	// A retry of the success is still a duplicate.
 	f.notify(t, with("2"), true)
@@ -530,15 +567,13 @@ func TestBillingPendingThenSuccessAndChargeback(t *testing.T) {
 		t.Fatalf("want 2 transactions for pp-1 (pending, succeeded), got %d", n)
 	}
 
-	// Chargeback for the same payment_id ends the plan now.
+	// Chargeback for the same payment_id ends the plan now. The tier is
+	// the admin's, so it (and what it includes) stays.
 	if s := f.notify(t, with("-3"), true); s != http.StatusOK {
 		t.Fatalf("chargeback notify status %d", s)
 	}
-	if f.tier(t) != domain.FreePackageSlug || f.sub(t).Status != domain.SubExpired {
+	if f.tier(t) != "growth" || f.sub(t).Status != domain.SubExpired {
 		t.Fatalf("after chargeback: tier %s status %s", f.tier(t), f.sub(t).Status)
-	}
-	if f.placeSponsored(t) {
-		t.Fatal("place still sponsored after chargeback")
 	}
 }
 

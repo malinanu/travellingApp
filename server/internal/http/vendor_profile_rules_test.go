@@ -28,21 +28,21 @@ func TestSponsoredSlotFollowsPackageFeatures(t *testing.T) {
 			// Growth without any sponsorship feature: no sponsored slot.
 			var kept []domain.PackageFeature
 			for _, f := range p.Features {
-				if f.ID != "feat_priority_ranking" && f.ID != "feat_vip_top_spot" && f.ID != "feat_quest_sponsorship" {
+				if f.ID != domain.FeatSponsoredSlot && f.ID != "feat_vip_top_spot" && f.ID != "feat_quest_sponsorship" {
 					kept = append(kept, f)
 				}
 			}
 			cfg.Packages[i].Features = kept
 		case "starter":
-			// Starter given priority ranking by an admin: sponsored.
-			cfg.Packages[i].Features = append(cfg.Packages[i].Features, domain.PackageFeature{ID: "feat_priority_ranking"})
+			// Starter given the sponsored slot by an admin: sponsored.
+			cfg.Packages[i].Features = append(cfg.Packages[i].Features, domain.PackageFeature{ID: domain.FeatSponsoredSlot})
 		}
 	}
 	if httpapi.ResolveEntitlementsForPackages("growth", cfg).SponsoredSlot {
 		t.Fatal("growth without sponsorship features must not get a sponsored slot")
 	}
 	if !httpapi.ResolveEntitlementsForPackages("starter", cfg).SponsoredSlot {
-		t.Fatal("starter with feat_priority_ranking must get a sponsored slot")
+		t.Fatal("starter with the sponsored slot feature must get a sponsored slot")
 	}
 	if !httpapi.ResolveEntitlementsForPackages("pro", cfg).SponsoredSlot {
 		t.Fatal("pro keeps its sponsored slot")
