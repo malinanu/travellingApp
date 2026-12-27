@@ -1072,6 +1072,12 @@ class TripNotifier extends Notifier<Trip> {
 
   Future<void> _pull({required bool adopt}) async {
     if (!ref.read(authProvider)) return;
+    // Offline edits from an earlier session go up before anything is read,
+    // so the server's older copy doesn't win.
+    if (!adopt && _pushPending) {
+      await _push();
+      return;
+    }
     try {
       final res = await ref.read(apiProvider).dio.get('/me/trip');
       final data = res.data;
@@ -1092,12 +1098,27 @@ class TripNotifier extends Notifier<Trip> {
     } catch (_) {}
   }
 
+  /// Edits made while the last push couldn't reach the server (offline):
+  /// the device copy has them, and the next app start sends them first.
+  bool get _pushPending => ref.read(localStoreProvider).getBool(StoreKeys.tripPushPending);
+
   void _schedulePush() {
     if (!ref.read(authProvider)) return;
     _pushTimer?.cancel();
-    _pushTimer = Timer(const Duration(milliseconds: 800), () {
-      ref.read(apiProvider).dio.put('/me/trip', data: state.toJson()).ignore();
-    });
+    _pushTimer = Timer(const Duration(milliseconds: 800), _push);
+  }
+
+  Future<void> _push() async {
+    final store = ref.read(localStoreProvider);
+    final sent = state;
+    try {
+      await ref.read(apiProvider).dio.put('/me/trip', data: sent.toJson());
+      if (ref.mounted && identical(state, sent)) await store.setBool(StoreKeys.tripPushPending, false);
+    } catch (e) {
+      // Only when the server couldn't be reached; one that answered with an
+      // error would refuse the same copy again on every start.
+      if (e is DioException && e.response == null) await store.setBool(StoreKeys.tripPushPending, true);
+    }
   }
 
   void update(Trip trip) {
@@ -1290,6 +1311,8 @@ class TripNotifier extends Notifier<Trip> {
           time = (newStops[newStopIx - 1].time + newStops[newStopIx].time) ~/ 2;
         }
       }
+      // Stays on that day's clock (00:00 to 23:59).
+      time = time.clamp(0, 24 * 60 - 1);
 
       newStops.insert(newStopIx, stop.copyWith(time: time));
 
@@ -1419,6 +1442,15 @@ class TripNotifier extends Notifier<Trip> {
     );
   }
 
+  /// Removes the day at [dayIndex] with its stops; the days after it move
+  /// up one, and the area segments follow (a segment of only that day goes).
+  /// A trip keeps at least one day.
+  void removeDay(int dayIndex) {
+    if (state.days.length <= 1 || dayIndex < 0 || dayIndex >= state.days.length) return;
+    final days = [...state.days]..removeAt(dayIndex);
+    update(state.copyWith(days: days, segments: segmentsWithoutDay(state.segments, dayIndex)));
+  }
+
   /// A new trip becomes the current one. [party], [pace] and [interests]
   /// shape its day suggestions; [segments] (e.g. from a route idea) set
   /// where each day is.
@@ -1523,6 +1555,31 @@ class TripNotifier extends Notifier<Trip> {
 }
 
 final tripProvider = NotifierProvider<TripNotifier, Trip>(TripNotifier.new);
+
+/// Where the stop [stopId] is in [trip]: its day and its index in that day.
+({int day, int index})? tripStopLocation(Trip trip, String stopId) {
+  for (final (d, day) in trip.days.indexed) {
+    final i = day.stops.indexWhere((s) => s.id == stopId);
+    if (i >= 0) return (day: d, index: i);
+  }
+  return null;
+}
+
+/// [segments] after the day at [dayIndex] (0-based) is removed: segments
+/// after it move up a day, one that spans it gets a day shorter, and one of
+/// only that day is dropped.
+List<TripSegment> segmentsWithoutDay(List<TripSegment> segments, int dayIndex) {
+  final n = dayIndex + 1;
+  return [
+    for (final s in segments)
+      if (s.endDay < n)
+        s
+      else if (s.startDay > n)
+        s.copyWith(startDay: s.startDay - 1, endDay: s.endDay - 1)
+      else if (s.startDay < s.endDay)
+        s.copyWith(endDay: s.endDay - 1),
+  ];
+}
 
 /// A trip day (0-based) the Trip tab should open on next, set by flows that
 /// add stops from elsewhere (the Local Guide). The Trip tab clears it.

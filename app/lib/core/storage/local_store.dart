@@ -17,6 +17,9 @@ abstract final class StoreKeys {
   static const prefs = 'spotto_prefs';
   static const group = 'spotto_group';
   static const trip = 'spotto_trip';
+
+  /// The current trip has edits the server hasn't got yet (sent offline).
+  static const tripPushPending = 'spotto_trip_push_pending';
   static const allTrips = 'spotto_all_trips';
   static const tripsDirty = 'spotto_trips_dirty'; // trip codes changed on this device, not yet sent to /me/trips
   static const tripsPendingDeletes = 'spotto_trips_pending_deletes'; // server trip ids deleted here, DELETE not sent yet
