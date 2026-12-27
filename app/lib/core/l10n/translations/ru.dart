@@ -313,6 +313,26 @@ class RuStrings implements AppStrings {
   @override
   String get couponConfirmedNote => 'Ваш визит подтверждён. Приятного пользования!';
   @override
+  String get loyaltyCardTitle => 'Карта лояльности';
+  @override
+  String loyaltyStamps(int stamps, int needed) => '$stamps из $needed штампов';
+  @override
+  String loyaltyReward(String reward) => 'Награда: $reward';
+  @override
+  String loyaltyRewardReady(String reward) => 'Награда готова: $reward';
+  @override
+  String get loyaltyShowCard => 'Показать карту';
+  @override
+  String get loyaltyScanHint => 'Покажите это персоналу, чтобы получить штамп. Код меняется каждые несколько минут, скриншот не сработает.';
+  @override
+  String get loyaltyRewardHint => 'Покажите это персоналу, когда вам выдают награду.';
+  @override
+  String get loyaltyStampAdded => 'Штамп добавлен!';
+  @override
+  String get loyaltyRewardGiven => 'Наслаждайтесь наградой!';
+  @override
+  String get loyaltySignIn => 'Войдите, чтобы собирать штампы.';
+  @override
   String dealDailyHours(String hours) => 'Ежедневно $hours';
   @override
   String get dealReserveHint => 'Забронируйте ниже, чтобы открыть это предложение. Код придёт вместе с бронью.';

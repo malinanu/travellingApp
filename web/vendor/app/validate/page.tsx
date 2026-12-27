@@ -9,6 +9,10 @@
 // its short SPOTTO- code is the typed fallback. Staff put the discount on
 // the bill by hand, so a refused coupon only means the visit isn't
 // counted; nothing here tells staff to refuse the discount.
+//
+// Loyalty cards: a guest's personal LOYAL- QR (it changes every couple of
+// minutes) adds a stamp, or gives the reward once the card is full; the
+// server tells the two apart from coupons by the prefix.
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -23,7 +27,8 @@ import { api } from '../../lib/api';
 
 export default function ValidatePage() {
   const qc = useQueryClient();
-  // Accepts offer (SPOTTO-), booking (BOOK-) and quest (QUEST-) codes;
+  // Accepts offer (SPOTTO-), booking (BOOK-) and quest (QUEST-) codes,
+  // and scanned loyalty card QRs (LOYAL-);
   // the Bookings page links here with ?code= to check a guest in.
   const [code, setCode] = useState('');
   useEffect(() => {
@@ -41,6 +46,7 @@ export default function ValidatePage() {
     onSuccess: (r) => {
       setResult(r);
       if (r.result === 'valid') qc.invalidateQueries({ queryKey: ['redemptions'] });
+      if (r.result === 'loyalty') qc.invalidateQueries({ queryKey: ['vendor-loyalty'] });
     },
   });
 
@@ -65,7 +71,7 @@ export default function ValidatePage() {
       <div className="mb-5">
         <h1 className="text-2xl font-extrabold font-display">Validate a redemption</h1>
         <p className="text-muted font-semibold mt-0.5">
-          Scan the traveler&rsquo;s {BRAND_NAME} code, or type it in. Confirm in one tap.
+          Scan the traveler&rsquo;s {BRAND_NAME} coupon or loyalty card, or type a code in. Confirm in one tap.
         </p>
       </div>
 
@@ -86,7 +92,7 @@ export default function ValidatePage() {
               <div className="card p-5">
                 <h3 className="font-extrabold text-[15px] mb-1">Enter code manually</h3>
                 <p className="text-[13px] text-muted font-semibold mb-3">
-                  If the camera won&rsquo;t focus. Works for offer codes (SPOTTO-XXXX), booking check-ins (BOOK-XXXX) and quest rewards (QUEST-XXXX).
+                  If the camera won&rsquo;t focus. Works for offer codes (SPOTTO-XXXX), booking check-ins (BOOK-XXXX) and quest rewards (QUEST-XXXX). Loyalty cards are scan only.
                 </p>
                 <form
                   className="flex gap-2"
@@ -124,7 +130,7 @@ export default function ValidatePage() {
               </div>
             </>
           ) : (
-            <ResultCard r={result} code={code} onReset={reset} />
+            <ResultCard r={result} code={validate.variables ?? code} onReset={reset} />
           )}
         </div>
       </div>
@@ -135,7 +141,7 @@ export default function ValidatePage() {
 function ResultCard({ r, code: typed, onReset }: { r: ValidateResponse; code: string; onReset: () => void }) {
   const base = 'rounded-2xl p-6 text-left card';
   // A scanned coupon QR is a long token: show its short code instead.
-  const code = r.claim?.code || (typed.startsWith('DEAL-') ? 'This coupon' : typed);
+  const code = r.claim?.code || (typed.startsWith('DEAL-') ? 'This coupon' : typed.startsWith('LOYAL-') ? 'This loyalty card' : typed);
   // Deal coupons that aren't counted: the discount is still staff's call.
   const notCounted = (
     <p className="mt-2 text-[12.5px] font-semibold text-muted">
@@ -144,6 +150,7 @@ function ResultCard({ r, code: typed, onReset }: { r: ValidateResponse; code: st
   );
   return (
     <div>
+      {r.result === 'loyalty' && r.loyalty && <LoyaltyResult r={r} />}
       {r.result === 'valid' && r.claim && (
         <div className={`${base} bg-accent-tint border border-accent/30`}>
           <p className="flex items-center gap-2 text-accent font-extrabold text-lg">
@@ -251,7 +258,7 @@ function ResultCard({ r, code: typed, onReset }: { r: ValidateResponse; code: st
           <p className="mt-2 text-[14px] font-semibold">
             {r.reason || 'This code belongs to another business.'}
           </p>
-          {notCounted}
+          {!typed.startsWith('LOYAL-') && notCounted}
         </div>
       )}
       {r.result === 'unknown' && (
@@ -267,6 +274,41 @@ function ResultCard({ r, code: typed, onReset }: { r: ValidateResponse; code: st
       <button onClick={onReset} className="btn-accent w-full py-3 mt-4 flex items-center justify-center gap-2">
         <RotateCcw size={16} /> Validate another
       </button>
+    </div>
+  );
+}
+
+function LoyaltyResult({ r }: { r: ValidateResponse }) {
+  const l = r.loyalty!;
+  const base = 'rounded-2xl p-6 text-left card';
+  const who = l.travellerName || 'Guest';
+  const dots = l.stampsNeeded > 0 && l.stampsNeeded <= 30 && (
+    <div className="flex flex-wrap gap-1.5 mt-3" aria-label={`${l.stamps} of ${l.stampsNeeded} stamps`}>
+      {Array.from({ length: l.stampsNeeded }, (_, i) => (
+        <span key={i} className={`w-5 h-5 rounded-full border-2 ${i < l.stamps ? 'bg-accent border-accent' : 'border-line bg-white'}`} />
+      ))}
+    </div>
+  );
+  if (l.step === 'stamped' || l.step === 'reward_earned' || l.step === 'reward_given') {
+    const title = l.step === 'stamped' ? `Stamp added · ${l.stamps} of ${l.stampsNeeded}`
+      : l.step === 'reward_earned' ? 'Card full · reward earned' : 'Reward given';
+    return (
+      <div className={`${base} bg-accent-tint border border-accent/30`}>
+        <p className="flex items-center gap-2 text-accent font-extrabold text-lg">
+          <CheckCircle2 size={22} /> {title}
+        </p>
+        <p className="mt-3 font-extrabold text-[15px]">{who}</p>
+        {l.step !== 'reward_given' && dots}
+        <p className="mt-3 text-[13.5px] font-semibold text-ink/80">{r.reason}</p>
+      </div>
+    );
+  }
+  return (
+    <div className={`${base} bg-[#fdf0cd] border border-sun/50`}>
+      <p className="flex items-center gap-2 text-[#a97b00] font-extrabold text-lg">
+        <CircleSlash size={22} /> {l.step === 'too_soon' ? 'Already stamped' : l.step === 'paused' ? 'Loyalty card is off' : 'Show the card again'}
+      </p>
+      <p className="mt-2 text-[14px] font-semibold">{r.reason}</p>
     </div>
   );
 }

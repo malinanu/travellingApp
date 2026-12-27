@@ -1181,6 +1181,11 @@ func (s *Server) handleValidate(w http.ResponseWriter, r *http.Request) {
 		s.handleQuestValidate(w, r, v, code)
 		return
 	}
+	// A traveller's personal loyalty card QR (loyalty.go).
+	if strings.HasPrefix(code, loyaltyTokenPrefix) {
+		s.validateLoyalty(w, r, v, code)
+		return
+	}
 
 	s.validateCoupon(w, r, v, code)
 }

@@ -167,6 +167,18 @@ abstract class AppStrings {
   /// The coupon card once staff have scanned it.
   String get couponConfirmed;
   String get couponConfirmedNote;
+  /// The loyalty card on a place (Deals 8/8): stamps collected with a
+  /// personal QR that staff scan.
+  String get loyaltyCardTitle;
+  String loyaltyStamps(int stamps, int needed);
+  String loyaltyReward(String reward);
+  String loyaltyRewardReady(String reward);
+  String get loyaltyShowCard;
+  String get loyaltyScanHint;
+  String get loyaltyRewardHint;
+  String get loyaltyStampAdded;
+  String get loyaltyRewardGiven;
+  String get loyaltySignIn;
   /// A deal's daily hours ("Daily 2:00 PM - 5:00 PM").
   String dealDailyHours(String hours);
   String get dealReserveHint;

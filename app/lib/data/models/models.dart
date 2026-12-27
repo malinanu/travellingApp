@@ -246,6 +246,65 @@ class ClaimedCoupon {
       };
 }
 
+/// A place's loyalty card as GET /places/{id}/loyalty sends it (Deals
+/// 8/8): what the card offers, and the traveller's own card there.
+class PlaceLoyalty {
+  /// Null when the place offers no card now.
+  final int? stampsNeeded;
+  final String? reward;
+  /// The traveller's open card (also while only its reward waits).
+  final LoyaltyCardInfo? card;
+  /// How long a personal QR works.
+  final int qrSeconds;
+
+  const PlaceLoyalty({this.stampsNeeded, this.reward, this.card, this.qrSeconds = 120});
+
+  static const none = PlaceLoyalty();
+
+  bool get offered => stampsNeeded != null;
+  /// Something to show: the card is offered, or a reward waits.
+  bool get visible => offered || card != null;
+  bool get rewardReady => card?.status == 'reward_ready';
+  int get stamps => card?.stamps ?? 0;
+  int get needed => card?.stampsNeeded ?? stampsNeeded ?? 0;
+  String get rewardText => card?.reward ?? reward ?? '';
+
+  factory PlaceLoyalty.fromJson(Map<String, dynamic> json) {
+    final program = json['program'] as Map?;
+    final card = json['card'] as Map?;
+    return PlaceLoyalty(
+      stampsNeeded: (program?['stampsNeeded'] as num?)?.toInt(),
+      reward: program?['reward'] as String?,
+      card: card != null ? LoyaltyCardInfo.fromJson(Map<String, dynamic>.from(card)) : null,
+      qrSeconds: (json['qrSeconds'] as num?)?.toInt() ?? 120,
+    );
+  }
+}
+
+class LoyaltyCardInfo {
+  final String id;
+  final int stamps;
+  final int stampsNeeded;
+  final String reward;
+  final String status; // collecting | reward_ready
+
+  const LoyaltyCardInfo({
+    required this.id,
+    required this.stamps,
+    required this.stampsNeeded,
+    required this.reward,
+    required this.status,
+  });
+
+  factory LoyaltyCardInfo.fromJson(Map<String, dynamic> json) => LoyaltyCardInfo(
+        id: json['id'] as String? ?? '',
+        stamps: (json['stamps'] as num?)?.toInt() ?? 0,
+        stampsNeeded: (json['stampsNeeded'] as num?)?.toInt() ?? 0,
+        reward: json['reward'] as String? ?? '',
+        status: json['status'] as String? ?? 'collecting',
+      );
+}
+
 /// The deal a reserve-to-unlock booking carries. [code] is empty until the
 /// booking is confirmed (after payment for a paid booking).
 class BookingDeal {

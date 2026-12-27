@@ -358,9 +358,9 @@ func cooldownText(d time.Duration) string {
 	}
 }
 
-// handleVendorGrowth: live flash-sale reach from today's traveller presence.
-// stampCard is null: there is no loyalty stamp data model yet, and showing
-// invented holders is exactly what this replaced.
+// handleVendorGrowth: live flash-sale reach from today's traveller presence,
+// and the loyalty card's real holders (null until the vendor sets a card
+// up, loyalty.go).
 func (s *Server) handleVendorGrowth(w http.ResponseWriter, r *http.Request) {
 	v, ok := s.requireVendor(w, r)
 	if !ok {
@@ -394,6 +394,11 @@ func (s *Server) handleVendorGrowth(w http.ResponseWriter, r *http.Request) {
 		m := int(time.Since(lastAt).Minutes())
 		lastSentMins = &m
 	}
+	stampCard, err := s.loyaltyStampCard(ctx, v.ID)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"flash": map[string]any{
 			"radiusKm":        s.flashRadiusKm(),
@@ -410,7 +415,7 @@ func (s *Server) handleVendorGrowth(w http.ResponseWriter, r *http.Request) {
 			"monthlyLimit":  ent.FlashSalesPerMonth,
 			"sentThisMonth": sentThisMonth,
 		},
-		"stampCard": nil,
+		"stampCard": stampCard,
 	})
 }
 
