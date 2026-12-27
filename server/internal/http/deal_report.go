@@ -73,8 +73,9 @@ func registerDealReportEmail() bool {
 // here (and only here) to change who gets it.
 //
 //   - Active paid plan: a subscription that is active, in its grace period
-//     after a failed renewal, or cancelled but paid until its period end;
-//     or a paid package set on the vendor by an admin (no subscription).
+//     after a failed renewal, or cancelled but paid until its period end.
+//     A vendor's tier alone doesn't count: since vendor tiers, every tier
+//     has a price, and a vendor without a subscription isn't paying.
 //   - Free period: Deals 6/8 tracks when it ends. Until that lands here,
 //     a vendor that has put a deal out is in it (nothing ends it yet).
 func (s *Server) monthlyDealReportEligible(ctx context.Context, v domain.Vendor, now time.Time) (bool, error) {
@@ -86,9 +87,6 @@ func (s *Server) monthlyDealReportEligible(ctx context.Context, v domain.Vendor,
 		}
 	case !errors.Is(err, postgres.ErrNotFound):
 		return false, err
-	}
-	if s.vendorOnPaidPackage(ctx, v) {
-		return true, nil
 	}
 	return s.inDealsFreePeriod(ctx, v)
 }
@@ -103,21 +101,6 @@ func paidUntil(sub domain.VendorSubscription, now time.Time) bool {
 		return now.Before(*sub.CurrentPeriodEnd)
 	case domain.SubPastDue:
 		return now.Before(sub.CurrentPeriodEnd.Add(domain.BillingGracePeriod))
-	}
-	return false
-}
-
-// vendorOnPaidPackage is a vendor whose tier is a package with a price.
-func (s *Server) vendorOnPaidPackage(ctx context.Context, v domain.Vendor) bool {
-	cfg := domain.DefaultPackagesConfig()
-	if loaded, err := s.Store.GetVendorPackages(ctx); err == nil && len(loaded.Packages) > 0 {
-		cfg = loaded
-	}
-	tier := strings.ToLower(strings.TrimSpace(string(v.Tier)))
-	for _, p := range cfg.Packages {
-		if strings.EqualFold(p.Slug, tier) || strings.EqualFold(p.ID, tier) {
-			return p.MonthlyPrice > 0 || p.YearlyPrice > 0 || p.SixMonthPrice > 0
-		}
 	}
 	return false
 }
