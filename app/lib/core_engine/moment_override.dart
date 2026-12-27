@@ -722,11 +722,19 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
                 ),
               ),
               child: Row(
+                // A long request wraps onto more lines; the mic and Go stay
+                // by its last line.
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
                     child: TextField(
                       key: const Key('something_else_text_field'),
                       controller: _controller,
+                      // Grows with what they type or say (live words while
+                      // listening), up to 5 lines, then scrolls inside.
+                      minLines: 1,
+                      maxLines: 5,
+                      keyboardType: TextInputType.text,
                       textInputAction: TextInputAction.search,
                       onChanged: (val) => setState(() {
                         _voiceUsed = false;

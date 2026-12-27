@@ -143,8 +143,8 @@
   function tierRank(pkg) {
     var m = monthlyOf(pkg);
     if (m == null) m = pkg.monthlyPriceUsd != null ? Number(pkg.monthlyPriceUsd) * 250 : 0;
-    if (m >= 5000) return 2;
-    if (m >= 2500) return 1;
+    if (m >= 10000) return 2;
+    if (m >= 5000) return 1;
     return 0;
   }
 
@@ -325,7 +325,6 @@
             label: 'Verified Map Pin & Listing',
             resolve: function (pkg) {
               if (pkgHasFeature(pkg, 'feat_vip_top_spot')) return '<span class="matrix-check">✓</span> VIP Golden Pin';
-              if (pkgHasFeature(pkg, 'feat_priority_ranking')) return '<span class="matrix-check">✓</span> Priority';
               if (pkgHasFeature(pkg, 'feat_map_pin')) return '<span class="matrix-check">✓</span> Standard';
               return '<span class="matrix-cross">—</span>';
             }
@@ -338,14 +337,6 @@
                 return '<span class="matrix-check">✓</span> Included';
               }
               return '<span class="matrix-cross">—</span>';
-            }
-          },
-          {
-            label: 'Category Ranking',
-            resolve: function (pkg) {
-              if (pkgHasFeature(pkg, 'feat_vip_top_spot') || tierRank(pkg) >= 2) return 'Top of Category island-wide';
-              if (pkgHasFeature(pkg, 'feat_priority_ranking')) return 'Priority in town';
-              return 'Standard';
             }
           },
           {
@@ -444,6 +435,8 @@
     var handledFeatureIds = {
       feat_map_pin: true,
       feat_br_badge: true,
+      // Retired: no package may sell better ranking. Listed so an old CMS
+      // copy never shows it as an extra feature.
       feat_priority_ranking: true,
       feat_vip_top_spot: true,
       feat_promo_reel: true,

@@ -79,8 +79,8 @@ function BuiltInTermsPage() {
           heading: 'Plans and fees',
           body: (
             <p>
-              Listing on the Free plan costs nothing. Where paid plans or sponsored placements are offered, the
-              portal shows their price and billing terms before you commit to them.
+              Each business is placed in a tier, which sets its plan price. The portal shows your tier&apos;s
+              price and billing terms before you pay. Paying never changes where you appear in matches or search.
             </p>
           ),
         },

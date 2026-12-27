@@ -135,14 +135,18 @@ class TodaysPlanSheet extends ConsumerWidget {
       if (result == null || result.isCleared) return;
       if (result.startsConversation) {
         if (!rootContext.mounted) return;
-        final fallback = await showVoiceSearchSheet(
+        final outcome = await showVoiceSearchSheet(
           rootContext,
           firstUtterance: result.query ?? '',
           recognizer: speech,
           appInSinhala: sinhala,
         );
-        if (fallback != null && fallback.isNotEmpty) {
-          container.read(todaysPlanProvider.notifier).chooseCustom(fallback);
+        if (outcome == null || outcome.query.isEmpty) return;
+        final plan = container.read(todaysPlanProvider.notifier);
+        if (outcome.hasResults) {
+          plan.chooseVoiceResults(outcome.query, outcome.matches);
+        } else {
+          plan.chooseCustom(outcome.query);
         }
         return;
       }

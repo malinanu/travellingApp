@@ -1355,7 +1355,10 @@ export interface PaymentTransaction {
 
 /** GET /vendor/billing */
 export interface VendorBilling {
+  /** The vendor's tier slug (set by an admin). */
   currentPackage: string;
+  /** The vendor's tier: the one package it pays for, with its price and limits. */
+  tier?: VendorPackage;
   subscription: VendorSubscription | null;
   transactions: PaymentTransaction[];
   packages: VendorPackage[];
@@ -1386,7 +1389,7 @@ export interface VendorPackage {
   tagline: string;
   /** Always LKR: what PayHere charges. */
   currency: string;
-  /** Whole rupees. The starter package is always 0. */
+  /** Whole rupees a month. */
   monthlyPrice: number;
   yearlyPrice: number;
   /** Seasonal package: one charge for six months. 0 or absent = not offered. */
@@ -2494,4 +2497,44 @@ export interface MetricsMarketplace {
   currency: string;
   tiles: MetricTile[];
   note: string;
+}
+
+/** GET /admin/vendor-tiers: a tier an admin can put a vendor into. */
+export interface AdminVendorTier {
+  slug: string;
+  name: string;
+  currency: string;
+  monthlyPrice: number;
+  yearlyPrice: number;
+  sixMonthPrice: number;
+  /** Vendors on this tier now. */
+  vendors: number;
+}
+
+export interface AdminVendorTiers {
+  tiers: AdminVendorTier[];
+  /** The tier new vendors start on. */
+  defaultTier: string;
+}
+
+/** GET /admin/vendors/{id}/tier-history: one tier change, newest first. */
+export interface VendorTierChange {
+  id: number;
+  vendorId: string;
+  fromTier: string;
+  toTier: string;
+  source: 'approval' | 'admin' | 'bulk' | 'backfill';
+  reason?: string;
+  changedBy?: string;
+  changedByEmail?: string;
+  changedByName?: string;
+  createdAt: string;
+}
+
+/** POST /admin/vendors/tier: the result of a bulk move. */
+export interface BulkTierMoveResult {
+  tier: string;
+  moved: number;
+  unchanged: number;
+  missing: string[];
 }

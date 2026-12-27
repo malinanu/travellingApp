@@ -1,7 +1,9 @@
 'use client';
 
-// Plan & billing. Prices and features come from /vendor/billing (the same
-// LKR catalogue admins edit in the package builder). Paying hands the owner
+// Plan & billing. The business is in one tier (small cafe, mid-range, upper
+// range by default), set by the admin team; this page shows that tier's
+// price and features from /vendor/billing (the same LKR catalogue admins
+// edit in the package builder) and lets the owner pay for it. Paying hands the owner
 // to PayHere through a server-signed form; the plan only changes when
 // PayHere confirms the payment to our API, so after returning we poll until
 // that confirmation lands instead of trusting the redirect.
@@ -97,17 +99,17 @@ export default function SubscriptionPage() {
     );
   }
 
-  // A failed load must not read as "you're on Free".
+  // A failed load must not read as being on some tier.
   const billingFailed = isError && !billing;
   const sub = billing?.subscription;
   const paidActive = !!sub && ['active', 'past_due', 'cancelled'].includes(sub.status);
-  const current = billing?.packages.find((p) => p.slug === billing.currentPackage);
+  // The vendor's own tier: the only package it can pay for.
+  const current = billing?.tier ?? billing?.packages.find((p) => p.slug === billing.currentPackage);
   const confirmed = confirmedOrder(billing);
   const lastTx = billing?.transactions.find((t) => t.orderId === returned?.orderId);
   // The six-month seasonal option shows only once an admin has priced it
   // on at least one package (or the vendor is already on it).
-  const offersSixMonth =
-    (billing?.packages ?? []).some((p) => (p.sixMonthPrice ?? 0) > 0) || sub?.interval === 'six_month';
+  const offersSixMonth = (current?.sixMonthPrice ?? 0) > 0 || sub?.interval === 'six_month';
   const intervals: BillingInterval[] = offersSixMonth ? ['monthly', 'six_month', 'yearly'] : ['monthly', 'yearly'];
   const shownInterval: BillingInterval = intervals.includes(interval) ? interval : 'monthly';
 
@@ -140,7 +142,7 @@ export default function SubscriptionPage() {
       )}
       {confirmed && lastTx?.status === 'succeeded' && (
         <Banner tone="success" icon={ShieldCheck} title="Payment received">
-          Your {current?.name ?? 'new'} plan is active. A receipt is on its way to your email.
+          Your {current?.name ?? ''} plan is paid and active. A receipt is on its way to your email.
         </Banner>
       )}
       {confirmed && lastTx && lastTx.status !== 'succeeded' && (
@@ -150,7 +152,7 @@ export default function SubscriptionPage() {
       )}
       {billing && !billing.paymentsEnabled && (
         <Banner tone="muted" icon={CreditCard} title="Online payments aren't switched on yet">
-          You can see the plans below, but card payments open soon. To upgrade now, contact the {BRAND_NAME} team.
+          You can see your tier's price below, but card payments open soon. To pay now, contact the {BRAND_NAME} team.
         </Banner>
       )}
 
@@ -163,17 +165,17 @@ export default function SubscriptionPage() {
       {/* Current plan */}
       <div className="card p-5 mb-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-[12px] font-extrabold text-muted uppercase tracking-wider">Current plan</p>
+          <p className="text-[12px] font-extrabold text-muted uppercase tracking-wider">Your tier</p>
           <p className="text-[20px] font-extrabold mt-0.5">
-            {isLoading ? '…' : billingFailed ? '—' : current?.name ?? billing?.currentPackage ?? 'Free'}
+            {isLoading ? '…' : billingFailed ? '—' : current?.name ?? billing?.currentPackage ?? '—'}
             {sub?.provider === 'manual' && paidActive && <span className="ml-2 text-[12px] font-bold text-muted">(complimentary)</span>}
           </p>
           <p className="text-[13px] text-muted font-semibold mt-0.5">
-            {billing && !paidActive && 'Free forever. Upgrade any time.'}
+            {billing && !paidActive && `Your tier is set by the ${BRAND_NAME} team. To change it, contact us.`}
             {paidActive && sub?.status === 'past_due' &&
               `Last payment failed. Your plan stays active until ${fmtDate(new Date(new Date(sub.currentPeriodEnd ?? Date.now()).getTime() + 7 * 86_400_000).toISOString())}; please update your card at PayHere.`}
             {paidActive && sub?.status !== 'past_due' && sub?.cancelAtPeriodEnd &&
-              `Ends on ${fmtDate(sub.currentPeriodEnd)}, then you move to the Free plan.`}
+              `Paid until ${fmtDate(sub.currentPeriodEnd)}. You won't be charged again.`}
             {paidActive && sub?.status === 'active' && !sub.cancelAtPeriodEnd &&
               `${formatCurrency(sub.amount)} every ${INTERVAL_NOUN[sub.interval] ?? 'month'} · renews ${fmtDate(sub.currentPeriodEnd)}`}
           </p>
@@ -206,29 +208,23 @@ export default function SubscriptionPage() {
               shownInterval === iv ? 'border-accent bg-accent text-white' : 'border-line bg-white text-ink hover:border-accent'
             }`}
           >
-            {iv === 'monthly' ? 'Monthly' : iv === 'six_month' ? 'Six months · seasonal' : 'Yearly · 2 months free'}
+            {iv === 'monthly' ? 'Monthly' : iv === 'six_month' ? 'Six months · seasonal' : 'Yearly'}
           </button>
         ))}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-        {(billing?.packages ?? []).map((pkg) => (
-          <PlanCard
-            key={pkg.slug}
-            pkg={pkg}
+      {current && (
+        <div className="max-w-md mb-6">
+          <TierCard
+            pkg={current}
             interval={shownInterval}
-            isCurrent={pkg.slug === (billing?.currentPackage ?? 'starter') && (pkg.slug === 'starter' || sub?.interval === shownInterval || sub?.provider === 'manual')}
-            disabled={!billing?.paymentsEnabled && pkg.slug !== 'starter'}
-            pending={checkout.isPending && checkout.variables?.pkg === pkg.slug}
-            onChoose={() => {
-              if (pkg.slug === 'starter' && paidActive) {
-                if (!window.confirm('Move to the Free plan? You keep your paid plan until the end of the period you paid for.')) return;
-              }
-              checkout.mutate({ pkg: pkg.slug, interval: shownInterval });
-            }}
+            paying={paidActive && !sub?.cancelAtPeriodEnd && (sub?.interval === shownInterval || sub?.provider === 'manual')}
+            disabled={!billing?.paymentsEnabled}
+            pending={checkout.isPending}
+            onPay={() => checkout.mutate({ pkg: current.slug, interval: shownInterval })}
           />
-        ))}
-      </div>
+        </div>
+      )}
       {checkout.isError && <p className="text-[13px] font-bold text-coral mb-4">{(checkout.error as Error).message}</p>}
 
       {/* Payment history */}
@@ -267,36 +263,29 @@ export default function SubscriptionPage() {
   );
 }
 
-function PlanCard({ pkg, interval, isCurrent, disabled, pending, onChoose }: {
+function TierCard({ pkg, interval, paying, disabled, pending, onPay }: {
   pkg: VendorPackage;
   interval: BillingInterval;
-  isCurrent: boolean;
+  /** Already paid for on this billing period. */
+  paying: boolean;
   disabled: boolean;
   pending: boolean;
-  onChoose: () => void;
+  onPay: () => void;
 }) {
   const Icon = ICONS[pkg.slug] ?? Sparkles;
-  const free = pkg.slug === 'starter';
-  const price = free ? 0 : packagePrice(pkg, interval);
-  // A paid package with no price for this interval isn't sold on it.
-  const notOffered = !free && price === 0;
-  const deal = interval === 'six_month' && !free ? sixMonthDeal(pkg) : null;
+  const price = packagePrice(pkg, interval);
+  // A tier with no price for this interval isn't sold on it.
+  const notOffered = price === 0;
+  const deal = interval === 'six_month' ? sixMonthDeal(pkg) : null;
   return (
-    <div className={`card p-5 flex flex-col relative ${pkg.highlighted ? 'ring-2 ring-accent' : ''}`}>
-      {pkg.badge && (
-        <span className="absolute -top-3 right-5 rounded-full bg-accent px-3 py-1 text-[10.5px] font-extrabold uppercase tracking-wider text-white">
-          {pkg.badge}
-        </span>
-      )}
+    <div className="card p-5 flex flex-col">
       <span className="w-10 h-10 rounded-xl bg-accent-tint text-accent flex items-center justify-center mb-3">
         <Icon size={20} />
       </span>
       <h3 className="font-extrabold text-[17px]">{pkg.name}</h3>
       <p className="text-[12.5px] text-muted font-semibold mt-0.5">{pkg.tagline}</p>
       <p className="mt-3">
-        <span className="text-[28px] font-extrabold">
-          {free ? 'Free' : notOffered ? '—' : formatCurrency(price)}
-        </span>
+        <span className="text-[28px] font-extrabold">{notOffered ? '—' : formatCurrency(price)}</span>
         {price > 0 && <span className="text-[12.5px] text-muted font-bold"> / {INTERVAL_NOUN[interval]}</span>}
       </p>
       {deal && (
@@ -320,12 +309,8 @@ function PlanCard({ pkg, interval, isCurrent, disabled, pending, onChoose }: {
           </li>
         ))}
       </ul>
-      <button
-        className={pkg.highlighted ? 'btn btn-primary w-full' : 'btn btn-secondary w-full'}
-        disabled={isCurrent || disabled || pending || notOffered}
-        onClick={onChoose}
-      >
-        {isCurrent ? 'Current plan' : pending ? 'Opening PayHere…' : free ? 'Switch to Free' : notOffered ? 'Not offered' : `Choose ${pkg.name}`}
+      <button className="btn btn-primary w-full" disabled={paying || disabled || pending || notOffered} onClick={onPay}>
+        {paying ? 'Paid' : pending ? 'Opening PayHere…' : notOffered ? 'Not offered' : `Pay for ${pkg.name}`}
       </button>
     </div>
   );

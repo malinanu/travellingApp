@@ -296,6 +296,51 @@ void main() {
     });
   });
 
+  group('typed or spoken requests', () {
+    test('a dinner request names the evening and any restaurant fits', () {
+      expect(timeSlotForQuery('Can you find me a dinner place for tomorrow?'), 'evening');
+      expect(timeSlotForQuery('breakfast near the beach'), 'morning');
+      expect(timeSlotForQuery('somewhere quiet'), isNull);
+      expect(categoriesForQuery('Can you find me a dinner place'), {'restaurants'});
+
+      final dinner = buildCustomMomentFromQuery('Can you find me a dinner place', timeSlot: 'evening');
+      final matches = computeVibeMatches(
+        places: [place('rest', category: 'restaurants'), place('bar', category: 'bars')],
+        center: center,
+        radiusKm: 5,
+        custom: dinner,
+        timeSlot: 'evening',
+      );
+      expect(matches.map((m) => m.place.id), ['rest'], reason: 'an untagged restaurant still fits a dinner request');
+    });
+
+    test('choosing a request moves the time switch and shows voice results as they came', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await LocalStore.init();
+      final c = ProviderContainer(overrides: [
+        localStoreProvider.overrideWithValue(store),
+        planClockProvider.overrideWithValue(() => DateTime(2026, 12, 11, 9)),
+        devicePositionProvider.overrideWith((ref) async => ((lat: center.lat, lng: center.lng), DeviceLocationResult.granted)),
+        placesProvider.overrideWith(_LocalPlaces.new),
+      ]);
+      addTearDown(c.dispose);
+      await c.read(devicePositionProvider.future);
+      c.read(timeFilterProvider.notifier).state = 'morning';
+
+      c.read(todaysPlanProvider.notifier).chooseVoiceResults('a dinner place for tomorrow', [
+        VibeMatch(place: place('srv_rest', category: 'restaurants'), percent: 91, distanceKm: 0.6),
+      ]);
+      expect(c.read(timeFilterProvider), 'evening');
+      expect(c.read(todaysPlanProvider)!.customQuery, 'a dinner place for tomorrow');
+      final got = c.read(vibeMatchesProvider);
+      expect(got.matches.map((m) => (m.place.id, m.percent)), [('srv_rest', 91)]);
+
+      // Another request: its own words are ranked, not the old voice results.
+      c.read(todaysPlanProvider.notifier).chooseCustom('drinks tonight');
+      expect(c.read(vibeMatchesProvider).matches.map((m) => m.place.id), ['local_bar']);
+    });
+  });
+
   group('match labels', () {
     test('labels follow the spec bands', () {
       expect([100, 85, 84, 70, 69, 55, 54, 0].map(MatchLabel.forPercent), [
