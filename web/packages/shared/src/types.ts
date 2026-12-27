@@ -1723,6 +1723,26 @@ export interface MatchConfig {
   maxResults: number;
   /** Post-visit vibe correction (spec section 10); optional for older configs. */
   guestVibe?: GuestVibeConfig;
+  /** Learning from behaviour (spec sections 7 and 10), off by default. */
+  learning?: LearningConfig;
+}
+
+/** Learning from behaviour. Steps are affinity added to a place's tags per
+ * action (notForMeStep is taken off); sliderRate and weeklyDecay are 0-1. */
+export interface LearningConfig {
+  enabled: boolean;
+  saveStep: number;
+  directionsStep: number;
+  reservationStep: number;
+  redeemStep: number;
+  lovedStep: number;
+  likedStep: number;
+  notForMeStep: number;
+  maxLearned: number;
+  sliderRate: number;
+  maxSliderDrift: number;
+  weeklyDecay: number;
+  occasionMinPicks: number;
 }
 
 /** After minAnswers answers a mode's energy is (1 - guestShare) vendor + guestShare guests; from strongAnswers, strongGuestShare. */

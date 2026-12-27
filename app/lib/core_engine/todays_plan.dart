@@ -281,9 +281,19 @@ class TodaysPlanNotifier extends Notifier<TodaysPlan?> {
     final from = state?.occasionId;
     if (from != occasion.id) {
       // Event log (engine_events.dart): which occasion chip, from which.
-      logEngineEvent(ref, EngineEventKind.chipChange, data: {'from': from, 'to': occasion.id});
+      _logChipChange(from, occasion.id);
     }
     _set(TodaysPlan(day: _today, occasionId: occasion.id));
+  }
+
+  /// Event log (engine_events.dart): which occasion chip, from which, with
+  /// the engine's occasion id so learning can count it.
+  void _logChipChange(String? from, String to) {
+    logEngineEvent(ref, EngineEventKind.chipChange, data: {
+      'from': from,
+      'to': to,
+      'occasion': ?kServerOccasions[to],
+    });
   }
 
   /// An option from the admin's list. One that reuses a built-in plan
@@ -294,6 +304,7 @@ class TodaysPlanNotifier extends Notifier<TodaysPlan?> {
     final shown = item.untouchedBuiltIn ? null : label ?? item.label;
     final occasion = occasionById(item.moment);
     if (occasion != null) {
+      if (state?.occasionId != occasion.id) _logChipChange(state?.occasionId, occasion.id);
       _set(TodaysPlan(day: _today, occasionId: occasion.id, itemKey: item.key, label: shown));
       return;
     }

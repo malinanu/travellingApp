@@ -47,6 +47,8 @@ type Config struct {
 	// GuestVibe is how post-visit answers correct a vendor mode's energy.
 	// Zero fields (an older stored config) mean the defaults.
 	GuestVibe GuestVibe `json:"guestVibe"`
+	// Learning is learning from behaviour (learning.go), off by default.
+	Learning Learning `json:"learning"`
 }
 
 // GuestVibe is spec section 10 "Correcting vendor vibe": after MinAnswers
@@ -134,6 +136,7 @@ func Defaults() Config {
 		RoadFactor:       1.3,
 		MaxResults:       10,
 		GuestVibe:        DefaultGuestVibe(),
+		Learning:         DefaultLearning(),
 	}
 }
 
@@ -187,6 +190,9 @@ func (c Config) Validate() error {
 	if err := c.GuestVibe.validate(); err != nil {
 		return err
 	}
+	if err := c.Learning.validate(); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -213,6 +219,7 @@ func (c Config) Normalize() Config {
 		c.MaxResults = d.MaxResults
 	}
 	c.GuestVibe = c.GuestVibe.withDefaults()
+	c.Learning = c.Learning.withDefaults()
 	if c.Validate() != nil {
 		return d
 	}

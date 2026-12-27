@@ -102,6 +102,28 @@ final visitFeedbackApiProvider =
 final postVisitFeedbackActiveProvider = Provider<bool>((ref) =>
     ref.watch(authProvider) && ref.watch(remoteAppConfigProvider).flagOn(AppFlags.postVisitFeedback));
 
+/// A visit whose "How was …?" push was tapped (`claim:ID` or `booking:ID`):
+/// the prompt shows that visit's card first.
+class PostVisitRequest extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void request(String visitKey) => state = visitKey;
+
+  void clear() => state = null;
+}
+
+final postVisitRequestProvider = NotifierProvider<PostVisitRequest, String?>(PostVisitRequest.new);
+
+/// The visit key a tapped "How was …?" push names, or null.
+String? visitKeyFromPush(Map<String, dynamic> data) {
+  if (data['type'] != 'visit_feedback') return null;
+  final kind = VisitKind.fromWire(data['visitKind']);
+  final ref = data['visitRef'];
+  if (kind == null || ref is! String || !RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(ref)) return null;
+  return '${kind.wireName}:$ref';
+}
+
 /// Visits already asked about on this device, as `claim:ID` or `booking:ID`.
 const kAskedVisitsKey = 'spotto_feedback_asked_visits';
 const _maxAskedVisits = 200;
@@ -211,12 +233,16 @@ class _PostVisitFeedbackPromptState extends ConsumerState<PostVisitFeedbackPromp
     }
     if (!mounted) return false;
     final asked = _asked();
+    // A tapped push's visit first, then the newest not asked about yet.
+    final requested = ref.read(postVisitRequestProvider);
+    if (requested != null) ref.read(postVisitRequestProvider.notifier).clear();
     PendingVisit? next;
     for (final v in visits) {
-      if (!asked.contains(v.key)) {
-        next = v;
-        break;
-      }
+      if (v.key == requested && !asked.contains(v.key)) next = v;
+    }
+    for (final v in visits) {
+      if (next != null) break;
+      if (!asked.contains(v.key)) next = v;
     }
     if (next == null) return false;
     // Remembered before showing, so the card never shows twice for a visit.
@@ -253,5 +279,11 @@ class _PostVisitFeedbackPromptState extends ConsumerState<PostVisitFeedbackPromp
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) {
+    // A tapped "How was …?" push: ask now (the app may already be open).
+    ref.listen<String?>(postVisitRequestProvider, (_, next) {
+      if (next != null) unawaited(_check());
+    });
+    return widget.child;
+  }
 }
