@@ -78,8 +78,10 @@ func newOrderID(prefix string) string {
 
 // ---- vendor billing ----
 
-// handleVendorBilling: the vendor's current plan, the price list and their
-// payment history.
+// handleVendorBilling: the vendor's tier (set by an admin) with its price,
+// their current paid plan and their payment history. packages is the full
+// tier list, kept for older portal builds; the portal shows only the
+// vendor's own tier.
 func (s *Server) handleVendorBilling(w http.ResponseWriter, r *http.Request) {
 	v, ok := s.requireVendor(w, r)
 	if !ok {
@@ -103,8 +105,10 @@ func (s *Server) handleVendorBilling(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
+	tier, _ := pkgs.Tier(v.Tier)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"currentPackage":  v.Tier,
+		"currentPackage":  tier.Slug,
+		"tier":            tier,
 		"subscription":    sub,
 		"transactions":    txs,
 		"packages":        pkgs.Packages,
@@ -114,9 +118,10 @@ func (s *Server) handleVendorBilling(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleVendorCheckout starts a PayHere recurring checkout for a paid
-// package, or schedules a move to the free package. The response is a form
-// the vendor portal auto-submits to PayHere.
+// handleVendorCheckout starts a PayHere recurring checkout for the
+// vendor's own tier, on the interval they pick. A vendor can't buy another
+// tier: an admin sets it. The response is a form the vendor portal
+// auto-submits to PayHere.
 func (s *Server) handleVendorCheckout(w http.ResponseWriter, r *http.Request) {
 	c := auth.FromContext(r.Context())
 	v, ok := s.requireVendor(w, r)
@@ -143,13 +148,9 @@ func (s *Server) handleVendorCheckout(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	pkg, found := pkgs.Package(req.Package)
-	if !found {
-		writeErr(w, http.StatusBadRequest, "unknown package")
-		return
-	}
-	if pkg.Slug == domain.FreePackageSlug {
-		s.handleVendorCancel(w, r)
+	pkg, _ := pkgs.Tier(v.Tier)
+	if req.Package != "" && !strings.EqualFold(req.Package, pkg.Slug) {
+		writeErr(w, http.StatusConflict, "Your tier is set by the "+brand.Name+" team, so you can only pay for "+pkg.Name+". Contact us to change it.")
 		return
 	}
 	if !s.requirePayHere(w) {
@@ -217,8 +218,8 @@ func (s *Server) handleVendorCheckout(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleVendorCancel stops renewal: the vendor keeps their plan until the
-// end of the paid period, then moves to the free package.
+// handleVendorCancel stops renewal: the paid plan runs to the end of the
+// period already paid for, then ends. The vendor's tier doesn't change.
 func (s *Server) handleVendorCancel(w http.ResponseWriter, r *http.Request) {
 	v, ok := s.requireVendor(w, r)
 	if !ok {
@@ -521,9 +522,10 @@ func (s *Server) handleSetDefaultPaymentMethod(w http.ResponseWriter, r *http.Re
 
 // ---- admin ----
 
-// handleAdminGrantPlan comps a vendor a package for some days, with no
+// handleAdminGrantPlan comps a vendor its tier for some days, with no
 // payment (e.g. a launch partner). Comps don't renew and don't count as
-// revenue.
+// revenue. A comp never changes the tier: package, if sent, must be the
+// vendor's tier (change the tier first with PUT /admin/vendors/{id}/tier).
 func (s *Server) handleAdminGrantPlan(w http.ResponseWriter, r *http.Request) {
 	vendorID := chi.URLParam(r, "id")
 	var req struct {
@@ -539,8 +541,14 @@ func (s *Server) handleAdminGrantPlan(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	if _, ok := pkgs.Package(req.Package); !ok || req.Package == domain.FreePackageSlug {
-		writeErr(w, http.StatusBadRequest, "choose a paid package to grant")
+	cur, err := s.Store.VendorTier(ctx, vendorID)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	tier, _ := pkgs.Tier(cur)
+	if req.Package != "" && !strings.EqualFold(req.Package, tier.Slug) {
+		writeErr(w, http.StatusBadRequest, "A comp covers the vendor's own tier ("+tier.Name+"). Change the tier first.")
 		return
 	}
 	if req.Days < 1 || req.Days > 366 {
@@ -553,12 +561,13 @@ func (s *Server) handleAdminGrantPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	until := time.Now().AddDate(0, 0, req.Days)
-	if err := s.Store.GrantManualPlan(ctx, vendorID, req.Package, until); err != nil {
+	slug, err := s.Store.GrantManualPlan(ctx, vendorID, until)
+	if err != nil {
 		storeErr(w, err)
 		return
 	}
 	s.resyncVendorPlaceByID(ctx, vendorID)
-	s.logAdminAction(ctx, "subscription.grant", "vendor", vendorID, map[string]any{"package": req.Package, "days": req.Days})
+	s.logAdminAction(ctx, "subscription.grant", "vendor", vendorID, map[string]any{"package": slug, "days": req.Days})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "granted", "until": until})
 }
 
@@ -586,7 +595,7 @@ func billingFailedMail(src copySource, billingURL string) mail.Email {
 	return mailEmail(copyOf(src, emailBillingFailed, copyVars{"billing_url": billingURL}))
 }
 
-// billingPlanEndedEmail tells the owner a paid plan ended and they're on Free.
+// billingPlanEndedEmail tells the owner their paid plan ended.
 func billingPlanEndedEmail(plansURL string) string {
 	return renderEmail(billingPlanEndedMail(liveEmailCopy, plansURL))
 }

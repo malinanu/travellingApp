@@ -42,4 +42,31 @@ void main() {
     ));
     expect(find.byType(AnimatedContainer), findsNothing);
   });
+
+  testWidgets('a slide taller than the old fixed height fits without overflow', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: MediaQuery(
+        data: const MediaQueryData(size: Size(320, 640), textScaler: TextScaler.linear(1.5)),
+        child: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: ForYouCard(slides: [
+              Column(
+                key: const Key('tall_slide'),
+                mainAxisSize: MainAxisSize.min,
+                children: [for (var i = 0; i < 5; i++) const Text('A line of the moment card')],
+              ),
+              const Text('Second'),
+            ]),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final slide = tester.getSize(find.byKey(const Key('tall_slide')));
+    expect(slide.height, greaterThan(kForYouCardHeight));
+    final page = tester.getSize(find.byType(PageView));
+    expect(page.height, closeTo(slide.height, 0.5), reason: 'the card takes the slide\'s own height');
+  });
 }

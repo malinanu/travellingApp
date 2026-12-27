@@ -43,6 +43,8 @@ const TYPES: { id: BookingServiceType | ''; label: string }[] = [
 ];
 
 const PAGE_SIZE = 50;
+// Compact field style for the filter row, so the filters sit on one line.
+const FILTER = 'input h-9 py-1.5 text-[13px]';
 
 function when(iso?: string) {
   return iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—';
@@ -144,24 +146,27 @@ function Experiences() {
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
-        <select className="input" value={type} onChange={(e) => setType(e.target.value as BookingServiceType | '')} aria-label="Type">
+      <div className="flex flex-wrap items-center gap-2">
+        <select className={`${FILTER} w-auto`} value={type} onChange={(e) => setType(e.target.value as BookingServiceType | '')} aria-label="Type">
           {TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
         </select>
-        <select className="input" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
+        <select className={`${FILTER} w-auto max-w-[14rem]`} value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
           <option value="">All categories</option>
           {VENDOR_CATEGORIES.filter((c) => c.bookingType).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
         </select>
-        <input className="input w-36" placeholder="Town or region" value={area} onChange={(e) => setArea(e.target.value)} aria-label="Area" />
-        <input className="input w-28" inputMode="decimal" placeholder="Min LKR" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} aria-label="Minimum price (LKR)" />
-        <input className="input w-28" inputMode="decimal" placeholder="Max LKR" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} aria-label="Maximum price (LKR)" />
-        <select className="input" value={hasBookings} onChange={(e) => setHasBookings(e.target.value as '' | 'true' | 'false')} aria-label="Bookings">
+        <input className={`${FILTER} w-40`} placeholder="Town or region" value={area} onChange={(e) => setArea(e.target.value)} aria-label="Area" />
+        <div className="flex items-center gap-1" role="group" aria-label="Price range (LKR)">
+          <input className={`${FILTER} w-[6.5rem]`} inputMode="decimal" placeholder="Min LKR" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} aria-label="Minimum price (LKR)" />
+          <span className="text-muted text-[12px] font-bold" aria-hidden="true">to</span>
+          <input className={`${FILTER} w-[6.5rem]`} inputMode="decimal" placeholder="Max LKR" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} aria-label="Maximum price (LKR)" />
+        </div>
+        <select className={`${FILTER} w-auto`} value={hasBookings} onChange={(e) => setHasBookings(e.target.value as '' | 'true' | 'false')} aria-label="Bookings">
           <option value="">Booked or not</option>
           <option value="true">Has bookings</option>
           <option value="false">Never booked</option>
         </select>
         {vendor && (
-          <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-2 px-2.5 py-1 font-bold">
+          <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-2 px-2.5 py-1 text-[12.5px] font-bold">
             Vendor: {vendor.name}
             <button type="button" aria-label="Clear vendor filter" onClick={() => setVendor(null)}><X size={12} /></button>
           </span>

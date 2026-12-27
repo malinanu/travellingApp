@@ -73,7 +73,7 @@ export default function ReportsPage() {
         </div>
         <PlanLockedCard
           title="Reports come with a paid plan"
-          body="See how many people find you on the map, open your profile and redeem your offers. Growth includes the weekly numbers, and Pro adds busiest hours, category comparisons and business performance."
+          body="See how many people find you on the map, open your profile and redeem your offers. Which numbers you see depends on your tier."
         />
       </Shell>
     );
@@ -189,8 +189,8 @@ export default function ReportsPage() {
             <p className="text-[12.5px] text-muted font-semibold mb-3">Profile views with redemptions · last 7 days</p>
             {r?.week && <TrafficChart data={r.week} accent={ACCENT} />}
             <p className="text-[12.5px] text-muted font-semibold mt-3">
-              Busiest hours, category comparisons, search trends and business performance come with Pro.{' '}
-              <a href="/subscription" className="text-accent font-extrabold">See plans</a>
+              Busiest hours, category comparisons, search trends and business performance come with a higher tier.{' '}
+              <a href="/subscription" className="text-accent font-extrabold">See your plan</a>
             </p>
           </div>
         )}

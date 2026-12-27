@@ -18,7 +18,7 @@ import { useRouter } from 'next/navigation';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useRef, useState } from 'react';
 
-import type { TeamResponse, TwoFactorSetupResponse, User } from '@spotto/shared';
+import type { TeamResponse, TwoFactorSetupResponse, User, VendorBilling } from '@spotto/shared';
 import {
   FieldError, codeRule, emailRule, fieldErrorId, minLengthRule, resolveMediaUrl, uploadMedia, useAutoSave, useRequiredFields, validateFile, BRAND_NAME } from '@spotto/shared';
 import Shell, { useBusiness, useMe } from '../../components/shell';
@@ -63,6 +63,13 @@ export default function AccountPage() {
   const qc = useQueryClient();
   const { data: me } = useMe();
   const { data: business } = useBusiness();
+  // The tier's name as the admin team set it (owners only can read billing).
+  const { data: billing } = useQuery<VendorBilling>({
+    queryKey: ['billing'],
+    queryFn: () => api.get<VendorBilling>('/vendor/billing'),
+    enabled: me?.vendorRole === 'owner',
+  });
+  const tierName = billing?.tier?.name ?? billing?.packages.find((p) => p.slug === billing.currentPackage)?.name;
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -264,9 +271,9 @@ export default function AccountPage() {
             <div className="rounded-xl bg-accent-tint p-3.5 flex items-center gap-3 mb-3">
               <span className="w-10 h-10 rounded-xl bg-accent text-white flex items-center justify-center shrink-0"><Crown size={19} /></span>
               <div className="flex-1 min-w-0">
-                <p className="font-extrabold text-[14px]">{PLAN_NAMES[business?.tier ?? 'starter'] ?? 'Free'} plan</p>
+                <p className="font-extrabold text-[14px]">{tierName ? `${tierName} tier` : 'Your tier'}</p>
                 <p className="text-[12.5px] text-ink-soft font-semibold">
-                  {business?.tier && business.tier !== 'starter' ? 'More offers, flash sales and growth tools' : 'Upgrade for more offers, flash sales and growth tools'}
+                  Set by the {BRAND_NAME} team. It sets your price and plan limits.
                 </p>
               </div>
               {me?.vendorRole === 'owner' && (
@@ -657,7 +664,6 @@ function TwoFactorSection({ enabled }: { enabled: boolean }) {
 
 // Display names for package slugs (vendors.tier). The price list itself
 // lives on the Plan & billing page.
-const PLAN_NAMES: Record<string, string> = { starter: 'Free', growth: 'Growth', pro: 'Pro' };
 
 const NOTIF_TOGGLES: { key: keyof Pick<User, 'notifyRedemptions' | 'notifyReviews' | 'notifyPayouts' | 'notifyGrowthTips' | 'notifyWeeklyReport'>; title: string; sub: string; icon: LucideIcon }[] = [
   { key: 'notifyRedemptions', title: 'Redemption alerts', sub: 'When a traveler claims an offer', icon: Ticket },
