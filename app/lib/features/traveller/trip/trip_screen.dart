@@ -85,17 +85,87 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     if (ok) ref.read(tripProvider.notifier).removeStop(_dayIx, stop.id);
   }
 
-  /// A stop dragged onto the previous/next-day arrow: move it to the end of
-  /// that day, the same as "Move to day".
+  /// A stop dragged onto the previous/next-day arrow. Still on its own day:
+  /// it moves to the end of the day that arrow leads to, the same as "Move
+  /// to day". Carried to another day (holding it over an arrow turns the
+  /// page): it lands at the end of the day shown.
+  void _dropStopOnArrow(String stopId, int dir) {
+    final target = _arrowDropDay(stopId, dir);
+    if (target != null) _dropStopOnDay(stopId, target);
+  }
+
+  /// The day a stop dropped on the [dir] arrow goes to, or null for none.
+  int? _arrowDropDay(String stopId, int dir) {
+    final trip = ref.read(tripProvider);
+    final at = tripStopLocation(trip, stopId);
+    if (at == null) return null;
+    final target = at.day == _dayIx ? _dayIx + dir : _dayIx;
+    return target < 0 || target >= trip.days.length || target == at.day ? null : target;
+  }
+
+  /// Moves a dragged stop to the end of [targetDay].
   void _dropStopOnDay(String stopId, int targetDay) {
     final trip = ref.read(tripProvider);
-    if (targetDay < 0 || targetDay >= trip.days.length || targetDay == _dayIx) return;
-    final from = trip.days[_dayIx].stops.indexWhere((s) => s.id == stopId);
-    if (from < 0) return;
-    ref.read(tripProvider.notifier).moveStopBetweenDays(_dayIx, from, targetDay, trip.days[targetDay].stops.length);
+    final at = tripStopLocation(trip, stopId);
+    if (at == null || targetDay < 0 || targetDay >= trip.days.length || targetDay == at.day) return;
+    ref.read(tripProvider.notifier).moveStopBetweenDays(at.day, at.index, targetDay, trip.days[targetDay].stops.length);
     ScaffoldMessenger.maybeOf(context)
       ?..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text('Moved to Day ${targetDay + 1}')));
+  }
+
+  /// A dragged stop dropped on the stop at [index] of the day shown: it
+  /// takes that place, from this day or from another one.
+  void _dropStopAt(String stopId, int index) {
+    final at = tripStopLocation(ref.read(tripProvider), stopId);
+    if (at == null) return;
+    final notifier = ref.read(tripProvider.notifier);
+    if (at.day == _dayIx) {
+      notifier.reorderStop(_dayIx, at.index, index);
+    } else {
+      notifier.moveStopBetweenDays(at.day, at.index, _dayIx, index);
+    }
+  }
+
+  /// A dragged stop dropped on "Add a stop": the end of the day shown.
+  void _dropStopAtEnd(String stopId) {
+    final trip = ref.read(tripProvider);
+    final at = tripStopLocation(trip, stopId);
+    if (at == null) return;
+    if (at.day == _dayIx) {
+      ref.read(tripProvider.notifier).reorderStop(_dayIx, at.index, trip.days[_dayIx].stops.length - 1);
+    } else {
+      _dropStopOnDay(stopId, _dayIx);
+    }
+  }
+
+  Future<void> _removeDay(int dayIx) async {
+    final trip = ref.read(tripProvider);
+    if (trip.days.length <= 1) return;
+    final n = trip.days[dayIx].stops.length;
+    if (n > 0) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Remove Day ${dayIx + 1}?'),
+          content: Text(n == 1
+              ? 'Its stop is removed too. The days after it move up one.'
+              : 'Its $n stops are removed too. The days after it move up one.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            TextButton(
+              key: const ValueKey('trip-remove-day-confirm'),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Remove', style: TextStyle(color: SpottoColors.coral)),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    ref.read(tripProvider.notifier).removeDay(dayIx);
+    final days = ref.read(tripProvider).days.length;
+    setState(() => _dayIx = _dayIx.clamp(0, days - 1));
   }
 
   void _showMoveToDaySheet(int stopIx) {
@@ -410,24 +480,47 @@ class _TripScreenState extends ConsumerState<TripScreen> {
               ],
             ),
           ),
-          Tooltip(
-            message: day.skipped ? 'Restore day' : 'Skip day',
-            child: nav(
-              day.skipped ? Icons.undo_rounded : Icons.event_busy_outlined,
-              false,
-              () => ref.read(tripProvider.notifier).toggleSkipDay(_dayIx),
+          // One menu for the day: skip (or restore) it, or remove it.
+          PopupMenuButton<String>(
+            key: const ValueKey('trip-day-menu'),
+            tooltip: 'Day options',
+            padding: EdgeInsets.zero,
+            onSelected: (v) {
+              if (v == 'skip') ref.read(tripProvider.notifier).toggleSkipDay(_dayIx);
+              if (v == 'remove') _removeDay(_dayIx);
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'skip',
+                child: Text(day.skipped ? 'Restore day' : 'Skip day'),
+              ),
+              if (trip.days.length > 1)
+                const PopupMenuItem(
+                  key: ValueKey('trip-remove-day'),
+                  value: 'remove',
+                  child: Text('Remove day'),
+                ),
+            ],
+            child: IgnorePointer(
+              child: nav(day.skipped ? Icons.undo_rounded : Icons.event_busy_outlined, false, () {}),
             ),
           ),
           const SizedBox(width: 6),
+          // Always a drop target: a stop carried here from another day can
+          // be dropped on either arrow, even at the first or last day.
           StopDayDropTarget(
-            enabled: _dayIx > 0,
-            onDrop: (id) => _dropStopOnDay(id, _dayIx - 1),
+            key: const ValueKey('trip-prev-day'),
+            willAccept: (id) => _arrowDropDay(id, -1) != null,
+            onDrop: (id) => _dropStopOnArrow(id, -1),
+            onSpring: _dayIx > 0 ? () => _goDay(-1) : null,
             child: nav(Icons.chevron_left, _dayIx == 0, () => _goDay(-1)),
           ),
           const SizedBox(width: 6),
           StopDayDropTarget(
-            enabled: _dayIx < trip.days.length - 1,
-            onDrop: (id) => _dropStopOnDay(id, _dayIx + 1),
+            key: const ValueKey('trip-next-day'),
+            willAccept: (id) => _arrowDropDay(id, 1) != null,
+            onDrop: (id) => _dropStopOnArrow(id, 1),
+            onSpring: _dayIx < trip.days.length - 1 ? () => _goDay(1) : null,
             child: nav(Icons.chevron_right, _dayIx == ref.read(tripProvider).days.length - 1,
                 () => _goDay(1)),
           ),
@@ -1241,10 +1334,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                 return DraggableStop(
                   key: ValueKey('drag_${s.id}'),
                   stopId: s.id,
-                  onDropHere: (draggedId) {
-                    final from = stops.indexWhere((x) => x.id == draggedId);
-                    if (from >= 0) ref.read(tripProvider.notifier).reorderStop(_dayIx, from, i);
-                  },
+                  onDropHere: (draggedId) => _dropStopAt(draggedId, i),
                   child: StopCard(
                     stop: s,
                     place: place,
@@ -1277,26 +1367,30 @@ class _TripScreenState extends ConsumerState<TripScreen> {
           ],
 
           const SizedBox(height: 12),
-          PressScale(
-            scale: 0.98,
-            onTap: () => showAddStopSheet(context, ref, _dayIx),
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: SpottoColors.accent, width: 2),
-              ),
-              child: const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.add, size: 17, color: SpottoColors.accent),
-                  SizedBox(width: 6),
-                  Text('Add a stop',
-                      style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w800,
-                          color: SpottoColors.accent)),
-                ],
+          StopEndDropZone(
+            key: const ValueKey('trip-add-stop'),
+            onDrop: _dropStopAtEnd,
+            child: PressScale(
+              scale: 0.98,
+              onTap: () => showAddStopSheet(context, ref, _dayIx),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: SpottoColors.accent, width: 2),
+                ),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.add, size: 17, color: SpottoColors.accent),
+                    SizedBox(width: 6),
+                    Text('Add a stop',
+                        style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: SpottoColors.accent)),
+                  ],
+                ),
               ),
             ),
           ),

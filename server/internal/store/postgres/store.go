@@ -1954,6 +1954,9 @@ func limitPerOrTotal(per string) string {
 type OfferCounts struct {
 	Claimed  int
 	Redeemed int
+	// CustomerUsed is coupons the customer said they used (their answer,
+	// not a staff scan).
+	CustomerUsed int
 }
 
 // ClaimCountsByOfferIDs computes claimed/redeemed directly from the claims
@@ -1965,7 +1968,8 @@ func (s *Store) ClaimCountsByOfferIDs(ctx context.Context, offerIDs []string) (m
 		return map[string]OfferCounts{}, nil
 	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT offer_id, count(*), count(*) FILTER (WHERE status='redeemed')
+		SELECT offer_id, count(*), count(*) FILTER (WHERE status='redeemed'),
+			count(*) FILTER (WHERE confirmed_by_customer)
 		FROM claims WHERE offer_id = ANY($1) GROUP BY offer_id`, offerIDs)
 	if err != nil {
 		return nil, err
@@ -1975,7 +1979,7 @@ func (s *Store) ClaimCountsByOfferIDs(ctx context.Context, offerIDs []string) (m
 	for rows.Next() {
 		var id string
 		var c OfferCounts
-		if err := rows.Scan(&id, &c.Claimed, &c.Redeemed); err != nil {
+		if err := rows.Scan(&id, &c.Claimed, &c.Redeemed, &c.CustomerUsed); err != nil {
 			return nil, err
 		}
 		out[id] = c
@@ -2011,7 +2015,7 @@ func (s *Store) OffersByVendor(ctx context.Context, vendorID string) ([]domain.O
 	}
 	for i := range out {
 		c := counts[out[i].ID]
-		out[i].Claimed, out[i].Redeemed = c.Claimed, c.Redeemed
+		out[i].Claimed, out[i].Redeemed, out[i].CustomerUsed = c.Claimed, c.Redeemed, c.CustomerUsed
 	}
 	return out, nil
 }
@@ -2026,7 +2030,7 @@ func (s *Store) OfferByID(ctx context.Context, id string) (domain.Offer, error) 
 		return o, err
 	}
 	c := counts[id]
-	o.Claimed, o.Redeemed = c.Claimed, c.Redeemed
+	o.Claimed, o.Redeemed, o.CustomerUsed = c.Claimed, c.Redeemed, c.CustomerUsed
 	return o, nil
 }
 
@@ -2299,7 +2303,7 @@ func (s *Store) PlaceByVendorID(ctx context.Context, vendorID string) (domain.Pl
 // claimCols joins traveller display fields for vendor-facing views.
 const claimCols = `c.id, c.code, c.place_id, c.offer_id, c.offer_label, c.offer_value, c.vendor_id, c.traveller_id, c.status, c.claimed_at, c.redeemed_at,
 	c.expires_at, c.period_start, COALESCE(c.token,''), COALESCE(p.name,''),
-	COALESCE(c.redeemed_by,''), COALESCE(rb.name,''),
+	COALESCE(c.redeemed_by,''), COALESCE(rb.name,''), c.confirmed_by_customer, c.customer_asked_at,
 	COALESCE(u.name,''), COALESCE(u.country,''), COALESCE(u.travel_style,'[]'::jsonb)`
 const claimJoins = ` LEFT JOIN users u ON u.id = c.traveller_id LEFT JOIN places p ON p.id = c.place_id LEFT JOIN users rb ON rb.id = c.redeemed_by `
 const claimFrom = ` FROM claims c` + claimJoins
@@ -2310,6 +2314,7 @@ func scanClaim(row pgx.Row) (domain.Claim, error) {
 	err := row.Scan(&c.ID, &c.Code, &c.PlaceID, &c.OfferID, &c.OfferLabel, &c.OfferValue,
 		&c.VendorID, &c.TravellerID, &c.Status, &c.ClaimedAt, &c.RedeemedAt,
 		&c.ExpiresAt, &c.PeriodStart, &c.Token, &c.PlaceName, &c.RedeemedBy, &c.RedeemedByName,
+		&c.ConfirmedByCustomer, &c.CustomerAskedAt,
 		&c.TravellerName, &c.TravellerCountry, &travelStyle)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound

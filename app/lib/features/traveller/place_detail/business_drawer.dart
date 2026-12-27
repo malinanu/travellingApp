@@ -43,6 +43,7 @@ import '../stories/story_paywall.dart' show StoryResultRow;
 import '../../../data/vendor_categories.dart';
 import '../bookings/booking_payment.dart';
 import 'loyalty_card.dart';
+import '../vibe/ask_again_prompts.dart';
 import '../vibe/finish_vibe.dart';
 
 /// Shared cap for both the review-photo picker and the traveller-photo
@@ -81,7 +82,7 @@ Future<void> showBusinessDrawer(BuildContext context, Place place, {PlaceEventSo
   container.read(placeReviewsProvider(place.id));
   container.read(placeEventsListProvider(place.id));
   logPlaceEvent(context, place.id, PlaceEventKind.profileView, source);
-  return showModalBottomSheet(
+  final closed = showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
@@ -98,6 +99,14 @@ Future<void> showBusinessDrawer(BuildContext context, Place place, {PlaceEventSo
       ),
     ),
   );
+  // Ask-again P2 once the list shows again. Not awaited: callers that wait
+  // for the sheet to close shouldn't wait for this prompt too.
+  unawaited(
+    closed.then((_) async {
+      if (context.mounted) await maybeAskMoreLikeThis(context, container, place, source: source);
+    }).catchError((Object e) => debugPrint('more-like-this prompt: $e')),
+  );
+  return closed;
 }
 
 class BusinessDrawerBody extends ConsumerWidget {

@@ -16,6 +16,7 @@ import '../../data/repositories/repositories.dart';
 import '../../features/traveller/place_detail/business_drawer.dart';
 import '../location/nearby_alerts.dart';
 import '../plan/plan_reminder.dart';
+import '../../core_engine/post_visit_prompt.dart';
 import '../../core_engine/todays_plan.dart';
 
 class IncomingLinks {
@@ -102,6 +103,12 @@ class IncomingLinks {
       final target = campaignRoute(data);
       if (target == null) return;
       WidgetsBinding.instance.addPostFrameCallback((_) => container.read(routerProvider).go(target));
+      return;
+    }
+    // "How was …?" after a visit: open that visit's card.
+    final visit = visitKeyFromPush(data);
+    if (visit != null) {
+      container.read(postVisitRequestProvider.notifier).request(visit);
       return;
     }
     final route = notificationRoute(data);

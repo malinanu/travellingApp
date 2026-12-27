@@ -609,6 +609,9 @@ export interface Offer {
   claimed: number;
   /** Live-computed from real claims, not a stored counter. */
   redeemed: number;
+  /** Coupons whose customer said "yes, I used it" (their word, not a staff
+   * scan; never added to redeemed). */
+  customerUsed?: number;
   /** Real traveller impressions, via POST /offers/:id/view. */
   views: number;
   updatedAt?: string;
@@ -634,6 +637,9 @@ export interface Claim {
   /** The staff account that scanned it, and their name. */
   redeemedBy?: string;
   redeemedByName?: string;
+  /** The customer's answer to "Did you use this deal?": unset until they
+   * answer. Their word only, kept apart from the staff scan. */
+  confirmedByCustomer?: boolean;
   travellerName?: string;
   travellerCountry?: string;
   travellerStyle?: string;
@@ -1693,6 +1699,51 @@ export interface AdminOffersList {
   counts: Partial<Record<OfferStatus, number>>;
 }
 
+/** Deals 5/8: a deal's three numbers in a month, always shown apart and
+ * never added together. A claim is not a visit; customerConfirmed is the
+ * customer's "I used it"; staffScanned is the visit staff confirmed. All
+ * counted by the month the coupon was claimed (Sri Lanka time). */
+export interface DealNumbers {
+  claimed: number;
+  customerConfirmed: number;
+  staffScanned: number;
+}
+
+export interface DealMonthNumbers extends DealNumbers {
+  vendorId: string;
+  offerId: string;
+  offerTitle: string;
+  /** "2026-12" */
+  month: string;
+}
+
+/** GET /vendor/deal-numbers?months=6 */
+export interface VendorDealNumbers {
+  /** Oldest first. */
+  months: string[];
+  /** One entry per month in each deal. */
+  deals: { offerId: string; title: string; months: DealMonthNumbers[] }[];
+  totals: DealMonthNumbers[];
+}
+
+/** GET /admin/deal-numbers?month=2026-12&threshold=30&minClaims=10 */
+export interface AdminDealNumbers {
+  month: string;
+  /** Scan rate (percent) under which a vendor is flagged... */
+  threshold: number;
+  /** ...once it has at least this many claims in the month. */
+  minClaims: number;
+  vendors: (DealNumbers & {
+    vendorId: string;
+    vendorName: string;
+    deals: number;
+    /** staffScanned / claimed, percent; null with no claims. */
+    scanRate: number | null;
+    lowScanRate: boolean;
+  })[];
+  totals: DealNumbers;
+}
+
 /** GET /studio/content */
 export interface StudioContentList {
   items: ContentItem[];
@@ -1809,6 +1860,26 @@ export interface MatchConfig {
   maxResults: number;
   /** Post-visit vibe correction (spec section 10); optional for older configs. */
   guestVibe?: GuestVibeConfig;
+  /** Learning from behaviour (spec sections 7 and 10), off by default. */
+  learning?: LearningConfig;
+}
+
+/** Learning from behaviour. Steps are affinity added to a place's tags per
+ * action (notForMeStep is taken off); sliderRate and weeklyDecay are 0-1. */
+export interface LearningConfig {
+  enabled: boolean;
+  saveStep: number;
+  directionsStep: number;
+  reservationStep: number;
+  redeemStep: number;
+  lovedStep: number;
+  likedStep: number;
+  notForMeStep: number;
+  maxLearned: number;
+  sliderRate: number;
+  maxSliderDrift: number;
+  weeklyDecay: number;
+  occasionMinPicks: number;
 }
 
 /** After minAnswers answers a mode's energy is (1 - guestShare) vendor + guestShare guests; from strongAnswers, strongGuestShare. */

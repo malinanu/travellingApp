@@ -32,6 +32,11 @@ func (s *Server) handlePendingVisitFeedback(w http.ResponseWriter, r *http.Reque
 		storeErr(w, err)
 		return
 	}
+	if !s.appConfig(r.Context()).FlagOn(domain.FlagDealUsedQuestion) {
+		for i := range list {
+			list[i].DealClaimID, list[i].DealLabel = "", ""
+		}
+	}
 	writeJSON(w, http.StatusOK, list)
 }
 
@@ -47,8 +52,10 @@ func (q *visitRefRequest) valid() bool {
 		q.VisitRef != "" && len(q.VisitRef) <= 64
 }
 
-// saveVisitFeedback stores fb and writes the response.
-func (s *Server) saveVisitFeedback(w http.ResponseWriter, r *http.Request, fb domain.VisitFeedback, status int) {
+// saveVisitFeedback stores fb and writes the response. dealUsed is the
+// card's "Did you use this deal?" answer (Deals 4/8); a dismissed card
+// closes that question too.
+func (s *Server) saveVisitFeedback(w http.ResponseWriter, r *http.Request, fb domain.VisitFeedback, status int, dealUsed *bool) {
 	saved, err := s.Store.SaveVisitFeedback(r.Context(), fb, time.Now())
 	switch {
 	case errors.Is(err, postgres.ErrFeedbackDone):
@@ -65,6 +72,9 @@ func (s *Server) saveVisitFeedback(w http.ResponseWriter, r *http.Request, fb do
 		return
 	}
 	s.logVisitFeedbackEvent(r.Context(), saved) // engine_events.go
+	if dealUsed != nil || saved.Dismissed {
+		s.answerCardDealCheck(r.Context(), saved, dealUsed) // deal_used.go
+	}
 	writeJSON(w, status, saved)
 }
 
@@ -78,6 +88,9 @@ func (s *Server) handleAnswerVisitFeedback(w http.ResponseWriter, r *http.Reques
 		WouldReturn *bool   `json:"wouldReturn"`
 		Rating      *int    `json:"rating"`
 		ModeID      *string `json:"modeId"`
+		// DealUsed answers "Did you use this deal?" when the card asked
+		// it (the visit's dealClaimId). Optional.
+		DealUsed *bool `json:"dealUsed"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -118,7 +131,7 @@ func (s *Server) handleAnswerVisitFeedback(w http.ResponseWriter, r *http.Reques
 		VibeAnswer:  &vibe,
 		WouldReturn: req.WouldReturn,
 		Rating:      req.Rating,
-	}, http.StatusCreated)
+	}, http.StatusCreated, req.DealUsed)
 }
 
 // handleDismissVisitFeedback records that the traveller closed the card,
@@ -139,7 +152,7 @@ func (s *Server) handleDismissVisitFeedback(w http.ResponseWriter, r *http.Reque
 		VisitKind: req.VisitKind,
 		VisitRef:  req.VisitRef,
 		Dismissed: true,
-	}, http.StatusOK)
+	}, http.StatusOK, nil)
 }
 
 // vibeFeedbackResponse is what the vendor portal and admin panel show.

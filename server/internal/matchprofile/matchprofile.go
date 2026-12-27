@@ -135,14 +135,20 @@ type Profile struct {
 	Crowd             float64            `json:"crowd"`
 	Affinity          map[string]float64 `json:"affinity"`         // from onboarding
 	LearnedAffinity   map[string]float64 `json:"learned_affinity"` // from behaviour later (section 10)
-	BudgetTier        int                `json:"budget_tier"`
-	Dietary           []string           `json:"dietary"`
-	Alcohol           string             `json:"alcohol"`
-	Values            []string           `json:"values"`
-	MustHaves         []string           `json:"must_haves"`
-	ProfileCompletion int                `json:"profile_completion"`
-	SkippedQuestions  []string           `json:"skipped_questions"`
-	Answers           Answers            `json:"answers"`
+	// SliderDrift and OccasionPicks are learned from behaviour too
+	// (matching/learning.go): drift of energy / style / crowd, and time
+	// block -> occasion -> picks. Written only by the engine_learning job,
+	// never by a profile save.
+	SliderDrift       map[string]float64            `json:"learned_sliders,omitempty"`
+	OccasionPicks     map[string]map[string]float64 `json:"-"`
+	BudgetTier        int                           `json:"budget_tier"`
+	Dietary           []string                      `json:"dietary"`
+	Alcohol           string                        `json:"alcohol"`
+	Values            []string                      `json:"values"`
+	MustHaves         []string                      `json:"must_haves"`
+	ProfileCompletion int                           `json:"profile_completion"`
+	SkippedQuestions  []string                      `json:"skipped_questions"`
+	Answers           Answers                       `json:"answers"`
 }
 
 // LatLng is a device position, used only to default the home area.

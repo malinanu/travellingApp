@@ -84,15 +84,26 @@ final routerProvider = Provider<GoRouter>((ref) {
       // user's answers.
       GoRoute(path: '/t/vibe', builder: (context, state) => const LocalsOnboardingScreen(editing: true)),
       // Home → "Finish your vibe" (or a skipped question asked later): just
-      // the skipped screens, or the ones in ?steps=5,7.
+      // the skipped screens, or the ones in ?steps=5,7. ?pick=int_live_music
+      // pre-picks U7 chips (ask-again P2).
       GoRoute(
         path: '/t/vibe/finish',
         builder: (context, state) {
-          final asked = [
-            for (final s in (state.uri.queryParameters['steps'] ?? '').split(',')) ?int.tryParse(s.trim()),
+          final q = state.uri.queryParameters;
+          final asked = [for (final s in (q['steps'] ?? '').split(',')) ?int.tryParse(s.trim())];
+          final profile = ref.read(matchProfileProvider);
+          final steps = asked.isNotEmpty
+              ? asked
+              : stepsForSkipped(profile.skippedQuestions, visitor: profile.isVisitor);
+          final pick = [
+            for (final id in (q['pick'] ?? '').split(','))
+              if (id.trim().isNotEmpty) id.trim(),
           ];
-          final steps = asked.isNotEmpty ? asked : stepsForSkipped(ref.read(matchProfileProvider).skippedQuestions);
-          return LocalsOnboardingScreen(onlySteps: steps.isEmpty ? null : steps, editing: steps.isEmpty);
+          return LocalsOnboardingScreen(
+            onlySteps: steps.isEmpty ? null : steps,
+            editing: steps.isEmpty,
+            pickInterests: pick,
+          );
         },
       ),
       GoRoute(

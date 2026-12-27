@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 
 import { Donut } from '@spotto/charts';
-import { timeAgo, useConfirm, type Claim, type Offer, type OfferStatus } from '@spotto/shared';
+import { timeAgo, useConfirm, type Claim, type Offer, type OfferStatus, type VendorDealNumbers } from '@spotto/shared';
 import { api } from '../lib/api';
 import { LoadError } from './load-error';
 import { StatusPill, TYPE_ICON, couponsLeftLabel } from '../lib/offer-ui';
@@ -49,6 +49,12 @@ function StatTile({ icon: Icon, tone, label, value }: {
   );
 }
 
+/** "2026-12" -> "Dec 2026". */
+function monthLabel(m: string) {
+  const [y, mo] = m.split('-').map(Number);
+  return new Date(y, mo - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+}
+
 function initial(name: string) {
   return name.trim()[0]?.toUpperCase() ?? '?';
 }
@@ -66,6 +72,12 @@ export default function OfferDetailDrawer({
     queryFn: () => api.get<Claim[]>(`/vendor/offers/${offer!.id}/claims`),
     enabled: !!offer,
   });
+  // Deals 5/8: this deal's numbers by month (one request for all deals).
+  const { data: dealNumbers } = useQuery<VendorDealNumbers>({
+    queryKey: ['deal-numbers'],
+    queryFn: () => api.get<VendorDealNumbers>('/vendor/deal-numbers?months=6'),
+    enabled: !!offer,
+  });
   const [confirm, confirmDialog] = useConfirm();
 
   useEffect(() => {
@@ -77,6 +89,7 @@ export default function OfferDetailDrawer({
   }, [onClose]);
 
   if (!offer) return null;
+  const byMonth = [...(dealNumbers?.deals.find((d) => d.offerId === offer.id)?.months ?? [])].reverse();
   const Icon: LucideIcon = TYPE_ICON[offer.type] ?? Percent;
   const redemptionRate = offer.claimed > 0 ? Math.round((offer.redeemed / offer.claimed) * 100) : 0;
   const accent = offer.status === 'ending' ? '#f0682f' : '#0b6f86';
@@ -188,6 +201,37 @@ export default function OfferDetailDrawer({
             </div>
           </div>
 
+          {byMonth.length > 0 && (
+            <div className="card p-6 mb-5">
+              <h2 className="font-extrabold text-[15px]">By month</h2>
+              <p className="text-[12px] text-muted font-semibold mt-0.5 mb-3">
+                Kept apart: a claim isn&rsquo;t a visit, and only staff scans count as visits.
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-[13px]" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  <thead>
+                    <tr className="text-left text-[11.5px] text-muted font-bold">
+                      <th className="py-1.5 pr-3 font-bold">Month</th>
+                      <th className="py-1.5 px-3 font-bold text-right">Claimed</th>
+                      <th className="py-1.5 px-3 font-bold text-right">Customer says used</th>
+                      <th className="py-1.5 pl-3 font-bold text-right">Scanned by staff</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {byMonth.map((m) => (
+                      <tr key={m.month} className="border-t border-line">
+                        <td className="py-2 pr-3 font-semibold">{monthLabel(m.month)}</td>
+                        <td className="py-2 px-3 text-right">{m.claimed}</td>
+                        <td className="py-2 px-3 text-right">{m.customerConfirmed}</td>
+                        <td className="py-2 pl-3 text-right font-extrabold">{m.staffScanned}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           <div className="card p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="font-extrabold text-[15px]">Recent activity</h2>
@@ -238,6 +282,11 @@ export default function OfferDetailDrawer({
                         <p className="text-[11px] text-muted font-semibold mt-1">
                           {timeAgo(redeemed ? c.redeemedAt : c.claimedAt)}
                         </p>
+                        {c.confirmedByCustomer != null && (
+                          <p className="text-[11px] text-muted font-semibold mt-0.5">
+                            {c.confirmedByCustomer ? 'Customer says used' : 'Customer says not used'}
+                          </p>
+                        )}
                       </div>
                     </div>
                   );

@@ -234,6 +234,7 @@ func matchingProfile(p matchprofile.Profile) matching.Profile {
 		Affinity: p.Affinity, LearnedAffinity: p.LearnedAffinity,
 		BudgetTier: p.BudgetTier, Dietary: p.Dietary, Alcohol: p.Alcohol,
 		Values: p.Values, DefaultCompany: p.DefaultCompany, MustHaves: p.MustHaves,
+		SliderDrift: p.SliderDrift, OccasionPicks: p.OccasionPicks,
 	}
 }
 

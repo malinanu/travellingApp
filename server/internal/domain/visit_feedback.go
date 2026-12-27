@@ -93,6 +93,11 @@ type PendingVisitFeedback struct {
 	Name      string    `json:"name"`
 	// Tags are the place's tags, so the app can tune its taste weights.
 	Tags []string `json:"tags"`
+	// DealClaimID is set when the visit came with a deal coupon the
+	// customer hasn't been asked about yet (Deals 4/8): the card then also
+	// asks "Did you use this deal?", so there is one prompt, not two.
+	DealClaimID string `json:"dealClaimId,omitempty"`
+	DealLabel   string `json:"dealLabel,omitempty"`
 }
 
 // VisitFeedback is one stored answer (or dismissal).
