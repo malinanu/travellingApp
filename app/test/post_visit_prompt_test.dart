@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spotto/core/analytics/place_events.dart';
 import 'package:spotto/core/storage/local_store.dart';
+import 'package:spotto/core_engine/deal_used_prompt.dart';
 import 'package:spotto/core_engine/post_visit_feedback.dart';
 import 'package:spotto/core_engine/post_visit_prompt.dart';
 import 'package:spotto/data/models/core_engine_models.dart';
@@ -57,6 +58,26 @@ class _FakeApi implements VisitFeedbackApi {
   }
 }
 
+/// The deal questions' server side.
+class _FakeDealApi implements DealCheckApi {
+  _FakeDealApi(this.checks);
+  final List<PendingDealCheck> checks;
+  int pendingCalls = 0;
+  final answers = <String, bool?>{};
+
+  @override
+  Future<List<PendingDealCheck>> pending() async {
+    pendingCalls++;
+    return List.of(checks);
+  }
+
+  @override
+  Future<void> answer(String claimId, bool? used) async {
+    answers[claimId] = used;
+    checks.removeWhere((c) => c.claimId == claimId);
+  }
+}
+
 const _kottu = PendingVisit(
   kind: VisitKind.claim,
   ref: 'clm_1',
@@ -76,7 +97,8 @@ void main() {
     store = await LocalStore.init();
   });
 
-  Future<void> openApp(WidgetTester tester, _FakeApi api, {bool active = true}) async {
+  Future<void> openApp(WidgetTester tester, _FakeApi api,
+      {bool active = true, _FakeDealApi? deals, bool dealsActive = false}) async {
     // A new key each time = a fresh app start with the same device storage.
     await tester.pumpWidget(ProviderScope(
       key: UniqueKey(),
@@ -84,6 +106,8 @@ void main() {
         localStoreProvider.overrideWithValue(store),
         visitFeedbackApiProvider.overrideWithValue(api),
         postVisitFeedbackActiveProvider.overrideWithValue(active),
+        dealCheckApiProvider.overrideWithValue(deals ?? _FakeDealApi([])),
+        dealUsedQuestionActiveProvider.overrideWithValue(dealsActive),
         postVisitFeedbackLoggerProvider.overrideWithValue(
           PostVisitFeedbackLogger(tracker: PlaceEventTracker(autoFlush: false, send: (_) async {})),
         ),
@@ -159,6 +183,75 @@ void main() {
     await openApp(tester, api, active: false);
     expect(api.pendingCalls, 0);
     expect(find.byType(PostVisitFeedbackSheet), findsNothing);
+  });
+
+  testWidgets('a visit with a deal asks "Did you use this deal?" inside the card: one prompt', (tester) async {
+    final api = _FakeApi([
+      const PendingVisit(
+          kind: VisitKind.claim, ref: 'clm_1', placeId: 'plc_kottu', name: 'Kottu Corner',
+          dealClaimId: 'clm_1', dealLabel: 'Free dessert'),
+    ]);
+    final deals = _FakeDealApi([const PendingDealCheck(claimId: 'clm_9', placeId: 'plc_x', name: 'Other')]);
+    await openApp(tester, api, deals: deals, dealsActive: true);
+
+    expect(find.text('Did you use this deal? (Free dessert)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('feedback_vibe_as_expected')));
+    await tester.tap(find.byKey(const Key('feedback_return_yes')));
+    await tester.pump();
+    // The deal question must be answered before sending.
+    expect(tester.widget<FilledButton>(find.byKey(const Key('feedback_submit_button'))).onPressed, isNull);
+    await tester.ensureVisible(find.byKey(const Key('feedback_deal_yes')));
+    await tester.tap(find.byKey(const Key('feedback_deal_yes')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('feedback_submit_button')));
+    await tester.pumpAndSettle();
+
+    expect(api.answers.single['dealUsed'], true);
+    // One prompt per open: the standalone question waits.
+    expect(deals.pendingCalls, 0);
+    expect(find.byType(DealUsedSheet), findsNothing);
+  });
+
+  testWidgets('with no card to show, the deal question is asked on its own, once', (tester) async {
+    final api = _FakeApi([]);
+    final deals = _FakeDealApi([const PendingDealCheck(claimId: 'clm_5', placeId: 'plc_1', name: 'Galle Fort Café', dealLabel: '2 for 1')]);
+    await openApp(tester, api, deals: deals, dealsActive: true);
+
+    expect(find.text('Did you use this deal? (2 for 1)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('deal_used_no')));
+    await tester.pumpAndSettle();
+    expect(deals.answers, {'clm_5': false});
+
+    // Even if the server still listed it, the device doesn't ask again.
+    deals.checks.add(const PendingDealCheck(claimId: 'clm_5', placeId: 'plc_1', name: 'Galle Fort Café'));
+    await openApp(tester, api, deals: deals, dealsActive: true);
+    expect(find.byType(DealUsedSheet), findsNothing);
+  });
+
+  testWidgets('closing the deal question closes it for good', (tester) async {
+    final deals = _FakeDealApi([const PendingDealCheck(claimId: 'clm_6', placeId: 'plc_1', name: 'Galle Fort Café')]);
+    await openApp(tester, _FakeApi([]), active: false, deals: deals, dealsActive: true);
+    expect(find.text('Did you use this deal?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('deal_used_close')));
+    await tester.pumpAndSettle();
+    expect(deals.answers.containsKey('clm_6'), isTrue);
+    expect(deals.answers['clm_6'], isNull);
+  });
+
+  test('PendingVisit.fromJson reads the deal question', () {
+    final v = PendingVisit.fromJson({
+      'visitKind': 'claim',
+      'visitRef': 'clm_1',
+      'placeId': 'plc_1',
+      'name': 'X',
+      'dealClaimId': 'clm_1',
+      'dealLabel': 'Free dessert',
+    })!;
+    expect(v.dealClaimId, 'clm_1');
+    expect(v.dealLabel, 'Free dessert');
+    final none = PendingVisit.fromJson({'visitKind': 'claim', 'visitRef': 'clm_2', 'placeId': 'plc_1'})!;
+    expect(none.dealClaimId, isNull);
+    expect(none.dealLabel, isNull);
   });
 
   test('PendingVisit.fromJson reads the server shape and drops bad rows', () {

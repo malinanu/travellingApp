@@ -24,6 +24,7 @@ abstract final class AppFlags {
   static const postVisitFeedback = 'post_visit_feedback';
   static const voiceSearch = 'voice_search';
   static const guideProximity = 'guide_proximity';
+  static const dealUsedQuestion = 'deal_used_question';
 }
 
 /// Distances and limits for the "You're at … play the audio guide?"

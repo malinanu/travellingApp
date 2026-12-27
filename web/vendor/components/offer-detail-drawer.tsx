@@ -238,6 +238,11 @@ export default function OfferDetailDrawer({
                         <p className="text-[11px] text-muted font-semibold mt-1">
                           {timeAgo(redeemed ? c.redeemedAt : c.claimedAt)}
                         </p>
+                        {c.confirmedByCustomer != null && (
+                          <p className="text-[11px] text-muted font-semibold mt-0.5">
+                            {c.confirmedByCustomer ? 'Customer says used' : 'Customer says not used'}
+                          </p>
+                        )}
                       </div>
                     </div>
                   );

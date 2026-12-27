@@ -37,6 +37,7 @@ enum EngineEventKind {
 /// Prompt names for the prompt_* events.
 abstract final class EnginePrompts {
   static const postVisitFeedback = 'post_visit_feedback';
+  static const dealUsed = 'deal_used';
   static const overrideSuggestion = 'override_suggestion';
 }
 
