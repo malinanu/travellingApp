@@ -234,7 +234,7 @@ func TestVendorDashboardAndReportsUseRealData(t *testing.T) {
 	offerID := anaPrefix + "off"
 	must(t, f.store.CreateClaim(ctx, domain.Claim{ID: anaPrefix + "clm", Code: "ANA-TEST-1", PlaceID: f.placeID, OfferID: &offerID,
 		VendorID: &f.vendor.ID, TravellerID: f.travellerID, Status: domain.ClaimClaimed, ClaimedAt: now}))
-	if _, err := f.store.RedeemClaim(ctx, anaPrefix+"clm"); err != nil {
+	if _, err := f.store.RedeemClaim(ctx, anaPrefix+"clm", ""); err != nil {
 		t.Fatal(err)
 	}
 
