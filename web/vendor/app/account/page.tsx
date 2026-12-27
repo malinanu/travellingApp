@@ -669,7 +669,7 @@ const NOTIF_TOGGLES: { key: keyof Pick<User, 'notifyRedemptions' | 'notifyReview
   { key: 'notifyRedemptions', title: 'Redemption alerts', sub: 'When a traveler claims an offer', icon: Ticket },
   { key: 'notifyReviews', title: 'New reviews', sub: 'When someone rates your spot', icon: Star },
   { key: 'notifyPayouts', title: 'Payout updates', sub: 'When a payout is sent to your bank', icon: Wallet },
-  { key: 'notifyWeeklyReport', title: 'Weekly report', sub: 'Your numbers every Monday morning', icon: BarChart3 },
+  { key: 'notifyWeeklyReport', title: 'Weekly report', sub: 'Your numbers every Monday morning, and your deals each month', icon: BarChart3 },
   { key: 'notifyGrowthTips', title: 'Growth tips', sub: 'Occasional marketing ideas', icon: Lightbulb },
 ];
 

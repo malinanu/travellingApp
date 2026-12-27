@@ -26,21 +26,28 @@ var ErrFeedbackDone = errors.New("feedback already given for this visit")
 // not visits.
 const visitFeedbackVisitsSQL = `
 	WITH visits AS (
-		SELECT 'claim' AS kind, c.id AS ref, c.place_id, c.vendor_id, c.redeemed_at AS visit_time
+		SELECT 'claim' AS kind, c.id AS ref, c.place_id, c.vendor_id, c.redeemed_at AS visit_time,
+		       c.id AS deal_claim_id
 		FROM claims c
 		WHERE c.traveller_id = $1 AND c.status = 'redeemed' AND c.redeemed_at IS NOT NULL
 		  AND NOT EXISTS (SELECT 1 FROM booking_offers bo WHERE bo.claim_id = c.id)
 		UNION ALL
-		SELECT 'booking', b.id, b.place_id, b.vendor_id, COALESCE(b.checked_in_at, b.start_at)
+		SELECT 'booking', b.id, b.place_id, b.vendor_id, COALESCE(b.checked_in_at, b.start_at),
+		       (SELECT bo.claim_id FROM booking_offers bo WHERE bo.booking_id = b.id)
 		FROM bookings b
 		WHERE b.traveller_id = $1 AND b.status IN ('confirmed', 'completed')
 	)
 	SELECT v.kind, v.ref, v.visit_time,
 	       COALESCE(p.id, v.place_id), COALESCE(v.vendor_id, ''),
 	       COALESCE(NULLIF(p.name, ''), ven.name, ''),
-	       COALESCE(p.data->'tags', '[]'::jsonb)
+	       COALESCE(p.data->'tags', '[]'::jsonb),
+	       COALESCE(dc.id, ''), COALESCE(dc.offer_label, '')
 	FROM visits v
 	LEFT JOIN vendors ven ON ven.id = v.vendor_id
+	-- Deals 4/8: the visit's coupon, while "Did you use this deal?" is
+	-- still to ask (the card asks it too, so there is one prompt).
+	LEFT JOIN claims dc ON dc.id = v.deal_claim_id AND dc.customer_asked_at IS NULL
+		AND dc.status <> 'void' AND dc.traveller_id = $1
 	LEFT JOIN LATERAL (
 		SELECT pl.id, pl.name, pl.data FROM places pl
 		WHERE (v.place_id <> '' AND pl.id = v.place_id)
@@ -61,7 +68,8 @@ func scanPendingVisits(rows pgx.Rows) ([]domain.PendingVisitFeedback, error) {
 	for rows.Next() {
 		var p domain.PendingVisitFeedback
 		var tagsRaw []byte
-		if err := rows.Scan(&p.VisitKind, &p.VisitRef, &p.VisitTime, &p.PlaceID, &p.VendorID, &p.Name, &tagsRaw); err != nil {
+		if err := rows.Scan(&p.VisitKind, &p.VisitRef, &p.VisitTime, &p.PlaceID, &p.VendorID, &p.Name, &tagsRaw,
+			&p.DealClaimID, &p.DealLabel); err != nil {
 			return nil, err
 		}
 		p.Tags = []string{}
@@ -279,4 +287,81 @@ func (s *Store) GuestRatings(ctx context.Context, placeIDs []string) (map[string
 		out[id] = domain.NewGuestRating(sum, n)
 	}
 	return out, rows.Err()
+}
+
+// DuePostVisitPush is one visit whose "How was …?" push is due.
+type DuePostVisitPush struct {
+	UserID    string
+	VisitKind string
+	VisitRef  string
+	PlaceID   string
+	Name      string
+}
+
+// DuePostVisitPushes lists visits (a redeemed deal QR code, or a
+// reservation that started) that happened between delay+maxLate and delay
+// before now, by travellers who haven't answered or closed the card and
+// haven't had the push yet, oldest first (at most limit). A deal code
+// issued with a booking is the booking's visit.
+func (s *Store) DuePostVisitPushes(ctx context.Context, now time.Time, delay, maxLate time.Duration, limit int) ([]DuePostVisitPush, error) {
+	rows, err := s.Pool.Query(ctx, `
+		WITH visits AS (
+			SELECT 'claim' AS kind, c.id AS ref, c.traveller_id AS user_id, c.place_id, c.vendor_id, c.redeemed_at AS visit_time
+			FROM claims c
+			WHERE c.status = 'redeemed' AND c.traveller_id <> ''
+			  AND c.redeemed_at >  $1::timestamptz - make_interval(secs => $2::float8 + $3::float8)
+			  AND c.redeemed_at <= $1::timestamptz - make_interval(secs => $2::float8)
+			  AND NOT EXISTS (SELECT 1 FROM booking_offers bo WHERE bo.claim_id = c.id)
+			UNION ALL
+			SELECT 'booking', b.id, b.traveller_id, b.place_id, b.vendor_id, COALESCE(b.checked_in_at, b.start_at)
+			FROM bookings b
+			WHERE b.status IN ('confirmed', 'completed') AND b.traveller_id <> ''
+			  AND COALESCE(b.checked_in_at, b.start_at) >  $1::timestamptz - make_interval(secs => $2::float8 + $3::float8)
+			  AND COALESCE(b.checked_in_at, b.start_at) <= $1::timestamptz - make_interval(secs => $2::float8)
+		)
+		SELECT v.user_id, v.kind, v.ref, COALESCE(p.id, v.place_id), COALESCE(NULLIF(p.name, ''), ven.name, '')
+		FROM visits v
+		JOIN users u ON u.id = v.user_id
+		LEFT JOIN vendors ven ON ven.id = v.vendor_id
+		LEFT JOIN LATERAL (
+			SELECT pl.id, pl.name FROM places pl
+			WHERE (v.place_id <> '' AND pl.id = v.place_id)
+			   OR (v.place_id = '' AND v.vendor_id IS NOT NULL AND pl.vendor_id = v.vendor_id)
+			ORDER BY (pl.id = v.place_id) DESC
+			LIMIT 1
+		) p ON TRUE
+		WHERE NOT EXISTS (SELECT 1 FROM post_visit_feedback f
+			WHERE f.user_id = v.user_id AND f.visit_kind = v.kind AND f.visit_ref = v.ref)
+		  AND NOT EXISTS (SELECT 1 FROM post_visit_pushes pp
+			WHERE pp.user_id = v.user_id AND pp.visit_kind = v.kind AND pp.visit_ref = v.ref)
+		ORDER BY v.visit_time
+		LIMIT $4`, now, delay.Seconds(), maxLate.Seconds(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []DuePostVisitPush
+	for rows.Next() {
+		var d DuePostVisitPush
+		if err := rows.Scan(&d.UserID, &d.VisitKind, &d.VisitRef, &d.PlaceID, &d.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// MarkPostVisitPush records that the push for a visit is going out. False
+// when it already went (another pass got there first), so it's sent once.
+func (s *Store) MarkPostVisitPush(ctx context.Context, userID, kind, ref string, now time.Time) (bool, error) {
+	tag, err := s.Pool.Exec(ctx, `INSERT INTO post_visit_pushes (user_id, visit_kind, visit_ref, sent_at)
+		VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, userID, kind, ref, now)
+	return err == nil && tag.RowsAffected() == 1, err
+}
+
+// PrunePostVisitPushes deletes push records sent before cutoff (by then
+// the visit is past the card's 14-day window).
+func (s *Store) PrunePostVisitPushes(ctx context.Context, cutoff time.Time) (int64, error) {
+	tag, err := s.Pool.Exec(ctx, `DELETE FROM post_visit_pushes WHERE sent_at < $1`, cutoff)
+	return tag.RowsAffected(), err
 }

@@ -193,6 +193,13 @@ type Profile struct {
 	Values               []string
 	DefaultCompany       string
 	MustHaves            []string
+	// SliderDrift is learned drift of energy / style / crowd, and
+	// OccasionPicks is time block -> occasion -> (decayed) picks. Both,
+	// like LearnedAffinity, are used only with Config.Learning on.
+	SliderDrift   map[string]float64
+	OccasionPicks map[string]map[string]float64
+
+	learningApplied bool
 }
 
 // Moment is the resolved moment (spec "Moment").
@@ -216,15 +223,16 @@ type Moment struct {
 	affinity map[string]float64
 }
 
-// Effective affinity: onboarding plus learned (capped at 1), then this
-// session's boost tags raised to at least 0.8.
+// Effective affinity: onboarding plus learned (0..1; learned is empty
+// with learning off, see withLearning), then this session's boost tags
+// raised to at least 0.8.
 func effectiveAffinity(p Profile, boost []string) map[string]float64 {
 	out := map[string]float64{}
 	for k, v := range p.Affinity {
 		out[k] = v
 	}
 	for k, v := range p.LearnedAffinity {
-		out[k] = math.Min(1, out[k]+v)
+		out[k] = math.Max(0, math.Min(1, out[k]+v))
 	}
 	for _, t := range boost {
 		out[t] = math.Max(out[t], BoostAffinity)
@@ -239,6 +247,7 @@ const BoostAffinity = 0.8
 // ResolveMoment works out the time block, day type, Poya flag, predicted
 // occasions and the selected one.
 func ResolveMoment(in MomentInput, p Profile, cfg Config) Moment {
+	p = p.withLearning(cfg.Learning)
 	t := in.TargetTime
 	m := Moment{
 		TargetTime: t,
@@ -269,6 +278,10 @@ func ResolveMoment(in MomentInput, p Profile, cfg Config) Moment {
 		TimeBlock: m.TimeBlock, DayType: m.DayType, Company: m.Company,
 		Affinity: m.affinity, Alcohol: p.Alcohol, Poya: m.Poya, Rain: m.Rain,
 	})
+	if cfg.Learning.Enabled {
+		// Spec section 7 step 6: the user's own order for this time block.
+		m.Predicted = cfg.Learning.PersonalOccasionOrder(m.Predicted, p.OccasionPicks[m.TimeBlock])
+	}
 	m.Selected = in.Occasion
 	if m.Selected == "" && len(m.Predicted) > 0 {
 		m.Selected = m.Predicted[0]
@@ -509,6 +522,7 @@ type Output struct {
 // Run is the whole of section 8 for one moment.
 func Run(cands []Candidate, in MomentInput, p Profile, cfg Config) Output {
 	cfg = cfg.Normalize()
+	p = p.withLearning(cfg.Learning)
 	p = withJustNowEnergy(p, in.Energy)
 	m := ResolveMoment(in, p, cfg)
 	active := StageOne(cands, m, cfg)

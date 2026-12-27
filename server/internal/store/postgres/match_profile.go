@@ -21,17 +21,18 @@ type MatchProfileRow struct {
 const matchProfileCols = `home_area, home_area_defaulted, work_area, usual_company,
 	energy::float8, style::float8, crowd::float8, affinity, learned_affinity, budget_tier,
 	dietary, alcohol, value_tags, must_haves, answers, skipped_questions, profile_completion,
-	onboarding_completed_at, updated_at, user_kind, to_char(visit_until, 'YYYY-MM-DD')`
+	onboarding_completed_at, updated_at, user_kind, to_char(visit_until, 'YYYY-MM-DD'),
+	learned_sliders, occasion_picks`
 
 func scanMatchProfile(row pgx.Row) (MatchProfileRow, error) {
 	var r MatchProfileRow
-	var aff, learned, answers []byte
+	var aff, learned, answers, sliders, picks []byte
 	var budget, completion int16
 	p := &r.Profile
 	if err := row.Scan(&p.HomeArea, &p.HomeAreaDefaulted, &p.WorkArea, &p.UsualCompany,
 		&p.Energy, &p.Style, &p.Crowd, &aff, &learned, &budget,
 		&p.Dietary, &p.Alcohol, &p.Values, &p.MustHaves, &answers, &p.SkippedQuestions, &completion,
-		&r.OnboardingCompletedAt, &r.UpdatedAt, &p.UserKind, &p.VisitUntil); err != nil {
+		&r.OnboardingCompletedAt, &r.UpdatedAt, &p.UserKind, &p.VisitUntil, &sliders, &picks); err != nil {
 		return r, err
 	}
 	p.BudgetTier, p.ProfileCompletion = int(budget), int(completion)
@@ -39,6 +40,9 @@ func scanMatchProfile(row pgx.Row) (MatchProfileRow, error) {
 	_ = json.Unmarshal(aff, &p.Affinity)
 	_ = json.Unmarshal(learned, &p.LearnedAffinity)
 	_ = json.Unmarshal(answers, &p.Answers)
+	p.SliderDrift, p.OccasionPicks = map[string]float64{}, map[string]map[string]float64{}
+	_ = json.Unmarshal(sliders, &p.SliderDrift)
+	_ = json.Unmarshal(picks, &p.OccasionPicks)
 	if len(p.UsualCompany) > 0 {
 		p.DefaultCompany = p.UsualCompany[0]
 	}

@@ -720,6 +720,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.requireAppFlag(domain.FlagPostVisitFeedback)).Post("/me/visit-feedback", s.handleAnswerVisitFeedback)
 		r.Post("/me/visit-feedback/dismiss", s.handleDismissVisitFeedback)
 		s.registerEngineEventRoutes(r) // engine_events.go: POST /me/engine-events
+		s.registerDealUsedRoutes(r)    // deal_used.go: "Did you use this deal?"
 	})
 
 	// Vendor (approved vendors only, checked in handlers where relevant).
@@ -749,6 +750,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/vendor/events", s.handleVendorListEvents)
 		r.Get("/vendor/entitlements", s.handleVendorEntitlements)
 		r.Get("/vendor/offers/{id}/claims", s.handleOfferClaims)
+		r.Get("/vendor/deal-numbers", s.handleVendorDealNumbers) // deal_numbers.go
 		r.Post("/vendor/validate", s.handleValidate)
 		r.Get("/vendor/services", s.handleVendorServices)
 		r.Get("/vendor/services/{id}/occurrences", s.handleVendorOccurrences)
@@ -806,6 +808,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Get("/vendor/growth", s.handleVendorGrowth)
 			r.Post("/vendor/growth/flash-sale", s.handleVendorFlashSale)
 			r.Get("/vendor/reports", s.handleVendorReports)
+			r.Get("/vendor/deal-report", s.handleVendorDealReport) // deal_report.go
 			r.Get("/vendor/insights/search-trends", s.handleVendorSearchTrends)
 			r.Get("/vendor/performance", s.handleVendorPerformance)
 			r.Get("/vendor/promotions", s.handleVendorPromotions)
@@ -912,6 +915,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/offers", s.handleAdminVendorOffers)
 		r.With(s.RequireAdminPermission("vendors.view", "queue.view")).Get("/admin/vendors/{id}/deals-access", s.handleAdminVendorDealsAccess)
 		r.With(s.RequireAdminPermission("vendors.view")).Get("/admin/offers", s.handleAdminOffers)
+		r.With(s.RequireAdminPermission("vendors.view")).Get("/admin/deal-numbers", s.handleAdminDealNumbers)
 		r.With(s.RequireAdminPermission("vendors.takedown")).Post("/admin/offers/{id}/takedown", s.handleAdminOfferTakedown)
 		r.With(s.RequireAdminPermission("vendors.view", "vendors.void_claims")).Get("/admin/vendors/{id}/redemptions", s.handleAdminVendorRedemptions)
 		r.With(s.RequireAdminPermission("vendors.void_claims")).Post("/admin/claims/{id}/void", s.handleAdminVoidClaim)

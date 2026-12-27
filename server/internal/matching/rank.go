@@ -102,6 +102,7 @@ const neutralRelevance = 0.5
 // Ties are broken by distance, then place ID, so the order is stable.
 func RankPlaces(cands []Candidate, p Profile, cfg Config, opt RankOptions) []Ranked {
 	cfg = cfg.Normalize()
+	p = p.withLearning(cfg.Learning)
 	in := MomentInput{TargetTime: opt.At, Rain: opt.Rain, BoostTags: opt.BoostTags}
 	if opt.Moment != nil {
 		in = *opt.Moment

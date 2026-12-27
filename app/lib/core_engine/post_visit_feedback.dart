@@ -60,6 +60,10 @@ class PostVisitFeedback {
 
   /// Optional 1-5 stars.
   final int? rating;
+
+  /// "Did you use this deal?" when the card asked it (Deals 4/8): null
+  /// when it wasn't asked.
+  final bool? dealUsed;
   final DateTime submittedAt;
 
   PostVisitFeedback({
@@ -69,6 +73,7 @@ class PostVisitFeedback {
     required this.vibe,
     required this.wouldReturn,
     this.rating,
+    this.dealUsed,
     DateTime? submittedAt,
   }) : submittedAt = submittedAt ?? DateTime.now();
 
@@ -79,6 +84,7 @@ class PostVisitFeedback {
         'vibeAnswer': vibe.wireName,
         'wouldReturn': wouldReturn,
         if (rating != null) 'rating': rating,
+        if (dealUsed != null) 'dealUsed': dealUsed,
       };
 }
 
@@ -201,6 +207,10 @@ class PostVisitFeedbackSheet extends StatefulWidget {
   final String visitRef;
   final PostVisitFeedbackLogger? logger;
 
+  /// When set, the visit came with this deal and the card also asks "Did
+  /// you use this deal?" (Deals 4/8), so the customer gets one prompt.
+  final String? dealLabel;
+
   const PostVisitFeedbackSheet({
     super.key,
     required this.placeId,
@@ -208,6 +218,7 @@ class PostVisitFeedbackSheet extends StatefulWidget {
     required this.visitKind,
     required this.visitRef,
     this.logger,
+    this.dealLabel,
   });
 
   @override
@@ -218,8 +229,11 @@ class _PostVisitFeedbackSheetState extends State<PostVisitFeedbackSheet> {
   VibeAnswer? _vibe;
   bool? _wouldReturn;
   int? _rating;
+  bool? _dealUsed;
 
-  bool get _complete => _vibe != null && _wouldReturn != null;
+  bool get _asksDeal => widget.dealLabel != null;
+
+  bool get _complete => _vibe != null && _wouldReturn != null && (!_asksDeal || _dealUsed != null);
 
   void _submit() {
     if (!_complete) return;
@@ -230,6 +244,7 @@ class _PostVisitFeedbackSheetState extends State<PostVisitFeedbackSheet> {
       vibe: _vibe!,
       wouldReturn: _wouldReturn!,
       rating: _rating,
+      dealUsed: _asksDeal ? _dealUsed : null,
     );
     widget.logger?.logFeedback(feedback);
     Navigator.of(context).pop(feedback);
@@ -352,6 +367,26 @@ class _PostVisitFeedbackSheetState extends State<PostVisitFeedbackSheet> {
                   ),
               ],
             ),
+            if (_asksDeal) ...[
+              const SizedBox(height: 18),
+              _question(dealUsedQuestion(widget.dealLabel!)),
+              Row(
+                children: [
+                  for (final yes in const [true, false])
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(right: yes ? 8 : 0),
+                        child: _option(
+                          key: Key('feedback_deal_${yes ? 'yes' : 'no'}'),
+                          label: yes ? 'Yes' : 'No',
+                          selected: _dealUsed == yes,
+                          onTap: () => setState(() => _dealUsed = yes),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: 18),
             Text(
               'Rate it (optional)',
@@ -403,6 +438,7 @@ Future<PostVisitFeedback?> showPostVisitFeedbackSheet(
   required VisitKind visitKind,
   required String visitRef,
   PostVisitFeedbackLogger? logger,
+  String? dealLabel,
 }) {
   return showModalBottomSheet<PostVisitFeedback>(
     context: context,
@@ -414,6 +450,14 @@ Future<PostVisitFeedback?> showPostVisitFeedbackSheet(
       visitKind: visitKind,
       visitRef: visitRef,
       logger: logger,
+      dealLabel: dealLabel,
     ),
   );
+}
+
+/// The deal question's wording: "Did you use this deal?" with the deal's
+/// name when it has one.
+String dealUsedQuestion(String dealLabel) {
+  final label = dealLabel.trim();
+  return label.isEmpty ? 'Did you use this deal?' : 'Did you use this deal? ($label)';
 }
