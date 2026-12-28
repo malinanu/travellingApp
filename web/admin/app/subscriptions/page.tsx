@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Gift } from 'lucide-react';
 import { useState } from 'react';
 
-import { formatCurrency } from '@spotto/shared';
+import { formatCurrency, StackTable } from '@spotto/shared';
 import type { AdminKPIs, PackagesConfig, Subscription } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
@@ -134,7 +134,7 @@ export default function SubscriptionsPage() {
         ))}
       </div>
 
-      <div className="panel overflow-x-auto">
+      <StackTable className="panel overflow-x-auto">
         <table className="w-full text-[13.5px]">
           <thead className="sticky top-0" style={{ background: 'var(--surface)' }}>
             <tr className="text-left border-b border-line">
@@ -172,7 +172,7 @@ export default function SubscriptionsPage() {
             ))}
           </tbody>
         </table>
-      </div>
+      </StackTable>
         </>
       )}
 

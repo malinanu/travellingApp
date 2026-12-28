@@ -15,6 +15,7 @@ import { useState } from 'react';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
+import { StackTable } from '@spotto/shared';
 
 // Leaflet touches `window` at import time, so the maps stay out of the
 // server-rendered bundle.
@@ -96,7 +97,7 @@ export default function DestinationsPage() {
       {isLoading ? (
         <div className="flex justify-center p-10"><Loader2 className="animate-spin text-muted" size={24} /></div>
       ) : (
-        <div className="panel overflow-x-auto">
+        <StackTable className="panel overflow-x-auto">
           <table className="w-full text-[13px]">
             <thead>
               <tr className="text-left text-muted text-[11px] uppercase tracking-wide border-b border-line">
@@ -141,7 +142,7 @@ export default function DestinationsPage() {
               )}
             </tbody>
           </table>
-        </div>
+        </StackTable>
       )}
 
       {editing && data && (

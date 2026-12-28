@@ -270,8 +270,8 @@ function VisitorMatchingForm() {
         <table className="w-full text-[13px] mb-4">
           <thead>
             <tr className="text-[11.5px] uppercase tracking-wide text-[var(--muted)]">
-              <th className="text-left font-bold pb-1 w-36">Slot</th>
-              <th className="text-left font-bold pb-1 w-28">Time</th>
+              <th className="text-left font-bold pb-1 w-20 sm:w-36">Slot</th>
+              <th className="text-left font-bold pb-1 w-24 sm:w-28">Time</th>
               <th className="text-left font-bold pb-1">Occasions (comma-separated ids)</th>
             </tr>
           </thead>

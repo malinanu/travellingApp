@@ -7,7 +7,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, CalendarClock, Send, Smartphone, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { BRAND_NAME } from '@spotto/shared';
+import { BRAND_NAME, StackTable } from '@spotto/shared';
 
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
@@ -323,7 +323,7 @@ function PushComposer() {
         </div>
       )}
 
-      <div className="panel overflow-x-auto">
+      <StackTable className="panel overflow-x-auto">
         <table className="w-full text-[13px]">
           <thead>
             <tr className="text-left text-muted">
@@ -377,7 +377,7 @@ function PushComposer() {
             )}
           </tbody>
         </table>
-      </div>
+      </StackTable>
     </div>
   );
 }

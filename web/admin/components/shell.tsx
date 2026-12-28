@@ -204,7 +204,7 @@ function AdminNotificationBell() {
       <button
         aria-label="Notifications"
         onClick={() => setOpen((o) => !o)}
-        className="relative w-9 h-9 rounded-lg flex items-center justify-center border border-line bg-bg text-ink-soft"
+        className="tap relative w-9 h-9 rounded-lg flex items-center justify-center border border-line bg-bg text-ink-soft"
       >
         <Bell size={16} />
         {unread > 0 && (
@@ -220,7 +220,7 @@ function AdminNotificationBell() {
               <button onClick={markAll} className="ml-auto text-[12px] font-bold" style={{ color: 'var(--accent)' }}>Mark all read</button>
             )}
           </div>
-          <div className="max-h-[360px] overflow-y-auto">
+          <div className="max-h-[min(360px,calc(100dvh-140px))] overflow-y-auto overscroll-contain">
             {notifs.length === 0 && (
               <p className="px-4 py-6 text-[13px] text-muted font-semibold">Nothing needs attention right now.</p>
             )}
@@ -228,7 +228,7 @@ function AdminNotificationBell() {
               const NIcon = NOTIF_ICONS[n.icon] ?? Bell;
               return (
                 <button key={n.id} onClick={() => { setOpen(false); router.push(n.href ?? NOTIF_TARGET[n.id] ?? '/queue'); }}
-                  className="w-full flex items-start gap-3 px-4 py-3 text-left transition-colors"
+                  className="w-full flex items-start gap-3 px-4 py-3 min-h-11 text-left transition-colors"
                   style={{ borderTop: i ? '1px solid var(--line)' : 'none' }}>
                   <span className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style={toneStyle(n.tone)}>
                     <NIcon size={16} />
@@ -264,7 +264,7 @@ function useTheme() {
   return { theme, toggle };
 }
 
-function Rail({ pending, isAdmin, className = 'hidden lg:flex', onNavigate }: { pending: number; isAdmin: boolean; className?: string; onNavigate?: () => void }) {
+function Rail({ pending, isAdmin, className = 'hidden lg:flex', onNavigate, top }: { pending: number; isAdmin: boolean; className?: string; onNavigate?: () => void; top?: React.ReactNode }) {
   const pathname = usePathname();
   const { data: me } = useMe();
   const { data: review } = useReviewCount(isAdmin);
@@ -290,6 +290,7 @@ function Rail({ pending, isAdmin, className = 'hidden lg:flex', onNavigate }: { 
         </div>
       </div>
 
+      {top}
       <nav className="flex-1 px-3 py-3">
         {NAV_GROUPS.map((group) => {
           const items = visibleNav.filter((n) => n.group === group);
@@ -308,7 +309,7 @@ function Rail({ pending, isAdmin, className = 'hidden lg:flex', onNavigate }: { 
                       key={n.href}
                       href={n.href}
                       onClick={onNavigate}
-                      className="w-full flex items-center gap-3 rounded-lg px-3 py-2 transition-all"
+                      className="w-full flex items-center gap-3 rounded-lg px-3 py-2 min-h-11 lg:min-h-0 transition-all"
                       style={{
                         background: on ? 'rgba(255,255,255,0.07)' : 'transparent',
                         color: on ? '#fff' : 'rgba(255,255,255,0.55)',
@@ -353,7 +354,9 @@ function resultRoute(kind: 'vendor' | 'subscription', status?: string, id?: stri
   return id ? `${route}?id=${id}` : route;
 }
 
-function CommandSearch() {
+/** inline: the phone copy inside the nav drawer, full width with its
+ * results below it rather than in a floating box, and no ⌘K shortcut. */
+function CommandSearch({ inline = false, onNavigate }: { inline?: boolean; onNavigate?: () => void } = {}) {
   const router = useRouter();
   const [q, setQ] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
@@ -378,7 +381,7 @@ function CommandSearch() {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      if (!inline && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         inputRef.current?.focus();
         setOpen(true);
@@ -390,10 +393,11 @@ function CommandSearch() {
       document.removeEventListener('mousedown', onDoc);
       document.removeEventListener('keydown', onKey);
     };
-  }, []);
+  }, [inline]);
 
   const go = (path: string) => {
     setOpen(false);
+    onNavigate?.();
     router.push(path);
   };
 
@@ -402,7 +406,7 @@ function CommandSearch() {
 
   return (
     <div className="relative" ref={ref}>
-      <div className="flex items-center gap-2 rounded-lg px-3 py-1.5 w-[220px] lg:w-[280px]" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+      <div className={`flex items-center gap-2 rounded-lg px-3 py-1.5 ${inline ? 'w-full min-h-11' : 'w-[220px] lg:w-[280px]'}`} style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
         <Search size={16} className="text-muted" />
         <input
           ref={inputRef}
@@ -410,14 +414,17 @@ function CommandSearch() {
           onChange={(e) => setQ(e.target.value)}
           onFocus={() => setOpen(true)}
           placeholder="Search vendors, subscriptions…"
-          className="bg-transparent outline-none text-[13px] font-medium w-full"
+          aria-label="Search vendors and subscriptions"
+          type="search"
+          className="bg-transparent outline-none text-[13px] font-medium w-full min-w-0"
+          style={{ color: 'var(--ink)' }}
         />
-        <kbd className="text-[10px] font-mono rounded px-1 py-0.5" style={{ background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--muted)' }}>
+        {!inline && <kbd className="text-[10px] font-mono rounded px-1 py-0.5" style={{ background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--muted)' }}>
           ⌘K
-        </kbd>
+        </kbd>}
       </div>
       {showDropdown && (
-        <div className="absolute left-0 top-full mt-2 w-[380px] max-w-[calc(100vw-2rem)] rounded-xl overflow-hidden z-40"
+        <div className={`${inline ? 'mt-2 w-full' : 'absolute left-0 top-full mt-2 w-[380px] max-w-[calc(100vw-2rem)]'} rounded-xl overflow-hidden z-40`}
           style={{ background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: '0 24px 50px -20px rgba(0,0,0,0.35)' }}>
           {!hasResults && (
             <p className="px-4 py-5 text-[13px] text-muted font-semibold">
@@ -482,7 +489,7 @@ function CommandBar({ title, isAdmin, navOpen, onMenu }: { title: string; isAdmi
         aria-expanded={navOpen}
         aria-controls="admin-nav-drawer"
         onClick={onMenu}
-        className="lg:hidden w-10 h-10 -ml-1 rounded-lg flex items-center justify-center text-ink-soft shrink-0"
+        className="lg:hidden w-11 h-11 -ml-1.5 rounded-lg flex items-center justify-center text-ink-soft shrink-0"
       >
         <Menu size={20} />
       </button>
@@ -497,13 +504,14 @@ function CommandBar({ title, isAdmin, navOpen, onMenu }: { title: string; isAdmi
           </div>
         ))}
         <button aria-label="Toggle theme" onClick={toggle}
-          className="w-9 h-9 rounded-lg flex items-center justify-center border border-line bg-bg text-ink-soft">
+          className="tap w-9 h-9 rounded-lg flex items-center justify-center border border-line bg-bg text-ink-soft">
           {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
         </button>
         {isAdmin && <AdminNotificationBell />}
         <button
           onClick={() => router.push('/profile')}
-          className="flex items-center gap-2 rounded-lg px-2 py-1.5 border border-line bg-bg"
+          aria-label="Profile"
+          className="tap flex items-center gap-2 rounded-lg px-2 py-1.5 border border-line bg-bg"
         >
           <span className="w-7 h-7 rounded-full bg-accent text-white flex items-center justify-center text-[11px] font-bold">
             {isAdmin ? 'A' : (me?.name || me?.email || 'P').charAt(0).toUpperCase()}
@@ -590,18 +598,21 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   return (
     // The page scrolls inside <main>, under the command bar, so sticky parts
     // of a page (the content editor's sidebar and audio player) stay in view.
-    <div className="h-screen flex overflow-hidden print:h-auto print:overflow-visible" style={{ background: 'var(--bg)' }}>
+    // h-dvh: phone browsers' 100vh is taller than the visible area while the
+    // address bar shows, which pushed the page's foot out of reach.
+    <div className="h-screen supports-[height:100dvh]:h-dvh flex overflow-hidden print:h-auto print:overflow-visible" style={{ background: 'var(--bg)' }}>
       <div className="contents print:hidden"><Rail pending={kpis?.pendingVendors ?? 0} isAdmin={isAdmin} /></div>
       <div className="flex-1 min-w-0 min-h-0 flex flex-col">
         <div className="contents print:hidden"><CommandBar title={title} isAdmin={isAdmin} navOpen={navOpen} onMenu={() => setNavOpen((o) => !o)} /></div>
-        <main className="flex-1 min-h-0 overflow-y-auto p-4 md:p-6 print:overflow-visible print:p-0">{children}</main>
+        <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 md:p-6 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-6 print:overflow-visible print:p-0">{children}</main>
       </div>
       {navOpen && (
         // Phones and tablets: the same rail as a slide-in drawer.
         <div id="admin-nav-drawer" className="fixed inset-0 z-50 lg:hidden print:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
           <div className="absolute inset-0 bg-black/40" aria-hidden="true" onClick={() => setNavOpen(false)} />
           <div className="admin-drawer-in absolute inset-y-0 left-0 flex max-w-[85vw]">
-            <Rail pending={kpis?.pendingVendors ?? 0} isAdmin={isAdmin} className="flex h-full" onNavigate={() => setNavOpen(false)} />
+            <Rail pending={kpis?.pendingVendors ?? 0} isAdmin={isAdmin} className="flex h-full" onNavigate={() => setNavOpen(false)}
+              top={isAdmin ? <div className="md:hidden px-3 pt-3"><CommandSearch inline onNavigate={() => setNavOpen(false)} /></div> : undefined} />
           </div>
         </div>
       )}

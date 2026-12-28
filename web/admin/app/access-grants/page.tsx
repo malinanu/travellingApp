@@ -13,6 +13,7 @@ import type { AdminVendorProfileGrant } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
+import { StackTable } from '@spotto/shared';
 
 const STATE_TABS = ['all', 'active', 'pending', 'expired', 'revoked'] as const;
 const STATE_STYLE: Record<string, string> = {
@@ -69,7 +70,7 @@ export default function AccessGrantsPage() {
         ))}
       </div>
 
-      <div className="panel overflow-x-auto">
+      <StackTable className="panel overflow-x-auto">
         <table className="w-full text-[13.5px]">
           <thead className="sticky top-0" style={{ background: 'var(--surface)' }}>
             <tr className="text-left border-b border-line">
@@ -114,7 +115,7 @@ export default function AccessGrantsPage() {
             )}
           </tbody>
         </table>
-      </div>
+      </StackTable>
     </Shell>
   );
 }

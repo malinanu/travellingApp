@@ -8,7 +8,7 @@
 // page's flat-table convention.
 
 import { useQuery } from '@tanstack/react-query';
-import { timeAgo, type AdminAuditLogEntry } from '@spotto/shared';
+import { timeAgo, type AdminAuditLogEntry, StackTable } from '@spotto/shared';
 import { InlineErrorBanner } from '../../components/route-status';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
@@ -56,7 +56,7 @@ export default function AuditLogPage() {
   return (
     <Shell>
       {isError && <InlineErrorBanner message="Couldn't load the audit log." onRetry={() => refetch()} />}
-      {!isError && <div className="panel overflow-x-auto">
+      {!isError && <StackTable className="panel overflow-x-auto">
         <table className="w-full text-[13.5px]">
           <thead className="sticky top-0" style={{ background: 'var(--surface)' }}>
             <tr className="text-left border-b border-line">
@@ -78,7 +78,7 @@ export default function AuditLogPage() {
             )}
           </tbody>
         </table>
-      </div>}
+      </StackTable>}
     </Shell>
   );
 }

@@ -4,7 +4,11 @@
 // Styled only with the theme tokens both apps define (line, ink, ink-soft,
 // muted, accent, surface), so they follow each app's look and dark mode.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+
+import { labelTableCells } from './table-labels';
+
+export { labelTableCells };
 
 // ---- money ----
 
@@ -167,7 +171,7 @@ export function useConfirm(): [(opts: ConfirmOptions) => Promise<boolean | strin
   useEscape(!!opts, () => close(opts?.reasonLabel ? null : false));
 
   const dialog = opts ? (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]" role="dialog" aria-modal="true">
       <div className="absolute inset-0 bg-black/40" onClick={() => close(opts.reasonLabel ? null : false)} />
       <div className="relative w-full max-w-md rounded-2xl bg-surface border border-line p-5 shadow-xl">
         <h3 className="font-extrabold text-[16px] text-ink">{opts.title}</h3>
@@ -184,11 +188,11 @@ export function useConfirm(): [(opts: ConfirmOptions) => Promise<boolean | strin
             />
           </label>
         )}
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
           <button
             type="button"
             onClick={() => close(opts.reasonLabel ? null : false)}
-            className="rounded-xl px-4 py-2 text-[13.5px] font-extrabold text-ink-soft border border-line hover:bg-black/5"
+            className="rounded-xl px-4 py-2 min-h-11 sm:min-h-0 text-[13.5px] font-extrabold text-ink-soft border border-line hover:bg-black/5"
           >
             {opts.cancelLabel ?? 'Keep it'}
           </button>
@@ -196,7 +200,7 @@ export function useConfirm(): [(opts: ConfirmOptions) => Promise<boolean | strin
             type="button"
             disabled={!!opts.reasonLabel && !reason.trim()}
             onClick={() => close(opts.reasonLabel ? reason.trim() : true)}
-            className={`rounded-xl px-4 py-2 text-[13.5px] font-extrabold text-white disabled:opacity-50 ${
+            className={`rounded-xl px-4 py-2 min-h-11 sm:min-h-0 text-[13.5px] font-extrabold text-white disabled:opacity-50 ${
               opts.tone === 'danger' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-accent hover:opacity-90'
             }`}
           >
@@ -226,17 +230,17 @@ export function Drawer({ open, onClose, title, subtitle, children, footer, width
     <div className="fixed inset-0 z-[70]" role="dialog" aria-modal="true">
       <div className="absolute inset-0 bg-black/30" onClick={onClose} />
       <aside className="absolute right-0 top-0 h-full w-full bg-surface border-l border-line shadow-2xl flex flex-col" style={{ maxWidth: width }}>
-        <div className="flex items-start gap-3 px-5 py-4 border-b border-line">
+        <div className="flex items-start gap-3 px-4 sm:px-5 py-4 border-b border-line">
           <div className="min-w-0 flex-1">
             <h3 className="font-extrabold text-[16px] text-ink truncate">{title}</h3>
             {subtitle && <div className="text-[12.5px] font-semibold text-muted mt-0.5">{subtitle}</div>}
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg px-2 py-1 text-muted hover:bg-black/5 text-[18px] leading-none">
+          <button type="button" onClick={onClose} aria-label="Close" className="-mr-2 -mt-1 w-11 h-11 shrink-0 rounded-lg flex items-center justify-center text-muted hover:bg-black/5 text-[22px] leading-none">
             ×
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="px-5 py-3 border-t border-line flex flex-wrap gap-2 justify-end">{footer}</div>}
+        <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4">{children}</div>
+        {footer && <div className="px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-line flex flex-wrap gap-2 justify-end">{footer}</div>}
       </aside>
     </div>
   );
@@ -247,8 +251,8 @@ export function DetailList({ rows }: { rows: [ReactNode, ReactNode][] }) {
   return (
     <dl className="divide-y divide-[color:var(--line)]">
       {rows.map(([k, v], i) => (
-        <div key={i} className="flex gap-4 py-2 text-[13px]">
-          <dt className="w-36 shrink-0 font-extrabold text-muted">{k}</dt>
+        <div key={i} className="flex flex-col gap-0.5 sm:flex-row sm:gap-4 py-2 text-[13px]">
+          <dt className="sm:w-36 shrink-0 font-extrabold text-muted">{k}</dt>
           <dd className="min-w-0 flex-1 font-semibold text-ink break-words">{v}</dd>
         </div>
       ))}
@@ -266,6 +270,35 @@ export interface Column<T> {
   sortValue?: (row: T) => string | number;
   align?: 'left' | 'right';
   className?: string;
+  /** How the column shows on a phone, where rows become cards: 'title' is
+   * the card's heading (default: the first column), 'hide' leaves it out,
+   * and anything else is a label/value line. A column with an empty header
+   * (row actions) sits at the card's foot without a label. */
+  mobile?: 'title' | 'hide';
+}
+
+/** Below this width (px) DataTable shows cards instead of a table. Tailwind's
+ * md breakpoint, so it matches the layouts around it. */
+export const PHONE_MAX_WIDTH = 767;
+
+/** True while the viewport matches the media query. Client-only pages: the
+ * server snapshot is false. */
+export function useMediaQuery(query: string): boolean {
+  const subscribe = useCallback((onChange: () => void) => {
+    const mq = window.matchMedia(query);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [query]);
+  return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, () => false);
+}
+
+/** Phones (narrower than Tailwind's md breakpoint). */
+export function useIsPhone(): boolean {
+  return useMediaQuery(`(max-width: ${PHONE_MAX_WIDTH}px)`);
+}
+
+function headerText(c: Column<unknown>): string {
+  return typeof c.header === 'string' || typeof c.header === 'number' ? String(c.header) : c.key;
 }
 
 export function DataTable<T>({ columns, rows, rowKey, onRowClick, empty, loading, initialSort }: {
@@ -278,6 +311,7 @@ export function DataTable<T>({ columns, rows, rowKey, onRowClick, empty, loading
   initialSort?: { key: string; dir: 'asc' | 'desc' };
 }) {
   const [sort, setSort] = useState(initialSort);
+  const isPhone = useIsPhone();
   const sorted = useMemo(() => {
     const col = columns.find((c) => c.key === sort?.key);
     if (!col?.sortValue || !sort) return rows;
@@ -296,6 +330,10 @@ export function DataTable<T>({ columns, rows, rowKey, onRowClick, empty, loading
     );
   }
   if (!rows.length) return <>{empty ?? <EmptyState title="Nothing here yet" />}</>;
+
+  if (isPhone) {
+    return <DataCards columns={columns} rows={sorted} rowKey={rowKey} onRowClick={onRowClick} sort={sort} setSort={setSort} />;
+  }
 
   return (
     <div className="overflow-x-auto">
@@ -332,6 +370,103 @@ export function DataTable<T>({ columns, rows, rowKey, onRowClick, empty, loading
       </table>
     </div>
   );
+}
+
+/** DataTable on a phone: one card per row, the title column on top and the
+ * rest as label/value lines, so nothing scrolls sideways. Sorting stays
+ * available through one compact select when any column sorts. */
+function DataCards<T>({ columns, rows, rowKey, onRowClick, sort, setSort }: {
+  columns: Column<T>[];
+  rows: T[];
+  rowKey: (row: T) => string;
+  onRowClick?: (row: T) => void;
+  sort?: { key: string; dir: 'asc' | 'desc' };
+  setSort: (s: { key: string; dir: 'asc' | 'desc' } | undefined) => void;
+}) {
+  const shown = columns.filter((c) => c.mobile !== 'hide');
+  const title = shown.find((c) => c.mobile === 'title') ?? shown[0];
+  const rest = shown.filter((c) => c !== title);
+  const lines = rest.filter((c) => c.header !== '' && c.header != null && c.header !== false);
+  const foot = rest.filter((c) => !lines.includes(c));
+  const sortable = columns.filter((c) => c.sortValue);
+
+  return (
+    <div>
+      {sortable.length > 0 && (
+        <div className="flex justify-end px-3 pt-3">
+          <label className="flex items-center gap-2 text-[12px] font-extrabold text-muted">
+            Sort
+            <select
+              aria-label="Sort by"
+              value={sort ? `${sort.key}:${sort.dir}` : ''}
+              onChange={(e) => {
+                const [key, dir] = e.target.value.split(':');
+                setSort(key ? { key, dir: dir === 'desc' ? 'desc' : 'asc' } : undefined);
+              }}
+              className="rounded-lg border border-line bg-transparent px-2 py-1.5 text-[13px] font-semibold text-ink"
+            >
+              {!sort && <option value="">As listed</option>}
+              {sortable.flatMap((c) => [
+                <option key={`${c.key}:asc`} value={`${c.key}:asc`}>{headerText(c as Column<unknown>)} ↑</option>,
+                <option key={`${c.key}:desc`} value={`${c.key}:desc`}>{headerText(c as Column<unknown>)} ↓</option>,
+              ])}
+            </select>
+          </label>
+        </div>
+      )}
+      <ul className="divide-y divide-[color:var(--line)]">
+        {rows.map((row) => (
+          <li
+            key={rowKey(row)}
+            onClick={onRowClick ? () => onRowClick(row) : undefined}
+            onKeyDown={onRowClick ? (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onRowClick(row); } : undefined}
+            tabIndex={onRowClick ? 0 : undefined}
+            className={`px-3 py-3 text-[13px] ${onRowClick ? 'cursor-pointer active:bg-black/[0.04]' : ''}`}
+          >
+            {title && <div className="font-extrabold text-ink break-words">{title.render(row)}</div>}
+            {lines.length > 0 && (
+              <dl className="mt-1.5 space-y-1">
+                {lines.map((c) => (
+                  <div key={c.key} className="flex items-start justify-between gap-3">
+                    <dt className="shrink-0 text-[11.5px] font-extrabold uppercase tracking-wide text-muted pt-px">{c.header}</dt>
+                    <dd className={`min-w-0 text-right font-semibold text-ink break-words ${c.className ?? ''}`}>{c.render(row)}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {foot.length > 0 && (
+              <div className="mt-2 flex flex-wrap justify-end gap-2">
+                {foot.map((c) => <div key={c.key}>{c.render(row)}</div>)}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Wraps a plain <table> so that on a phone each row reads as a card (the
+ * app's globals.css styles `.stack-table` below the md breakpoint): the
+ * first cell is the card's heading and every other cell gets its column's
+ * heading as a label. It copies the <th> text onto each cell as data-label,
+ * and again whenever rows change. On wider screens the table is untouched.
+ * Use it for list tables; tables of inputs or wide grids (cohorts) read
+ * better scrolling sideways. */
+export function StackTable({ children, className = '' }: { children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const label = () => {
+      root.querySelectorAll('table').forEach((t) => labelTableCells(t));
+    };
+    label();
+    const mo = new MutationObserver(label);
+    mo.observe(root, { childList: true, subtree: true, characterData: true });
+    return () => mo.disconnect();
+  }, []);
+  return <div ref={ref} className={`stack-table ${className}`}>{children}</div>;
 }
 
 // ---- dates ----
