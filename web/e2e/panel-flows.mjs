@@ -34,6 +34,7 @@ const failures = [];
 let step = 'starting';
 let lastPage = null;
 const recent = []; // the last API answers, shown when a flow stops
+const notOk = []; // every API call that failed or answered 4xx, shown when a flow stops
 
 // totp is the current 6-digit code for a base32 secret (RFC 6238, SHA-1,
 // 30-second steps), as an authenticator app shows it.
@@ -58,11 +59,20 @@ function watch(page, app) {
   const state = { current: '', bad: failures };
   page.on('response', (r) => {
     if (r.url().startsWith(apiOrigin)) {
-      recent.push(`${r.request().method()} ${new URL(r.url()).pathname} ${r.status()}`);
+      const line = `${r.request().method()} ${new URL(r.url()).pathname} ${r.status()}`;
+      recent.push(line);
       if (recent.length > 12) recent.shift();
+      if (r.status() >= 400 && r.status() < 500 && notOk.length < 30) {
+        r.text().then((b) => notOk.push(`${line} ${b.slice(0, 120)}`), () => notOk.push(line));
+      }
     }
     if (r.url().startsWith(apiOrigin) && r.status() >= 500) {
       state.bad.push(`${app} ${state.current}: ${r.request().method()} ${new URL(r.url()).pathname} answered ${r.status()}`);
+    }
+  });
+  page.on('requestfailed', (q) => {
+    if (q.url().startsWith(apiOrigin) && notOk.length < 30) {
+      notOk.push(`${q.method()} ${new URL(q.url()).pathname} failed: ${q.failure()?.errorText}`);
     }
   });
   page.on('pageerror', (e) => state.bad.push(`${app} ${state.current}: page threw ${e.message.split('\n')[0]}`));
@@ -157,6 +167,7 @@ async function stopped(e) {
   if (lastPage && !lastPage.isClosed()) {
     failures.push(`  page was ${lastPage.url()}`);
     failures.push(`  last API answers: ${recent.join(', ')}`);
+    failures.push(`  API calls that failed or answered 4xx: ${notOk.join(' | ') || 'none'}`);
     const main = lastPage.locator('main');
     const text = await ((await main.count()) ? main.first() : lastPage.locator('body')).innerText().catch(() => '');
     failures.push(`  it showed: ${text.replace(/\s+/g, ' ').slice(0, 600)}`);
