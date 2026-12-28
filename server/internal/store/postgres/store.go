@@ -4654,3 +4654,113 @@ func (s *Store) SetGuideRateLimitRPM(ctx context.Context, limit int) error {
 	`, b)
 	return err
 }
+
+// PlacesNearQuery selects a page of visible places for GET /places, the
+// map tiles and matching, read straight from the places_geo_visible_idx
+// index rather than from every place.
+type PlacesNearQuery struct {
+	// HasLoc orders nearest first from Lat/Lng; without it places come in
+	// id order, as Places returns them.
+	HasLoc   bool
+	Lat, Lng float64
+	// MaxKm > 0 keeps only places within that straight-line distance (it
+	// needs HasLoc).
+	MaxKm         float64
+	Offset, Limit int
+	// SponsoredOnly returns only paid places (for the sponsored slot).
+	SponsoredOnly bool
+	// WithEmbedding also loads each place's embedding (matching and vibe
+	// sort need it; the list does not).
+	WithEmbedding bool
+}
+
+// haversineSQL is the great-circle distance in km from ($1 lat, $2 lng) to
+// the place's point, for the MaxKm filter.
+const haversineSQL = `(2 * 6371 * asin(sqrt(power(sin(radians(p.geo[1] - $1) / 2), 2) +
+	cos(radians($1)) * cos(radians(p.geo[1])) * power(sin(radians(p.geo[0] - $2) / 2), 2))))`
+
+// PlacesNear returns visible places for q, nearest first when q.HasLoc.
+func (s *Store) PlacesNear(ctx context.Context, q PlacesNearQuery) ([]domain.Place, error) {
+	cols := `p.id, p.name, p.vendor_id, p.data, NULL::jsonb`
+	if q.WithEmbedding {
+		cols = `p.id, p.name, p.vendor_id, p.data, p.embedding`
+	}
+	// $1 and $2 are lat/lng only when they are used: Postgres refuses a
+	// parameter it can't give a type to.
+	var args []any
+	where := placeVisibleWhere
+	if q.SponsoredOnly {
+		where += ` AND p.sponsored`
+	}
+	order := ` ORDER BY p.id`
+	if q.HasLoc {
+		args = append(args, q.Lat, q.Lng)
+		order = ` ORDER BY p.geo <-> point($2, $1)`
+		if q.MaxKm > 0 {
+			// A box around the circle lets the index skip far places; the
+			// exact distance then trims its corners.
+			dLat := q.MaxKm / 110.574
+			cosLat := math.Cos(q.Lat * math.Pi / 180)
+			if cosLat < 0.01 {
+				cosLat = 0.01
+			}
+			dLng := q.MaxKm / (111.320 * cosLat)
+			args = append(args, q.Lng-dLng, q.Lat-dLat, q.Lng+dLng, q.Lat+dLat, q.MaxKm)
+			where += ` AND p.geo <@ box(point($3, $4), point($5, $6)) AND ` + haversineSQL + ` <= $7`
+		}
+	}
+	sql := `SELECT ` + cols + ` FROM places p WHERE ` + where + order
+	if q.Offset > 0 {
+		args = append(args, q.Offset)
+		sql += fmt.Sprintf(` OFFSET $%d`, len(args))
+	}
+	if q.Limit > 0 {
+		args = append(args, q.Limit)
+		sql += fmt.Sprintf(` LIMIT $%d`, len(args))
+	}
+	return s.scanPlaces(ctx, sql, args...)
+}
+
+// PlacesInTile returns up to grid x grid visible places inside the box
+// minLng,minLat to maxLng,maxLat: the box is cut into grid x grid cells and
+// each cell gives the place nearest its middle. That spreads the pins over
+// the map the way map apps do, and costs the same however many places
+// there are, because each cell is one index lookup.
+func (s *Store) PlacesInTile(ctx context.Context, minLat, minLng, maxLat, maxLng float64, grid int) ([]domain.Place, error) {
+	if grid < 1 {
+		grid = 1
+	}
+	cellLng := (maxLng - minLng) / float64(grid)
+	cellLat := (maxLat - minLat) / float64(grid)
+	sql := `WITH g AS (
+		SELECT box(point($1::float8 + i * $3::float8, $2::float8 + j * $4::float8),
+		           point($1::float8 + (i + 1) * $3::float8, $2::float8 + (j + 1) * $4::float8)) AS b,
+		       point($1::float8 + (i + 0.5) * $3::float8, $2::float8 + (j + 0.5) * $4::float8) AS c
+		FROM generate_series(0, $5::int - 1) i, generate_series(0, $5::int - 1) j)
+	SELECT q.id, q.name, q.vendor_id, q.data, NULL::jsonb FROM g CROSS JOIN LATERAL (
+		SELECT p.id, p.name, p.vendor_id, p.data FROM places p
+		WHERE p.geo <@ g.b AND ` + placeVisibleWhere + `
+		ORDER BY p.geo <-> g.c LIMIT 1) q`
+	return s.scanPlaces(ctx, sql, minLng, minLat, cellLng, cellLat, grid)
+}
+
+func (s *Store) scanPlaces(ctx context.Context, sql string, args ...any) ([]domain.Place, error) {
+	rows, err := s.Pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.Place
+	for rows.Next() {
+		var p domain.Place
+		var embedding []byte
+		if err := rows.Scan(&p.ID, &p.Name, &p.VendorID, &p.Data, &embedding); err != nil {
+			return nil, err
+		}
+		if len(embedding) > 0 {
+			_ = json.Unmarshal(embedding, &p.Embedding)
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}

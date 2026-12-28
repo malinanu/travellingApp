@@ -139,6 +139,13 @@ func activatePaidBoost(ctx context.Context, tx pgx.Tx, boostID, purchaseID strin
 	if err != nil {
 		return err
 	}
+	// Take the vendor's promotion lock (as UseIncludedBoost does) before
+	// working out the start: two boosts paid at the same moment would
+	// otherwise both read the same last end and run side by side, so the
+	// vendor would pay for 14 days and get 7.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('promo_credit:' || $1))`, vendorID); err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx, `
 		UPDATE vendor_boosts b SET status='active', starts_at=q.st, ends_at=q.st + make_interval(days => b.days),
 			purchase_id=$3, updated_at=now()

@@ -120,10 +120,24 @@ type Server struct {
 	// place ID (see internal/placedetails/cache.go) to keep paid API spend
 	// down â€” these attributes rarely change, so the TTL is long.
 	PlaceDetailsCache *placedetails.Cache
-	// placesCache holds the built /places list for cfg.PlacesCacheTTL
-	// (places_cache.go); nil or a zero TTL means no caching.
-	placesCache *placesCache
 	Cache       cache.Store
+	// Paging and map tiles for GET /places and GET /places/tile
+	// (places_index.go). Zero page size returns every spot, zero max limit
+	// means no cap, zero tile limit means no cap.
+	PlacesPageSize int
+	PlacesMaxLimit int
+	MapTileLimit   int
+	MapTileMinZoom int
+	MapTileMaxZoom int
+	// MatchMaxCandidates caps how many of the nearest spots matching scores
+	// (MATCH_MAX_CANDIDATES); PlacesFilterCandidates caps how many of the
+	// nearest spots a category, text or vibe-sorted /places request looks
+	// through (PLACES_FILTER_CANDIDATES). Zero means no cap.
+	MatchMaxCandidates     int
+	PlacesFilterCandidates int
+	// SearchCandidates caps how many matching spots GET /search ranks
+	// (SEARCH_CANDIDATES). Zero means no cap.
+	SearchCandidates int
 
 	// Request metrics and configured integrations for the admin System
 	// health page (system_health.go).
@@ -207,6 +221,9 @@ type Server struct {
 	guideLimit          *dynamicRateLimiter // guards /guide/chat (key: userID or clientIP)
 	voiceLimit          *rateLimiter        // guards /voice-search/turn (key: userID)
 	globalLimit         *dynamicRateLimiter
+	// webhookLimit replaces globalLimit on gateway and provider notification
+	// routes (nil: no limit there). See GlobalRateLimitMiddleware.
+	webhookLimit *rateLimiter
 	oauthCodes          *authCodeStore
 	GroupHub            *GroupHub
 
@@ -296,7 +313,14 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		// is unset, so Places and Calendar keys can be independently restricted in GCP.
 		GooglePlacesAPIKey:    cfg.GooglePlacesAPIKey,
 		PlaceDetailsCache:     placedetails.NewCache(),
-		placesCache:           &placesCache{ttl: cfg.PlacesCacheTTL},
+		PlacesPageSize:        cfg.PlacesPageSize,
+		PlacesMaxLimit:        cfg.PlacesMaxLimit,
+		MapTileLimit:          cfg.MapTileLimit,
+		MapTileMinZoom:        cfg.MapTileMinZoom,
+		MapTileMaxZoom:        cfg.MapTileMaxZoom,
+		MatchMaxCandidates:     cfg.MatchMaxCandidates,
+		SearchCandidates:       cfg.SearchCandidates,
+		PlacesFilterCandidates: cfg.PlacesFilterCandidates,
 		Cache:                 sharedCache,
 		InspirationDailyLimit: cfg.InspirationDailyLimit,
 		FlashSaleRadiusKm:     cfg.FlashSaleRadiusKm,
@@ -323,6 +347,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		guideLimit:          newDynamicRateLimiter(initialGuideLimit, 1*time.Minute).shared("guide", sharedCache),
 		voiceLimit:          newRateLimiterWithCache(voiceRateLimit, time.Minute, "voice", sharedCache),
 		globalLimit:         newDynamicRateLimiter(initialLimit, 1*time.Minute).shared("global", sharedCache),
+		webhookLimit:        newWebhookLimiter(cfg.WebhookRateLimitPerMin, sharedCache),
 		oauthCodes:          newAuthCodeStore(authCodeBackend(store)),
 		GroupHub:            NewGroupHub(),
 	}
@@ -648,6 +673,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Post("/trips", s.handleSaveTrip)
 		r.Get("/places", s.handlePlaces)
 		r.Get("/places/search", s.handleSearchPlaces)
+		r.Get("/places/tile", s.handlePlacesTile)
 		r.Get("/places/{id}", s.handlePlace)
 		r.Get("/places/{id}/reviews", s.handlePlaceReviews)
 		r.Get("/places/{id}/photos", s.handlePlacePhotos)
