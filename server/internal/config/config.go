@@ -123,6 +123,17 @@ type Config struct {
 	// means no cap.
 	MatchMaxCandidates     int
 	PlacesFilterCandidates int
+	// WebhookRateLimitPerMin is how many calls a minute one address may make
+	// to the payment and provider notification routes (/billing/payhere/notify,
+	// /payments/{gateway}/notify, /purchases/{gateway}/notify, /webhooks/...).
+	// They come from a few gateway servers, so the admin's per-address limit
+	// for the app would turn real payments away at busy times
+	// (WEBHOOK_RATE_LIMIT_PER_MIN, default 3000; 0 means no limit).
+	WebhookRateLimitPerMin int
+	// SearchCandidates caps how many matching spots GET /search ranks by
+	// name before returning the best 20 (SEARCH_CANDIDATES, default 2000;
+	// 0 means rank every match).
+	SearchCandidates int
 	// FlashSaleRadiusKm is how far a vendor's flash sale reaches
 	// (FLASH_SALE_RADIUS_KM, default 2). FlashSaleCooldown is the minimum
 	// gap between one vendor's flash sales (FLASH_SALE_COOLDOWN_MINUTES,
@@ -405,6 +416,8 @@ func Load() Config {
 		MapTileMaxZoom:                getenvNonNegInt("MAP_TILE_MAX_ZOOM", 16),
 		MatchMaxCandidates:            getenvNonNegInt("MATCH_MAX_CANDIDATES", 500),
 		PlacesFilterCandidates:        getenvNonNegInt("PLACES_FILTER_CANDIDATES", 2000),
+		WebhookRateLimitPerMin:        getenvNonNegInt("WEBHOOK_RATE_LIMIT_PER_MIN", 3000),
+		SearchCandidates:              getenvNonNegInt("SEARCH_CANDIDATES", 2000),
 		FlashSaleRadiusKm:             getenvPositiveFloat("FLASH_SALE_RADIUS_KM", 2),
 		FlashSaleCooldown:             time.Duration(getenvInt("FLASH_SALE_COOLDOWN_MINUTES", 180)) * time.Minute,
 		GeminiTranscribeModel:         strings.TrimSpace(getenv("GEMINI_TRANSCRIBE_MODEL", "")),

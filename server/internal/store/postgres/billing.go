@@ -173,9 +173,13 @@ func (s *Store) ApplySubscriptionPayment(ctx context.Context, ev BillingPaymentE
 	switch ev.StatusCode {
 	case 2: // success: first payment of a checkout, or a renewal
 		start := now
-		// A renewal (or paying again for the same plan early) extends from
-		// the current period end, so nobody loses paid days.
-		if hasCur && cur.PackageSlug == ev.Order.PackageSlug && cur.CurrentPeriodEnd != nil && cur.CurrentPeriodEnd.After(now) && ours {
+		// A renewal, or paying again for the same package while it still
+		// runs, extends from the current period end, so nobody loses paid
+		// days. That includes a second checkout paid for a new recurring
+		// plan (two tabs, or a double tap): the old plan is cancelled below,
+		// but the days it paid for are kept. A plan that already ended (a
+		// chargeback expires it early) starts from now.
+		if hasCur && curLive && cur.PackageSlug == ev.Order.PackageSlug && cur.CurrentPeriodEnd != nil && cur.CurrentPeriodEnd.After(now) {
 			start = *cur.CurrentPeriodEnd
 		}
 		periodEnd := domain.AddInterval(start, ev.Order.Interval)

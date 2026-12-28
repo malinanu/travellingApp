@@ -135,6 +135,9 @@ type Server struct {
 	// through (PLACES_FILTER_CANDIDATES). Zero means no cap.
 	MatchMaxCandidates     int
 	PlacesFilterCandidates int
+	// SearchCandidates caps how many matching spots GET /search ranks
+	// (SEARCH_CANDIDATES). Zero means no cap.
+	SearchCandidates int
 
 	// Request metrics and configured integrations for the admin System
 	// health page (system_health.go).
@@ -218,6 +221,9 @@ type Server struct {
 	guideLimit          *dynamicRateLimiter // guards /guide/chat (key: userID or clientIP)
 	voiceLimit          *rateLimiter        // guards /voice-search/turn (key: userID)
 	globalLimit         *dynamicRateLimiter
+	// webhookLimit replaces globalLimit on gateway and provider notification
+	// routes (nil: no limit there). See GlobalRateLimitMiddleware.
+	webhookLimit *rateLimiter
 	oauthCodes          *authCodeStore
 	GroupHub            *GroupHub
 
@@ -313,6 +319,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		MapTileMinZoom:        cfg.MapTileMinZoom,
 		MapTileMaxZoom:        cfg.MapTileMaxZoom,
 		MatchMaxCandidates:     cfg.MatchMaxCandidates,
+		SearchCandidates:       cfg.SearchCandidates,
 		PlacesFilterCandidates: cfg.PlacesFilterCandidates,
 		Cache:                 sharedCache,
 		InspirationDailyLimit: cfg.InspirationDailyLimit,
@@ -340,6 +347,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		guideLimit:          newDynamicRateLimiter(initialGuideLimit, 1*time.Minute).shared("guide", sharedCache),
 		voiceLimit:          newRateLimiterWithCache(voiceRateLimit, time.Minute, "voice", sharedCache),
 		globalLimit:         newDynamicRateLimiter(initialLimit, 1*time.Minute).shared("global", sharedCache),
+		webhookLimit:        newWebhookLimiter(cfg.WebhookRateLimitPerMin, sharedCache),
 		oauthCodes:          newAuthCodeStore(authCodeBackend(store)),
 		GroupHub:            NewGroupHub(),
 	}

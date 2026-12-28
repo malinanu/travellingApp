@@ -888,6 +888,17 @@ func todayHoursAndOpenNow(profile vendorProfileDoc, now time.Time) (string, bool
 // name/lat/lng/category now that all of them have a real update path, so
 // this always overwrites those rather than only seeding them once.
 func (s *Server) syncVendorPlace(ctx context.Context, v domain.Vendor) error {
+	err := s.syncVendorPlaceOnce(ctx, v)
+	if postgres.IsUniqueViolation(err) {
+		// Two syncs of a vendor with no place yet (say, two payments
+		// landing at once) both create one; the slower is refused by the
+		// one-place-per-vendor index. Run it again over the place that won.
+		err = s.syncVendorPlaceOnce(ctx, v)
+	}
+	return err
+}
+
+func (s *Server) syncVendorPlaceOnce(ctx context.Context, v domain.Vendor) error {
 	offers, err := s.Store.OffersByVendor(ctx, v.ID)
 	if err != nil {
 		return err
