@@ -13,6 +13,7 @@ import type { AdminOffer, AdminOffersList } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
+import { StackTable } from '@spotto/shared';
 
 type OfferTab = 'live' | 'ending' | 'scheduled' | 'draft' | 'ended' | 'all';
 
@@ -133,7 +134,7 @@ function OffersMonitor() {
         </div>
       ) : (
         <div className="panel overflow-hidden">
-          <div className="overflow-x-auto">
+          <StackTable className="overflow-x-auto">
             <table className="w-full text-left text-[12.5px]">
               <thead className="border-b border-line bg-surface-2 text-[11px] font-extrabold uppercase tracking-wider text-muted">
                 <tr>
@@ -213,7 +214,7 @@ function OffersMonitor() {
                 })}
               </tbody>
             </table>
-          </div>
+          </StackTable>
         </div>
       )}
 

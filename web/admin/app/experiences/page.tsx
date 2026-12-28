@@ -18,6 +18,7 @@ import {
   type AdminServicesPage,
   type AdminServiceStatus,
   type BookingServiceType,
+  StackTable,
 } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
@@ -185,7 +186,7 @@ function Experiences() {
         </div>
       ) : (
         <div className="panel overflow-hidden">
-          <div className="overflow-x-auto">
+          <StackTable className="overflow-x-auto">
             <table className="w-full text-left text-[12.5px]">
               <thead className="border-b border-line bg-surface-2 text-[11px] font-extrabold uppercase tracking-wider text-muted">
                 <tr>
@@ -201,7 +202,7 @@ function Experiences() {
                 {items.map((r) => <Row key={r.service.id} r={r} onOpen={() => setOpenId(r.service.id)} onVendor={() => setVendor({ id: r.service.vendorId, name: r.vendorName })} />)}
               </tbody>
             </table>
-          </div>
+          </StackTable>
           {total > PAGE_SIZE && (
             <div className="flex items-center justify-between border-t border-line px-4 py-2.5 text-[12px] text-muted">
               <span>{page * PAGE_SIZE + 1}–{Math.min(total, (page + 1) * PAGE_SIZE)} of {total}</span>

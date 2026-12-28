@@ -16,6 +16,7 @@ import type { AdminDealNumbers } from '@spotto/shared';
 import Shell from '../../../components/shell';
 import { InlineErrorBanner } from '../../../components/route-status';
 import { api } from '../../../lib/api';
+import { StackTable } from '@spotto/shared';
 
 type Row = AdminDealNumbers['vendors'][number];
 type SortKey = 'vendorName' | 'claimed' | 'customerConfirmed' | 'staffScanned' | 'scanRate';
@@ -98,7 +99,7 @@ function DealNumbers() {
         <div className="panel p-8 text-center text-[13px] text-muted font-semibold">No coupons claimed this month.</div>
       ) : (
         <div className="panel overflow-hidden">
-          <div className="overflow-x-auto">
+          <StackTable className="overflow-x-auto">
             <table className="w-full text-left text-[12.5px]">
               <thead className="border-b border-line bg-surface-2 text-[11px] font-extrabold uppercase tracking-wider text-muted">
                 <tr>
@@ -128,7 +129,7 @@ function DealNumbers() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </StackTable>
         </div>
       )}
     </div>

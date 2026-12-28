@@ -23,6 +23,7 @@ import {
   type MediaRole, type Offer, type Review, type User, type Vendor, type VendorLoginHandoverResult, type VendorProfile,
   type VendorStatus, type VibeAggregate, type VibeFeedbackResponse, useConfirm, useCategoryTaxonomy,
   type DealsAccessStatus, type VendorDealsAccess,
+  StackTable,
 } from '@spotto/shared';
 import { BookingsTable } from '../../components/bookings-table';
 import { FIELD_VERIFY_PERM, FieldCheckPill, FieldVerificationTab, useFieldCheck } from '../../components/field-verification';
@@ -805,7 +806,7 @@ function OffersTab({ vendorId }: { vendorId: string }) {
   if (isLoading) return <TabEmpty label="Loading offers…" />;
   if (offers.length === 0) return <TabEmpty label="No offers created yet." />;
   return (
-    <div className="panel overflow-x-auto">
+    <StackTable className="panel overflow-x-auto">
       <table className="w-full text-[13px]">
         <thead style={{ background: 'var(--bg)' }}>
           <tr className="text-left border-b border-line text-[11px] uppercase text-muted">
@@ -829,7 +830,7 @@ function OffersTab({ vendorId }: { vendorId: string }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </StackTable>
   );
 }
 

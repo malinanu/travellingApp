@@ -17,6 +17,7 @@ import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { visitSummary, type PlaceVisit } from '../../components/visit-details';
 import { api } from '../../lib/api';
+import { StackTable } from '@spotto/shared';
 
 interface Proposal {
   id: number;
@@ -87,7 +88,7 @@ export default function AttractionReviewPage() {
       )}
       {isError && <InlineErrorBanner message="Couldn't load proposals. Try again." />}
 
-      <div className="panel overflow-x-auto">
+      <StackTable className="panel overflow-x-auto">
         <table className="w-full text-[13px]">
           <thead>
             <tr className="text-left border-b border-line">
@@ -127,7 +128,7 @@ export default function AttractionReviewPage() {
             )}
           </tbody>
         </table>
-      </div>
+      </StackTable>
     </Shell>
   );
 }

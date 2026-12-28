@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useConfirm } from '@spotto/shared';
+import { useConfirm, StackTable } from '@spotto/shared';
 import { Calendar, CheckCircle2, Copy, Pencil, Plus, Search, Star, Trash2, X, XCircle } from 'lucide-react';
 import { useState } from 'react';
 
@@ -232,7 +232,7 @@ function AdminEvents() {
         </select>
       </div>
 
-      <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
+      <StackTable className="overflow-x-auto rounded-2xl border border-line bg-surface">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-line bg-black/[0.02] text-xs font-extrabold uppercase text-muted">
             <tr>
@@ -323,7 +323,7 @@ function AdminEvents() {
             )}
           </tbody>
         </table>
-      </div>
+      </StackTable>
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">

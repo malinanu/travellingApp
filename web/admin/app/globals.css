@@ -238,10 +238,33 @@ body {
   }
 }
 
-/* Touch screens: buttons at least 40px tall so they're easy to tap. */
+/* Touch screens (phones, tablets). Mouse and trackpad users keep the
+   compact desktop sizes.
+   - Buttons, fields and `.tap` icon buttons are at least 44px, the
+     smallest comfortable tap target on iPhone and Android.
+   - Text fields use 16px text: iPhone Safari zooms the whole page into any
+     field with smaller text and leaves it zoomed. !important because the
+     pages size field text with utilities such as text-[13px]. */
 @media (pointer: coarse) {
-  .btn {
-    min-height: 40px;
+  .btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger,
+  .btn-danger-outline {
+    min-height: 44px;
+  }
+  .input,
+  select {
+    min-height: 44px;
+  }
+  .tap {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']),
+  select,
+  textarea {
+    font-size: 16px !important;
   }
 }
 
@@ -301,4 +324,75 @@ body {
 .md hr {
   border: 0;
   border-top: 1px solid var(--line);
+}
+
+/* Phones: list tables wrapped in <StackTable> (@spotto/shared) read as one
+   card per row instead of scrolling sideways. The first cell is the card's
+   heading; every other cell shows its column heading (data-label) on the
+   left and its value on the right; a cell under an empty heading (row
+   actions) sits at the card's foot. Tablets and desktops keep the table. */
+@media (max-width: 767px) {
+  .stack-table table,
+  .stack-table tbody,
+  .stack-table tr {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+  }
+  .stack-table thead {
+    display: none;
+  }
+  .stack-table tr {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .stack-table tr:last-child {
+    border-bottom: 0;
+  }
+  .stack-table td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100% !important;
+    padding: 3px 0 !important;
+    border: 0 !important;
+    text-align: right !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+  .stack-table td.hidden {
+    display: none;
+  }
+  .stack-table td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    max-width: 45%;
+    padding-top: 2px;
+    text-align: left;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .stack-table td:first-child {
+    display: block;
+    padding-bottom: 4px !important;
+    text-align: left !important;
+    font-size: 14px;
+  }
+  .stack-table td:first-child::before,
+  .stack-table td[data-label='']::before,
+  .stack-table td:not([data-label])::before {
+    content: none;
+  }
+  .stack-table td[data-label='']:not(:first-child) {
+    justify-content: flex-end;
+    padding-top: 6px !important;
+  }
+  .stack-table td[colspan]:not([colspan='1']) {
+    display: block;
+    text-align: center !important;
+  }
 }

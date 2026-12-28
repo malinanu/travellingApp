@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
+import { StackTable } from '@spotto/shared';
 
 type Kind = 'travellers' | 'vendors' | 'newsletter';
 type Status = 'draft' | 'scheduled' | 'sending' | 'sent' | 'stopped' | 'cancelled';
@@ -372,7 +373,7 @@ function Composer() {
         </div>
       )}
 
-      <div className="panel overflow-x-auto">
+      <StackTable className="panel overflow-x-auto">
         <table className="w-full text-[13px]">
           <thead>
             <tr className="text-left text-muted">
@@ -434,7 +435,7 @@ function Composer() {
             )}
           </tbody>
         </table>
-      </div>
+      </StackTable>
     </div>
   );
 }
