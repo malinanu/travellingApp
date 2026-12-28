@@ -6,6 +6,7 @@ import '../core/l10n/l10n_provider.dart';
 import '../core/l10n/language_selection_screen.dart';
 import '../core/remote_config/remote_app_config.dart';
 import '../core/storage/local_store.dart';
+import '../core/widgets/readable_width.dart';
 import '../data/repositories/match_profile_repository.dart';
 import '../data/repositories/repositories.dart';
 import '../features/traveller/auth/auth_screen.dart';
@@ -77,12 +78,24 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
-      GoRoute(path: '/t/language', builder: (context, state) => const LanguageSelectionScreen()),
-      GoRoute(path: '/t/auth', builder: (context, state) => const AuthScreen()),
-      GoRoute(path: '/t/onboarding', builder: (context, state) => const LocalsOnboardingScreen()),
+      GoRoute(
+        path: '/t/language',
+        builder: (context, state) => const ReadableWidth(child: LanguageSelectionScreen()),
+      ),
+      GoRoute(
+        path: '/t/auth',
+        builder: (context, state) => const ReadableWidth(child: AuthScreen()),
+      ),
+      GoRoute(
+        path: '/t/onboarding',
+        builder: (context, state) => const ReadableWidth(child: LocalsOnboardingScreen()),
+      ),
       // Profile → "Edit your vibe": the same questions, opened with the
       // user's answers.
-      GoRoute(path: '/t/vibe', builder: (context, state) => const LocalsOnboardingScreen(editing: true)),
+      GoRoute(
+        path: '/t/vibe',
+        builder: (context, state) => const ReadableWidth(child: LocalsOnboardingScreen(editing: true)),
+      ),
       // Home → "Finish your vibe" (or a skipped question asked later): just
       // the skipped screens, or the ones in ?steps=5,7. ?pick=int_live_music
       // pre-picks U7 chips (ask-again P2).
@@ -99,10 +112,12 @@ final routerProvider = Provider<GoRouter>((ref) {
             for (final id in (q['pick'] ?? '').split(','))
               if (id.trim().isNotEmpty) id.trim(),
           ];
-          return LocalsOnboardingScreen(
-            onlySteps: steps.isEmpty ? null : steps,
-            editing: steps.isEmpty,
-            pickInterests: pick,
+          return ReadableWidth(
+            child: LocalsOnboardingScreen(
+              onlySteps: steps.isEmpty ? null : steps,
+              editing: steps.isEmpty,
+              pickInterests: pick,
+            ),
           );
         },
       ),
@@ -111,19 +126,35 @@ final routerProvider = Provider<GoRouter>((ref) {
         // Admins can switch the Local Guide off (App config); the API refuses
         // chats too, this just keeps travellers off a screen that can't work.
         redirect: (context, state) => ref.read(remoteAppConfigProvider).flagOn(AppFlags.localGuide) ? null : '/t',
-        builder: (context, state) => const GuideScreen(),
+        builder: (context, state) => const ReadableWidth(child: GuideScreen()),
       ),
-      GoRoute(path: '/t/profile', builder: (context, state) => const ProfileScreen()),
-      GoRoute(path: '/t/weather', builder: (context, state) => const WeatherScreen()),
-      GoRoute(path: '/t/bookings', builder: (context, state) => const MyBookingsScreen()),
-      GoRoute(path: '/t/experiences', builder: (context, state) => const ExperiencesScreen()),
+      GoRoute(
+        path: '/t/profile',
+        builder: (context, state) => const ReadableWidth(child: ProfileScreen()),
+      ),
+      GoRoute(
+        path: '/t/weather',
+        builder: (context, state) => const ReadableWidth(child: WeatherScreen()),
+      ),
+      GoRoute(
+        path: '/t/bookings',
+        builder: (context, state) => const ReadableWidth(child: MyBookingsScreen()),
+      ),
+      GoRoute(
+        path: '/t/experiences',
+        builder: (context, state) => const ReadableWidth(child: ExperiencesScreen()),
+      ),
       // Search is how travellers find places, audio guides and stories
       // (there's no Stories tab). A story opens full screen over the tabs.
       GoRoute(
         path: '/t/search',
-        builder: (context, state) => SearchScreen(initialQuery: state.uri.queryParameters['q'] ?? ''),
+        builder: (context, state) =>
+            ReadableWidth(child: SearchScreen(initialQuery: state.uri.queryParameters['q'] ?? '')),
       ),
-      GoRoute(path: '/t/library', builder: (context, state) => const LibraryScreen()),
+      GoRoute(
+        path: '/t/library',
+        builder: (context, state) => const ReadableWidth(child: LibraryScreen()),
+      ),
       GoRoute(
         path: '/story/:id',
         builder: (context, state) => StoryScreen(
@@ -141,25 +172,28 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/t/inspiration',
         redirect: (context, state) => ref.read(authProvider) ? null : '/t/auth',
-        builder: (context, state) => InspirationBoardScreen(
-          sharedUrl: state.uri.queryParameters['add'],
-          savedTab: state.uri.queryParameters['tab'] == 'saved',
+        builder: (context, state) => ReadableWidth(
+          maxWidth: kWideContentMaxWidth,
+          child: InspirationBoardScreen(
+            sharedUrl: state.uri.queryParameters['add'],
+            savedTab: state.uri.queryParameters['tab'] == 'saved',
+          ),
         ),
       ),
       GoRoute(
         path: '/t/support',
         redirect: (context, state) => ref.read(authProvider) ? null : '/t/auth',
-        builder: (context, state) => const SupportScreen(),
+        builder: (context, state) => const ReadableWidth(child: SupportScreen()),
       ),
       GoRoute(
         path: '/t/support/:id',
         redirect: (context, state) => ref.read(authProvider) ? null : '/t/auth',
-        builder: (context, state) => SupportThreadScreen(ticketId: state.pathParameters['id']!),
+        builder: (context, state) => ReadableWidth(child: SupportThreadScreen(ticketId: state.pathParameters['id']!)),
       ),
       GoRoute(
         path: '/t/inspiration/:id',
         redirect: (context, state) => ref.read(authProvider) ? null : '/t/auth',
-        builder: (context, state) => InspirationLinkScreen(linkId: state.pathParameters['id']!),
+        builder: (context, state) => ReadableWidth(child: InspirationLinkScreen(linkId: state.pathParameters['id']!)),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => TravellerShell(shell: shell, location: state.uri.path),
@@ -176,7 +210,13 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [GoRoute(path: '/t/spots', builder: (context, state) => const SpotsScreen())],
           ),
           StatefulShellBranch(
-            routes: [GoRoute(path: '/t/trip', builder: (context, state) => const TripScreen())],
+            // Trip's calendar and day list read better in a column on tablets.
+            routes: [
+              GoRoute(
+                path: '/t/trip',
+                builder: (context, state) => const ReadableWidth(maxWidth: kWideContentMaxWidth, child: TripScreen()),
+              ),
+            ],
           ),
         ],
       ),

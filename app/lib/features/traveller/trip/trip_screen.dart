@@ -260,22 +260,21 @@ class _TripScreenState extends ConsumerState<TripScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('TRIP PLANNER',
-                                style: text.labelSmall
-                                    ?.copyWith(color: SpottoColors.accent, letterSpacing: 1)),
-                            Text(trip.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: text.headlineSmall?.copyWith(fontSize: 21)),
-                          ],
-                        ),
-                      ),
+                  // On a small phone the four buttons leave the trip's name
+                  // no room, so they go on a line of their own under it.
+                  LayoutBuilder(builder: (context, box) {
+                    final title = Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('TRIP PLANNER',
+                            style: text.labelSmall?.copyWith(color: SpottoColors.accent, letterSpacing: 1)),
+                        Text(trip.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.headlineSmall?.copyWith(fontSize: 21)),
+                      ],
+                    );
+                    final actions = [
                       _myTripsButton(ref),
                       const SizedBox(width: 8),
                       _mapToggleButton(),
@@ -283,8 +282,19 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                       _inspirationButton(trip),
                       const SizedBox(width: 8),
                       _collabButton(trip),
-                    ],
-                  ),
+                    ];
+                    if (box.maxWidth < 420) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          title,
+                          const SizedBox(height: 8),
+                          SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: actions)),
+                        ],
+                      );
+                    }
+                    return Row(children: [Expanded(child: title), ...actions]);
+                  }),
                   if (_dayView && !_mapView) ...[
                     _daySubHeader(text, trip),
                     _dayLocationChip(text, trip, trip.days[_dayIx]),

@@ -432,12 +432,7 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
         slivers.add(SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           sliver: SliverGrid(
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 0.91,
-            ),
+            gridDelegate: _spotGrid,
             delegate: SliverChildBuilderDelegate(
               (context, index) => _SpotTileCard(place: pagedFiltered[index]),
               childCount: pagedFiltered.length,
@@ -665,12 +660,7 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
         slivers.add(SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           sliver: SliverGrid(
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 0.91,
-            ),
+            gridDelegate: _spotGrid,
             delegate: SliverChildBuilderDelegate(
               (context, index) => _SpotTileCard(place: chunk[index]),
               childCount: chunk.length,
@@ -849,6 +839,16 @@ class _SpotSectionHeader extends ConsumerWidget {
 
 /// 4-Tile quadrant unit with horizontal scroll.
 /// Computes column width so exactly 2 columns (4 tiles total) fit on screen.
+/// Two columns on a phone; more on a tablet, as many as fit at the width the
+/// cards have on a large phone. A card's content has a fixed height, so the
+/// row height is fixed too rather than following the column width.
+const _spotGrid = SliverGridDelegateWithMaxCrossAxisExtent(
+  maxCrossAxisExtent: 220,
+  mainAxisSpacing: 12,
+  crossAxisSpacing: 12,
+  mainAxisExtent: 190,
+);
+
 class _QuadTileCarousel extends StatelessWidget {
   const _QuadTileCarousel({required this.places});
 

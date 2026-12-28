@@ -1,0 +1,5368 @@
+{
+ "GET /ads": {
+  "ads": []
+ },
+ "GET /api/v1/discovery": {
+  "slots": {
+   "guide_prompt": [
+    {
+     "builtIn": true,
+     "edited": false,
+     "key": "dinner_tonight",
+     "label": "Where's good for dinner near me tonight?"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "key": "sunset_tonight",
+     "label": "Where's the move for sunset tonight?"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "key": "deals_now",
+     "label": "Any deals on right now?"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "key": "plan_trip",
+     "label": "Help me plan a trip"
+    }
+   ],
+   "guide_prompt_rainy": [
+    {
+     "builtIn": true,
+     "edited": false,
+     "key": "rain_things",
+     "label": "What's good to do in the rain?"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "key": "work_sea_view",
+     "label": "Where can I work today with a sea view?"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "key": "deals_now",
+     "label": "Any deals on right now?"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "key": "plan_trip",
+     "label": "Help me plan a trip"
+    }
+   ],
+   "search_suggestion": [
+    {
+     "builtIn": true,
+     "edited": false,
+     "icon": "headphones",
+     "key": "audio_guides",
+     "label": "Audio guides",
+     "query": "audio guides"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "icon": "stories",
+     "key": "stories",
+     "label": "Stories",
+     "query": "stories"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "icon": "route",
+     "key": "itineraries",
+     "label": "Itineraries",
+     "query": "itinerary"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "icon": "lightbulb",
+     "key": "tips",
+     "label": "Tips",
+     "query": "tips"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "icon": "landscape",
+     "key": "sigiriya",
+     "label": "Sigiriya",
+     "query": "Sigiriya"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "icon": "fort",
+     "key": "galle",
+     "label": "Galle",
+     "query": "Galle"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "icon": "temple",
+     "key": "kandy",
+     "label": "Kandy",
+     "query": "Kandy"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "icon": "terrain",
+     "key": "ella",
+     "label": "Ella",
+     "query": "Ella"
+    }
+   ],
+   "todays_plan": [
+    {
+     "builtIn": true,
+     "edited": false,
+     "icon": "local_bar",
+     "key": "drinks_friends",
+     "label": "Drinks with friends",
+     "moment": "drinks_friends",
+     "subtitle": "Bars, cocktails and live music"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "icon": "favorite",
+     "key": "dinner_date",
+     "label": "Dinner date",
+     "moment": "dinner_date",
+     "subtitle": "Romantic tables, sea views and sunsets"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "icon": "family",
+     "key": "family_dinner",
+     "label": "Family dinner",
+     "moment": "family_dinner",
+     "subtitle": "Relaxed places the whole family enjoys"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "icon": "cafe",
+     "key": "coffee_work",
+     "label": "Coffee & work",
+     "moment": "coffee_work",
+     "subtitle": "Quiet caf\u00e9s with good Wi-Fi"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "icon": "music",
+     "key": "live_music",
+     "label": "Live music & events",
+     "moment": "live_music",
+     "subtitle": "What's on near you tonight"
+    },
+    {
+     "builtIn": true,
+     "edited": false,
+     "icon": "explore",
+     "key": "explore",
+     "label": "Explore & sights",
+     "moment": "explore",
+     "subtitle": "Temples, viewpoints and hidden gems"
+    }
+   ]
+  },
+  "today": "2026-12-28",
+  "tzOffsetMinutes": 330
+ },
+ "GET /categories": [
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "table",
+    "event"
+   ],
+   "bookingType": "table",
+   "icon": "Martini",
+   "id": "bars",
+   "label": "Bars",
+   "relevantVibeDimensions": [
+    "loud",
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value",
+    "food"
+   ],
+   "segment": "food_and_drink",
+   "segmentLabel": "Food & Drink",
+   "segmentSort": 10,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "table"
+   ],
+   "bookingType": "table",
+   "icon": "Coffee",
+   "id": "coffee",
+   "label": "Coffee",
+   "relevantVibeDimensions": [
+    "productive",
+    "loud",
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "wifi",
+    "food",
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "food_and_drink",
+   "segmentLabel": "Food & Drink",
+   "segmentSort": 10,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Truck",
+   "id": "delivery",
+   "label": "Delivery",
+   "relevantVibeDimensions": [],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "food_and_drink",
+   "segmentLabel": "Food & Drink",
+   "segmentSort": 10,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "table",
+    "event"
+   ],
+   "bookingType": "table",
+   "icon": "UtensilsCrossed",
+   "id": "restaurants",
+   "label": "Restaurants",
+   "relevantVibeDimensions": [
+    "loud",
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "food",
+    "service",
+    "atmosphere",
+    "value"
+   ],
+   "segment": "food_and_drink",
+   "segmentLabel": "Food & Drink",
+   "segmentSort": 10,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "ShoppingBag",
+   "id": "takeout",
+   "label": "Takeout",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "food",
+    "service",
+    "atmosphere",
+    "value"
+   ],
+   "segment": "food_and_drink",
+   "segmentLabel": "Food & Drink",
+   "segmentSort": 10,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Image",
+   "id": "art",
+   "label": "Art",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "session"
+   ],
+   "bookingType": "session",
+   "icon": "Ticket",
+   "id": "attractions",
+   "label": "Attractions",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "experience",
+    "event"
+   ],
+   "bookingType": "experience",
+   "icon": "Martini",
+   "id": "bar-tours",
+   "label": "Bar tours",
+   "relevantVibeDimensions": [
+    "loud",
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "experience",
+    "event"
+   ],
+   "bookingType": "experience",
+   "icon": "Anchor",
+   "id": "boat-trips",
+   "label": "Boat trips",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "experience",
+    "event"
+   ],
+   "bookingType": "experience",
+   "icon": "Compass",
+   "id": "city-tours",
+   "label": "City & cultural tours",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "experience",
+    "event"
+   ],
+   "bookingType": "experience",
+   "icon": "ChefHat",
+   "id": "cooking",
+   "label": "Cooking",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "event"
+   ],
+   "bookingType": "event",
+   "icon": "PartyPopper",
+   "id": "events",
+   "label": "Events",
+   "relevantVibeDimensions": [
+    "loud",
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "session"
+   ],
+   "bookingType": "session",
+   "icon": "Dumbbell",
+   "id": "gyms",
+   "label": "Gyms",
+   "relevantVibeDimensions": [
+    "loud",
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Library",
+   "id": "libraries",
+   "label": "Libraries",
+   "relevantVibeDimensions": [
+    "productive",
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "table",
+    "event"
+   ],
+   "bookingType": "table",
+   "icon": "Mic",
+   "id": "live-music",
+   "label": "Live music",
+   "relevantVibeDimensions": [
+    "loud",
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "session"
+   ],
+   "bookingType": "session",
+   "icon": "Film",
+   "id": "movies",
+   "label": "Movies",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "session"
+   ],
+   "bookingType": "session",
+   "icon": "Landmark",
+   "id": "museums",
+   "label": "Museums",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "table",
+    "event"
+   ],
+   "bookingType": "table",
+   "icon": "Music",
+   "id": "nightlife",
+   "label": "Nightlife",
+   "relevantVibeDimensions": [
+    "loud",
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value",
+    "food"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "TreePine",
+   "id": "parks",
+   "label": "Parks",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "experience",
+    "event"
+   ],
+   "bookingType": "experience",
+   "icon": "PawPrint",
+   "id": "safari-wildlife",
+   "label": "Safari & wildlife",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "experience",
+    "event",
+    "rental"
+   ],
+   "bookingType": "experience",
+   "icon": "Waves",
+   "id": "surf",
+   "label": "Surf",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "experience",
+    "event"
+   ],
+   "bookingType": "experience",
+   "icon": "Ship",
+   "id": "whale-watching",
+   "label": "Whale watching",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "experience",
+    "event"
+   ],
+   "bookingType": "experience",
+   "icon": "Backpack",
+   "id": "wild-camping",
+   "label": "Wild camping",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "experience",
+    "event"
+   ],
+   "bookingType": "experience",
+   "icon": "Hammer",
+   "id": "workshops",
+   "label": "Workshops",
+   "relevantVibeDimensions": [
+    "productive",
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "things_to_do",
+   "segmentLabel": "Things to do",
+   "segmentSort": 20,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Shirt",
+   "id": "apparel",
+   "label": "Apparel",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "shopping",
+   "segmentLabel": "Shopping",
+   "segmentSort": 30,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Gem",
+   "id": "beauty-supplies",
+   "label": "Beauty supplies",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "shopping",
+   "segmentLabel": "Shopping",
+   "segmentSort": 30,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Car",
+   "id": "car-dealers",
+   "label": "Car dealers",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "shopping",
+   "segmentLabel": "Shopping",
+   "segmentSort": 30,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Package",
+   "id": "convenience-stores",
+   "label": "Convenience stores",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "shopping",
+   "segmentLabel": "Shopping",
+   "segmentSort": 30,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Tv",
+   "id": "electronics",
+   "label": "Electronics",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "shopping",
+   "segmentLabel": "Shopping",
+   "segmentSort": 30,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "ShoppingCart",
+   "id": "groceries",
+   "label": "Groceries",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "shopping",
+   "segmentLabel": "Shopping",
+   "segmentSort": 30,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Home",
+   "id": "home-garden",
+   "label": "Home & garden",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "shopping",
+   "segmentLabel": "Shopping",
+   "segmentSort": 30,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Store",
+   "id": "shopping-centers",
+   "label": "Shopping centers",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "shopping",
+   "segmentLabel": "Shopping",
+   "segmentSort": 30,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Trophy",
+   "id": "sporting-goods",
+   "label": "Sporting goods",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "shopping",
+   "segmentLabel": "Shopping",
+   "segmentSort": 30,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Banknote",
+   "id": "atms",
+   "label": "ATMs",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "services",
+   "segmentLabel": "Services",
+   "segmentSort": 40,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "session"
+   ],
+   "bookingType": "session",
+   "icon": "Scissors",
+   "id": "beauty-salons",
+   "label": "Beauty salons",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "services",
+   "segmentLabel": "Services",
+   "segmentSort": 40,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "rental"
+   ],
+   "bookingType": "rental",
+   "icon": "Key",
+   "id": "car-rental",
+   "label": "Car rental",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "services",
+   "segmentLabel": "Services",
+   "segmentSort": 40,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Droplets",
+   "id": "car-wash",
+   "label": "Car wash",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "services",
+   "segmentLabel": "Services",
+   "segmentSort": 40,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Zap",
+   "id": "charging-stations",
+   "label": "Charging stations",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "services",
+   "segmentLabel": "Services",
+   "segmentSort": 40,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "WashingMachine",
+   "id": "dry-cleaning",
+   "label": "Dry cleaning",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "services",
+   "segmentLabel": "Services",
+   "segmentSort": 40,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Fuel",
+   "id": "gas",
+   "label": "Gas",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "services",
+   "segmentLabel": "Services",
+   "segmentSort": 40,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "session"
+   ],
+   "bookingType": "session",
+   "icon": "Stethoscope",
+   "id": "hospitals-clinics",
+   "label": "Hospitals & clinics",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "services",
+   "segmentLabel": "Services",
+   "segmentSort": 40,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": [
+    "stay"
+   ],
+   "bookingType": "stay",
+   "icon": "Building2",
+   "id": "hotels",
+   "label": "Hotels",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "wifi",
+    "service",
+    "atmosphere",
+    "value"
+   ],
+   "segment": "services",
+   "segmentLabel": "Services",
+   "segmentSort": 40,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Mail",
+   "id": "mail-shipping",
+   "label": "Mail & shipping",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "services",
+   "segmentLabel": "Services",
+   "segmentSort": 40,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "SquareParking",
+   "id": "parking",
+   "label": "Parking",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "services",
+   "segmentLabel": "Services",
+   "segmentSort": 40,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Pill",
+   "id": "pharmacies",
+   "label": "Pharmacies",
+   "relevantVibeDimensions": [
+    "crowded"
+   ],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "services",
+   "segmentLabel": "Services",
+   "segmentSort": 40,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Wine",
+   "id": "alcohol-brand",
+   "label": "Beer & Alcohol Brand",
+   "relevantVibeDimensions": null,
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "brand",
+   "segmentLabel": "Brand Partner",
+   "segmentSort": 50,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "GlassWater",
+   "id": "beverage-brand",
+   "label": "Beverage Brand",
+   "relevantVibeDimensions": null,
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "brand",
+   "segmentLabel": "Brand Partner",
+   "segmentSort": 50,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "UtensilsCrossed",
+   "id": "food-brand",
+   "label": "Food Brand",
+   "relevantVibeDimensions": null,
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "brand",
+   "segmentLabel": "Brand Partner",
+   "segmentSort": 50,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Sparkles",
+   "id": "lifestyle-brand",
+   "label": "Lifestyle Brand",
+   "relevantVibeDimensions": null,
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "brand",
+   "segmentLabel": "Brand Partner",
+   "segmentSort": 50,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "Plane",
+   "id": "tourism-company",
+   "label": "Tourism Company",
+   "relevantVibeDimensions": null,
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "brand",
+   "segmentLabel": "Brand Partner",
+   "segmentSort": 50,
+   "sort": 0
+  },
+  {
+   "active": true,
+   "allowedBookingTypes": null,
+   "bookingType": "",
+   "icon": "storefront",
+   "id": "uncategorized",
+   "label": "Uncategorized",
+   "relevantVibeDimensions": [],
+   "reviewDimensions": [
+    "atmosphere",
+    "service",
+    "value"
+   ],
+   "segment": "General",
+   "sort": 0
+  }
+ ],
+ "GET /config": {
+  "app": {
+   "android": {
+    "latestVersion": "",
+    "minVersion": "",
+    "storeUrl": "https://play.google.com/store/apps/details?id=com.spotto.spotto"
+   },
+   "askAgain": {
+    "maxNotNow": 3,
+    "notNowSnoozeDays": 14
+   },
+   "flags": {
+    "bookings": true,
+    "deal_used_question": true,
+    "guide_proximity": true,
+    "inspiration_board": true,
+    "local_guide": true,
+    "post_visit_feedback": true,
+    "voice_search": true
+   },
+   "guideProximity": {
+    "cooldownHours": 24,
+    "maxWatched": 5,
+    "placeRadiusMeters": 300,
+    "regionRadiusMeters": 800
+   },
+   "ios": {
+    "latestVersion": "",
+    "minVersion": "",
+    "storeUrl": ""
+   },
+   "links": {
+    "privacyUrl": "https://spotto.app/privacy",
+    "supportEmail": "support@spotto.app",
+    "supportUrl": "",
+    "supportWhatsApp": "",
+    "termsUrl": "https://spotto.app/terms"
+   },
+   "maintenance": {
+    "enabled": false,
+    "message": ""
+   },
+   "sponsoredSlot": {
+    "position": 2,
+    "slots": 8
+   },
+   "updateMessage": "",
+   "voiceSearch": {
+    "maxQuestions": 3
+   }
+  },
+  "defaultLocation": null
+ },
+ "GET /events": [],
+ "GET /experiences": [],
+ "GET /guide/conversations/latest": {},
+ "GET /me": {
+  "adultConfirmed": false,
+  "avatarUrl": "",
+  "countVibeVotes": true,
+  "country": "Germany",
+  "createdAt": "2026-11-28T05:07:57.723736Z",
+  "demoPrivilege": false,
+  "email": "lena@spotto.dev",
+  "emailVerified": false,
+  "id": "usr_lena",
+  "interests": [
+   "coffee",
+   "coworking",
+   "surf"
+  ],
+  "name": "Lena M.",
+  "notifyGrowthTips": false,
+  "notifyPayouts": true,
+  "notifyRedemptions": true,
+  "notifyReviews": true,
+  "notifyWeeklyReport": true,
+  "personalisedOffers": false,
+  "phone": "",
+  "phoneVerified": false,
+  "publisher": false,
+  "role": "traveller",
+  "shareLocation": false,
+  "totpEnabled": false,
+  "travelStyle": [
+   "nomad"
+  ],
+  "usageAnalytics": true,
+  "vendorRole": "owner",
+  "visibleToGroup": true
+ },
+ "GET /me/bookings": [],
+ "GET /me/deal-checks/pending": [],
+ "GET /me/group": {
+  "code": "GRP-LENA01",
+  "memberIds": [
+   "usr_tom",
+   "usr_sara",
+   "usr_marco"
+  ],
+  "members": [
+   {
+    "email": "",
+    "id": "usr_tom",
+    "name": "Tom R."
+   },
+   {
+    "email": "",
+    "id": "usr_sara",
+    "name": "Sara P."
+   },
+   {
+    "email": "",
+    "id": "usr_marco",
+    "name": "Marco"
+   }
+  ],
+  "name": "Spotto Crew"
+ },
+ "GET /me/inspirations": {
+  "links": []
+ },
+ "GET /me/legal": {
+  "acceptedVersion": 0,
+  "changeNote": "",
+  "currentVersion": 0,
+  "required": false,
+  "title": "",
+  "type": "terms"
+ },
+ "GET /me/library": {
+  "items": []
+ },
+ "GET /me/override-suggestion": {
+  "suggestion": null
+ },
+ "GET /me/payment-methods": [],
+ "GET /me/saved-guides": {
+  "items": [],
+  "max": 200
+ },
+ "GET /me/saved-places": {
+  "places": []
+ },
+ "GET /me/support": [],
+ "GET /me/trip": {},
+ "GET /me/trips": {
+  "trips": []
+ },
+ "GET /me/visit-feedback/pending": [],
+ "GET /places": [
+  {
+   "blurb": "Colombo Lotus Tower is a popular spot in Sri Lanka.",
+   "categoryId": "attractions",
+   "color": "sun",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "0.3 km away",
+   "distanceKm": 0.3163513937128801,
+   "hours": {
+    "friday": {
+     "close": "21:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "monday": {
+     "close": "21:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "saturday": {
+     "close": "21:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "sunday": {
+     "close": "21:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "thursday": {
+     "close": "21:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "tuesday": {
+     "close": "21:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "wednesday": {
+     "close": "21:00",
+     "closed": false,
+     "open": "09:00"
+    }
+   },
+   "id": "colombo-lotus-tower",
+   "lat": 6.927035500000001,
+   "lng": 79.8583348,
+   "name": "Colombo Lotus Tower",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJXQVjOhFZ4joRQosEJIEDTo8",
+   "sourcePhotos": [
+    "/images/ChIJXQVjOhFZ4joRQosEJIEDTo8_0.jpg",
+    "/images/ChIJXQVjOhFZ4joRQosEJIEDTo8_1.jpg",
+    "/images/ChIJXQVjOhFZ4joRQosEJIEDTo8_2.jpg",
+    "/images/ChIJXQVjOhFZ4joRQosEJIEDTo8_3.jpg",
+    "/images/ChIJXQVjOhFZ4joRQosEJIEDTo8_4.jpg"
+   ],
+   "tags": [
+    "cultural landmark",
+    "historical landmark",
+    "historical place",
+    "tourist attraction"
+   ],
+   "type": "landmark",
+   "vendorId": "ven_colombo-lotus-tower",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Headquarters by W15 is a popular spot in Sri Lanka.",
+   "categoryId": "bars",
+   "color": "coral",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "0.7 km away",
+   "distanceKm": 0.7126090426576439,
+   "hours": {
+    "friday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "12:00"
+    },
+    "monday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "12:00"
+    },
+    "saturday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "12:00"
+    },
+    "sunday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "12:00"
+    },
+    "thursday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "12:00"
+    },
+    "tuesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "12:00"
+    },
+    "wednesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "12:00"
+    }
+   },
+   "id": "headquarters-by-w15",
+   "lat": 6.9206978,
+   "lng": 79.86148949999999,
+   "name": "Headquarters by W15",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJS-KwP5tZ4joRARTc8nXz0lo",
+   "sourcePhotos": [
+    "/images/ChIJS-KwP5tZ4joRARTc8nXz0lo_0.jpg",
+    "/images/ChIJS-KwP5tZ4joRARTc8nXz0lo_1.jpg",
+    "/images/ChIJS-KwP5tZ4joRARTc8nXz0lo_2.jpg",
+    "/images/ChIJS-KwP5tZ4joRARTc8nXz0lo_3.jpg",
+    "/images/ChIJS-KwP5tZ4joRARTc8nXz0lo_4.jpg"
+   ],
+   "tags": [
+    "bar",
+    "food",
+    "restaurant"
+   ],
+   "type": "food",
+   "vendorId": "ven_headquarters-by-w15",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Virticle by Jetwing is a popular spot in Sri Lanka.",
+   "categoryId": "restaurants",
+   "color": "coral",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "0.9 km away",
+   "distanceKm": 0.8712397002159376,
+   "hours": {
+    "friday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "00:00"
+    },
+    "monday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "00:00"
+    },
+    "saturday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "00:00"
+    },
+    "sunday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "00:00"
+    },
+    "thursday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "00:00"
+    },
+    "tuesday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "00:00"
+    },
+    "wednesday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "00:00"
+    }
+   },
+   "id": "virticle-by-jetwing",
+   "lat": 6.9201980999999995,
+   "lng": 79.857464,
+   "name": "Virticle by Jetwing",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJ5-afUctZ4joReiSzxokC5rI",
+   "sourcePhotos": [
+    "/images/ChIJ5-afUctZ4joReiSzxokC5rI_0.jpg",
+    "/images/ChIJ5-afUctZ4joReiSzxokC5rI_1.jpg",
+    "/images/ChIJ5-afUctZ4joReiSzxokC5rI_2.jpg",
+    "/images/ChIJ5-afUctZ4joReiSzxokC5rI_3.jpg",
+    "/images/ChIJ5-afUctZ4joReiSzxokC5rI_4.jpg"
+   ],
+   "tags": [
+    "food",
+    "restaurant"
+   ],
+   "type": "food",
+   "vendorId": "ven_virticle-by-jetwing",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Grind is a popular spot in Sri Lanka.",
+   "categoryId": "groceries",
+   "color": "plum",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "0.9 km away",
+   "distanceKm": 0.9234000146237549,
+   "hours": {
+    "friday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "monday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "saturday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "sunday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "thursday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "tuesday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "wednesday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "07:00"
+    }
+   },
+   "id": "grind",
+   "lat": 6.919696699999999,
+   "lng": 79.8574103,
+   "name": "Grind",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJi3zVQ7dZ4joRFg8yFg2C53s",
+   "sourcePhotos": [
+    "/images/ChIJi3zVQ7dZ4joRFg8yFg2C53s_0.jpg",
+    "/images/ChIJi3zVQ7dZ4joRFg8yFg2C53s_1.jpg",
+    "/images/ChIJi3zVQ7dZ4joRFg8yFg2C53s_2.jpg",
+    "/images/ChIJi3zVQ7dZ4joRFg8yFg2C53s_3.jpg",
+    "/images/ChIJi3zVQ7dZ4joRFg8yFg2C53s_4.jpg"
+   ],
+   "tags": [
+    "brunch restaurant",
+    "cafe",
+    "coffee shop",
+    "food",
+    "food store",
+    "restaurant",
+    "store"
+   ],
+   "type": "food",
+   "vendorId": "ven_grind",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Nook Cafe@505 is a popular spot in Sri Lanka.",
+   "categoryId": "coffee",
+   "color": "coral",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.1 km away",
+   "distanceKm": 1.0697083163591181,
+   "hours": {
+    "friday": {
+     "close": "20:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "monday": {
+     "close": "20:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "saturday": {
+     "close": "20:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "sunday": {
+     "closed": true
+    },
+    "thursday": {
+     "close": "20:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "tuesday": {
+     "close": "20:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "wednesday": {
+     "close": "20:00",
+     "closed": false,
+     "open": "08:00"
+    }
+   },
+   "id": "nook-cafe-505",
+   "lat": 6.917775100000001,
+   "lng": 79.86358229999999,
+   "name": "Nook Cafe@505",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJH9fxLz5Z4joRXOeqIL-deiw",
+   "sourcePhotos": [
+    "/images/ChIJH9fxLz5Z4joRXOeqIL-deiw_0.jpg",
+    "/images/ChIJH9fxLz5Z4joRXOeqIL-deiw_1.jpg",
+    "/images/ChIJH9fxLz5Z4joRXOeqIL-deiw_2.jpg",
+    "/images/ChIJH9fxLz5Z4joRXOeqIL-deiw_3.jpg",
+    "/images/ChIJH9fxLz5Z4joRXOeqIL-deiw_4.jpg"
+   ],
+   "tags": [
+    "cafe",
+    "food"
+   ],
+   "type": "cafe",
+   "vendorId": "ven_nook-cafe-505",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "WILDISH is a popular spot in Sri Lanka.",
+   "categoryId": "restaurants",
+   "color": "coral",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.1 km away",
+   "distanceKm": 1.0934381483725164,
+   "hours": {
+    "friday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "11:00"
+    },
+    "monday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "11:00"
+    },
+    "saturday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "11:00"
+    },
+    "sunday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "11:00"
+    },
+    "thursday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "11:00"
+    },
+    "tuesday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "11:00"
+    },
+    "wednesday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "11:00"
+    }
+   },
+   "id": "wildish",
+   "lat": 6.9195858,
+   "lng": 79.8548103,
+   "name": "WILDISH",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJz_-nMQBZ4joRHm4wbhQ7Zqc",
+   "sourcePhotos": [
+    "/images/ChIJz_-nMQBZ4joRHm4wbhQ7Zqc_0.jpg",
+    "/images/ChIJz_-nMQBZ4joRHm4wbhQ7Zqc_1.jpg",
+    "/images/ChIJz_-nMQBZ4joRHm4wbhQ7Zqc_2.jpg",
+    "/images/ChIJz_-nMQBZ4joRHm4wbhQ7Zqc_3.jpg",
+    "/images/ChIJz_-nMQBZ4joRHm4wbhQ7Zqc_4.jpg"
+   ],
+   "tags": [
+    "asian restaurant",
+    "food",
+    "restaurant"
+   ],
+   "type": "food",
+   "vendorId": "ven_wildish",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Park Street Warehouse - Restaurant & Pub is a popular spot in Sri Lanka.",
+   "categoryId": "restaurants",
+   "color": "coral",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.1 km away",
+   "distanceKm": 1.1043899408269813,
+   "hours": {
+    "friday": {
+     "close": "02:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "monday": {
+     "close": "01:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "saturday": {
+     "close": "02:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "sunday": {
+     "close": "01:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "thursday": {
+     "close": "01:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "tuesday": {
+     "close": "01:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "wednesday": {
+     "close": "01:00",
+     "closed": false,
+     "open": "07:00"
+    }
+   },
+   "id": "park-street-warehouse-restaurant-pub",
+   "lat": 6.917459399999999,
+   "lng": 79.85879419999999,
+   "name": "Park Street Warehouse - Restaurant & Pub",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJu0jBmmhZ4joR6FE4gE0AJ2o",
+   "sourcePhotos": [
+    "/images/ChIJu0jBmmhZ4joR6FE4gE0AJ2o_0.jpg",
+    "/images/ChIJu0jBmmhZ4joR6FE4gE0AJ2o_1.jpg",
+    "/images/ChIJu0jBmmhZ4joR6FE4gE0AJ2o_2.jpg",
+    "/images/ChIJu0jBmmhZ4joR6FE4gE0AJ2o_3.jpg",
+    "/images/ChIJu0jBmmhZ4joR6FE4gE0AJ2o_4.jpg"
+   ],
+   "tags": [
+    "food",
+    "restaurant"
+   ],
+   "type": "food",
+   "vendorId": "ven_park-street-warehouse-restaurant-pub",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "AQUA Pazza is a popular spot in Sri Lanka.",
+   "categoryId": "bars",
+   "color": "coral",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.2 km away",
+   "distanceKm": 1.1968814947231616,
+   "hours": {
+    "friday": {
+     "close": "01:30",
+     "closed": false,
+     "open": "12:00"
+    },
+    "monday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "00:00"
+    },
+    "saturday": {
+     "close": "01:30",
+     "closed": false,
+     "open": "12:00"
+    },
+    "sunday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "00:00"
+    },
+    "thursday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "00:00"
+    },
+    "tuesday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "00:00"
+    },
+    "wednesday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "00:00"
+    }
+   },
+   "id": "aqua-pazza",
+   "lat": 6.9166286999999995,
+   "lng": 79.8586894,
+   "name": "AQUA Pazza",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJ7zj2K1tZ4joRZlFtCByPykg",
+   "sourcePhotos": [
+    "/images/ChIJ7zj2K1tZ4joRZlFtCByPykg_0.jpg",
+    "/images/ChIJ7zj2K1tZ4joRZlFtCByPykg_1.jpg",
+    "/images/ChIJ7zj2K1tZ4joRZlFtCByPykg_2.jpg",
+    "/images/ChIJ7zj2K1tZ4joRZlFtCByPykg_3.jpg",
+    "/images/ChIJ7zj2K1tZ4joRZlFtCByPykg_4.jpg"
+   ],
+   "tags": [
+    "bar",
+    "fine dining restaurant",
+    "food",
+    "italian restaurant",
+    "restaurant",
+    "tapas restaurant",
+    "wine bar"
+   ],
+   "type": "food",
+   "vendorId": "ven_aqua-pazza",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Tito's Cafe is a popular spot in Sri Lanka.",
+   "categoryId": "groceries",
+   "color": "plum",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.2 km away",
+   "distanceKm": 1.2320463676317597,
+   "hours": {
+    "friday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "monday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "saturday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "sunday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "thursday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "tuesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "wednesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    }
+   },
+   "id": "tito-s-cafe",
+   "lat": 6.917499,
+   "lng": 79.8556287,
+   "name": "Tito's Cafe",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJf5DbERtZ4joR11SqTKMZjHE",
+   "sourcePhotos": [
+    "/images/ChIJf5DbERtZ4joR11SqTKMZjHE_0.jpg",
+    "/images/ChIJf5DbERtZ4joR11SqTKMZjHE_1.jpg",
+    "/images/ChIJf5DbERtZ4joR11SqTKMZjHE_2.jpg",
+    "/images/ChIJf5DbERtZ4joR11SqTKMZjHE_3.jpg",
+    "/images/ChIJf5DbERtZ4joR11SqTKMZjHE_4.jpg"
+   ],
+   "tags": [
+    "cafe",
+    "coffee shop",
+    "food",
+    "food store",
+    "store"
+   ],
+   "type": "cafe",
+   "vendorId": "ven_tito-s-cafe",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Historic Buddhist temple with a robust collection of artifacts & statues, plus vocational training.",
+   "categoryId": "attractions",
+   "color": "sun",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.3 km away",
+   "distanceKm": 1.2594998888428315,
+   "hours": {
+    "friday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "06:00"
+    },
+    "monday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "06:00"
+    },
+    "saturday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "06:00"
+    },
+    "sunday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "06:00"
+    },
+    "thursday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "06:00"
+    },
+    "tuesday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "06:00"
+    },
+    "wednesday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "06:00"
+    }
+   },
+   "id": "gangaramaya-temple-colombo",
+   "lat": 6.916714499999999,
+   "lng": 79.8566456,
+   "name": "Gangaramaya Temple Colombo",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJQ9yCmWtZ4joRNu1evW41NTo",
+   "sourcePhotos": [
+    "/images/ChIJQ9yCmWtZ4joRNu1evW41NTo_0.jpg",
+    "/images/ChIJQ9yCmWtZ4joRNu1evW41NTo_1.jpg",
+    "/images/ChIJQ9yCmWtZ4joRNu1evW41NTo_2.jpg",
+    "/images/ChIJQ9yCmWtZ4joRNu1evW41NTo_3.jpg",
+    "/images/ChIJQ9yCmWtZ4joRNu1evW41NTo_4.jpg"
+   ],
+   "tags": [
+    "association or organization",
+    "buddhist temple",
+    "place of worship",
+    "tourist attraction"
+   ],
+   "type": "temple",
+   "vendorId": "ven_gangaramaya-temple-colombo",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Cinnamon Nature Trails is a popular spot in Sri Lanka.",
+   "categoryId": "attractions",
+   "color": "sun",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.3 km away",
+   "distanceKm": 1.2945899606499254,
+   "hours": {
+    "friday": {
+     "close": "17:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "monday": {
+     "close": "17:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "saturday": {
+     "closed": true
+    },
+    "sunday": {
+     "closed": true
+    },
+    "thursday": {
+     "close": "17:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "tuesday": {
+     "close": "17:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "wednesday": {
+     "close": "17:00",
+     "closed": false,
+     "open": "09:00"
+    }
+   },
+   "id": "cinnamon-nature-trails",
+   "lat": 6.9293249999999995,
+   "lng": 79.84968800000001,
+   "name": "Cinnamon Nature Trails",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJJ-X2JT1Z4joRqbdv2ntCisE",
+   "sourcePhotos": [
+    "/images/ChIJJ-X2JT1Z4joRqbdv2ntCisE_0.jpg",
+    "/images/ChIJJ-X2JT1Z4joRqbdv2ntCisE_1.jpg",
+    "/images/ChIJJ-X2JT1Z4joRqbdv2ntCisE_2.jpg",
+    "/images/ChIJJ-X2JT1Z4joRqbdv2ntCisE_3.jpg",
+    "/images/ChIJJ-X2JT1Z4joRqbdv2ntCisE_4.jpg"
+   ],
+   "tags": [
+    "tourist attraction"
+   ],
+   "type": "landmark",
+   "vendorId": "ven_cinnamon-nature-trails",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Serene Buddhist temple on floating platforms featuring numerous Buddha statues & airy shrines.",
+   "categoryId": "attractions",
+   "color": "sun",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.4 km away",
+   "distanceKm": 1.3534377447996875,
+   "hours": {
+    "friday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "06:00"
+    },
+    "monday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "06:00"
+    },
+    "saturday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "06:00"
+    },
+    "sunday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "06:00"
+    },
+    "thursday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "06:00"
+    },
+    "tuesday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "06:00"
+    },
+    "wednesday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "06:00"
+    }
+   },
+   "id": "seema-malakaya-temple",
+   "lat": 6.9168768,
+   "lng": 79.85454560000001,
+   "name": "Seema Malakaya Temple",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJU5Vl_2pZ4joRbCtggUGTwDo",
+   "sourcePhotos": [
+    "/images/ChIJU5Vl_2pZ4joRbCtggUGTwDo_0.jpg",
+    "/images/ChIJU5Vl_2pZ4joRbCtggUGTwDo_1.jpg",
+    "/images/ChIJU5Vl_2pZ4joRbCtggUGTwDo_2.jpg",
+    "/images/ChIJU5Vl_2pZ4joRbCtggUGTwDo_3.jpg",
+    "/images/ChIJU5Vl_2pZ4joRbCtggUGTwDo_4.jpg"
+   ],
+   "tags": [
+    "association or organization",
+    "buddhist temple",
+    "place of worship",
+    "tourist attraction"
+   ],
+   "type": "temple",
+   "vendorId": "ven_seema-malakaya-temple",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Relaxed park with jogging trails, kids' play areas, space for picnics & activities like cycling.",
+   "categoryId": "parks",
+   "color": "sun",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.4 km away",
+   "distanceKm": 1.4391163563948215,
+   "hours": {
+    "friday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "monday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "saturday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "sunday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "thursday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "tuesday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "wednesday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    }
+   },
+   "id": "viharamahadevi-park",
+   "lat": 6.9142322,
+   "lng": 79.8625967,
+   "name": "Viharamahadevi Park",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJiey0cW5Z4joR3EK-cBauPac",
+   "sourcePhotos": [
+    "/images/ChIJiey0cW5Z4joR3EK-cBauPac_0.jpg",
+    "/images/ChIJiey0cW5Z4joR3EK-cBauPac_1.jpg",
+    "/images/ChIJiey0cW5Z4joR3EK-cBauPac_2.jpg",
+    "/images/ChIJiey0cW5Z4joR3EK-cBauPac_3.jpg",
+    "/images/ChIJiey0cW5Z4joR3EK-cBauPac_4.jpg"
+   ],
+   "tags": [
+    "city park",
+    "park"
+   ],
+   "type": "park",
+   "vendorId": "ven_viharamahadevi-park",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Former 17th-century governor's residence now a museum featuring artifacts from Dutch colonial rule.",
+   "categoryId": "museums",
+   "color": "sun",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.4 km away",
+   "distanceKm": 1.4439152925868899,
+   "hours": {
+    "friday": {
+     "close": "16:30",
+     "closed": false,
+     "open": "09:00"
+    },
+    "monday": {
+     "closed": true
+    },
+    "saturday": {
+     "close": "16:30",
+     "closed": false,
+     "open": "09:00"
+    },
+    "sunday": {
+     "close": "16:30",
+     "closed": false,
+     "open": "09:00"
+    },
+    "thursday": {
+     "close": "16:30",
+     "closed": false,
+     "open": "09:00"
+    },
+    "tuesday": {
+     "close": "16:30",
+     "closed": false,
+     "open": "09:00"
+    },
+    "wednesday": {
+     "close": "16:30",
+     "closed": false,
+     "open": "09:00"
+    }
+   },
+   "id": "dutch-museum",
+   "lat": 6.9359623,
+   "lng": 79.85163899999999,
+   "name": "Dutch Museum",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJ4zP25CFZ4joR5oPveZLBwLA",
+   "sourcePhotos": [
+    "/images/ChIJ4zP25CFZ4joR5oPveZLBwLA_0.jpg",
+    "/images/ChIJ4zP25CFZ4joR5oPveZLBwLA_1.jpg",
+    "/images/ChIJ4zP25CFZ4joR5oPveZLBwLA_2.jpg",
+    "/images/ChIJ4zP25CFZ4joR5oPveZLBwLA_3.jpg",
+    "/images/ChIJ4zP25CFZ4joR5oPveZLBwLA_4.jpg"
+   ],
+   "tags": [
+    "museum",
+    "tourist attraction"
+   ],
+   "type": "landmark",
+   "vendorId": "ven_dutch-museum",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Ibson's Choice Cafe 2.0 is a popular spot in Sri Lanka.",
+   "categoryId": "groceries",
+   "color": "plum",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.5 km away",
+   "distanceKm": 1.45915312741787,
+   "hours": {
+    "friday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:30"
+    },
+    "monday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "07:30"
+    },
+    "saturday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:30"
+    },
+    "sunday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "07:30"
+    },
+    "thursday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:30"
+    },
+    "tuesday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "07:30"
+    },
+    "wednesday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "07:30"
+    }
+   },
+   "id": "ibson-s-choice-cafe-2-0",
+   "lat": 6.914575,
+   "lng": 79.8572567,
+   "name": "Ibson's Choice Cafe 2.0",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJQ7_9UgBb4joRpnghMaUZitI",
+   "sourcePhotos": [
+    "/images/ChIJQ7_9UgBb4joRpnghMaUZitI_0.jpg",
+    "/images/ChIJQ7_9UgBb4joRpnghMaUZitI_1.jpg",
+    "/images/ChIJQ7_9UgBb4joRpnghMaUZitI_2.jpg",
+    "/images/ChIJQ7_9UgBb4joRpnghMaUZitI_3.jpg",
+    "/images/ChIJQ7_9UgBb4joRpnghMaUZitI_4.jpg"
+   ],
+   "tags": [
+    "bakery",
+    "cafe",
+    "coffee shop",
+    "confectionery",
+    "dessert shop",
+    "food",
+    "food store",
+    "meal takeaway",
+    "pastry shop",
+    "pizza restaurant",
+    "restaurant",
+    "sandwich shop",
+    "store"
+   ],
+   "type": "food",
+   "vendorId": "ven_ibson-s-choice-cafe-2-0",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Queen Viharamahadevi Statue is a popular spot in Sri Lanka.",
+   "categoryId": "attractions",
+   "color": "sun",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.5 km away",
+   "distanceKm": 1.4730707278139468,
+   "hours": {
+    "friday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "monday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "saturday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "sunday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "thursday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "tuesday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "wednesday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    }
+   },
+   "id": "queen-viharamahadevi-statue",
+   "lat": 6.914020799999999,
+   "lng": 79.8633213,
+   "name": "Queen Viharamahadevi Statue",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJEZXx_XFZ4joRIUa1C6LZhts",
+   "sourcePhotos": [
+    "/images/ChIJEZXx_XFZ4joRIUa1C6LZhts_0.jpg",
+    "/images/ChIJEZXx_XFZ4joRIUa1C6LZhts_1.jpg",
+    "/images/ChIJEZXx_XFZ4joRIUa1C6LZhts_2.jpg",
+    "/images/ChIJEZXx_XFZ4joRIUa1C6LZhts_3.jpg",
+    "/images/ChIJEZXx_XFZ4joRIUa1C6LZhts_4.jpg"
+   ],
+   "tags": [
+    "tourist attraction"
+   ],
+   "type": "landmark",
+   "vendorId": "ven_queen-viharamahadevi-statue",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Hadramiah - Multi Cusine Restaurant \u0645\u0637\u0639\u0645 \u0627\u0644\u062d\u0636\u0631\u0645\u064a\u0629 \u0627\u0644\u064a\u0645\u0646\u064a - \u0645\u0644\u064a\u062c\u0627\u0648\u0627\u062a\u0627 is a popular spot in Sri Lanka.",
+   "categoryId": "restaurants",
+   "color": "coral",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.5 km away",
+   "distanceKm": 1.5158503024634242,
+   "hours": {
+    "friday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "13:30"
+    },
+    "monday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "12:00"
+    },
+    "saturday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "12:00"
+    },
+    "sunday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "12:00"
+    },
+    "thursday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "12:00"
+    },
+    "tuesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "12:00"
+    },
+    "wednesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "12:00"
+    }
+   },
+   "id": "hadramiah-multi-cusine-restaurant",
+   "lat": 6.9354638,
+   "lng": 79.8720444,
+   "name": "Hadramiah - Multi Cusine Restaurant \u0645\u0637\u0639\u0645 \u0627\u0644\u062d\u0636\u0631\u0645\u064a\u0629 \u0627\u0644\u064a\u0645\u0646\u064a - \u0645\u0644\u064a\u062c\u0627\u0648\u0627\u062a\u0627",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJC2zR31BZ4joR7eTw1Yl479U",
+   "sourcePhotos": [
+    "/images/ChIJC2zR31BZ4joR7eTw1Yl479U_0.jpg",
+    "/images/ChIJC2zR31BZ4joR7eTw1Yl479U_1.jpg",
+    "/images/ChIJC2zR31BZ4joR7eTw1Yl479U_2.jpg",
+    "/images/ChIJC2zR31BZ4joR7eTw1Yl479U_3.jpg",
+    "/images/ChIJC2zR31BZ4joR7eTw1Yl479U_4.jpg"
+   ],
+   "tags": [
+    "food",
+    "restaurant"
+   ],
+   "type": "food",
+   "vendorId": "ven_hadramiah-multi-cusine-restaurant",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Black Cat Cafe + Stay is a popular spot in Sri Lanka.",
+   "categoryId": "hotels",
+   "color": "clay",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.6 km away",
+   "distanceKm": 1.593089919213708,
+   "hours": {
+    "friday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "monday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "saturday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "sunday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "thursday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "tuesday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "wednesday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "08:00"
+    }
+   },
+   "id": "black-cat-cafe-stay",
+   "lat": 6.9153639,
+   "lng": 79.8694778,
+   "name": "Black Cat Cafe + Stay",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJE7FVD3RZ4joRfUBRCBEzYww",
+   "sourcePhotos": [
+    "/images/ChIJE7FVD3RZ4joRfUBRCBEzYww_0.jpg",
+    "/images/ChIJE7FVD3RZ4joRfUBRCBEzYww_1.jpg",
+    "/images/ChIJE7FVD3RZ4joRfUBRCBEzYww_2.jpg",
+    "/images/ChIJE7FVD3RZ4joRfUBRCBEzYww_3.jpg",
+    "/images/ChIJE7FVD3RZ4joRfUBRCBEzYww_4.jpg"
+   ],
+   "tags": [
+    "bed and breakfast",
+    "cafe",
+    "food",
+    "lodging",
+    "store"
+   ],
+   "type": "cafe",
+   "vendorId": "ven_black-cat-cafe-stay",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "PLATES is a popular spot in Sri Lanka.",
+   "categoryId": "restaurants",
+   "color": "coral",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.7 km away",
+   "distanceKm": 1.6696084662587216,
+   "hours": {
+    "friday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "monday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "saturday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "sunday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "thursday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "tuesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "wednesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    }
+   },
+   "id": "plates",
+   "lat": 6.918668500000001,
+   "lng": 79.8486844,
+   "name": "PLATES",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJAykojUBZ4joRkoMNWN55pBM",
+   "sourcePhotos": [
+    "/images/ChIJAykojUBZ4joRkoMNWN55pBM_0.jpg",
+    "/images/ChIJAykojUBZ4joRkoMNWN55pBM_1.jpg",
+    "/images/ChIJAykojUBZ4joRkoMNWN55pBM_2.jpg",
+    "/images/ChIJAykojUBZ4joRkoMNWN55pBM_3.jpg",
+    "/images/ChIJAykojUBZ4joRkoMNWN55pBM_4.jpg"
+   ],
+   "tags": [
+    "food",
+    "restaurant"
+   ],
+   "type": "food",
+   "vendorId": "ven_plates",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "The Lagoon is a popular spot in Sri Lanka.",
+   "categoryId": "restaurants",
+   "color": "coral",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.7 km away",
+   "distanceKm": 1.6743779374985306,
+   "hours": {
+    "6": {
+     "close": "23:00",
+     "closed": false,
+     "open": "00:00"
+    },
+    "friday": {
+     "close": "14:30",
+     "closed": false,
+     "open": "00:00"
+    },
+    "monday": {
+     "close": "14:30",
+     "closed": false,
+     "open": "00:00"
+    },
+    "saturday": {
+     "close": "14:30",
+     "closed": false,
+     "open": "00:00"
+    },
+    "sunday": {
+     "close": "14:30",
+     "closed": false,
+     "open": "00:00"
+    },
+    "thursday": {
+     "close": "14:30",
+     "closed": false,
+     "open": "00:00"
+    },
+    "tuesday": {
+     "close": "14:30",
+     "closed": false,
+     "open": "00:00"
+    },
+    "wednesday": {
+     "close": "14:30",
+     "closed": false,
+     "open": "00:00"
+    }
+   },
+   "id": "the-lagoon",
+   "lat": 6.9182419,
+   "lng": 79.8489336,
+   "name": "The Lagoon",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJB5a-hF1Z4joRCPgj2vPUn4A",
+   "sourcePhotos": [
+    "/images/ChIJB5a-hF1Z4joRCPgj2vPUn4A_0.jpg",
+    "/images/ChIJB5a-hF1Z4joRCPgj2vPUn4A_1.jpg",
+    "/images/ChIJB5a-hF1Z4joRCPgj2vPUn4A_2.jpg",
+    "/images/ChIJB5a-hF1Z4joRCPgj2vPUn4A_3.jpg",
+    "/images/ChIJB5a-hF1Z4joRCPgj2vPUn4A_4.jpg"
+   ],
+   "tags": [
+    "food",
+    "restaurant",
+    "seafood restaurant"
+   ],
+   "type": "food",
+   "vendorId": "ven_the-lagoon",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Nuga Gama is a popular spot in Sri Lanka.",
+   "categoryId": "restaurants",
+   "color": "coral",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.7 km away",
+   "distanceKm": 1.6821799350930047,
+   "hours": {
+    "friday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "00:00"
+    },
+    "monday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "00:00"
+    },
+    "saturday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "00:00"
+    },
+    "sunday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "00:00"
+    },
+    "thursday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "00:00"
+    },
+    "tuesday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "00:00"
+    },
+    "wednesday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "00:00"
+    }
+   },
+   "id": "nuga-gama",
+   "lat": 6.917841,
+   "lng": 79.84914830000001,
+   "name": "Nuga Gama",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJk41Yi0BZ4joRRrxDNNN5THc",
+   "sourcePhotos": [
+    "/images/ChIJk41Yi0BZ4joRRrxDNNN5THc_0.jpg",
+    "/images/ChIJk41Yi0BZ4joRRrxDNNN5THc_1.jpg",
+    "/images/ChIJk41Yi0BZ4joRRrxDNNN5THc_2.jpg",
+    "/images/ChIJk41Yi0BZ4joRRrxDNNN5THc_3.jpg",
+    "/images/ChIJk41Yi0BZ4joRRrxDNNN5THc_4.jpg"
+   ],
+   "tags": [
+    "food",
+    "restaurant",
+    "sri lankan restaurant"
+   ],
+   "type": "food",
+   "vendorId": "ven_nuga-gama",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Khan Clock Tower is a popular spot in Sri Lanka.",
+   "categoryId": "attractions",
+   "color": "sun",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.7 km away",
+   "distanceKm": 1.7255591804486137,
+   "hours": {
+    "friday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "monday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "saturday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "sunday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "thursday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "tuesday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "wednesday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    }
+   },
+   "id": "khan-clock-tower",
+   "lat": 6.9371222,
+   "lng": 79.8492648,
+   "name": "Khan Clock Tower",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJKcArCCFZ4joRPs8YiAImkQg",
+   "sourcePhotos": [
+    "/images/ChIJKcArCCFZ4joRPs8YiAImkQg_0.jpg",
+    "/images/ChIJKcArCCFZ4joRPs8YiAImkQg_1.jpg",
+    "/images/ChIJKcArCCFZ4joRPs8YiAImkQg_2.jpg",
+    "/images/ChIJKcArCCFZ4joRPs8YiAImkQg_3.jpg",
+    "/images/ChIJKcArCCFZ4joRPs8YiAImkQg_4.jpg"
+   ],
+   "tags": [
+    "historical landmark",
+    "historical place",
+    "tourist attraction"
+   ],
+   "type": "landmark",
+   "vendorId": "ven_khan-clock-tower",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Cuisine Colombo - Courtside is a popular spot in Sri Lanka.",
+   "categoryId": "restaurants",
+   "color": "coral",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.8 km away",
+   "distanceKm": 1.8309546785891384,
+   "hours": {
+    "friday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "monday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "saturday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "sunday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "thursday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "tuesday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "wednesday": {
+     "close": "22:00",
+     "closed": false,
+     "open": "07:00"
+    }
+   },
+   "id": "cuisine-colombo-courtside",
+   "lat": 6.9107366,
+   "lng": 79.8593497,
+   "name": "Cuisine Colombo - Courtside",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJaWB8tjBZ4joR-LBewBqxg6E",
+   "sourcePhotos": [
+    "/images/ChIJaWB8tjBZ4joR-LBewBqxg6E_0.jpg",
+    "/images/ChIJaWB8tjBZ4joR-LBewBqxg6E_1.jpg",
+    "/images/ChIJaWB8tjBZ4joR-LBewBqxg6E_2.jpg",
+    "/images/ChIJaWB8tjBZ4joR-LBewBqxg6E_3.jpg",
+    "/images/ChIJaWB8tjBZ4joR-LBewBqxg6E_4.jpg"
+   ],
+   "tags": [
+    "family restaurant",
+    "food",
+    "restaurant"
+   ],
+   "type": "food",
+   "vendorId": "ven_cuisine-colombo-courtside",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Food stalls dot this popular waterfront destination with a long walkway, sandy beach & scenic views.",
+   "categoryId": "parks",
+   "color": "sun",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.8 km away",
+   "distanceKm": 1.8330486488040687,
+   "hours": {
+    "friday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "monday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "saturday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "sunday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "thursday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "tuesday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "wednesday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    }
+   },
+   "id": "galle-face-green",
+   "lat": 6.9237882,
+   "lng": 79.84493239999999,
+   "name": "Galle Face Green",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJBfNyajlZ4joRbxOUv8Ykfl4",
+   "sourcePhotos": [
+    "/images/ChIJBfNyajlZ4joRbxOUv8Ykfl4_0.jpg",
+    "/images/ChIJBfNyajlZ4joRbxOUv8Ykfl4_1.jpg",
+    "/images/ChIJBfNyajlZ4joRbxOUv8Ykfl4_2.jpg",
+    "/images/ChIJBfNyajlZ4joRbxOUv8Ykfl4_3.jpg",
+    "/images/ChIJBfNyajlZ4joRbxOUv8Ykfl4_4.jpg"
+   ],
+   "tags": [
+    "city park",
+    "garden",
+    "park",
+    "tourist attraction"
+   ],
+   "type": "landmark",
+   "vendorId": "ven_galle-face-green",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Graze Kitchen is a popular spot in Sri Lanka.",
+   "categoryId": "restaurants",
+   "color": "coral",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.9 km away",
+   "distanceKm": 1.8618372051842662,
+   "hours": {
+    "friday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "06:00"
+    },
+    "monday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "06:00"
+    },
+    "saturday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "06:00"
+    },
+    "sunday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "06:00"
+    },
+    "thursday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "06:00"
+    },
+    "tuesday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "06:00"
+    },
+    "wednesday": {
+     "close": "22:30",
+     "closed": false,
+     "open": "06:00"
+    }
+   },
+   "id": "graze-kitchen",
+   "lat": 6.9323,
+   "lng": 79.8451669,
+   "name": "Graze Kitchen",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJG_8-9SRZ4joRnptaVKEVYDA",
+   "sourcePhotos": [
+    "/images/ChIJG_8-9SRZ4joRnptaVKEVYDA_0.jpg",
+    "/images/ChIJG_8-9SRZ4joRnptaVKEVYDA_1.jpg",
+    "/images/ChIJG_8-9SRZ4joRnptaVKEVYDA_2.jpg",
+    "/images/ChIJG_8-9SRZ4joRnptaVKEVYDA_3.jpg",
+    "/images/ChIJG_8-9SRZ4joRnptaVKEVYDA_4.jpg"
+   ],
+   "tags": [
+    "buffet restaurant",
+    "food",
+    "restaurant"
+   ],
+   "type": "food",
+   "vendorId": "ven_graze-kitchen",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "King of the Mambo is a popular spot in Sri Lanka.",
+   "categoryId": "restaurants",
+   "color": "coral",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.9 km away",
+   "distanceKm": 1.8784976203013866,
+   "hours": {
+    "friday": {
+     "close": "02:00",
+     "closed": false,
+     "open": "16:00"
+    },
+    "monday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "16:00"
+    },
+    "saturday": {
+     "close": "02:00",
+     "closed": false,
+     "open": "16:00"
+    },
+    "sunday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "16:00"
+    },
+    "thursday": {
+     "close": "02:00",
+     "closed": false,
+     "open": "16:00"
+    },
+    "tuesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "16:00"
+    },
+    "wednesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "16:00"
+    }
+   },
+   "id": "king-of-the-mambo",
+   "lat": 6.920324099999999,
+   "lng": 79.84561099999999,
+   "name": "King of the Mambo",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJDXzJOYVZ4joRhzwjjBTWIEM",
+   "sourcePhotos": [
+    "/images/ChIJDXzJOYVZ4joRhzwjjBTWIEM_0.jpg",
+    "/images/ChIJDXzJOYVZ4joRhzwjjBTWIEM_1.jpg",
+    "/images/ChIJDXzJOYVZ4joRhzwjjBTWIEM_2.jpg",
+    "/images/ChIJDXzJOYVZ4joRhzwjjBTWIEM_3.jpg",
+    "/images/ChIJDXzJOYVZ4joRhzwjjBTWIEM_4.jpg"
+   ],
+   "tags": [
+    "cuban restaurant",
+    "food",
+    "restaurant"
+   ],
+   "type": "food",
+   "vendorId": "ven_king-of-the-mambo",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Firebeach is a popular spot in Sri Lanka.",
+   "categoryId": "bars",
+   "color": "coral",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.9 km away",
+   "distanceKm": 1.8813928344194726,
+   "hours": {
+    "friday": {
+     "close": "02:00",
+     "closed": false,
+     "open": "10:00"
+    },
+    "monday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "10:00"
+    },
+    "saturday": {
+     "close": "02:00",
+     "closed": false,
+     "open": "10:00"
+    },
+    "sunday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "10:00"
+    },
+    "thursday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "10:00"
+    },
+    "tuesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "10:00"
+    },
+    "wednesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "10:00"
+    }
+   },
+   "id": "firebeach",
+   "lat": 6.9198664,
+   "lng": 79.8457921,
+   "name": "Firebeach",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJF1xj_rJZ4joRd7RMF-hJVIY",
+   "sourcePhotos": [
+    "/images/ChIJF1xj_rJZ4joRd7RMF-hJVIY_0.jpg",
+    "/images/ChIJF1xj_rJZ4joRd7RMF-hJVIY_1.jpg",
+    "/images/ChIJF1xj_rJZ4joRd7RMF-hJVIY_2.jpg",
+    "/images/ChIJF1xj_rJZ4joRd7RMF-hJVIY_3.jpg",
+    "/images/ChIJF1xj_rJZ4joRd7RMF-hJVIY_4.jpg"
+   ],
+   "tags": [
+    "bar",
+    "bar and grill",
+    "food",
+    "restaurant"
+   ],
+   "type": "food",
+   "vendorId": "ven_firebeach",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Big, stately museum with royal objects & other artifacts relating to Sri Lanka's history & culture.",
+   "categoryId": "museums",
+   "color": "sun",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.9 km away",
+   "distanceKm": 1.9018750339061805,
+   "hours": {
+    "friday": {
+     "close": "17:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "monday": {
+     "closed": true
+    },
+    "saturday": {
+     "close": "17:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "sunday": {
+     "close": "17:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "thursday": {
+     "close": "17:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "tuesday": {
+     "close": "17:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "wednesday": {
+     "close": "17:00",
+     "closed": false,
+     "open": "09:00"
+    }
+   },
+   "id": "colombo-national-museum",
+   "lat": 6.909998400000001,
+   "lng": 79.86091300000001,
+   "name": "Colombo National Museum",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJr7L0oW9Z4joRjaT5aD0oCtk",
+   "sourcePhotos": [
+    "/images/ChIJr7L0oW9Z4joRjaT5aD0oCtk_0.jpg",
+    "/images/ChIJr7L0oW9Z4joRjaT5aD0oCtk_1.jpg",
+    "/images/ChIJr7L0oW9Z4joRjaT5aD0oCtk_2.jpg",
+    "/images/ChIJr7L0oW9Z4joRjaT5aD0oCtk_3.jpg",
+    "/images/ChIJr7L0oW9Z4joRjaT5aD0oCtk_4.jpg"
+   ],
+   "tags": [
+    "history museum",
+    "museum",
+    "tourist attraction"
+   ],
+   "type": "landmark",
+   "vendorId": "ven_colombo-national-museum",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Lotus Pond - Hilton Colombo is a popular spot in Sri Lanka.",
+   "categoryId": "attractions",
+   "color": "sun",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.9 km away",
+   "distanceKm": 1.9095281469717014,
+   "hours": {
+    "friday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "monday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "saturday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "sunday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "thursday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "tuesday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "wednesday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    }
+   },
+   "id": "lotus-pond-hilton-colombo",
+   "lat": 6.932364,
+   "lng": 79.8447336,
+   "name": "Lotus Pond - Hilton Colombo",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJbahpYKhZ4joRDJKilMOQUgQ",
+   "sourcePhotos": [
+    "/images/ChIJbahpYKhZ4joRDJKilMOQUgQ_0.jpg",
+    "/images/ChIJbahpYKhZ4joRDJKilMOQUgQ_1.jpg",
+    "/images/ChIJbahpYKhZ4joRDJKilMOQUgQ_2.jpg",
+    "/images/ChIJbahpYKhZ4joRDJKilMOQUgQ_3.jpg",
+    "/images/ChIJbahpYKhZ4joRDJKilMOQUgQ_4.jpg"
+   ],
+   "tags": [
+    "tourist attraction"
+   ],
+   "type": "landmark",
+   "vendorId": "ven_lotus-pond-hilton-colombo",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Galle Face Pier is a popular spot in Sri Lanka.",
+   "categoryId": "attractions",
+   "color": "sun",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "1.9 km away",
+   "distanceKm": 1.9255162240245531,
+   "hours": {
+    "friday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "monday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "saturday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "sunday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "thursday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "tuesday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "wednesday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    }
+   },
+   "id": "galle-face-pier",
+   "lat": 6.924368599999999,
+   "lng": 79.8439745,
+   "name": "Galle Face Pier",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJ--6DfjlZ4joRA6_oc3DHUYU",
+   "sourcePhotos": [
+    "/images/ChIJ--6DfjlZ4joRA6_oc3DHUYU_0.jpg",
+    "/images/ChIJ--6DfjlZ4joRA6_oc3DHUYU_1.jpg",
+    "/images/ChIJ--6DfjlZ4joRA6_oc3DHUYU_2.jpg",
+    "/images/ChIJ--6DfjlZ4joRA6_oc3DHUYU_3.jpg",
+    "/images/ChIJ--6DfjlZ4joRA6_oc3DHUYU_4.jpg"
+   ],
+   "tags": [
+    "tourist attraction"
+   ],
+   "type": "landmark",
+   "vendorId": "ven_galle-face-pier",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Brown Sugar is a popular spot in Sri Lanka.",
+   "categoryId": "groceries",
+   "color": "plum",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "2.0 km away",
+   "distanceKm": 2.019333960846619,
+   "hours": {
+    "friday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "monday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "saturday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "sunday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "thursday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "tuesday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "wednesday": {
+     "close": "23:00",
+     "closed": false,
+     "open": "08:00"
+    }
+   },
+   "id": "brown-sugar",
+   "lat": 6.9103466,
+   "lng": 79.85414,
+   "name": "Brown Sugar",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJfV-sLZBZ4joR_lvm-pNwBFU",
+   "sourcePhotos": [
+    "/images/ChIJfV-sLZBZ4joR_lvm-pNwBFU_0.jpg",
+    "/images/ChIJfV-sLZBZ4joR_lvm-pNwBFU_1.jpg",
+    "/images/ChIJfV-sLZBZ4joR_lvm-pNwBFU_2.jpg",
+    "/images/ChIJfV-sLZBZ4joR_lvm-pNwBFU_3.jpg",
+    "/images/ChIJfV-sLZBZ4joR_lvm-pNwBFU_4.jpg"
+   ],
+   "tags": [
+    "cafe",
+    "coffee shop",
+    "confectionery",
+    "dessert shop",
+    "food",
+    "food store",
+    "store"
+   ],
+   "type": "cafe",
+   "vendorId": "ven_brown-sugar",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Kafenio Colombo is a popular spot in Sri Lanka.",
+   "categoryId": "groceries",
+   "color": "plum",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "2.0 km away",
+   "distanceKm": 2.0216157798154564,
+   "hours": {
+    "friday": {
+     "close": "20:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "monday": {
+     "close": "20:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "saturday": {
+     "close": "20:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "sunday": {
+     "close": "20:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "thursday": {
+     "close": "20:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "tuesday": {
+     "close": "20:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "wednesday": {
+     "close": "20:00",
+     "closed": false,
+     "open": "07:00"
+    }
+   },
+   "id": "kafenio-colombo",
+   "lat": 6.933804899999999,
+   "lng": 79.8441763,
+   "name": "Kafenio Colombo",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJ_bKu7kxZ4joRAP7xLjkKk-E",
+   "sourcePhotos": [
+    "/images/ChIJ_bKu7kxZ4joRAP7xLjkKk-E_0.jpg",
+    "/images/ChIJ_bKu7kxZ4joRAP7xLjkKk-E_1.jpg",
+    "/images/ChIJ_bKu7kxZ4joRAP7xLjkKk-E_2.jpg",
+    "/images/ChIJ_bKu7kxZ4joRAP7xLjkKk-E_3.jpg",
+    "/images/ChIJ_bKu7kxZ4joRAP7xLjkKk-E_4.jpg"
+   ],
+   "tags": [
+    "cafe",
+    "coffee shop",
+    "food",
+    "food store",
+    "store"
+   ],
+   "type": "cafe",
+   "vendorId": "ven_kafenio-colombo",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Radicle Specialty Coffee is a popular spot in Sri Lanka.",
+   "categoryId": "groceries",
+   "color": "plum",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "2.0 km away",
+   "distanceKm": 2.0417030702301258,
+   "hours": {
+    "friday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "monday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "saturday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "sunday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "thursday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "tuesday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "wednesday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "07:00"
+    }
+   },
+   "id": "radicle-specialty-coffee",
+   "lat": 6.9345403999999995,
+   "lng": 79.84429,
+   "name": "Radicle Specialty Coffee",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJxbJIxOFZ4joRK_Ccdg-jqz0",
+   "sourcePhotos": [
+    "/images/ChIJxbJIxOFZ4joRK_Ccdg-jqz0_0.jpg",
+    "/images/ChIJxbJIxOFZ4joRK_Ccdg-jqz0_1.jpg",
+    "/images/ChIJxbJIxOFZ4joRK_Ccdg-jqz0_2.jpg",
+    "/images/ChIJxbJIxOFZ4joRK_Ccdg-jqz0_3.jpg",
+    "/images/ChIJxbJIxOFZ4joRK_Ccdg-jqz0_4.jpg"
+   ],
+   "tags": [
+    "cafe",
+    "coffee shop",
+    "food",
+    "food store",
+    "store"
+   ],
+   "type": "cafe",
+   "vendorId": "ven_radicle-specialty-coffee",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Cafe Kumbuk is a popular spot in Sri Lanka.",
+   "categoryId": "coffee",
+   "color": "coral",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "2.0 km away",
+   "distanceKm": 2.049566375465,
+   "hours": {
+    "friday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "monday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "saturday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "sunday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "thursday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "tuesday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "08:00"
+    },
+    "wednesday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "08:00"
+    }
+   },
+   "id": "cafe-kumbuk",
+   "lat": 6.9090042,
+   "lng": 79.8647311,
+   "name": "Cafe Kumbuk",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJZfASJHdZ4joRGJPKg5y6QVs",
+   "sourcePhotos": [
+    "/images/ChIJZfASJHdZ4joRGJPKg5y6QVs_0.jpg",
+    "/images/ChIJZfASJHdZ4joRGJPKg5y6QVs_1.jpg",
+    "/images/ChIJZfASJHdZ4joRGJPKg5y6QVs_2.jpg",
+    "/images/ChIJZfASJHdZ4joRGJPKg5y6QVs_3.jpg",
+    "/images/ChIJZfASJHdZ4joRGJPKg5y6QVs_4.jpg"
+   ],
+   "tags": [
+    "cafe",
+    "food"
+   ],
+   "type": "cafe",
+   "vendorId": "ven_cafe-kumbuk",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "London House Of Coffee is a popular spot in Sri Lanka.",
+   "categoryId": "groceries",
+   "color": "plum",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "2.1 km away",
+   "distanceKm": 2.0509615943409667,
+   "hours": {
+    "friday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "monday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "saturday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "sunday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "thursday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "tuesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    },
+    "wednesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:00"
+    }
+   },
+   "id": "london-house-of-coffee",
+   "lat": 6.90942,
+   "lng": 79.8664946,
+   "name": "London House Of Coffee",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJ4YiAhHBZ4joRyz5jzhPzZSs",
+   "sourcePhotos": [
+    "/images/ChIJ4YiAhHBZ4joRyz5jzhPzZSs_0.jpg",
+    "/images/ChIJ4YiAhHBZ4joRyz5jzhPzZSs_1.jpg",
+    "/images/ChIJ4YiAhHBZ4joRyz5jzhPzZSs_2.jpg",
+    "/images/ChIJ4YiAhHBZ4joRyz5jzhPzZSs_3.jpg",
+    "/images/ChIJ4YiAhHBZ4joRyz5jzhPzZSs_4.jpg"
+   ],
+   "tags": [
+    "cafe",
+    "coffee shop",
+    "food",
+    "food store",
+    "store"
+   ],
+   "type": "cafe",
+   "vendorId": "ven_london-house-of-coffee",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Seed Cafe is a popular spot in Sri Lanka.",
+   "categoryId": "groceries",
+   "color": "plum",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "2.1 km away",
+   "distanceKm": 2.062529699598666,
+   "hours": {
+    "friday": {
+     "close": "17:30",
+     "closed": false,
+     "open": "07:00"
+    },
+    "monday": {
+     "close": "17:30",
+     "closed": false,
+     "open": "07:00"
+    },
+    "saturday": {
+     "close": "17:30",
+     "closed": false,
+     "open": "07:00"
+    },
+    "sunday": {
+     "close": "17:30",
+     "closed": false,
+     "open": "07:00"
+    },
+    "thursday": {
+     "close": "17:30",
+     "closed": false,
+     "open": "07:00"
+    },
+    "tuesday": {
+     "close": "17:30",
+     "closed": false,
+     "open": "07:00"
+    },
+    "wednesday": {
+     "close": "17:30",
+     "closed": false,
+     "open": "07:00"
+    }
+   },
+   "id": "seed-cafe",
+   "lat": 6.9110565,
+   "lng": 79.8705776,
+   "name": "Seed Cafe",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJz7qI5YxZ4joRAr5V7munQxo",
+   "sourcePhotos": [
+    "/images/ChIJz7qI5YxZ4joRAr5V7munQxo_0.jpg",
+    "/images/ChIJz7qI5YxZ4joRAr5V7munQxo_1.jpg",
+    "/images/ChIJz7qI5YxZ4joRAr5V7munQxo_2.jpg",
+    "/images/ChIJz7qI5YxZ4joRAr5V7munQxo_3.jpg",
+    "/images/ChIJz7qI5YxZ4joRAr5V7munQxo_4.jpg"
+   ],
+   "tags": [
+    "cafe",
+    "coffee shop",
+    "food",
+    "food store",
+    "restaurant",
+    "store"
+   ],
+   "type": "food",
+   "vendorId": "ven_seed-cafe",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Peppermint Cafe is a popular spot in Sri Lanka.",
+   "categoryId": "groceries",
+   "color": "plum",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "2.1 km away",
+   "distanceKm": 2.075157350068972,
+   "hours": {
+    "friday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "monday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "saturday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "sunday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "thursday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "tuesday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    },
+    "wednesday": {
+     "close": "23:59",
+     "closed": false,
+     "open": "00:00"
+    }
+   },
+   "id": "peppermint-cafe",
+   "lat": 6.9111405,
+   "lng": 79.87094450000001,
+   "name": "Peppermint Cafe",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJ4RL6icJZ4joRJAnjU7Bki9s",
+   "sourcePhotos": [
+    "/images/ChIJ4RL6icJZ4joRJAnjU7Bki9s_0.jpg",
+    "/images/ChIJ4RL6icJZ4joRJAnjU7Bki9s_1.jpg",
+    "/images/ChIJ4RL6icJZ4joRJAnjU7Bki9s_2.jpg",
+    "/images/ChIJ4RL6icJZ4joRJAnjU7Bki9s_3.jpg",
+    "/images/ChIJ4RL6icJZ4joRJAnjU7Bki9s_4.jpg"
+   ],
+   "tags": [
+    "cafe",
+    "coffee shop",
+    "food",
+    "food store",
+    "store"
+   ],
+   "type": "cafe",
+   "vendorId": "ven_peppermint-cafe",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Colombo City Walks is a popular spot in Sri Lanka.",
+   "categoryId": "attractions",
+   "color": "sun",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "2.1 km away",
+   "distanceKm": 2.0911598288395306,
+   "hours": {
+    "friday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "monday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "saturday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "sunday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "thursday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "tuesday": {
+     "close": "18:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "wednesday": {
+     "close": "17:00",
+     "closed": false,
+     "open": "09:00"
+    }
+   },
+   "id": "colombo-city-walks",
+   "lat": 6.9336652,
+   "lng": 79.8434472,
+   "name": "Colombo City Walks",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJ-SwBZ3JZ4joR9dr6T7OhFwg",
+   "sourcePhotos": [
+    "/images/ChIJ-SwBZ3JZ4joR9dr6T7OhFwg_0.jpg",
+    "/images/ChIJ-SwBZ3JZ4joR9dr6T7OhFwg_1.jpg",
+    "/images/ChIJ-SwBZ3JZ4joR9dr6T7OhFwg_2.jpg",
+    "/images/ChIJ-SwBZ3JZ4joR9dr6T7OhFwg_3.jpg",
+    "/images/ChIJ-SwBZ3JZ4joR9dr6T7OhFwg_4.jpg"
+   ],
+   "tags": [
+    "tourist attraction"
+   ],
+   "type": "landmark",
+   "vendorId": "ven_colombo-city-walks",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Low-key spot for coffee & a variety of food including burgers, American breakfast & Sri Lankan fare.",
+   "categoryId": "groceries",
+   "color": "plum",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "2.1 km away",
+   "distanceKm": 2.0971947807810474,
+   "hours": {
+    "friday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:30"
+    },
+    "monday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:30"
+    },
+    "saturday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "sunday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "09:00"
+    },
+    "thursday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:30"
+    },
+    "tuesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:30"
+    },
+    "wednesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "07:30"
+    }
+   },
+   "id": "the-commons-coffeehouse",
+   "lat": 6.908498,
+   "lng": 79.85806509999999,
+   "name": "The Commons Coffeehouse",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJOZuZ_2VZ4joRnbr3dqgq3Ss",
+   "sourcePhotos": [
+    "/images/ChIJOZuZ_2VZ4joRnbr3dqgq3Ss_0.jpg",
+    "/images/ChIJOZuZ_2VZ4joRnbr3dqgq3Ss_1.jpg",
+    "/images/ChIJOZuZ_2VZ4joRnbr3dqgq3Ss_2.jpg",
+    "/images/ChIJOZuZ_2VZ4joRnbr3dqgq3Ss_3.jpg",
+    "/images/ChIJOZuZ_2VZ4joRnbr3dqgq3Ss_4.jpg"
+   ],
+   "tags": [
+    "breakfast restaurant",
+    "brunch restaurant",
+    "cafe",
+    "coffee shop",
+    "food",
+    "food store",
+    "restaurant",
+    "store"
+   ],
+   "type": "food",
+   "vendorId": "ven_the-commons-coffeehouse",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  },
+  {
+   "blurb": "Prego Colombo is a popular spot in Sri Lanka.",
+   "categoryId": "restaurants",
+   "color": "coral",
+   "contact": {
+    "facebook": "",
+    "instagram": "",
+    "phone": "",
+    "website": ""
+   },
+   "distance": "2.2 km away",
+   "distanceKm": 2.173299364678113,
+   "hours": {
+    "friday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "11:00"
+    },
+    "monday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "11:00"
+    },
+    "saturday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "11:00"
+    },
+    "sunday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "11:00"
+    },
+    "thursday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "11:00"
+    },
+    "tuesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "11:00"
+    },
+    "wednesday": {
+     "close": "00:00",
+     "closed": false,
+     "open": "11:00"
+    }
+   },
+   "id": "prego-colombo",
+   "lat": 6.9114157,
+   "lng": 79.8494522,
+   "name": "Prego Colombo",
+   "region": "Colombo",
+   "regionId": "colombo",
+   "sourceId": "ChIJRcwcpUdZ4joRL2g-u6ejDZc",
+   "sourcePhotos": [
+    "/images/ChIJRcwcpUdZ4joRL2g-u6ejDZc_0.jpg",
+    "/images/ChIJRcwcpUdZ4joRL2g-u6ejDZc_1.jpg",
+    "/images/ChIJRcwcpUdZ4joRL2g-u6ejDZc_2.jpg",
+    "/images/ChIJRcwcpUdZ4joRL2g-u6ejDZc_3.jpg",
+    "/images/ChIJRcwcpUdZ4joRL2g-u6ejDZc_4.jpg"
+   ],
+   "tags": [
+    "food",
+    "italian restaurant",
+    "restaurant"
+   ],
+   "type": "food",
+   "vendorId": "ven_prego-colombo",
+   "vibe": {
+    "crowded": 0,
+    "loud": 0,
+    "productive": 0,
+    "sampleSize": 0
+   }
+  }
+ ],
+ "GET /places/seed-cafe": {
+  "blurb": "Seed Cafe is a popular spot in Sri Lanka.",
+  "categoryId": "groceries",
+  "color": "plum",
+  "contact": {
+   "facebook": "",
+   "instagram": "",
+   "phone": "",
+   "website": ""
+  },
+  "hours": {
+   "friday": {
+    "close": "17:30",
+    "closed": false,
+    "open": "07:00"
+   },
+   "monday": {
+    "close": "17:30",
+    "closed": false,
+    "open": "07:00"
+   },
+   "saturday": {
+    "close": "17:30",
+    "closed": false,
+    "open": "07:00"
+   },
+   "sunday": {
+    "close": "17:30",
+    "closed": false,
+    "open": "07:00"
+   },
+   "thursday": {
+    "close": "17:30",
+    "closed": false,
+    "open": "07:00"
+   },
+   "tuesday": {
+    "close": "17:30",
+    "closed": false,
+    "open": "07:00"
+   },
+   "wednesday": {
+    "close": "17:30",
+    "closed": false,
+    "open": "07:00"
+   }
+  },
+  "id": "seed-cafe",
+  "lat": 6.9110565,
+  "lng": 79.8705776,
+  "name": "Seed Cafe",
+  "region": "Colombo",
+  "regionId": "colombo",
+  "sourceId": "ChIJz7qI5YxZ4joRAr5V7munQxo",
+  "sourcePhotos": [
+   "/images/ChIJz7qI5YxZ4joRAr5V7munQxo_0.jpg",
+   "/images/ChIJz7qI5YxZ4joRAr5V7munQxo_1.jpg",
+   "/images/ChIJz7qI5YxZ4joRAr5V7munQxo_2.jpg",
+   "/images/ChIJz7qI5YxZ4joRAr5V7munQxo_3.jpg",
+   "/images/ChIJz7qI5YxZ4joRAr5V7munQxo_4.jpg"
+  ],
+  "tags": [
+   "cafe",
+   "coffee shop",
+   "food",
+   "food store",
+   "restaurant",
+   "store"
+  ],
+  "type": "food",
+  "vendorId": "ven_seed-cafe",
+  "vendorModes": [],
+  "vibe": {
+   "crowded": 0,
+   "loud": 0,
+   "productive": 0,
+   "sampleSize": 0
+  }
+ },
+ "GET /places/seed-cafe/events": [],
+ "GET /places/seed-cafe/loyalty": {
+  "card": null,
+  "program": null,
+  "qrSeconds": 120
+ },
+ "GET /places/seed-cafe/photos": [],
+ "GET /places/seed-cafe/reviews": [],
+ "GET /places/seed-cafe/services": null,
+ "GET /signup-options": {
+  "interests": [
+   {
+    "active": true,
+    "blurb": "",
+    "category": "activity",
+    "icon": "",
+    "kind": "interest",
+    "label": "Surfing",
+    "slug": "surf",
+    "sortOrder": 10,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "activity",
+    "icon": "",
+    "kind": "interest",
+    "label": "Diving & Snorkeling",
+    "slug": "diving-snorkeling",
+    "sortOrder": 20,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "activity",
+    "icon": "",
+    "kind": "interest",
+    "label": "Whale Watching",
+    "slug": "whale-watching",
+    "sortOrder": 30,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "activity",
+    "icon": "",
+    "kind": "interest",
+    "label": "Wildlife Safari",
+    "slug": "safari",
+    "sortOrder": 40,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "activity",
+    "icon": "",
+    "kind": "interest",
+    "label": "Hiking & Trekking",
+    "slug": "hiking",
+    "sortOrder": 50,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "activity",
+    "icon": "",
+    "kind": "interest",
+    "label": "Tea Estate & Factory",
+    "slug": "tea-trail",
+    "sortOrder": 60,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "activity",
+    "icon": "",
+    "kind": "interest",
+    "label": "Heritage & Temples",
+    "slug": "heritage-temple",
+    "sortOrder": 70,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "activity",
+    "icon": "",
+    "kind": "interest",
+    "label": "Coworking & Remote Work",
+    "slug": "coworking",
+    "sortOrder": 80,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "activity",
+    "icon": "",
+    "kind": "interest",
+    "label": "Yoga & Ayurveda",
+    "slug": "yoga-wellness",
+    "sortOrder": 90,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "activity",
+    "icon": "",
+    "kind": "interest",
+    "label": "Kayaking & Lagoon SUP",
+    "slug": "kayaking-sup",
+    "sortOrder": 100,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "activity",
+    "icon": "",
+    "kind": "interest",
+    "label": "Cooking Class",
+    "slug": "cooking-class",
+    "sortOrder": 110,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "activity",
+    "icon": "",
+    "kind": "interest",
+    "label": "Cycling",
+    "slug": "cycling",
+    "sortOrder": 120,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "activity",
+    "icon": "",
+    "kind": "interest",
+    "label": "Scenic Train Ride",
+    "slug": "train-journey",
+    "sortOrder": 130,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "activity",
+    "icon": "",
+    "kind": "interest",
+    "label": "Beach & Sunsets",
+    "slug": "beach-lounging",
+    "sortOrder": 140,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "activity",
+    "icon": "",
+    "kind": "interest",
+    "label": "Nightlife & Live Music",
+    "slug": "nightlife",
+    "sortOrder": 150,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "vibe",
+    "icon": "",
+    "kind": "interest",
+    "label": "Productive",
+    "slug": "productive",
+    "sortOrder": 160,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "vibe",
+    "icon": "",
+    "kind": "interest",
+    "label": "Quiet & Peaceful",
+    "slug": "quiet",
+    "sortOrder": 170,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "vibe",
+    "icon": "",
+    "kind": "interest",
+    "label": "Chill & Laid-back",
+    "slug": "chill",
+    "sortOrder": 180,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "vibe",
+    "icon": "",
+    "kind": "interest",
+    "label": "Social & Community",
+    "slug": "social",
+    "sortOrder": 190,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "vibe",
+    "icon": "",
+    "kind": "interest",
+    "label": "Lively & Loud",
+    "slug": "loud",
+    "sortOrder": 200,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "vibe",
+    "icon": "",
+    "kind": "interest",
+    "label": "Popular & Busy",
+    "slug": "crowded",
+    "sortOrder": 210,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "vibe",
+    "icon": "",
+    "kind": "interest",
+    "label": "Romantic",
+    "slug": "romantic",
+    "sortOrder": 220,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "vibe",
+    "icon": "",
+    "kind": "interest",
+    "label": "Luxury",
+    "slug": "luxury",
+    "sortOrder": 230,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "vibe",
+    "icon": "",
+    "kind": "interest",
+    "label": "Backpacker Friendly",
+    "slug": "backpacker",
+    "sortOrder": 240,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "vibe",
+    "icon": "",
+    "kind": "interest",
+    "label": "Hidden Gem",
+    "slug": "hidden-gem",
+    "sortOrder": 250,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "vibe",
+    "icon": "",
+    "kind": "interest",
+    "label": "Sunset Spot",
+    "slug": "sunset-spot",
+    "sortOrder": 260,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "vibe",
+    "icon": "",
+    "kind": "interest",
+    "label": "Eco-Friendly",
+    "slug": "eco-friendly",
+    "sortOrder": 270,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "vibe",
+    "icon": "",
+    "kind": "interest",
+    "label": "Family Friendly",
+    "slug": "family-friendly",
+    "sortOrder": 280,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "food",
+    "icon": "",
+    "kind": "interest",
+    "label": "Sri Lankan Local",
+    "slug": "sri-lankan-local",
+    "sortOrder": 290,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "food",
+    "icon": "",
+    "kind": "interest",
+    "label": "Rice & Curry",
+    "slug": "rice-and-curry",
+    "sortOrder": 300,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "food",
+    "icon": "",
+    "kind": "interest",
+    "label": "Hoppers & Kottu",
+    "slug": "hoppers-kottu",
+    "sortOrder": 310,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "food",
+    "icon": "",
+    "kind": "interest",
+    "label": "Fresh Seafood",
+    "slug": "seafood",
+    "sortOrder": 320,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "food",
+    "icon": "",
+    "kind": "interest",
+    "label": "Specialty Coffee",
+    "slug": "specialty-coffee",
+    "sortOrder": 330,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "food",
+    "icon": "",
+    "kind": "interest",
+    "label": "Ceylon Tea",
+    "slug": "ceylon-tea",
+    "sortOrder": 340,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "food",
+    "icon": "",
+    "kind": "interest",
+    "label": "Street Food",
+    "slug": "street-food",
+    "sortOrder": 350,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "food",
+    "icon": "",
+    "kind": "interest",
+    "label": "Vegan & Plant-Based",
+    "slug": "vegan",
+    "sortOrder": 360,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "food",
+    "icon": "",
+    "kind": "interest",
+    "label": "Vegetarian",
+    "slug": "vegetarian",
+    "sortOrder": 370,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "food",
+    "icon": "",
+    "kind": "interest",
+    "label": "Halal",
+    "slug": "halal",
+    "sortOrder": 380,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "food",
+    "icon": "",
+    "kind": "interest",
+    "label": "Gluten-Free",
+    "slug": "gluten-free",
+    "sortOrder": 390,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "food",
+    "icon": "",
+    "kind": "interest",
+    "label": "Fine Dining",
+    "slug": "fine-dining",
+    "sortOrder": 400,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "food",
+    "icon": "",
+    "kind": "interest",
+    "label": "Beach Shack & Grill",
+    "slug": "beach-shack",
+    "sortOrder": 410,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "food",
+    "icon": "",
+    "kind": "interest",
+    "label": "Bakery & Pastry",
+    "slug": "bakery-pastry",
+    "sortOrder": 420,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "food",
+    "icon": "",
+    "kind": "interest",
+    "label": "Craft Cocktails & Arrack",
+    "slug": "craft-cocktails",
+    "sortOrder": 430,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "stay",
+    "icon": "",
+    "kind": "interest",
+    "label": "Boutique Hotel",
+    "slug": "boutique-hotel",
+    "sortOrder": 440,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "stay",
+    "icon": "",
+    "kind": "interest",
+    "label": "Surf Hostel",
+    "slug": "surf-hostel",
+    "sortOrder": 450,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "stay",
+    "icon": "",
+    "kind": "interest",
+    "label": "Eco Lodge",
+    "slug": "eco-lodge",
+    "sortOrder": 460,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "stay",
+    "icon": "",
+    "kind": "interest",
+    "label": "Planter's Tea Bungalow",
+    "slug": "tea-bungalow",
+    "sortOrder": 470,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "stay",
+    "icon": "",
+    "kind": "interest",
+    "label": "Private Villa",
+    "slug": "private-villa",
+    "sortOrder": 480,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "stay",
+    "icon": "",
+    "kind": "interest",
+    "label": "Homestay & Guesthouse",
+    "slug": "guesthouse",
+    "sortOrder": 490,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "stay",
+    "icon": "",
+    "kind": "interest",
+    "label": "Heritage Fort Stay",
+    "slug": "heritage-fort-stay",
+    "sortOrder": 500,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "stay",
+    "icon": "",
+    "kind": "interest",
+    "label": "Luxury Resort",
+    "slug": "luxury-resort",
+    "sortOrder": 510,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "stay",
+    "icon": "",
+    "kind": "interest",
+    "label": "Safari Glamping",
+    "slug": "glamping",
+    "sortOrder": 520,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "stay",
+    "icon": "",
+    "kind": "interest",
+    "label": "Coliving",
+    "slug": "coliving",
+    "sortOrder": 530,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "transport",
+    "icon": "",
+    "kind": "interest",
+    "label": "Tuk-Tuk",
+    "slug": "tuk-tuk",
+    "sortOrder": 540,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "transport",
+    "icon": "",
+    "kind": "interest",
+    "label": "Scooter Rental",
+    "slug": "scooter-rental",
+    "sortOrder": 550,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "transport",
+    "icon": "",
+    "kind": "interest",
+    "label": "Scenic Train",
+    "slug": "scenic-train",
+    "sortOrder": 560,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "transport",
+    "icon": "",
+    "kind": "interest",
+    "label": "Private Car & Driver",
+    "slug": "private-driver",
+    "sortOrder": 570,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "transport",
+    "icon": "",
+    "kind": "interest",
+    "label": "Expressway & Local Bus",
+    "slug": "highway-bus",
+    "sortOrder": 580,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "transport",
+    "icon": "",
+    "kind": "interest",
+    "label": "Domestic Flight / Seaplane",
+    "slug": "domestic-flight",
+    "sortOrder": 590,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "transport",
+    "icon": "",
+    "kind": "interest",
+    "label": "Bicycle",
+    "slug": "bicycle",
+    "sortOrder": 600,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "transport",
+    "icon": "",
+    "kind": "interest",
+    "label": "Self-Drive Car Rental",
+    "slug": "car-rental",
+    "sortOrder": 610,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "transport",
+    "icon": "",
+    "kind": "interest",
+    "label": "Walkable",
+    "slug": "walkable",
+    "sortOrder": 620,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "",
+    "category": "transport",
+    "icon": "",
+    "kind": "interest",
+    "label": "Boat & Ferry",
+    "slug": "ferry-boat",
+    "sortOrder": 630,
+    "translations": {}
+   }
+  ],
+  "travelStyles": [
+   {
+    "active": true,
+    "blurb": "Fast Wi-Fi, good coffee, places to focus.",
+    "category": "",
+    "icon": "Laptop",
+    "kind": "travel_style",
+    "label": "Digital Nomad",
+    "slug": "nomad",
+    "sortOrder": 10,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "Breaks, board rentals, dawn patrol.",
+    "category": "",
+    "icon": "Waves",
+    "kind": "travel_style",
+    "label": "Surf Traveler",
+    "slug": "surf",
+    "sortOrder": 20,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "Refined stays, fine dining, sunset views.",
+    "category": "",
+    "icon": "Gem",
+    "kind": "travel_style",
+    "label": "Luxury",
+    "slug": "luxury",
+    "sortOrder": 30,
+    "translations": {}
+   },
+   {
+    "active": true,
+    "blurb": "Cheap eats, hostels, good company.",
+    "category": "",
+    "icon": "Backpack",
+    "kind": "travel_style",
+    "label": "Backpacker",
+    "slug": "backpacker",
+    "sortOrder": 40,
+    "translations": {}
+   }
+  ]
+ },
+ "GET /weather": {
+  "code": 2,
+  "condition": "Partly cloudy",
+  "isDay": true,
+  "temp": 29,
+  "tempC": 29
+ },
+ "POST /auth/session/upgrade": {},
+ "POST /me/override-events": {},
+ "POST /weather/batch": {
+  "results": {}
+ }
+}
