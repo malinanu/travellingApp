@@ -24,7 +24,12 @@ func TestPanelScreens(t *testing.T) {
 	if adminURL == "" || vendorURL == "" {
 		t.Skip("set E2E_ADMIN_URL and E2E_VENDOR_URL to the running panels (see README.md)")
 	}
-	admin(t) // also turns on the admin's 2FA, so the panel asks for a code
+	a := admin(t) // also turns on the admin's 2FA, so the panel asks for a code
+	// The browser opens 68 pages in about a minute, each with several API
+	// calls, all from one address. That is far past the 200 a minute that
+	// one address gets by default, so lift the limit on this test copy
+	// through the admin setting that controls it.
+	a.mustPut("/admin/settings", map[string]any{"rateLimitRPM": 100000}, http.StatusOK)
 
 	// A live business with a deal, so the vendor pages have something on them.
 	v := liveVendor(t)
