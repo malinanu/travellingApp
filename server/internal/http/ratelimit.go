@@ -419,12 +419,47 @@ func (s *Server) GlobalRateLimitMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		ip := clientIP(r)
+		// Payment notifications come from a few gateway servers, so they get
+		// their own, higher per-address limit: under the app's limit a busy
+		// minute would turn PayHere away after a vendor or traveller paid.
+		if isProviderNotify(r.URL.Path) {
+			if s.webhookLimit != nil && !s.webhookLimit.allowInc(ip) {
+				writeTooManyRequests(w)
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
 		if !s.globalLimit.allowInc(ip) {
 			writeTooManyRequests(w)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// isProviderNotify reports whether path is a route that payment gateways or
+// message providers call: /billing/payhere/notify, /payments/{gateway}/notify,
+// /purchases/{gateway}/notify and /webhooks/...
+func isProviderNotify(path string) bool {
+	if path == "/billing/payhere/notify" || strings.HasPrefix(path, "/webhooks/") {
+		return true
+	}
+	for _, p := range []string{"/payments/", "/purchases/"} {
+		if rest, ok := strings.CutPrefix(path, p); ok && strings.Count(rest, "/") == 1 && strings.HasSuffix(rest, "/notify") {
+			return true
+		}
+	}
+	return false
+}
+
+// newWebhookLimiter returns the per-address limiter for provider
+// notifications, or nil when perMin is 0 (no limit).
+func newWebhookLimiter(perMin int, c cache.Store) *rateLimiter {
+	if perMin <= 0 {
+		return nil
+	}
+	return newRateLimiterWithCache(perMin, time.Minute, "webhook", c)
 }
 
 // limiterDB returns store as the Postgres backend for login limiters, or nil

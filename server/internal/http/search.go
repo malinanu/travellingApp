@@ -96,7 +96,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	// words left to match.
 	places := []string{}
 	if len(terms) > 0 {
-		if places, err = s.Store.SearchPlaceIDs(r.Context(), terms, 20); err != nil {
+		if places, err = s.Store.SearchPlaceIDs(r.Context(), terms, 20, s.SearchCandidates); err != nil {
 			storeErr(w, err)
 			return
 		}
