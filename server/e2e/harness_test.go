@@ -134,6 +134,10 @@ func run(m *testing.M) int {
 	port := env("E2E_API_PORT", freePort())
 	baseURL = "http://127.0.0.1:" + port
 	logDir := env("E2E_LOG_DIR", bin)
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		fmt.Fprintln(os.Stderr, "e2e: log folder:", err)
+		return 1
+	}
 	procEnv := apiEnv(dbURL, redisURL, port)
 
 	api, err := start(filepath.Join(bin, "api"), procEnv, filepath.Join(logDir, "api.log"))
