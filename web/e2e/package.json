@@ -1,0 +1,12 @@
+{
+  "name": "spotto-panel-layout-check",
+  "private": true,
+  "description": "Opens every admin and vendor page at phone and tablet sizes and checks nothing breaks. See README.md.",
+  "type": "module",
+  "scripts": {
+    "check": "node panel-layout.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.49.1"
+  }
+}

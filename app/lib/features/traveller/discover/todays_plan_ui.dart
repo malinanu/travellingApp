@@ -157,85 +157,88 @@ class TodaysPlanSheet extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
       child: SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              isEveningNow(now) ? l.planQuestionTonight : l.planQuestionToday,
-              style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800, color: SpottoColors.ink),
-            ),
-            const SizedBox(height: 4),
-            Text(l.planQuestionHint, style: text.bodyMedium?.copyWith(color: SpottoColors.muted)),
-            const SizedBox(height: 16),
-            // On a trip day the sheet opens on that day's plan.
-            const TripTodaySection(),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (items == null)
-                  for (final o in occasionsForDay(now))
-                    _OccasionChip(
-                      key: Key('plan_occasion_${o.id}'),
-                      icon: occasionIcon(o.id),
-                      label: occasionLabel(l, o.id),
-                      selected: plan?.occasionId == o.id,
-                      onTap: () {
-                        notifier.choose(o);
-                        chosen();
-                      },
-                    )
-                else
-                  for (final it in planItemsForDay(items, now))
-                    _OccasionChip(
-                      key: Key('plan_occasion_${it.key}'),
-                      icon: it.untouchedBuiltIn ? occasionIcon(it.key) : discoveryIcon(it.icon),
-                      label: it.untouchedBuiltIn ? occasionLabel(l, it.key) : it.labelFor(lang),
-                      selected: plan != null &&
-                          (plan.itemKey == it.key || (plan.itemKey == null && it.builtIn && plan.occasionId == it.key)),
-                      onTap: () {
-                        notifier.chooseItem(it, label: it.labelFor(lang));
-                        chosen();
-                      },
-                    ),
-                _OccasionChip(
-                  key: const Key('plan_something_else'),
-                  icon: Icons.mic_none_rounded,
-                  label: l.planSomethingElse,
-                  selected: plan?.customQuery != null,
-                  onTap: somethingElse,
+        // Scrolls when the screen is short (a phone held sideways).
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isEveningNow(now) ? l.planQuestionTonight : l.planQuestionToday,
+                style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800, color: SpottoColors.ink),
+              ),
+              const SizedBox(height: 4),
+              Text(l.planQuestionHint, style: text.bodyMedium?.copyWith(color: SpottoColors.muted)),
+              const SizedBox(height: 16),
+              // On a trip day the sheet opens on that day's plan.
+              const TripTodaySection(),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (items == null)
+                    for (final o in occasionsForDay(now))
+                      _OccasionChip(
+                        key: Key('plan_occasion_${o.id}'),
+                        icon: occasionIcon(o.id),
+                        label: occasionLabel(l, o.id),
+                        selected: plan?.occasionId == o.id,
+                        onTap: () {
+                          notifier.choose(o);
+                          chosen();
+                        },
+                      )
+                  else
+                    for (final it in planItemsForDay(items, now))
+                      _OccasionChip(
+                        key: Key('plan_occasion_${it.key}'),
+                        icon: it.untouchedBuiltIn ? occasionIcon(it.key) : discoveryIcon(it.icon),
+                        label: it.untouchedBuiltIn ? occasionLabel(l, it.key) : it.labelFor(lang),
+                        selected: plan != null &&
+                            (plan.itemKey == it.key || (plan.itemKey == null && it.builtIn && plan.occasionId == it.key)),
+                        onTap: () {
+                          notifier.chooseItem(it, label: it.labelFor(lang));
+                          chosen();
+                        },
+                      ),
+                  _OccasionChip(
+                    key: const Key('plan_something_else'),
+                    icon: Icons.mic_none_rounded,
+                    label: l.planSomethingElse,
+                    selected: plan?.customQuery != null,
+                    onTap: somethingElse,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              // Its own Material: the sheet's coloured background would hide
+              // the tile's ink otherwise.
+              Material(
+                type: MaterialType.transparency,
+                child: SwitchListTile.adaptive(
+                  key: const Key('plan_travel_alerts'),
+                  contentPadding: EdgeInsets.zero,
+                  value: nearby.enabled,
+                  activeThumbColor: SpottoColors.accent,
+                  title: Text(l.vibeTravelAlerts, style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                  onChanged: (on) => on
+                      ? enableNearbyAlertsFlow(context, ref)
+                      : ref.read(nearbyAlertsProvider.notifier).disable(),
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            // Its own Material: the sheet's coloured background would hide
-            // the tile's ink otherwise.
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile.adaptive(
-                key: const Key('plan_travel_alerts'),
-                contentPadding: EdgeInsets.zero,
-                value: nearby.enabled,
-                activeThumbColor: SpottoColors.accent,
-                title: Text(l.vibeTravelAlerts, style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-                onChanged: (on) => on
-                    ? enableNearbyAlertsFlow(context, ref)
-                    : ref.read(nearbyAlertsProvider.notifier).disable(),
               ),
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                key: const Key('plan_skip'),
-                onPressed: () {
-                  notifier.skip();
-                  Navigator.of(context).pop();
-                },
-                child: Text(plan?.isActive == true ? l.planClear : l.planSkipToday),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  key: const Key('plan_skip'),
+                  onPressed: () {
+                    notifier.skip();
+                    Navigator.of(context).pop();
+                  },
+                  child: Text(plan?.isActive == true ? l.planClear : l.planSkipToday),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

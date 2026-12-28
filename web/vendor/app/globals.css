@@ -267,6 +267,38 @@ body {
   }
 }
 
+/* Touch screens (iPad, Android tablets, phones): every control takes a tap
+   at least 44px square, the Apple and Android minimum, without changing how
+   small controls look. A small chip, toggle, link or icon button gets an
+   invisible 44px ring around it that takes the tap; fields, checkboxes and
+   sliders grow. Zero-specificity (:where) so any position or size a page
+   sets on a control still wins. Mouse and trackpad users see no change. */
+@media (pointer: coarse) {
+  :where(button, a[href], [role='button'], [role='tab'], summary, label[for], label:has(input)) {
+    position: relative;
+  }
+  :where(button, a[href], [role='button'], [role='tab'], summary, label[for], label:has(input))::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+  :where(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not([type='hidden']):not(.sr-only)) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  :where(input[type='checkbox'], input[type='radio']):not(.sr-only) {
+    min-width: 22px;
+    min-height: 22px;
+  }
+  :where(input[type='range']) {
+    min-height: 44px;
+  }
+}
+
 /* Validate-before-submit: a required field that's missing or invalid
    glows red until it's fixed (see useRequiredFields in @spotto/shared).
    Unlayered and after the components layer on purpose, so it beats both

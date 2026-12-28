@@ -71,6 +71,8 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  # The map stand-in in test/layout (google_maps_flutter already depends on it).
+  google_maps_flutter_platform_interface: ^2.17.0
   flutter_launcher_icons: ^0.14.4
 
 flutter:

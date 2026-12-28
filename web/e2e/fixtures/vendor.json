@@ -1,0 +1,142 @@
+{
+ "GET /categories": {
+  "body": "[{\"id\":\"bars\",\"label\":\"Bars\",\"segment\":\"food_and_drink\",\"icon\":\"Martini\",\"relevantVibeDimensions\":[\"loud\",\"crowded\"],\"bookingType\":\"table\",\"allowedBookingTypes\":[\"table\",\"event\"],\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\",\"food\"],\"sort\":0,\"segmentLabel\":\"Food & Drink\",\"segmentSort\":10,\"active\":true},{\"id\":\"coffee\",\"label\":\"Coffee\",\"segment\":\"food_and_drink\",\"icon\":\"Coffee\",\"relevantVibeDimensions\":[\"productive\",\"loud\",\"crowded\"],\"bookingType\":\"table\",\"allowedBookingTypes\":[\"table\"],\"reviewDimensions\":[\"wifi\",\"food\",\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Food & Drink\",\"segmentSort\":10,\"active\":true},{\"id\":\"delivery\",\"label\":\"Delivery\",\"segment\":\"food_and_drink\",\"icon\":\"Truck\",\"relevantVibeDimensions\":[],\"bookingType\":\"\",\"allowedBookingTypes\":null,\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Food & Drink\",\"segmentSort\":10,\"active\":true},{\"id\":\"restaurants\",\"label\":\"Restaurants\",\"segment\":\"food_and_drink\",\"icon\":\"UtensilsCrossed\",\"relevantVibeDimensions\":[\"loud\",\"crowded\"],\"bookingType\":\"table\",\"allowedBookingTypes\":[\"table\",\"event\"],\"reviewDimensions\":[\"food\",\"service\",\"atmosphere\",\"value\"],\"sort\":0,\"segmentLabel\":\"Food & Drink\",\"segmentSort\":10,\"active\":true},{\"id\":\"takeout\",\"label\":\"Takeout\",\"segment\":\"food_and_drink\",\"icon\":\"ShoppingBag\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"\",\"allowedBookingTypes\":null,\"reviewDimensions\":[\"food\",\"service\",\"atmosphere\",\"value\"],\"sort\":0,\"segmentLabel\":\"Food & Drink\",\"segmentSort\":10,\"active\":true},{\"id\":\"art\",\"label\":\"Art\",\"segment\":\"things_to_do\",\"icon\":\"Image\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"\",\"allowedBookingTypes\":null,\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"attractions\",\"label\":\"Attractions\",\"segment\":\"things_to_do\",\"icon\":\"Ticket\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"session\",\"allowedBookingTypes\":[\"session\"],\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"bar-tours\",\"label\":\"Bar tours\",\"segment\":\"things_to_do\",\"icon\":\"Martini\",\"relevantVibeDimensions\":[\"loud\",\"crowded\"],\"bookingType\":\"experience\",\"allowedBookingTypes\":[\"experience\",\"event\"],\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"boat-trips\",\"label\":\"Boat trips\",\"segment\":\"things_to_do\",\"icon\":\"Anchor\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"experience\",\"allowedBookingTypes\":[\"experience\",\"event\"],\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"city-tours\",\"label\":\"City & cultural tours\",\"segment\":\"things_to_do\",\"icon\":\"Compass\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"experience\",\"allowedBookingTypes\":[\"experience\",\"event\"],\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"cooking\",\"label\":\"Cooking\",\"segment\":\"things_to_do\",\"icon\":\"ChefHat\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"experience\",\"allowedBookingTypes\":[\"experience\",\"event\"],\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"events\",\"label\":\"Events\",\"segment\":\"things_to_do\",\"icon\":\"PartyPopper\",\"relevantVibeDimensions\":[\"loud\",\"crowded\"],\"bookingType\":\"event\",\"allowedBookingTypes\":[\"event\"],\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"gyms\",\"label\":\"Gyms\",\"segment\":\"things_to_do\",\"icon\":\"Dumbbell\",\"relevantVibeDimensions\":[\"loud\",\"crowded\"],\"bookingType\":\"session\",\"allowedBookingTypes\":[\"session\"],\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"libraries\",\"label\":\"Libraries\",\"segment\":\"things_to_do\",\"icon\":\"Library\",\"relevantVibeDimensions\":[\"productive\",\"crowded\"],\"bookingType\":\"\",\"allowedBookingTypes\":null,\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"live-music\",\"label\":\"Live music\",\"segment\":\"things_to_do\",\"icon\":\"Mic\",\"relevantVibeDimensions\":[\"loud\",\"crowded\"],\"bookingType\":\"table\",\"allowedBookingTypes\":[\"table\",\"event\"],\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"movies\",\"label\":\"Movies\",\"segment\":\"things_to_do\",\"icon\":\"Film\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"session\",\"allowedBookingTypes\":[\"session\"],\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"museums\",\"label\":\"Museums\",\"segment\":\"things_to_do\",\"icon\":\"Landmark\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"session\",\"allowedBookingTypes\":[\"session\"],\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"nightlife\",\"label\":\"Nightlife\",\"segment\":\"things_to_do\",\"icon\":\"Music\",\"relevantVibeDimensions\":[\"loud\",\"crowded\"],\"bookingType\":\"table\",\"allowedBookingTypes\":[\"table\",\"event\"],\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\",\"food\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"parks\",\"label\":\"Parks\",\"segment\":\"things_to_do\",\"icon\":\"TreePine\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"\",\"allowedBookingTypes\":null,\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"safari-wildlife\",\"label\":\"Safari & wildlife\",\"segment\":\"things_to_do\",\"icon\":\"PawPrint\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"experience\",\"allowedBookingTypes\":[\"experience\",\"event\"],\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"surf\",\"label\":\"Surf\",\"segment\":\"things_to_do\",\"icon\":\"Waves\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"experience\",\"allowedBookingTypes\":[\"experience\",\"event\",\"rental\"],\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"whale-watching\",\"label\":\"Whale watching\",\"segment\":\"things_to_do\",\"icon\":\"Ship\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"experience\",\"allowedBookingTypes\":[\"experience\",\"event\"],\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"wild-camping\",\"label\":\"Wild camping\",\"segment\":\"things_to_do\",\"icon\":\"Backpack\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"experience\",\"allowedBookingTypes\":[\"experience\",\"event\"],\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"workshops\",\"label\":\"Workshops\",\"segment\":\"things_to_do\",\"icon\":\"Hammer\",\"relevantVibeDimensions\":[\"productive\",\"crowded\"],\"bookingType\":\"experience\",\"allowedBookingTypes\":[\"experience\",\"event\"],\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Things to do\",\"segmentSort\":20,\"active\":true},{\"id\":\"apparel\",\"label\":\"Apparel\",\"segment\":\"shopping\",\"icon\":\"Shirt\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"\",\"allowedBookingTypes\":null,\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Shopping\",\"segmentSort\":30,\"active\":true},{\"id\":\"beauty-supplies\",\"label\":\"Beauty supplies\",\"segment\":\"shopping\",\"icon\":\"Gem\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"\",\"allowedBookingTypes\":null,\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Shopping\",\"segmentSort\":30,\"active\":true},{\"id\":\"car-dealers\",\"label\":\"Car dealers\",\"segment\":\"shopping\",\"icon\":\"Car\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"\",\"allowedBookingTypes\":null,\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Shopping\",\"segmentSort\":30,\"active\":true},{\"id\":\"convenience-stores\",\"label\":\"Convenience stores\",\"segment\":\"shopping\",\"icon\":\"Package\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"\",\"allowedBookingTypes\":null,\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Shopping\",\"segmentSort\":30,\"active\":true},{\"id\":\"electronics\",\"label\":\"Electronics\",\"segment\":\"shopping\",\"icon\":\"Tv\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"\",\"allowedBookingTypes\":null,\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Shopping\",\"segmentSort\":30,\"active\":true},{\"id\":\"groceries\",\"label\":\"Groceries\",\"segment\":\"shopping\",\"icon\":\"ShoppingCart\",\"relevantVibeDimensions\":[\"crowded\"],\"bookingType\":\"\",\"allowedBookingTypes\":null,\"reviewDimensions\":[\"atmosphere\",\"service\",\"value\"],\"sort\":0,\"segmentLabel\":\"Shopping\",\"segmentSort\":30,\"active\":true}]",
+  "contentType": "application/json",
+  "status": 200
+ },
+ "GET /categories/meta": {
+  "body": "{\"segments\":[{\"id\":\"food_and_drink\",\"label\":\"Food & Drink\",\"pinTone\":\"coral\",\"sort\":10,\"onboardable\":true,\"active\":true},{\"id\":\"things_to_do\",\"label\":\"Things to do\",\"pinTone\":\"sun\",\"sort\":20,\"onboardable\":true,\"active\":true},{\"id\":\"shopping\",\"label\":\"Shopping\",\"pinTone\":\"plum\",\"sort\":30,\"onboardable\":true,\"active\":true},{\"id\":\"services\",\"label\":\"Services\",\"pinTone\":\"clay\",\"sort\":40,\"onboardable\":true,\"active\":true},{\"id\":\"brand\",\"label\":\"Brand Partner\",\"pinTone\":\"teal\",\"sort\":50,\"onboardable\":true,\"active\":true},{\"id\":\"future\",\"label\":\"Future partners\",\"pinTone\":\"teal\",\"sort\":90,\"onboardable\":false,\"active\":true}],\"reviewDimensions\":[{\"id\":\"wifi\",\"label\":\"Wi-Fi\",\"icon\":\"Wifi\",\"sort\":10,\"active\":true},{\"id\":\"food\",\"label\":\"Food & Drink\",\"icon\":\"UtensilsCrossed\",\"sort\":20,\"active\":true},{\"id\":\"atmosphere\",\"label\":\"Atmosphere\",\"icon\":\"Sparkles\",\"sort\":30,\"active\":true},{\"id\":\"service\",\"label\":\"Service\",\"icon\":\"ConciergeBell\",\"sort\":40,\"active\":true},{\"id\":\"value\",\"label\":\"Value\",\"icon\":\"Tag\",\"sort\":50,\"active\":true}],\"vibeDimensions\":[\"productive\",\"loud\",\"crowded\"],\"pinTones\":[\"coral\",\"sun\",\"plum\",\"clay\",\"teal\"]}",
+  "contentType": "application/json",
+  "status": 200
+ },
+ "GET /help": {
+  "body": "{\"error\":\"too many attempts \\u2014 try again later\"}",
+  "contentType": "application/json",
+  "status": 429
+ },
+ "GET /help?audience=vendor": {
+  "body": "{\"error\":\"too many attempts \\u2014 try again later\"}",
+  "contentType": "application/json",
+  "status": 429
+ },
+ "GET /legal/privacy": {
+  "body": "{\"error\":\"The requested item could not be found.\"}",
+  "contentType": "application/json",
+  "status": 404
+ },
+ "GET /legal/vendor_terms": {
+  "body": "{\"error\":\"The requested item could not be found.\"}",
+  "contentType": "application/json",
+  "status": 404
+ },
+ "GET /me": {
+  "body": "{\"id\":\"usr_43666439cd24\",\"email\":\"vendor@driftwood.dev\",\"role\":\"vendor\",\"name\":\"Nimal Perera\",\"country\":\"\",\"travelStyle\":null,\"interests\":null,\"vendorId\":\"ven_04b363986fea\",\"createdAt\":\"2026-12-28T05:09:44.143849Z\",\"totpEnabled\":false,\"shareLocation\":false,\"usageAnalytics\":true,\"visibleToGroup\":true,\"countVibeVotes\":true,\"personalisedOffers\":false,\"publisher\":false,\"demoPrivilege\":false,\"phone\":\"+94 771234567\",\"phoneVerified\":false,\"emailVerified\":false,\"vendorRole\":\"owner\",\"notifyRedemptions\":true,\"notifyReviews\":true,\"notifyPayouts\":true,\"notifyGrowthTips\":false,\"notifyWeeklyReport\":true,\"avatarUrl\":\"\",\"adultConfirmed\":false}",
+  "contentType": "application/json",
+  "status": 200
+ },
+ "GET /me/legal": {
+  "body": "{\"error\":\"too many attempts \\u2014 try again later\"}",
+  "contentType": "application/json",
+  "status": 429
+ },
+ "GET /vendor/billing": {
+  "body": "{\"error\":\"no vendor account\"}",
+  "contentType": "application/json",
+  "status": 403
+ },
+ "GET /vendor/bookings": {
+  "body": "{\"error\":\"no vendor account\"}",
+  "contentType": "application/json",
+  "status": 403
+ },
+ "GET /vendor/bookings?from=2026-12-28&to=2027-01-03": {
+  "body": "{\"error\":\"no vendor account\"}",
+  "contentType": "application/json",
+  "status": 403
+ },
+ "GET /vendor/business": {
+  "body": "{\"error\":\"no vendor account\"}",
+  "contentType": "application/json",
+  "status": 403
+ },
+ "GET /vendor/earnings": {
+  "body": "{\"error\":\"too many attempts \\u2014 try again later\"}",
+  "contentType": "application/json",
+  "status": 429
+ },
+ "GET /vendor/growth": {
+  "body": "{\"error\":\"no vendor account\"}",
+  "contentType": "application/json",
+  "status": 403
+ },
+ "GET /vendor/holidays/upcoming": {
+  "body": "{\"error\":\"too many attempts \\u2014 try again later\"}",
+  "contentType": "application/json",
+  "status": 429
+ },
+ "GET /vendor/menu": {
+  "body": "{\"error\":\"no vendor account\"}",
+  "contentType": "application/json",
+  "status": 403
+ },
+ "GET /vendor/offers": {
+  "body": "{\"error\":\"no vendor account\"}",
+  "contentType": "application/json",
+  "status": 403
+ },
+ "GET /vendor/payout-account": {
+  "body": "{\"error\":\"too many attempts \\u2014 try again later\"}",
+  "contentType": "application/json",
+  "status": 429
+ },
+ "GET /vendor/quest/schedules": {
+  "body": "{\"error\":\"no vendor account\"}",
+  "contentType": "application/json",
+  "status": 403
+ },
+ "GET /vendor/reports": {
+  "body": "{\"error\":\"no vendor account\"}",
+  "contentType": "application/json",
+  "status": 403
+ },
+ "GET /vendor/services": {
+  "body": "{\"error\":\"no vendor account\"}",
+  "contentType": "application/json",
+  "status": 403
+ },
+ "GET /vendor/sponsorship": {
+  "body": "{\"error\":\"no vendor account\"}",
+  "contentType": "application/json",
+  "status": 403
+ },
+ "GET /vendor/sponsorships": {
+  "body": "{\"error\":\"no vendor account\"}",
+  "contentType": "application/json",
+  "status": 403
+ },
+ "GET /vendor/statement": {
+  "body": "{\"error\":\"no vendor account\"}",
+  "contentType": "application/json",
+  "status": 403
+ },
+ "GET /vendor/statement?from=2026-11-28&to=2026-12-28": {
+  "body": "{\"error\":\"too many attempts \\u2014 try again later\"}",
+  "contentType": "application/json",
+  "status": 429
+ },
+ "GET /vendor/support": {
+  "body": "{\"error\":\"no vendor account\"}",
+  "contentType": "application/json",
+  "status": 403
+ },
+ "GET /vendor/vibe-feedback": {
+  "body": "{\"error\":\"too many attempts \\u2014 try again later\"}",
+  "contentType": "application/json",
+  "status": 429
+ },
+ "POST /auth/session/upgrade": {
+  "body": "{\"error\":\"this sign-in already has a session\"}",
+  "contentType": "application/json",
+  "status": 409
+ }
+}

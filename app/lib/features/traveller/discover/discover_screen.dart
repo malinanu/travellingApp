@@ -80,6 +80,9 @@ class DiscoverScreen extends ConsumerStatefulWidget {
   ConsumerState<DiscoverScreen> createState() => _DiscoverScreenState();
 }
 
+/// Widest the search bar and the bottom card get on a tablet.
+const double _kPanelMaxWidth = 600;
+
 class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTickerProviderStateMixin {
   // Drives the deal / music spotlight halos: three bitmap frames per loop.
   // A ticker, so it pauses by itself while another tab is showing.
@@ -913,166 +916,174 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+            // On a tablet the controls keep their phone width at the left,
+            // so the map stays in view rather than under a stretched bar.
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: _kPanelMaxWidth),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: PressScale(
-                        key: const Key('discover_search_pill'),
-                        scale: 0.98,
-                        onTap: () => context.push('/t/search'),
-                        child: Container(
-                          height: 48,
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(999),
-                            boxShadow: const [
-                              BoxShadow(color: SpottoColors.inkShadow, blurRadius: 12, offset: Offset(0, 4)),
-                            ],
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.search_rounded, size: 20, color: SpottoColors.muted),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  'Search places, guides, stories…',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: text.bodyMedium?.copyWith(color: SpottoColors.muted),
-                                ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: PressScale(
+                            key: const Key('discover_search_pill'),
+                            scale: 0.98,
+                            onTap: () => context.push('/t/search'),
+                            child: Container(
+                              height: 48,
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(999),
+                                boxShadow: const [
+                                  BoxShadow(color: SpottoColors.inkShadow, blurRadius: 12, offset: Offset(0, 4)),
+                                ],
                               ),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.search_rounded, size: 20, color: SpottoColors.muted),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      'Search places, guides, stories…',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.bodyMedium?.copyWith(color: SpottoColors.muted),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        PressScale(
+                          scale: 0.95,
+                          onTap: () => context.push('/t/profile'),
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [SpottoColors.accent, SpottoColors.accent2],
+                              ),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 2.5),
+                              boxShadow: const [
+                                BoxShadow(color: SpottoColors.inkShadow, blurRadius: 10, offset: Offset(0, 3)),
+                              ],
+                            ),
+                            child: Text(
+                              _myInitial(ref),
+                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        _MapChip(
+                          key: const Key('discover_weather_chip'),
+                          onTap: () => context.push('/t/weather'),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(spottoIcon(weather?.now.icon ?? 'Sun'), size: 16, color: SpottoColors.sun),
+                              // Current weather only. It used to add the selected
+                              // Morning/Afternoon/Evening slot, so the chip changed
+                              // when the map filter below was tapped. With no
+                              // reading yet (loading, or retrying after a failed
+                              // call) it shows the icon alone, not "--°".
+                              if (weather != null) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  '${weather.now.temp.round()}°',
+                                  key: const Key('discover_weather_temp'),
+                                  style: text.labelMedium?.copyWith(color: SpottoColors.ink, fontWeight: FontWeight.w700),
+                                ),
+                              ],
                             ],
                           ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    PressScale(
-                      scale: 0.95,
-                      onTap: () => context.push('/t/profile'),
-                      child: Container(
-                        width: 44,
-                        height: 44,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [SpottoColors.accent, SpottoColors.accent2],
+                        const Spacer(),
+                        _MapChip(
+                          key: const Key('discover_filter_button'),
+                          tooltip: 'Filter the map',
+                          active: !_selectedCategories.contains('All'),
+                          onTap: () async {
+                            final newSelection = await showCategoriesSheet(
+                              context,
+                              selectedCategories: _selectedCategories,
+                              availableCategories: categories,
+                            );
+                            if (newSelection != null && mounted) {
+                              setState(() => _selectedCategories = newSelection);
+                            }
+                          },
+                          child: Icon(
+                            Icons.tune_rounded,
+                            size: 18,
+                            color: _selectedCategories.contains('All') ? SpottoColors.accent : Colors.white,
                           ),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2.5),
-                          boxShadow: const [
-                            BoxShadow(color: SpottoColors.inkShadow, blurRadius: 10, offset: Offset(0, 3)),
-                          ],
                         ),
-                        child: Text(
-                          _myInitial(ref),
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white),
+                        const SizedBox(width: 8),
+                        _MapChip(
+                          key: const Key('discover_crew_button'),
+                          tooltip: groupMode ? 'Crew: ${group.name}' : 'Explore with your crew',
+                          active: groupMode,
+                          onTap: () {
+                            if (!groupMode) {
+                              ref.read(groupModeProvider.notifier).state = true;
+                            }
+                            showGroupSheet(context);
+                          },
+                          onLongPress: groupMode ? () => ref.read(groupModeProvider.notifier).state = false : null,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.group_outlined, size: 18, color: groupMode ? Colors.white : SpottoColors.accent),
+                              if (groupMode) ...[
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${members.length + 1}',
+                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Colors.white),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
-                      ),
+                      ],
                     ),
+                    const SizedBox(height: 8),
+                    PlanChipsRow(onOpenSheet: _openPlanSheet),
+                    if (isDemoEligible) ...[
+                      const SizedBox(height: 8),
+                      _DeveloperLocationBanner(
+                        locationName: serverDefaultLocation?.name ?? 'Real Device Location',
+                        lat: serverDefaultLocation?.lat ?? _lastKnownLatLng?.latitude ?? kFallbackLat,
+                        lng: serverDefaultLocation?.lng ?? _lastKnownLatLng?.longitude ?? kFallbackLng,
+                        isOverrideActive: serverDefaultLocation != null,
+                        onTap: () => _openLocationPickerSheet(),
+                      ),
+                    ],
+                    if (resignedBundleId != null && !_bundleNoticeDismissed) ...[
+                      const SizedBox(height: 8),
+                      _ResignedBundleNotice(
+                        bundleId: resignedBundleId,
+                        onDismiss: () => setState(() => _bundleNoticeDismissed = true),
+                      ),
+                    ],
                   ],
                 ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    _MapChip(
-                      key: const Key('discover_weather_chip'),
-                      onTap: () => context.push('/t/weather'),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(spottoIcon(weather?.now.icon ?? 'Sun'), size: 16, color: SpottoColors.sun),
-                          // Current weather only. It used to add the selected
-                          // Morning/Afternoon/Evening slot, so the chip changed
-                          // when the map filter below was tapped. With no
-                          // reading yet (loading, or retrying after a failed
-                          // call) it shows the icon alone, not "--°".
-                          if (weather != null) ...[
-                            const SizedBox(width: 6),
-                            Text(
-                              '${weather.now.temp.round()}°',
-                              key: const Key('discover_weather_temp'),
-                              style: text.labelMedium?.copyWith(color: SpottoColors.ink, fontWeight: FontWeight.w700),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const Spacer(),
-                    _MapChip(
-                      key: const Key('discover_filter_button'),
-                      tooltip: 'Filter the map',
-                      active: !_selectedCategories.contains('All'),
-                      onTap: () async {
-                        final newSelection = await showCategoriesSheet(
-                          context,
-                          selectedCategories: _selectedCategories,
-                          availableCategories: categories,
-                        );
-                        if (newSelection != null && mounted) {
-                          setState(() => _selectedCategories = newSelection);
-                        }
-                      },
-                      child: Icon(
-                        Icons.tune_rounded,
-                        size: 18,
-                        color: _selectedCategories.contains('All') ? SpottoColors.accent : Colors.white,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    _MapChip(
-                      key: const Key('discover_crew_button'),
-                      tooltip: groupMode ? 'Crew: ${group.name}' : 'Explore with your crew',
-                      active: groupMode,
-                      onTap: () {
-                        if (!groupMode) {
-                          ref.read(groupModeProvider.notifier).state = true;
-                        }
-                        showGroupSheet(context);
-                      },
-                      onLongPress: groupMode ? () => ref.read(groupModeProvider.notifier).state = false : null,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.group_outlined, size: 18, color: groupMode ? Colors.white : SpottoColors.accent),
-                          if (groupMode) ...[
-                            const SizedBox(width: 4),
-                            Text(
-                              '${members.length + 1}',
-                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Colors.white),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                PlanChipsRow(onOpenSheet: _openPlanSheet),
-                if (isDemoEligible) ...[
-                  const SizedBox(height: 8),
-                  _DeveloperLocationBanner(
-                    locationName: serverDefaultLocation?.name ?? 'Real Device Location',
-                    lat: serverDefaultLocation?.lat ?? _lastKnownLatLng?.latitude ?? kFallbackLat,
-                    lng: serverDefaultLocation?.lng ?? _lastKnownLatLng?.longitude ?? kFallbackLng,
-                    isOverrideActive: serverDefaultLocation != null,
-                    onTap: () => _openLocationPickerSheet(),
-                  ),
-                ],
-                if (resignedBundleId != null && !_bundleNoticeDismissed) ...[
-                  const SizedBox(height: 8),
-                  _ResignedBundleNotice(
-                    bundleId: resignedBundleId,
-                    onDismiss: () => setState(() => _bundleNoticeDismissed = true),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
         ),
@@ -1089,131 +1100,137 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
           left: 16,
           right: 16,
           bottom: 16,
-          child: Column(
-            children: [
-              ForYouCard(
-                slides: [
-                  // With today's plan on, its matches take the first slide;
-                  // the rest of the card (events, quests, ads...) stays.
-                  if (planActive)
-                    VibeSummarySlide(
-                      key: const Key('discover_vibe_slide'),
-                      timeLabel: timeLabel,
-                      onTap: () => showVibeMatchesSheet(
-                        context,
-                        timeLabel: timeLabel,
-                        onChangePlan: _openPlanSheet,
-                        onOpenPlace: (p) {
-                          prefetchBusinessDrawer(ref, p.id);
-                          showBusinessDrawer(context, p);
+          child: Align(
+            alignment: Alignment.bottomLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _kPanelMaxWidth),
+              child: Column(
+                children: [
+                  ForYouCard(
+                    slides: [
+                      // With today's plan on, its matches take the first slide;
+                      // the rest of the card (events, quests, ads...) stays.
+                      if (planActive)
+                        VibeSummarySlide(
+                          key: const Key('discover_vibe_slide'),
+                          timeLabel: timeLabel,
+                          onTap: () => showVibeMatchesSheet(
+                            context,
+                            timeLabel: timeLabel,
+                            onChangePlan: _openPlanSheet,
+                            onOpenPlace: (p) {
+                              prefetchBusinessDrawer(ref, p.id);
+                              showBusinessDrawer(context, p);
+                            },
+                          ),
+                        )
+                      else
+                      Builder(
+                        builder: (context) {
+                          final predictedMoments = ref.watch(predictedMomentsProvider);
+                          final overrideState = ref.watch(momentOverrideProvider);
+                          final activeMoment = overrideState.activeMoment ??
+                              (predictedMoments.isNotEmpty
+                                  ? predictedMoments.first
+                                  : Moment(
+                                      id: 'explore_nearby',
+                                      title: 'Explore Nearby',
+                                      subtitle: 'Curated spots nearby',
+                                      areaId: '',
+                                      bestTimeSlots: [time],
+                                      relevanceScore: 0.5,
+                                    ));
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              MomentBar(
+                                activeMoment: activeMoment,
+                                alternatives: const [],
+                                isOverridden: overrideState.hasOverride,
+                                onSelectMoment: (m) => ref.read(momentOverrideProvider.notifier).applyPreset(m),
+                                onClearOverride: () => ref.read(momentOverrideProvider.notifier).clear(),
+                                onSomethingElse: () => _somethingElse(overrideState, time),
+                              ),
+                              // Just-now chips (3 hours, ✕ to cancel) and the
+                              // "make it your usual?" banner (override_memory.dart).
+                              const JustNowOverrideChips(),
+                              const OverrideSuggestionBanner(),
+                            ],
+                          );
                         },
                       ),
-                    )
-                  else
-                  Builder(
-                    builder: (context) {
-                      final predictedMoments = ref.watch(predictedMomentsProvider);
-                      final overrideState = ref.watch(momentOverrideProvider);
-                      final activeMoment = overrideState.activeMoment ??
-                          (predictedMoments.isNotEmpty
-                              ? predictedMoments.first
-                              : Moment(
-                                  id: 'explore_nearby',
-                                  title: 'Explore Nearby',
-                                  subtitle: 'Curated spots nearby',
-                                  areaId: '',
-                                  bestTimeSlots: [time],
-                                  relevanceScore: 0.5,
-                                ));
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          MomentBar(
-                            activeMoment: activeMoment,
-                            alternatives: const [],
-                            isOverridden: overrideState.hasOverride,
-                            onSelectMoment: (m) => ref.read(momentOverrideProvider.notifier).applyPreset(m),
-                            onClearOverride: () => ref.read(momentOverrideProvider.notifier).clear(),
-                            onSomethingElse: () => _somethingElse(overrideState, time),
+                      // Skipped onboarding questions: second, so results
+                      // always come first (spec principle 1).
+                      if (ref.watch(finishVibeCardVisibleProvider)) const FinishVibeSlide(key: Key('discover_finish_vibe')),
+                      if (discoverAd != null) AdTile(key: ValueKey('discover_ad_${discoverAd.campaignId}'), ad: discoverAd, compact: true),
+                      // Hidden until a real event exists nearby; no placeholder.
+                      if (ref.watch(nearbyEventsAvailableProvider))
+                      ForYouSlide(
+                        key: const Key('discover_events_entry'),
+                        icon: Icons.celebration_outlined,
+                        title: 'Events nearby',
+                        subtitle: 'Live nights, pop-ups & cultural gatherings',
+                        onTap: () => EventsSheet.show(context, (p) => showBusinessDrawer(context, p)),
+                      ),
+                      const _QuestChip(),
+                      ForYouSlide(
+                        key: const Key('discover_experiences_entry'),
+                        icon: Icons.explore_outlined,
+                        title: ref.watch(l10nProvider).experiencesTitle,
+                        subtitle: ref.watch(l10nProvider).experiencesEntrySubtitle,
+                        onTap: () => context.push('/t/experiences'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(999),
+                      boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 12, offset: Offset(0, 4))],
+                    ),
+                    child: Row(
+                      children: [
+                        for (final t in data.timeSlots)
+                          Expanded(
+                            child: PressScale(
+                              onTap: () => ref.read(timeFilterProvider.notifier).state = t.id,
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                padding: const EdgeInsets.symmetric(vertical: 7),
+                                decoration: BoxDecoration(
+                                  color: time == t.id ? SpottoColors.accent : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      spottoIcon(t.icon),
+                                      size: 15,
+                                      color: time == t.id ? Colors.white : SpottoColors.muted,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      t.label,
+                                      style: text.labelSmall?.copyWith(
+                                        color: time == t.id ? Colors.white : SpottoColors.muted,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
-                          // Just-now chips (3 hours, ✕ to cancel) and the
-                          // "make it your usual?" banner (override_memory.dart).
-                          const JustNowOverrideChips(),
-                          const OverrideSuggestionBanner(),
-                        ],
-                      );
-                    },
-                  ),
-                  // Skipped onboarding questions: second, so results
-                  // always come first (spec principle 1).
-                  if (ref.watch(finishVibeCardVisibleProvider)) const FinishVibeSlide(key: Key('discover_finish_vibe')),
-                  if (discoverAd != null) AdTile(key: ValueKey('discover_ad_${discoverAd.campaignId}'), ad: discoverAd, compact: true),
-                  // Hidden until a real event exists nearby; no placeholder.
-                  if (ref.watch(nearbyEventsAvailableProvider))
-                  ForYouSlide(
-                    key: const Key('discover_events_entry'),
-                    icon: Icons.celebration_outlined,
-                    title: 'Events nearby',
-                    subtitle: 'Live nights, pop-ups & cultural gatherings',
-                    onTap: () => EventsSheet.show(context, (p) => showBusinessDrawer(context, p)),
-                  ),
-                  const _QuestChip(),
-                  ForYouSlide(
-                    key: const Key('discover_experiences_entry'),
-                    icon: Icons.explore_outlined,
-                    title: ref.watch(l10nProvider).experiencesTitle,
-                    subtitle: ref.watch(l10nProvider).experiencesEntrySubtitle,
-                    onTap: () => context.push('/t/experiences'),
+                      ],
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(999),
-                  boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 12, offset: Offset(0, 4))],
-                ),
-                child: Row(
-                  children: [
-                    for (final t in data.timeSlots)
-                      Expanded(
-                        child: PressScale(
-                          onTap: () => ref.read(timeFilterProvider.notifier).state = t.id,
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.symmetric(vertical: 7),
-                            decoration: BoxDecoration(
-                              color: time == t.id ? SpottoColors.accent : Colors.transparent,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  spottoIcon(t.icon),
-                                  size: 15,
-                                  color: time == t.id ? Colors.white : SpottoColors.muted,
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  t.label,
-                                  style: text.labelSmall?.copyWith(
-                                    color: time == t.id ? Colors.white : SpottoColors.muted,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ],
