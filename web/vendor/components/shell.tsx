@@ -6,7 +6,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, BarChart3, Bell, CalendarCheck, CalendarClock, ChevronDown, LayoutDashboard, Lock, Megaphone, Menu, QrCode, Rocket, Search,
-  Store, Tag, Ticket, TrendingUp, UtensilsCrossed, Star, Clock, Wallet, LogOut, LifeBuoy,
+  Store, Tag, Ticket, TrendingUp, UtensilsCrossed, Star, Clock, Wallet, LogOut, LifeBuoy, MoreHorizontal,
   LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -53,6 +53,14 @@ const NAV: NavItem[] = [
   { group: 'Business', href: '/reports', label: 'Reports', icon: BarChart3, staffHidden: true, approvedOnly: true },
   { group: 'Business', href: '/support', label: 'Help & support', icon: LifeBuoy },
 ];
+
+// Phones get a bottom bar: the first three of these that the vendor can
+// see (same filters as the sidebar), then More, which opens the full menu.
+// Owners on a phone mostly scan codes and check today's bookings, so those
+// come first. Change the order here; nothing else depends on it.
+const BOTTOM_NAV_PRIORITY = ['/dashboard', '/validate', '/bookings', '/offers', '/menu', '/profile'];
+const BOTTOM_NAV_SLOTS = 3;
+const BOTTOM_LABEL: Record<string, string> = { '/dashboard': 'Home', '/offers': 'Promos' };
 
 // Matched case-insensitively against whatever substring appears in the
 // category string — vendor categories are generated in a few different
@@ -181,7 +189,7 @@ function NotificationBell({ enabled }: { enabled: boolean }) {
       <button
         aria-label="Notifications"
         onClick={() => setOpen((o) => !o)}
-        className="relative w-10 h-10 rounded-xl flex items-center justify-center border transition-colors"
+        className="tap relative w-10 h-10 rounded-xl flex items-center justify-center border transition-colors"
         style={{ background: open ? 'var(--accent-tint)' : '#fff', borderColor: open ? 'var(--accent)' : 'var(--line)', color: open ? 'var(--accent)' : 'var(--ink)' }}
       >
         <Bell size={19} />
@@ -203,7 +211,7 @@ function NotificationBell({ enabled }: { enabled: boolean }) {
               <button onClick={markAll} className="ml-auto text-[12px] font-extrabold text-accent">Mark all read</button>
             )}
           </div>
-          <div className="max-h-[380px] overflow-y-auto">
+          <div className="max-h-[min(380px,calc(100dvh-160px))] overflow-y-auto overscroll-contain">
             {notifs.length === 0 && (
               <p className="px-4 py-6 text-[13px] text-muted font-semibold">Nothing yet.</p>
             )}
@@ -244,6 +252,15 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const { data: me, isError } = useMe();
   const { data: business, error: businessError } = useBusiness();
 
+  // The menu drawer closes on route change and on Escape.
+  useEffect(() => { setNavOpen(false); }, [pathname]);
+  useEffect(() => {
+    if (!navOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setNavOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [navOpen]);
+
   useEffect(() => {
     if (!api.getToken()) {
       router.replace('/login');
@@ -280,6 +297,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const visibleNav = NAV.filter((n) =>
     (!n.foodOnly || isFood) && (!n.bookableOnly || isBookable) && (!n.staffHidden || !isStaff) && (!n.approvedOnly || isApproved) && (!n.venueOnly || !isHost) && (!n.ownerOnly || isOwner));
   const navLabel = (n: NavItem) => (isHost && n.hostLabel) || n.label;
+  const bottomNav = BOTTOM_NAV_PRIORITY
+    .map((href) => visibleNav.find((n) => n.href === href))
+    .filter((n): n is NavItem => !!n)
+    .slice(0, BOTTOM_NAV_SLOTS);
 
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -291,11 +312,14 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen flex">
       <div
         onClick={() => setNavOpen(false)}
+        aria-hidden="true"
         className="fixed inset-0 z-30 bg-[rgba(16,61,58,0.4)] transition-opacity lg:hidden"
         style={{ opacity: navOpen ? 1 : 0, pointerEvents: navOpen ? 'auto' : 'none' }}
       />
       <aside
-        className="w-[248px] shrink-0 border-r border-line bg-white flex flex-col fixed lg:sticky top-0 left-0 h-screen z-40 transition-transform -translate-x-full lg:translate-x-0"
+        id="vendor-nav-drawer"
+        aria-label="Menu"
+        className="w-[248px] max-w-[85vw] shrink-0 border-r border-line bg-white flex flex-col fixed lg:sticky top-0 left-0 h-screen supports-[height:100dvh]:h-dvh z-40 transition-transform -translate-x-full lg:translate-x-0"
         style={{ transform: navOpen ? 'translateX(0)' : undefined, transitionTimingFunction: 'cubic-bezier(0.22,1,0.36,1)' }}
       >
         <div className="h-16 px-5 flex items-center gap-2.5 border-b border-line shrink-0">
@@ -321,7 +345,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                         key={n.href}
                         href={n.href}
                         onClick={() => setNavOpen(false)}
-                        className={`w-full flex items-center gap-3 rounded-xl px-3.5 py-2 transition-colors ${
+                        className={`w-full flex items-center gap-3 rounded-xl px-3.5 py-2 min-h-11 lg:min-h-0 transition-colors ${
                           on ? 'bg-accent-tint text-accent' : 'text-ink-soft hover:bg-sand'
                         }`}
                       >
@@ -338,7 +362,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             );
           })}
         </nav>
-        <div className="p-3">
+        <div className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <Link
             href="/account"
             className={`w-full rounded-xl p-3 flex items-center gap-3 text-left transition-colors ${
@@ -364,7 +388,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="h-16 sticky top-0 z-20 bg-cream/90 backdrop-blur border-b border-line px-3 sm:px-5 flex items-center gap-3 shrink-0">
-          <button onClick={() => setNavOpen(true)} aria-label="Open menu" className="lg:hidden w-9 h-9 rounded-lg flex items-center justify-center text-ink shrink-0">
+          {/* Tablets only: phones open the menu from the bottom bar's More. */}
+          <button onClick={() => setNavOpen(true)} aria-label="Open menu" aria-expanded={navOpen} aria-controls="vendor-nav-drawer"
+            className="hidden md:flex lg:hidden w-11 h-11 -ml-1 rounded-lg items-center justify-center text-ink shrink-0">
             <Menu size={22} />
           </button>
           <form onSubmit={submitSearch} className="hidden sm:flex items-center gap-2 rounded-xl px-3 py-2 flex-1 max-w-xs bg-white border border-line">
@@ -386,7 +412,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             <NotificationBell enabled={!!business} />
             <Link
               href="/account"
-              className="rounded-xl bg-white px-3 py-2 flex items-center gap-2 border transition-colors"
+              aria-label="Account"
+              className="tap rounded-xl bg-white px-3 py-2 flex items-center gap-2 border transition-colors"
               style={{ borderColor: pathname.startsWith('/account') ? 'var(--accent)' : 'var(--line)' }}
             >
               <span className="w-7 h-7 rounded-lg bg-accent text-white flex items-center justify-center text-[12px] font-extrabold overflow-hidden">
@@ -401,7 +428,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             </Link>
           </div>
         </header>
-        <main id="scroll-main" className="flex-1 px-4 py-4 sm:px-8 sm:py-6">
+        {/* Phones: room at the foot for the bottom bar (64px + the home
+            indicator's safe area). */}
+        <main id="scroll-main" className="flex-1 px-4 pt-4 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-8 sm:pt-6 md:pb-6">
           <div className="max-w-[1180px] mx-auto">
             {(me?.vendorStatus === 'pending' || me?.vendorStatus === 'edits') && (
               <StatusBanner status={me.vendorStatus} />
@@ -424,6 +453,28 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </main>
       </div>
+
+      <nav aria-label="Quick links"
+        className="md:hidden fixed inset-x-0 bottom-0 z-20 bg-white/95 backdrop-blur border-t border-line pb-[env(safe-area-inset-bottom)]">
+        <div className="grid" style={{ gridTemplateColumns: `repeat(${bottomNav.length + 1}, minmax(0, 1fr))` }}>
+          {bottomNav.map((n) => {
+            const on = pathname.startsWith(n.href);
+            const Icon = n.icon;
+            return (
+              <Link key={n.href} href={n.href} aria-current={on ? 'page' : undefined}
+                className={`h-16 flex flex-col items-center justify-center gap-1 ${on ? 'text-accent' : 'text-ink-soft'}`}>
+                <Icon size={21} strokeWidth={on ? 2.5 : 2} />
+                <span className="text-[11px] font-extrabold leading-none truncate max-w-full px-1">{BOTTOM_LABEL[n.href] ?? navLabel(n)}</span>
+              </Link>
+            );
+          })}
+          <button type="button" onClick={() => setNavOpen(true)} aria-expanded={navOpen} aria-controls="vendor-nav-drawer"
+            className={`h-16 flex flex-col items-center justify-center gap-1 ${navOpen ? 'text-accent' : 'text-ink-soft'}`}>
+            <MoreHorizontal size={21} />
+            <span className="text-[11px] font-extrabold leading-none">More</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 }
