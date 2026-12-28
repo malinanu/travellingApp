@@ -30,6 +30,9 @@ const pages = JSON.parse(fs.readFileSync(path.join(here, 'pages.json'), 'utf8'))
 const apiOrigin = new URL(env('API_URL')).origin;
 const shots = process.env.SHOTS_DIR || '';
 const failures = [];
+// step names what the script is doing, so a timeout says where it stopped.
+let step = 'starting';
+let lastPage = null;
 
 // totp is the current 6-digit code for a base32 secret (RFC 6238, SHA-1,
 // 30-second steps), as an authenticator app shows it.
@@ -51,7 +54,7 @@ function totp(secret, at = Date.now()) {
 // watch records, per page, every API call that answered 5xx and every
 // error the page threw.
 function watch(page, app) {
-  const state = { current: '', bad: [] };
+  const state = { current: '', bad: failures };
   page.on('response', (r) => {
     if (r.url().startsWith(apiOrigin) && r.status() >= 500) {
       state.bad.push(`${app} ${state.current}: ${r.request().method()} ${new URL(r.url()).pathname} answered ${r.status()}`);
@@ -80,7 +83,9 @@ async function visitAll(page, state, app, base) {
 async function adminFlow(browser) {
   const base = env('ADMIN_URL');
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  lastPage = page;
   const state = watch(page, 'admin');
+  step = 'admin sign-in';
   state.current = '/login';
   await page.goto(base + '/login', { waitUntil: 'networkidle' });
   await page.locator('input[type=email]').fill(env('ADMIN_EMAIL'));
@@ -99,47 +104,64 @@ async function adminFlow(browser) {
     if (ok) break;
     if (attempt) failures.push('admin: sign-in with the 2FA code did not finish');
   }
+  step = 'admin pages';
   await visitAll(page, state, 'admin', base);
 
   // Approve the pending business from the Vendors screen.
   state.current = '/vendors (approve)';
   const name = env('PENDING_BUSINESS');
+  step = 'admin: find the pending business on the Vendors screen';
   await page.goto(base + '/vendors', { waitUntil: 'networkidle' });
   await page.getByPlaceholder(/Search name/).fill(name);
-  await page.getByText(name).first().click();
+  // Narrow layouts draw a list and a sheet; take the copy on screen.
+  await page.locator(`button:has-text("${name}") >> visible=true`).first().click();
+  step = 'admin: press Approve';
   const approved = page.waitForResponse((r) => r.url().includes('/approve') && r.request().method() === 'POST', { timeout: 15000 });
-  await page.getByRole('button', { name: 'Approve', exact: true }).click();
+  await page.locator('button:text-is("Approve") >> visible=true').first().click();
   const res = await approved.catch(() => null);
   if (!res || res.status() >= 300) state.bad.push(`admin /vendors: Approve answered ${res ? res.status() : 'nothing'}`);
-  failures.push(...state.bad);
   await page.close();
 }
 
 async function vendorFlow(browser) {
   const base = env('VENDOR_URL');
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  lastPage = page;
   const state = watch(page, 'vendor');
+  step = 'vendor sign-in';
   state.current = '/login';
   await page.goto(base + '/login', { waitUntil: 'networkidle' });
   await page.locator('input[autocomplete=email]').fill(env('VENDOR_EMAIL'));
   await page.locator('input[autocomplete=current-password]').fill(env('VENDOR_PASSWORD'));
-  await page.locator('form button[type=submit]').click();
+  // Enter submits the form, as a phone keyboard's Go key does, and can't be
+  // blocked by a banner over the button.
+  await page.locator('input[autocomplete=current-password]').press('Enter');
   const ok = await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 15000 }).then(() => true, () => false);
   if (!ok) {
     failures.push('vendor: sign-in did not finish');
   } else {
+    step = 'vendor pages';
     await visitAll(page, state, 'vendor', base);
   }
-  failures.push(...state.bad);
   await page.close();
+}
+
+// stopped records where a flow broke off, with what the page showed.
+async function stopped(e) {
+  failures.push(`panel-flows stopped during "${step}": ${e.message.split('\n')[0]}`);
+  if (lastPage && !lastPage.isClosed()) {
+    failures.push(`  page was ${lastPage.url()}`);
+    const text = await lastPage.locator('body').innerText().catch(() => '');
+    failures.push(`  it showed: ${text.replace(/\s+/g, ' ').slice(0, 600)}`);
+    if (shots) await lastPage.screenshot({ path: path.join(shots, `stopped-${step.replace(/\W+/g, '-')}.png`), fullPage: true }).catch(() => {});
+  }
 }
 
 const browser = await chromium.launch();
 try {
-  await adminFlow(browser);
-  await vendorFlow(browser);
-} catch (e) {
-  failures.push(`panel-flows stopped: ${e.message.split('\n')[0]}`);
+  // Each flow runs even when the other breaks off.
+  await adminFlow(browser).catch(stopped);
+  await vendorFlow(browser).catch(stopped);
 } finally {
   await browser.close();
 }
