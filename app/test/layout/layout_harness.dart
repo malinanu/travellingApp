@@ -100,11 +100,9 @@ class FixtureInterceptor extends Interceptor {
       return;
     }
     missingFixtures.add(key);
-    handler.reject(DioException(
-      requestOptions: options,
-      type: DioExceptionType.connectionError,
-      message: 'no fixture for $key',
-    ));
+    handler.reject(
+      DioException(requestOptions: options, type: DioExceptionType.connectionError, message: 'no fixture for $key'),
+    );
   }
 }
 
@@ -147,12 +145,18 @@ class _FakeMapsPlatform extends GoogleMapsFlutterPlatform {
     required MapWidgetConfiguration widgetConfiguration,
     MapConfiguration mapConfiguration = const MapConfiguration(),
     MapObjects mapObjects = const MapObjects(),
-  }) =>
-      const ColoredBox(color: Color(0xFFDCE8E4), child: SizedBox.expand());
+  }) => const ColoredBox(color: Color(0xFFDCE8E4), child: SizedBox.expand());
 }
 
-/// Builds the signed-in app with onboarding done, at [route].
-Future<ProviderContainer> pumpSpottoAt(WidgetTester tester, LayoutSize size, String route) async {
+/// Builds the signed-in app with onboarding done, at [route]. [answer], when
+/// given, sees every request first: a test answers the calls its flow makes
+/// and leaves the rest to the fixtures.
+Future<ProviderContainer> pumpSpottoAt(
+  WidgetTester tester,
+  LayoutSize size,
+  String route, {
+  Interceptor? answer,
+}) async {
   SharedPreferences.setMockInitialValues({
     StoreKeys.installed: true,
     StoreKeys.me: jsonEncode(_signedInUser),
@@ -168,35 +172,35 @@ Future<ProviderContainer> pumpSpottoAt(WidgetTester tester, LayoutSize size, Str
   final store = await LocalStore.init();
   final api = ApiClient(store);
   api.dio.interceptors.insert(0, FixtureInterceptor());
+  if (answer != null) api.dio.interceptors.insert(0, answer);
 
   tester.view.physicalSize = size.size * 2;
   tester.view.devicePixelRatio = 2;
   tester.view.padding = size.isTablet
       ? const FakeViewPadding(top: 48, bottom: 40)
       : (size.size.width > size.size.height
-          ? const FakeViewPadding(left: 94, right: 94, bottom: 42)
-          : const FakeViewPadding(top: 94, bottom: 68));
+            ? const FakeViewPadding(left: 94, right: 94, bottom: 42)
+            : const FakeViewPadding(top: 94, bottom: 68));
   addTearDown(tester.view.reset);
 
   final container = ProviderContainer(
     retry: (_, _) => null,
-    overrides: [
-      localStoreProvider.overrideWithValue(store),
-      apiProvider.overrideWithValue(api),
-    ],
+    overrides: [localStoreProvider.overrideWithValue(store), apiProvider.overrideWithValue(api)],
   );
   addTearDown(container.dispose);
   final router = container.read(routerProvider);
   router.go(route);
   final base = spottoTheme();
-  await tester.pumpWidget(UncontrolledProviderScope(
-    container: container,
-    child: MaterialApp.router(
-      debugShowCheckedModeBanner: false,
-      theme: base.copyWith(textTheme: _withFallback(base.textTheme)),
-      routerConfig: router,
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp.router(
+        debugShowCheckedModeBanner: false,
+        theme: base.copyWith(textTheme: _withFallback(base.textTheme)),
+        routerConfig: router,
+      ),
     ),
-  ));
+  );
   for (var i = 0; i < 12; i++) {
     await tester.pump(const Duration(milliseconds: 100));
   }

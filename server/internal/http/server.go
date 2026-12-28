@@ -307,7 +307,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		GoogleCalendarAPIKey:   cfg.GoogleCalendarAPIKey,
 		TomorrowIOAPIKey:       cfg.TomorrowIOAPIKey,
 		GeminiAPIKey:           cfg.GeminiAPIKey,
-		Gemini:                 gemini.NewClient(cfg.GeminiAPIKey, cfg.GeminiChatModel, cfg.GeminiEmbedModel),
+		Gemini:                 newGeminiClient(cfg),
 		WeatherCache:           weather.NewCache(),
 		// config.Load() falls back to GoogleCalendarAPIKey when GOOGLE_PLACES_API_KEY
 		// is unset, so Places and Calendar keys can be independently restricted in GCP.
@@ -1221,4 +1221,12 @@ func youtubeClient(key string) *youtube.Client {
 		return nil
 	}
 	return youtube.New(key)
+}
+
+// newGeminiClient is the Gemini client for cfg, on GEMINI_API_BASE_URL when
+// that is set (a stand-in in tests).
+func newGeminiClient(cfg config.Config) *gemini.Client {
+	c := gemini.NewClient(cfg.GeminiAPIKey, cfg.GeminiChatModel, cfg.GeminiEmbedModel)
+	c.BaseURL = cfg.GeminiAPIBaseURL
+	return c
 }

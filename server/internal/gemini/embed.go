@@ -61,7 +61,7 @@ func (c *Client) Embed(ctx context.Context, inputs []string) ([][]float64, *Usag
 		return nil, nil, err
 	}
 
-	res, err := post(ctx, fmt.Sprintf(embedEndpointFmt, c.EmbedModel), body, c.apiKey)
+	res, err := post(ctx, c.endpoint(embedEndpointFmt, c.EmbedModel), body, c.apiKey)
 	if err != nil {
 		return nil, usage, fmt.Errorf("gemini embed request: %w", err)
 	}
