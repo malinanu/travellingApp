@@ -1,0 +1,80 @@
+name: End-to-end tests
+
+# Starts the real API and worker against a throwaway Postgres database and
+# a test Redis, then walks the main flows over HTTP: traveller and vendor
+# accounts, deals and scans, loyalty, plan payments, boosts, bookings, and
+# the admin console. PayHere, PayPal, SMS and email are faked inside the
+# test run; nothing leaves this runner. See server/e2e/README.md.
+
+on:
+  pull_request:
+    paths:
+      - 'server/**'
+      - '.github/workflows/e2e.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - '.github/workflows/e2e.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: End-to-end flows (API + worker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: server
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: admin123
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Run the end-to-end suite
+        env:
+          E2E_PG_ADMIN_URL: postgres://postgres:admin123@localhost:5432/postgres?sslmode=disable
+          E2E_REDIS_URL: redis://localhost:6379/9
+          E2E_LOG_DIR: ${{ runner.temp }}/e2e-logs
+        run: go test -tags e2e -count=1 -v -timeout 15m ./e2e/
+
+      - name: Keep the API and worker logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-logs
+          path: ${{ runner.temp }}/e2e-logs
+          retention-days: 7
