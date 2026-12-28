@@ -54,7 +54,7 @@ func (c *Client) WebSearch(ctx context.Context, query string) (WebSearchResult, 
 	if err != nil {
 		return WebSearchResult{}, nil, err
 	}
-	res, err := post(ctx, fmt.Sprintf(generateEndpointFmt, c.ChatModel), body, c.apiKey)
+	res, err := post(ctx, c.endpoint(generateEndpointFmt, c.ChatModel), body, c.apiKey)
 	if err != nil {
 		return WebSearchResult{}, nil, fmt.Errorf("gemini web search request: %w", err)
 	}

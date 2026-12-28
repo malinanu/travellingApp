@@ -278,6 +278,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runVendorInsights},
 		{name: "transcript_backfill", every: 10 * time.Minute, runOnStart: true, timeout: 2 * time.Minute,
 			run: s.runTranscriptBackfill},
+		{name: vendorPlaceBackfillTask, every: 24 * time.Hour, runOnStart: true, timeout: 10 * time.Minute,
+			run: s.runVendorPlaceBackfill}, // vendor_place_backfill.go
 		{name: paymentReconTask, every: paymentReconInterval, runOnStart: true, timeout: 30 * time.Minute,
 			run: s.runPaymentReconcile},
 		{name: dataRetentionTask, schedule: dataRetentionSchedule{}, timeout: time.Hour, // data_retention.go

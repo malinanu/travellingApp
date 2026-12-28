@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/remote_config/remote_app_config.dart';
 import '../../core/storage/local_store.dart';
 import '../catalog/sri_lanka_locations.dart';
 import '../catalog/travellers.dart' as seed;
@@ -678,6 +679,8 @@ List<Place> _parsePlaces(List raw) {
   return places;
 }
 
+/// Fallback page size for the spot list; the live value comes from the
+/// server's /config (PlacesSettings.pageSize).
 const kPlacesPageSize = 30;
 
 final placesHasMoreProvider = StateProvider<bool>((ref) => false);
@@ -685,6 +688,9 @@ final placesHasMoreProvider = StateProvider<bool>((ref) => false);
 class PlacesNotifier extends Notifier<List<Place>> {
   bool _loadingMore = false;
   LatLngAt? _lastFetchAt;
+
+  /// Spots per page, from the server's /config.
+  int get _pageSize => ref.read(remoteAppConfigProvider).places.pageSize;
 
   @override
   List<Place> build() {
@@ -750,7 +756,13 @@ class PlacesNotifier extends Notifier<List<Place>> {
     final cachedEtag = state.isNotEmpty ? store.getString(StoreKeys.placesEtag) : null;
     final res = await ref.read(apiProvider).dio.get(
           '/places',
-          queryParameters: at == null ? null : {'lat': at.lat, 'lng': at.lng},
+          // One page, nearest first. Pages after it come from loadMore, and
+          // the map loads its own spots by tile (mapTilePlacesProvider).
+          queryParameters: {
+            if (at != null) 'lat': at.lat,
+            if (at != null) 'lng': at.lng,
+            'limit': _pageSize,
+          },
           options: Options(
             headers: cachedEtag != null ? {'If-None-Match': cachedEtag} : null,
             validateStatus: (s) => s != null && ((s >= 200 && s < 300) || s == 304),
@@ -763,7 +775,7 @@ class PlacesNotifier extends Notifier<List<Place>> {
     if (places.isEmpty) return;
     state = places;
     _syncTripCatalog(places);
-    ref.read(placesHasMoreProvider.notifier).state = places.length >= kPlacesPageSize;
+    ref.read(placesHasMoreProvider.notifier).state = places.length >= _pageSize;
     await store.setJsonList(StoreKeys.places, list);
     final etag = res.headers.value('etag');
     if (etag != null && etag.isNotEmpty) {
@@ -776,13 +788,14 @@ class PlacesNotifier extends Notifier<List<Place>> {
   Future<void> loadMore() async {
     if (_loadingMore || !ref.read(placesHasMoreProvider)) return;
     _loadingMore = true;
+    final pageSize = _pageSize;
     try {
       final at = _lastFetchAt;
       final res = await ref.read(apiProvider).dio.get('/places', queryParameters: {
         if (at != null) 'lat': at.lat,
         if (at != null) 'lng': at.lng,
         'offset': state.length,
-        'limit': kPlacesPageSize,
+        'limit': pageSize,
       });
       final list = res.data as List;
       final next = _parsePlaces(list);
@@ -798,7 +811,7 @@ class PlacesNotifier extends Notifier<List<Place>> {
         state = merged;
         _syncTripCatalog(merged);
       }
-      if (next.length < kPlacesPageSize || additions.isEmpty) {
+      if (next.length < pageSize || additions.isEmpty) {
         ref.read(placesHasMoreProvider.notifier).state = false;
       }
     } catch (e) {

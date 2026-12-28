@@ -138,9 +138,18 @@ func (s *Store) SearchContent(ctx context.Context, q ContentSearch) ([]domain.Co
 	return out, rows.Err()
 }
 
+// placeSearchText is a spot's name, region, address and type in one
+// lowercase string, written exactly as migration 214's trigram index so
+// the index is used. Search words have no spaces, so one can't match
+// across two fields.
+const placeSearchText = `lower(coalesce(p.name, '') || ' ' || coalesce(p.data->>'region', '') || ' ' ||
+          coalesce(p.data->>'address', '') || ' ' || coalesce(p.data->>'type', ''))`
+
 // SearchPlaceIDs finds visible places whose name, area or type matches
-// every term, best name matches first.
-func (s *Store) SearchPlaceIDs(ctx context.Context, terms []string, limit int) ([]string, error) {
+// every term, best name matches first. candidates caps how many matching
+// places are ranked (0: all of them): a common word like "beach" can match
+// tens of thousands of spots, and ranking them all takes most of a second.
+func (s *Store) SearchPlaceIDs(ctx context.Context, terms []string, limit, candidates int) ([]string, error) {
 	if len(terms) == 0 {
 		return []string{}, nil
 	}
@@ -152,12 +161,16 @@ func (s *Store) SearchPlaceIDs(ctx context.Context, terms []string, limit int) (
 	for _, t := range terms {
 		args = append(args, "%"+escapeLike(strings.ToLower(t))+"%")
 		n := itoa(len(args))
-		conds = append(conds, `(lower(p.name) LIKE $`+n+` OR lower(COALESCE(p.data->>'region', '')) LIKE $`+n+
-			` OR lower(COALESCE(p.data->>'address', '')) LIKE $`+n+` OR lower(COALESCE(p.data->>'type', '')) LIKE $`+n+`)`)
+		conds = append(conds, placeSearchText+` LIKE $`+n)
+	}
+	capped := ""
+	if candidates > 0 {
+		args = append(args, candidates)
+		capped = ` LIMIT $` + itoa(len(args))
 	}
 	args = append(args, strings.ToLower(strings.Join(terms, " ")), limit)
-	rows, err := s.Pool.Query(ctx, `SELECT p.id FROM places p WHERE `+placeVisibleWhere+` AND `+strings.Join(conds, ` AND `)+`
-		ORDER BY similarity(lower(p.name), $`+itoa(len(args)-1)+`) DESC, p.id LIMIT $`+itoa(len(args)), args...)
+	rows, err := s.Pool.Query(ctx, `SELECT c.id FROM (SELECT p.id, p.name FROM places p WHERE `+placeVisibleWhere+` AND `+strings.Join(conds, ` AND `)+capped+`) c
+		ORDER BY similarity(lower(c.name), $`+itoa(len(args)-1)+`) DESC, c.id LIMIT $`+itoa(len(args)), args...)
 	if err != nil {
 		return nil, err
 	}

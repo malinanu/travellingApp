@@ -475,8 +475,16 @@ func (s *Server) vendorStatusHandler(status domain.VendorStatus, action string) 
 		}
 		s.logAdminAction(r.Context(), action, "vendor", id, meta)
 		// The "Verified by Spotto" badge needs the vendor live as well as
-		// field-checked, so it follows status changes.
-		s.refreshPlaceVerification(r.Context(), id)
+		// field-checked, so it follows status changes. Approving also makes
+		// the business's spot if it has none yet: a business approved
+		// straight after sign-up (no offer, no profile edit) had no spot,
+		// though the approval email tells it people can now find it.
+		if status == domain.VendorApproved {
+			s.resyncVendorPlaceByID(r.Context(), id)
+			s.invalidatePlaces(r.Context())
+		} else {
+			s.refreshPlaceVerification(r.Context(), id)
+		}
 		s.emailVendorStatusChange(r.Context(), id, prev, status, reason)
 		writeJSON(w, http.StatusOK, map[string]string{"id": id, "status": string(status)})
 	}

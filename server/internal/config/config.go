@@ -85,6 +85,10 @@ type Config struct {
 	// retirement is an env change rather than a code change.
 	GeminiChatModel  string
 	GeminiEmbedModel string
+	// GeminiAPIBaseURL points every Gemini call at another address
+	// (GEMINI_API_BASE_URL). Leave unset in production; tests point it at
+	// a stand-in so no real call is made.
+	GeminiAPIBaseURL string
 	// Inspiration Board link extraction (see internal/http/inspiration_worker.go).
 	// GeminiVideoModel watches reels (defaults to GeminiChatModel).
 	// GooglePlacesAPIKey needs Places API (New); it falls back to
@@ -99,9 +103,41 @@ type Config struct {
 	YoutubeAPIKey         string
 	YtdlpCookiesFile      string
 	InspirationDailyLimit int
-	// PlacesCacheTTL keeps the built /places list in memory this long
-	// (PLACES_CACHE_SECONDS, default 30). Zero disables it.
+	// PlacesCacheTTL is no longer used: /places reads its page from the
+	// database (PLACES_CACHE_SECONDS is ignored).
 	PlacesCacheTTL time.Duration
+	// PlacesPageSize is how many spots GET /places returns when the caller
+	// sends no limit, and the page size the app asks for
+	// (PLACES_PAGE_SIZE, default 30; 0 returns every spot). PlacesMaxLimit
+	// caps any limit a caller sends (PLACES_MAX_LIMIT, default 200; 0 means
+	// no cap).
+	PlacesPageSize int
+	PlacesMaxLimit int
+	// Map tiles (GET /places/tile): at most MapTileLimit spots per tile
+	// (MAP_TILE_LIMIT, default 40), and the app asks for tiles between
+	// MapTileMinZoom and MapTileMaxZoom (MAP_TILE_MIN_ZOOM default 5,
+	// MAP_TILE_MAX_ZOOM default 16).
+	MapTileLimit   int
+	MapTileMinZoom int
+	MapTileMaxZoom int
+	// MatchMaxCandidates caps how many of the nearest spots matching scores
+	// (MATCH_MAX_CANDIDATES, default 500). PlacesFilterCandidates caps how
+	// many of the nearest spots a category, text or vibe-sorted /places
+	// request looks through (PLACES_FILTER_CANDIDATES, default 2000). Zero
+	// means no cap.
+	MatchMaxCandidates     int
+	PlacesFilterCandidates int
+	// WebhookRateLimitPerMin is how many calls a minute one address may make
+	// to the payment and provider notification routes (/billing/payhere/notify,
+	// /payments/{gateway}/notify, /purchases/{gateway}/notify, /webhooks/...).
+	// They come from a few gateway servers, so the admin's per-address limit
+	// for the app would turn real payments away at busy times
+	// (WEBHOOK_RATE_LIMIT_PER_MIN, default 3000; 0 means no limit).
+	WebhookRateLimitPerMin int
+	// SearchCandidates caps how many matching spots GET /search ranks by
+	// name before returning the best 20 (SEARCH_CANDIDATES, default 2000;
+	// 0 means rank every match).
+	SearchCandidates int
 	// FlashSaleRadiusKm is how far a vendor's flash sale reaches
 	// (FLASH_SALE_RADIUS_KM, default 2). FlashSaleCooldown is the minimum
 	// gap between one vendor's flash sales (FLASH_SALE_COOLDOWN_MINUTES,
@@ -354,6 +390,7 @@ func Load() Config {
 		GeminiAPIKey:                  getenv("GEMINI_API_KEY", ""),
 		GeminiChatModel:               getenv("GEMINI_CHAT_MODEL", ""),
 		GeminiEmbedModel:              getenv("GEMINI_EMBED_MODEL", ""),
+		GeminiAPIBaseURL:              getenv("GEMINI_API_BASE_URL", ""),
 		VendorAppURL:                  vendorAppURL,
 		AdminAppURL:                   adminAppURL,
 		PublicAPIURL:                  strings.TrimRight(getenv("PUBLIC_API_URL", ""), "/"),
@@ -377,6 +414,15 @@ func Load() Config {
 		YtdlpCookiesFile:              getenv("YTDLP_COOKIES_FILE", ""),
 		InspirationDailyLimit:         getenvInt("INSPIRATION_DAILY_LIMIT", 20),
 		PlacesCacheTTL:                time.Duration(getenvNonNegInt("PLACES_CACHE_SECONDS", 30)) * time.Second,
+		PlacesPageSize:                getenvNonNegInt("PLACES_PAGE_SIZE", 30),
+		PlacesMaxLimit:                getenvNonNegInt("PLACES_MAX_LIMIT", 200),
+		MapTileLimit:                  getenvNonNegInt("MAP_TILE_LIMIT", 40),
+		MapTileMinZoom:                getenvNonNegInt("MAP_TILE_MIN_ZOOM", 5),
+		MapTileMaxZoom:                getenvNonNegInt("MAP_TILE_MAX_ZOOM", 16),
+		MatchMaxCandidates:            getenvNonNegInt("MATCH_MAX_CANDIDATES", 500),
+		PlacesFilterCandidates:        getenvNonNegInt("PLACES_FILTER_CANDIDATES", 2000),
+		WebhookRateLimitPerMin:        getenvNonNegInt("WEBHOOK_RATE_LIMIT_PER_MIN", 3000),
+		SearchCandidates:              getenvNonNegInt("SEARCH_CANDIDATES", 2000),
 		FlashSaleRadiusKm:             getenvPositiveFloat("FLASH_SALE_RADIUS_KM", 2),
 		FlashSaleCooldown:             time.Duration(getenvInt("FLASH_SALE_COOLDOWN_MINUTES", 180)) * time.Minute,
 		GeminiTranscribeModel:         strings.TrimSpace(getenv("GEMINI_TRANSCRIBE_MODEL", "")),

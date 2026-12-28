@@ -99,7 +99,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	// which add nothing when AI search is off or fails.
 	places := []string{}
 	if len(terms) > 0 {
-		if places, err = s.Store.SearchPlaceIDs(r.Context(), terms, 20); err != nil {
+		if places, err = s.Store.SearchPlaceIDs(r.Context(), terms, 20, s.SearchCandidates); err != nil {
 			storeErr(w, err)
 			return
 		}
