@@ -148,6 +148,37 @@ class SponsoredSlotSettings {
   Map<String, dynamic> toJson() => {'slots': slots, 'position': position};
 }
 
+/// How the spot list and the map load spots (GET /config "places", from
+/// the server's PLACES_PAGE_SIZE, MAP_TILE_MIN_ZOOM and MAP_TILE_MAX_ZOOM).
+/// The list loads [pageSize] spots at a time; the map asks for tiles at its
+/// zoom, kept between [mapTileMinZoom] and [mapTileMaxZoom].
+class PlacesSettings {
+  final int pageSize;
+  final int mapTileMinZoom;
+  final int mapTileMaxZoom;
+  const PlacesSettings({this.pageSize = 30, this.mapTileMinZoom = 5, this.mapTileMaxZoom = 16});
+
+  factory PlacesSettings.fromJson(Object? raw) {
+    final m = raw is Map ? raw : const {};
+    const d = PlacesSettings();
+    int pick(String key, int fallback, int min, int max) {
+      final v = m[key];
+      final n = v is num ? v.toInt() : null;
+      return n == null || n < min || n > max ? fallback : n;
+    }
+
+    final minZ = pick('mapTileMinZoom', d.mapTileMinZoom, 0, 22);
+    final maxZ = pick('mapTileMaxZoom', d.mapTileMaxZoom, 0, 22);
+    return PlacesSettings(
+      pageSize: pick('pageSize', d.pageSize, 1, 500),
+      mapTileMinZoom: minZ <= maxZ ? minZ : d.mapTileMinZoom,
+      mapTileMaxZoom: minZ <= maxZ ? maxZ : d.mapTileMaxZoom,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'pageSize': pageSize, 'mapTileMinZoom': mapTileMinZoom, 'mapTileMaxZoom': mapTileMaxZoom};
+}
+
 /// How skipped onboarding questions are asked again (admin App config
 /// page). Out-of-range or missing values fall back to the spec's defaults.
 class AskAgainConfig {
@@ -188,6 +219,7 @@ class RemoteAppConfig {
   final SponsoredSlotSettings sponsoredSlot;
   final GuideProximityConfig guideProximity;
   final AskAgainConfig askAgain;
+  final PlacesSettings places;
 
   const RemoteAppConfig({
     this.android = const PlatformVersions(),
@@ -201,6 +233,7 @@ class RemoteAppConfig {
     this.sponsoredSlot = const SponsoredSlotSettings(),
     this.guideProximity = const GuideProximityConfig(),
     this.askAgain = const AskAgainConfig(),
+    this.places = const PlacesSettings(),
   });
 
   factory RemoteAppConfig.fromJson(Map<String, dynamic> j) {
@@ -218,6 +251,7 @@ class RemoteAppConfig {
       sponsoredSlot: SponsoredSlotSettings.fromJson(j['sponsoredSlot']),
       guideProximity: GuideProximityConfig.fromJson(j['guideProximity']),
       askAgain: AskAgainConfig.fromJson(j['askAgain']),
+      places: PlacesSettings.fromJson(j['places']),
     );
   }
 
@@ -233,6 +267,7 @@ class RemoteAppConfig {
         'sponsoredSlot': sponsoredSlot.toJson(),
         'guideProximity': guideProximity.toJson(),
         'askAgain': askAgain.toJson(),
+        'places': places.toJson(),
       };
 
   /// Unknown flags count as on, so a missing config never hides a feature.

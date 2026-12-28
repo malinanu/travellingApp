@@ -99,9 +99,30 @@ type Config struct {
 	YoutubeAPIKey         string
 	YtdlpCookiesFile      string
 	InspirationDailyLimit int
-	// PlacesCacheTTL keeps the built /places list in memory this long
-	// (PLACES_CACHE_SECONDS, default 30). Zero disables it.
+	// PlacesCacheTTL is no longer used: /places reads its page from the
+	// database (PLACES_CACHE_SECONDS is ignored).
 	PlacesCacheTTL time.Duration
+	// PlacesPageSize is how many spots GET /places returns when the caller
+	// sends no limit, and the page size the app asks for
+	// (PLACES_PAGE_SIZE, default 30; 0 returns every spot). PlacesMaxLimit
+	// caps any limit a caller sends (PLACES_MAX_LIMIT, default 200; 0 means
+	// no cap).
+	PlacesPageSize int
+	PlacesMaxLimit int
+	// Map tiles (GET /places/tile): at most MapTileLimit spots per tile
+	// (MAP_TILE_LIMIT, default 40), and the app asks for tiles between
+	// MapTileMinZoom and MapTileMaxZoom (MAP_TILE_MIN_ZOOM default 5,
+	// MAP_TILE_MAX_ZOOM default 16).
+	MapTileLimit   int
+	MapTileMinZoom int
+	MapTileMaxZoom int
+	// MatchMaxCandidates caps how many of the nearest spots matching scores
+	// (MATCH_MAX_CANDIDATES, default 500). PlacesFilterCandidates caps how
+	// many of the nearest spots a category, text or vibe-sorted /places
+	// request looks through (PLACES_FILTER_CANDIDATES, default 2000). Zero
+	// means no cap.
+	MatchMaxCandidates     int
+	PlacesFilterCandidates int
 	// FlashSaleRadiusKm is how far a vendor's flash sale reaches
 	// (FLASH_SALE_RADIUS_KM, default 2). FlashSaleCooldown is the minimum
 	// gap between one vendor's flash sales (FLASH_SALE_COOLDOWN_MINUTES,
@@ -377,6 +398,13 @@ func Load() Config {
 		YtdlpCookiesFile:              getenv("YTDLP_COOKIES_FILE", ""),
 		InspirationDailyLimit:         getenvInt("INSPIRATION_DAILY_LIMIT", 20),
 		PlacesCacheTTL:                time.Duration(getenvNonNegInt("PLACES_CACHE_SECONDS", 30)) * time.Second,
+		PlacesPageSize:                getenvNonNegInt("PLACES_PAGE_SIZE", 30),
+		PlacesMaxLimit:                getenvNonNegInt("PLACES_MAX_LIMIT", 200),
+		MapTileLimit:                  getenvNonNegInt("MAP_TILE_LIMIT", 40),
+		MapTileMinZoom:                getenvNonNegInt("MAP_TILE_MIN_ZOOM", 5),
+		MapTileMaxZoom:                getenvNonNegInt("MAP_TILE_MAX_ZOOM", 16),
+		MatchMaxCandidates:            getenvNonNegInt("MATCH_MAX_CANDIDATES", 500),
+		PlacesFilterCandidates:        getenvNonNegInt("PLACES_FILTER_CANDIDATES", 2000),
 		FlashSaleRadiusKm:             getenvPositiveFloat("FLASH_SALE_RADIUS_KM", 2),
 		FlashSaleCooldown:             time.Duration(getenvInt("FLASH_SALE_COOLDOWN_MINUTES", 180)) * time.Minute,
 		GeminiTranscribeModel:         strings.TrimSpace(getenv("GEMINI_TRANSCRIBE_MODEL", "")),

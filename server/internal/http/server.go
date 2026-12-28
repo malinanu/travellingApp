@@ -120,10 +120,21 @@ type Server struct {
 	// place ID (see internal/placedetails/cache.go) to keep paid API spend
 	// down â€” these attributes rarely change, so the TTL is long.
 	PlaceDetailsCache *placedetails.Cache
-	// placesCache holds the built /places list for cfg.PlacesCacheTTL
-	// (places_cache.go); nil or a zero TTL means no caching.
-	placesCache *placesCache
 	Cache       cache.Store
+	// Paging and map tiles for GET /places and GET /places/tile
+	// (places_index.go). Zero page size returns every spot, zero max limit
+	// means no cap, zero tile limit means no cap.
+	PlacesPageSize int
+	PlacesMaxLimit int
+	MapTileLimit   int
+	MapTileMinZoom int
+	MapTileMaxZoom int
+	// MatchMaxCandidates caps how many of the nearest spots matching scores
+	// (MATCH_MAX_CANDIDATES); PlacesFilterCandidates caps how many of the
+	// nearest spots a category, text or vibe-sorted /places request looks
+	// through (PLACES_FILTER_CANDIDATES). Zero means no cap.
+	MatchMaxCandidates     int
+	PlacesFilterCandidates int
 
 	// Request metrics and configured integrations for the admin System
 	// health page (system_health.go).
@@ -296,7 +307,13 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		// is unset, so Places and Calendar keys can be independently restricted in GCP.
 		GooglePlacesAPIKey:    cfg.GooglePlacesAPIKey,
 		PlaceDetailsCache:     placedetails.NewCache(),
-		placesCache:           &placesCache{ttl: cfg.PlacesCacheTTL},
+		PlacesPageSize:        cfg.PlacesPageSize,
+		PlacesMaxLimit:        cfg.PlacesMaxLimit,
+		MapTileLimit:          cfg.MapTileLimit,
+		MapTileMinZoom:        cfg.MapTileMinZoom,
+		MapTileMaxZoom:        cfg.MapTileMaxZoom,
+		MatchMaxCandidates:     cfg.MatchMaxCandidates,
+		PlacesFilterCandidates: cfg.PlacesFilterCandidates,
 		Cache:                 sharedCache,
 		InspirationDailyLimit: cfg.InspirationDailyLimit,
 		FlashSaleRadiusKm:     cfg.FlashSaleRadiusKm,
@@ -648,6 +665,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Post("/trips", s.handleSaveTrip)
 		r.Get("/places", s.handlePlaces)
 		r.Get("/places/search", s.handleSearchPlaces)
+		r.Get("/places/tile", s.handlePlacesTile)
 		r.Get("/places/{id}", s.handlePlace)
 		r.Get("/places/{id}/reviews", s.handlePlaceReviews)
 		r.Get("/places/{id}/photos", s.handlePlacePhotos)

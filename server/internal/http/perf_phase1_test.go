@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -107,47 +108,138 @@ func TestPlacesListVibesMatchPerPlace(t *testing.T) {
 	}
 }
 
-// With a TTL the list is served from memory: a place added after the first
-// request doesn't show until the TTL passes, and per-request fields (distance)
-// never leak from one request into the next.
-func TestPlacesListCache(t *testing.T) {
+// The list reads its page straight from the geo index: nearest first,
+// paged by offset/limit, a new place shows at once, the page size and cap
+// come from config, and per-request fields (distance) never stick to a
+// place.
+func TestPlacesListPagesFromIndex(t *testing.T) {
 	store := mustConnect(t)
 	t.Cleanup(store.Close)
 	ctx := context.Background()
-	srv, tok, _ := perfServer(t, store, time.Hour)
-
+	cfg := config.Config{PlacesPageSize: 2, PlacesMaxLimit: 3}
+	srv := httptest.NewServer(httpapi.New(store, auth.NewTokens("test-secret-"+t.Name()), cfg).Router(cfg))
+	t.Cleanup(srv.Close)
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	first, later := "p_perf_c1_"+suffix, "p_perf_c2_"+suffix
-	data, _ := json.Marshal(map[string]any{"category": "cafe", "lat": 6.0, "lng": 80.2})
-	must(t, store.UpsertPlace(ctx, domain.Place{ID: first, Name: "Perf Cache " + suffix, Data: data}))
+	pw, _ := auth.HashPassword("testpass123")
+	email := "perf-idx-" + suffix + "@example.com"
+	must(t, store.CreateUser(ctx, domain.User{ID: "usr_perf_idx_" + suffix, Email: email, PasswordHash: pw, Role: domain.RoleTraveller, CreatedAt: time.Now()}))
+	tok := loginAs(t, srv, email, "testpass123")
 
-	var withLoc []map[string]any
-	perfGetJSON(t, srv, tok, "/places?lat=6.01&lng=80.21", &withLoc)
-	if m := findPlace(withLoc, first); m == nil || m["distanceKm"] == nil {
-		t.Fatalf("expected %s with a distance, got %v", first, m)
+	// A spot in open sea, far from any other test's places (and from
+	// earlier runs of this one), and three more at growing distances.
+	lat := -40 - float64(time.Now().UnixNano()%1000)*0.02
+	const lng = -123.4
+	ids := make([]string, 4)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("p_perf_idx%d_%s", i, suffix)
+		data, _ := json.Marshal(map[string]any{"category": "cafe", "lat": lat + float64(i)*0.001, "lng": lng})
+		must(t, store.UpsertPlace(ctx, domain.Place{ID: ids[i], Name: "Perf Index " + suffix, Data: data}))
+	}
+	at := fmt.Sprintf("lat=%v&lng=%v", lat, lng)
+
+	var page []map[string]any
+	perfGetJSON(t, srv, tok, "/places?"+at, &page)
+	if len(page) != 2 || page[0]["id"] != ids[0] || page[1]["id"] != ids[1] {
+		t.Fatalf("default page: want %s, %s nearest first, got %v", ids[0], ids[1], placeIDs(page))
+	}
+	if page[0]["distanceKm"] == nil {
+		t.Fatalf("expected a distance on %s", ids[0])
+	}
+	page = nil
+	perfGetJSON(t, srv, tok, "/places?"+at+"&offset=2&limit=1", &page)
+	if len(page) != 1 || page[0]["id"] != ids[2] {
+		t.Fatalf("offset 2 limit 1: want %s, got %v", ids[2], placeIDs(page))
+	}
+	page = nil
+	perfGetJSON(t, srv, tok, "/places?"+at+"&limit=50", &page)
+	if len(page) != 3 {
+		t.Fatalf("limit 50 should be capped at 3, got %d", len(page))
 	}
 
-	must(t, store.UpsertPlace(ctx, domain.Place{ID: later, Name: "Perf Cache Later " + suffix, Data: data}))
-
-	var noLoc []map[string]any
-	perfGetJSON(t, srv, tok, "/places", &noLoc)
-	m := findPlace(noLoc, first)
-	if m == nil {
-		t.Fatalf("%s missing from cached list", first)
-	}
-	if _, ok := m["distanceKm"]; ok {
-		t.Fatalf("distance from the previous request leaked into the cache: %v", m["distanceKm"])
-	}
-	if findPlace(noLoc, later) != nil {
-		t.Fatalf("%s appeared before the cache TTL passed: list is not cached", later)
+	// A place added now shows on the next request.
+	later := "p_perf_idx_later_" + suffix
+	data, _ := json.Marshal(map[string]any{"category": "cafe", "lat": lat, "lng": lng + 0.0005})
+	must(t, store.UpsertPlace(ctx, domain.Place{ID: later, Name: "Perf Index Later " + suffix, Data: data}))
+	page = nil
+	perfGetJSON(t, srv, tok, "/places?"+at, &page)
+	if findPlace(page, later) == nil {
+		t.Fatalf("%s should show at once, got %v", later, placeIDs(page))
 	}
 
-	// Place detail is never cached.
+	// Without a location there is no distance. (A fresh slice: decoding
+	// into the old one would keep the old maps' keys.)
+	page = nil
+	perfGetJSON(t, srv, tok, "/places?limit=3", &page)
+	for _, m := range page {
+		if _, ok := m["distanceKm"]; ok {
+			t.Fatalf("distance on a list without a location: %v", m)
+		}
+	}
+
+	// Place detail still works.
 	var detail map[string]any
 	perfGetJSON(t, srv, tok, "/places/"+later, &detail)
 	if detail["id"] != later {
 		t.Fatalf("detail for %s: %v", later, detail["id"])
 	}
+}
+
+// A map tile returns the places inside it, at most one per grid cell, and
+// rejects a tile outside the map.
+func TestPlacesTile(t *testing.T) {
+	store := mustConnect(t)
+	t.Cleanup(store.Close)
+	ctx := context.Background()
+	cfg := config.Config{MapTileLimit: 4} // a 2x2 grid
+	srv := httptest.NewServer(httpapi.New(store, auth.NewTokens("test-secret-"+t.Name()), cfg).Router(cfg))
+	t.Cleanup(srv.Close)
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	pw, _ := auth.HashPassword("testpass123")
+	email := "perf-tile-" + suffix + "@example.com"
+	must(t, store.CreateUser(ctx, domain.User{ID: "usr_perf_tile_" + suffix, Email: email, PasswordHash: pw, Role: domain.RoleTraveller, CreatedAt: time.Now()}))
+	tok := loginAs(t, srv, email, "testpass123")
+
+	// Zoom 12 tile x=650, y=2698 is a patch of the South Pacific. Put ten
+	// places close together in one corner of it.
+	const lat, lng = -49.55, -122.8
+	for i := 0; i < 10; i++ {
+		data, _ := json.Marshal(map[string]any{"category": "cafe", "lat": lat + float64(i)*0.0001, "lng": lng})
+		must(t, store.UpsertPlace(ctx, domain.Place{ID: fmt.Sprintf("p_perf_tile%d_%s", i, suffix), Name: "Perf Tile " + suffix, Data: data}))
+	}
+	var tile []map[string]any
+	perfGetJSON(t, srv, tok, "/places/tile?z=12&x=650&y=2698", &tile)
+	found := 0
+	for _, m := range tile {
+		// Earlier runs leave places here too; all of them share one cell.
+		if id, _ := m["id"].(string); strings.HasPrefix(id, "p_perf_tile") {
+			found++
+		}
+	}
+	if found != 1 {
+		t.Fatalf("ten places in one grid cell should give one pin, got %d (%v)", found, placeIDs(tile))
+	}
+	if len(tile) > 4 {
+		t.Fatalf("a 2x2 grid gives at most 4 pins, got %d", len(tile))
+	}
+
+	req, _ := http.NewRequest("GET", srv.URL+"/places/tile?z=2&x=9&y=0", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("tile outside the map: want 400, got %d", res.StatusCode)
+	}
+}
+
+func placeIDs(list []map[string]any) []any {
+	out := make([]any, len(list))
+	for i, m := range list {
+		out[i] = m["id"]
+	}
+	return out
 }
 
 func TestJSONResponsesAreGzipped(t *testing.T) {
