@@ -57,6 +57,7 @@ var (
 	baseURL string        // the API under test, e.g. http://127.0.0.1:18080
 	db      *pgxpool.Pool // the throwaway database, for checks the API doesn't expose
 	paypal  *paypaltest.Server
+	gemini  *fakeGemini // Gemini stand-in (embeddings for AI search)
 	mailbox *inbox
 	ipSeq   atomic.Uint32
 )
@@ -109,6 +110,8 @@ func run(m *testing.M) int {
 
 	paypal = paypaltest.New()
 	defer paypal.Close()
+	gemini = newFakeGemini()
+	defer gemini.Close()
 	if mailbox, err = startInbox(); err != nil {
 		fmt.Fprintln(os.Stderr, "e2e: start inbox:", err)
 		return 1
@@ -208,6 +211,9 @@ func apiEnv(dbURL, redisURL, port string) []string {
 		"PAYPAL_WEBHOOK_ID":          "e2e-paypal-webhook",
 		"PAYPAL_SANDBOX":             "true",
 		"PAYPAL_API_BASE_URL":        paypal.URL,
+		"GEMINI_API_KEY":             fakeGeminiKey,
+		"GEMINI_API_BASE_URL":        gemini.URL,
+		"JOB_INTERVAL_EMBEDDINGS":    "2s",
 		"FX_AUTO_APPLY":              "false",
 		"FX_SOURCE_URL":              "http://127.0.0.1:9/fx",
 		"HEALTHCHECKS_API_URL":       "http://127.0.0.1:9",

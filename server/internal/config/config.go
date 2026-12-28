@@ -85,6 +85,10 @@ type Config struct {
 	// retirement is an env change rather than a code change.
 	GeminiChatModel  string
 	GeminiEmbedModel string
+	// GeminiAPIBaseURL points every Gemini call at another address
+	// (GEMINI_API_BASE_URL). Leave unset in production; tests point it at
+	// a stand-in so no real call is made.
+	GeminiAPIBaseURL string
 	// Inspiration Board link extraction (see internal/http/inspiration_worker.go).
 	// GeminiVideoModel watches reels (defaults to GeminiChatModel).
 	// GooglePlacesAPIKey needs Places API (New); it falls back to
@@ -354,6 +358,7 @@ func Load() Config {
 		GeminiAPIKey:                  getenv("GEMINI_API_KEY", ""),
 		GeminiChatModel:               getenv("GEMINI_CHAT_MODEL", ""),
 		GeminiEmbedModel:              getenv("GEMINI_EMBED_MODEL", ""),
+		GeminiAPIBaseURL:              getenv("GEMINI_API_BASE_URL", ""),
 		VendorAppURL:                  vendorAppURL,
 		AdminAppURL:                   adminAppURL,
 		PublicAPIURL:                  strings.TrimRight(getenv("PUBLIC_API_URL", ""), "/"),

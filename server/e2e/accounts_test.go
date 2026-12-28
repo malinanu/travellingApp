@@ -51,14 +51,19 @@ func signUpTraveller(t *testing.T) *account {
 // wizard. The business waits for an admin's approval.
 func signUpVendor(t *testing.T, category string) *account {
 	t.Helper()
+	return signUpVendorAs(t, category, uniq("Lake View Cafe"), "Rice and curry by the lake.")
+}
+
+// signUpVendorAs signs up a business with its own name and description.
+func signUpVendorAs(t *testing.T, category, business, description string) *account {
+	t.Helper()
 	c := newClient(t)
 	email := uniq("vendor") + "@spotto.test"
-	business := uniq("Lake View Cafe")
 	r := c.mustPost("/auth/register", map[string]any{
 		"email": email, "password": userPassword, "name": "Nimal Silva", "role": "vendor",
 		"businessName": business, "category": category, "town": "Kandy",
 		"lat": 7.2936, "lng": 80.6413, "businessCountry": "LK",
-		"description": "Rice and curry by the lake.",
+		"description": description,
 	}, http.StatusCreated)
 	m := r.M(t)
 	c.token, c.refresh = str(m, "token"), str(m, "refreshToken")

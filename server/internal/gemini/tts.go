@@ -41,7 +41,7 @@ func (c *Client) GenerateTTS(ctx context.Context, transcript, targetLang string)
 		return nil, "", err
 	}
 
-	res, err := post(ctx, fmt.Sprintf(generateEndpointFmt, c.ChatModel), body, c.apiKey)
+	res, err := post(ctx, c.endpoint(generateEndpointFmt, c.ChatModel), body, c.apiKey)
 	if err != nil {
 		return nil, "", fmt.Errorf("gemini tts: request: %w", err)
 	}
