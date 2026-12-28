@@ -127,3 +127,87 @@ I did not keep that change.
 
 After 1 to 3, run this again, then run it once against the live server
 with Malin's yes.
+
+## Results after the fixes, 28 Dec 2026 (500,000 spots)
+
+The fixes (paging, map tiles, spots read from a spatial index, the growth
+chart's indexes, the search index) are in their own PR. This run used the
+same box, with the test copy grown to **500,000 spots**, about the number
+of places Google Maps lists in Sri Lanka, so the app is tested at the size
+it will reach. Seed it with `seed-scale.sql` after `reset-db.sh`.
+
+`PAGED=1` (the default) plays the app after the fix: one page on open, map
+tiles on the map. `PAGED=0` plays the old app.
+
+| Load | Before (20,000 spots) | After (500,000 spots) |
+|---|---|---|
+| 100 active users | p95 826 ms, spot list first load 1.03 s | p95 37 ms, spot list 25 ms, map tile 26 ms |
+| Ramp to 800 active | 18% of calls failed, spot list and match timed out | 0 failed, p95 34 ms |
+| Ramp to 2,500 active | not tried | 0 failed, p95 192 ms; the box is close to full at the top |
+| Ramp to 5,000 active | not tried | overloads this 4-core box (k6, API and Postgres share it): calls time out and the API grows to 3.5 GB while they wait |
+
+Response time no longer grows with the number of spots: a page, a tile
+and a match read only the spots they return. Search was the one call that
+did grow: it read all 500,000 spots (2 to 4 s) until migration 214 gave it
+a trigram index (6 ms now). `/admin/growth` is still 1.6 to 1.9 s at 2
+million events; it is called rarely, by admins.
+
+Files: `results/500k-*.md`.
+
+## Payments and QR scans at the same moment
+
+`payments-qr.js` runs, all at once, the paths where two things happening
+together could charge twice, activate twice or lose a payment:
+
+- **Vendor sign-up and package payment:** new vendors register, start a
+  checkout and pay. One in ten registers twice with the same email at the
+  same moment, one in five pays two checkouts at once (two tabs), and
+  every payment notification arrives three times at once, as gateways
+  retry.
+- **Boosts:** a vendor buys two boosts and both payments land together.
+- **Bookings:** travellers race for slots that hold 3; one in ten pays two
+  checkouts for the same booking at once.
+- **Deal QR:** two staff phones scan the same coupon at the same moment.
+- **Loyalty QR:** two staff phones scan the same loyalty QR together.
+
+No gateway is called. Checkouts are only created on the API; the script
+then plays PayHere's part by posting the signed notification itself, with
+a made-up merchant ID and secret that the test API is started with. Start
+the API with outbound HTTP pointed nowhere (`HTTPS_PROXY=http://127.0.0.1:9`)
+and with PayPal, text.lk, Resend, Firebase and Gemini keys unset.
+
+```sh
+psql "$DATABASE_URL" -f scripts/loadtest/payments-prep.sql
+PAYHERE_MERCHANT_ID=LOADTEST01 PAYHERE_MERCHANT_SECRET=<same made-up secret as the API> \
+  TOKENS_FILE=/tmp/spotto-tokens.json k6 run scripts/loadtest/payments-qr.js
+psql "$DATABASE_URL" -v since="'<start time, UTC>'" -f scripts/loadtest/payments-verify.sql
+```
+
+Rates (per second): `SIGNUP_RATE` (2), `BOOST_RATE` (2), `BOOK_RATE` (10),
+`QR_RATE` (20), `LOYALTY_RATE` (10); `DURATION` (3m); booking slots
+`BOOK_SERVICES` (20), `BOOK_DAYS` (2), `BOOK_HOURS` (3).
+
+**Result (3 minutes):** 360 vendors signed up and paid (71 paid twice at
+once), 668 boosts, 1,800 booking attempts for 126 seats, 1,397 coupons and
+1,638 loyalty scans. No call failed with a server error, and every
+database check reads 0: no plan lost or activated twice, no ledger row
+twice, no boosts overlapping, no slot over capacity, every double-paid
+booking refunded once, no coupon or loyalty QR used twice, no same-email
+sign-up twice. Details: `results/payments-qr-3min.md`.
+
+Three bugs it found, fixed in the fixes PR:
+
+1. **Two boosts paid at the same moment ran side by side,** so a vendor
+   paid for 14 days and got 7.
+2. **A vendor who paid two checkouts for the same plan at once kept only
+   one month.**
+3. **PayHere's notifications were turned away at busy times.** They come
+   from a few PayHere servers, and they shared the app's per-address
+   limit, so past that limit in a minute a paid plan stayed unpaid until
+   the daily reconcile job. On the first short run 7 of 21 paid plans
+   stayed inactive. Gateway and provider notifications now have their own
+   limit (`WEBHOOK_RATE_LIMIT_PER_MIN`, default 3000).
+
+One edge is left, by design: a vendor who opens two checkouts at once is
+charged twice. They now keep both months, and the older recurring plan
+at PayHere is cancelled.

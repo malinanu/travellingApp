@@ -20,6 +20,9 @@ import { Rate } from 'k6/metrics';
 const BASE = __ENV.BASE_URL || 'http://localhost:8881';
 const PROFILE = __ENV.PROFILE || 'smoke';
 const ACTIVE = Number(__ENV.ACTIVE || 5000);
+// PAGED=1 (default) plays the app after the paging fix: one page on open,
+// map tiles on the map. PAGED=0 plays the app before it.
+const PAGED = (__ENV.PAGED || '1') !== '0';
 const DURATION = __ENV.DURATION || '10m';
 const THINK_MIN = Number(__ENV.THINK_MIN || 5);
 const THINK_MAX = Number(__ENV.THINK_MAX || 15);
@@ -87,6 +90,7 @@ const ENDPOINTS = [
   'GET /me/trips',
   'GET /places (first load)',
   'GET /places (scroll)',
+  'GET /places/tile',
   'GET /places/{id}',
   'GET /places/{id}/reviews',
   'GET /search',
@@ -136,8 +140,8 @@ function user(list) {
   return { acct: list[n], ip: ipFor(n) };
 }
 
-function req(method, path, u, name, body, kind = 'app') {
-  const params = {
+function params(u, name, body, kind = 'app') {
+  return {
     headers: {
       Authorization: `Bearer ${u.acct.token}`,
       'X-Forwarded-For': u.ip,
@@ -148,10 +152,22 @@ function req(method, path, u, name, body, kind = 'app') {
     tags: { name, kind },
     timeout: '30s',
   };
-  const res = body ? http.request(method, BASE + path, JSON.stringify(body), params) : http.request(method, BASE + path, null, params);
+}
+
+function req(method, path, u, name, body, kind = 'app') {
+  const p = params(u, name, body, kind);
+  const res = body ? http.request(method, BASE + path, JSON.stringify(body), p) : http.request(method, BASE + path, null, p);
   const ok = check(res, { [`${name} ok`]: (r) => r.status >= 200 && r.status < 400 });
   errors.add(!ok, { name });
   return res;
+}
+
+// Several calls at once, as the app makes them (the map's tiles).
+function batchReq(reqs, name) {
+  for (const res of http.batch(reqs)) {
+    const ok = check(res, { [`${name} ok`]: (r) => r.status >= 200 && r.status < 400 });
+    errors.add(!ok, { name });
+  }
 }
 
 function where(u) {
@@ -185,9 +201,28 @@ export function travellerScreen(data) {
     group('app open', () => {
       req('GET', '/config', u, 'GET /config');
       req('GET', '/me', u, 'GET /me');
-      req('GET', `/places?lat=${lat}&lng=${lng}`, u, 'GET /places (first load)');
+      // The paged app (PAGED=1, the default) asks for one page; the app
+      // before the fix asked for every spot.
+      req('GET', `/places?lat=${lat}&lng=${lng}${PAGED ? '&limit=30' : ''}`, u, 'GET /places (first load)');
       req('GET', '/api/v1/discovery', u, 'GET /api/v1/discovery');
       req('GET', `/ads?placement=spots_feed&limit=3&lat=${lat}&lng=${lng}`, u, 'GET /ads');
+    });
+  } else if (PAGED && roll < 20) {
+    // Map settles: the paged app asks for the 3x3 tiles around where it
+    // looks, at a random zoom between a city (12) and a street (16).
+    const z = 12 + Math.floor(Math.random() * 5);
+    const n = 2 ** z;
+    const x = Math.floor(((lng + 180) / 360) * n);
+    const r = (lat * Math.PI) / 180;
+    const y = Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n);
+    group('map view', () => {
+      const reqs = [];
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          reqs.push(['GET', `${BASE}/places/tile?z=${z}&x=${x + dx}&y=${y + dy}`, null, params(u, 'GET /places/tile')]);
+        }
+      }
+      batchReq(reqs, 'GET /places/tile');
     });
   } else if (roll < 30) {
     req('GET', `/places?lat=${lat}&lng=${lng}&offset=${30 * (1 + Math.floor(Math.random() * 5))}&limit=30`, u, 'GET /places (scroll)');

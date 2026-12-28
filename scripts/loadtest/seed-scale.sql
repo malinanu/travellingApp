@@ -87,10 +87,14 @@ SELECT pg_temp.lt_clone('places', 'id NOT LIKE ''lt\_%''', GREATEST(:spots - :ve
   'name', 't.name || '' '' || g',
   'data', 'jsonb_set(jsonb_set(t.data, ''{lat}'', to_jsonb((SELECT lat FROM lt_regions WHERE i = g % 12) + (random() - 0.5) * 0.3)), ''{lng}'', to_jsonb((SELECT lng FROM lt_regions WHERE i = g % 12) + (random() - 0.5) * 0.3))',
   'merged_into', 'NULL', 'hidden_at', 'NULL'));
--- Random unit-ish vectors so pgvector queries do real work (Gemini is off).
-UPDATE places SET embedding_vec = (SELECT array_agg(random() - 0.5)::vector(768) FROM generate_series(1, 768) WHERE places.id IS NOT NULL),
-       embedding_model = 'loadtest'
- WHERE id LIKE 'lt\_%';
+-- Random vectors so pgvector queries do real work (Gemini is off). A
+-- pool of 2,000 is shared out by id: making 768 random numbers for each of
+-- 500,000 spots took the database over an hour on one core.
+CREATE TEMP TABLE lt_vecs AS
+SELECT i, (SELECT array_agg(random() - 0.5)::vector(768) FROM generate_series(1, 768) WHERE i IS NOT NULL) AS v
+  FROM generate_series(0, 1999) i;
+UPDATE places p SET embedding_vec = lt_vecs.v, embedding_model = 'loadtest'
+  FROM lt_vecs WHERE lt_vecs.i = abs(hashtext(p.id)) % 2000 AND p.id LIKE 'lt\_%';
 
 \echo offers
 SELECT pg_temp.lt_clone('offers', 'id NOT LIKE ''lt\_%''', :vendors * 2, jsonb_build_object(
