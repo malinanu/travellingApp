@@ -4209,7 +4209,7 @@ func (s *Store) Wipe(ctx context.Context) error {
 		TRUNCATE users, offers, claims, trips, groups,
 			regions, vendor_subscriptions, payment_orders, payment_transactions, payment_methods, content_items, vibe_checkins, checkins,
 			vendor_notifications, reviews, vendor_invites, admin_audit_log,
-			admin_notification_reads`)
+			admin_notification_reads CASCADE`)
 	return err
 }
 
