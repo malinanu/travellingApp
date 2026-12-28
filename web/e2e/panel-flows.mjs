@@ -33,6 +33,7 @@ const failures = [];
 // step names what the script is doing, so a timeout says where it stopped.
 let step = 'starting';
 let lastPage = null;
+const recent = []; // the last API answers, shown when a flow stops
 
 // totp is the current 6-digit code for a base32 secret (RFC 6238, SHA-1,
 // 30-second steps), as an authenticator app shows it.
@@ -56,6 +57,10 @@ function totp(secret, at = Date.now()) {
 function watch(page, app) {
   const state = { current: '', bad: failures };
   page.on('response', (r) => {
+    if (r.url().startsWith(apiOrigin)) {
+      recent.push(`${r.request().method()} ${new URL(r.url()).pathname} ${r.status()}`);
+      if (recent.length > 12) recent.shift();
+    }
     if (r.url().startsWith(apiOrigin) && r.status() >= 500) {
       state.bad.push(`${app} ${state.current}: ${r.request().method()} ${new URL(r.url()).pathname} answered ${r.status()}`);
     }
@@ -151,7 +156,9 @@ async function stopped(e) {
   failures.push(`panel-flows stopped during "${step}": ${e.message.split('\n')[0]}`);
   if (lastPage && !lastPage.isClosed()) {
     failures.push(`  page was ${lastPage.url()}`);
-    const text = await lastPage.locator('body').innerText().catch(() => '');
+    failures.push(`  last API answers: ${recent.join(', ')}`);
+    const main = lastPage.locator('main');
+    const text = await ((await main.count()) ? main.first() : lastPage.locator('body')).innerText().catch(() => '');
     failures.push(`  it showed: ${text.replace(/\s+/g, ' ').slice(0, 600)}`);
     if (shots) await lastPage.screenshot({ path: path.join(shots, `stopped-${step.replace(/\W+/g, '-')}.png`), fullPage: true }).catch(() => {});
   }
