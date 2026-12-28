@@ -7,6 +7,7 @@ throwaway Postgres database, then use Spotto the way people do, over HTTP:
 | --- | --- |
 | Traveller sign-up, email check, sign-in, password reset, delete | `TestTravellerAccountLifecycle`, `TestTravellerSignUpValidation` |
 | Vendor sign-up, admin approval, suspend, reinstate, reject | `TestVendorSignUpAndApproval` |
+| Businesses approved before approval made their spot get one from their sign-up location; others are left alone | `TestApprovedBusinessesBackfilledOntoMap` |
 | Deal published, claimed, scanned once, wrong-vendor and repeat scans | `TestDealClaimAndScan` |
 | Loyalty card stamps, used and too-soon QR codes | `TestLoyaltyCard` |
 | Plan checkout and PayHere payment (forged, underpaid, repeated notices) | `TestVendorPlanPayment` |
