@@ -91,6 +91,9 @@ type Server struct {
 	// a no-op. It also powers the Local Guide chat/embeddings; empty means
 	// POST /guide/chat reports itself unconfigured (501).
 	GeminiAPIKey string
+	// SearchEmbed, when set, turns the app's search words into an
+	// embedding in place of Gemini (tests set it; see search_ai.go).
+	SearchEmbed func(ctx context.Context, q string) ([]float64, error)
 	// Gemini is the configured Gemini client (key + model ids). Always
 	// non-nil; callers still gate on GeminiAPIKey == "" for "unconfigured".
 	// Call it through aiComplete/aiEmbed (ai_usage.go) so each call lands

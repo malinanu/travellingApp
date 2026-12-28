@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -78,7 +79,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	terms, types := parseSearch(raw)
 	if len(terms) == 0 && len(types) == 0 {
-		writeJSON(w, http.StatusOK, map[string]any{"places": []string{}, "content": []domain.ContentItem{}, "terms": []string{}, "types": []string{}})
+		writeJSON(w, http.StatusOK, map[string]any{"places": []string{}, "placeItems": []map[string]any{}, "content": []domain.ContentItem{}, "terms": []string{}, "types": []string{}})
 		return
 	}
 	cs := postgres.ContentSearch{Terms: terms, Types: types, Limit: 20}
@@ -94,12 +95,15 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	// "Sigiriya audio guide" is about content; places only when there are
 	// words left to match.
+	// Word matches first, then places found by meaning (search_ai.go),
+	// which add nothing when AI search is off or fails.
 	places := []string{}
 	if len(terms) > 0 {
 		if places, err = s.Store.SearchPlaceIDs(r.Context(), terms, 20); err != nil {
 			storeErr(w, err)
 			return
 		}
+		places = mergeSearchPlaces(places, s.searchPlacesByMeaning(r.Context(), terms, 20), 20)
 	}
 	// Counted for vendors' "What people look for" insights, without who
 	// searched (see vendor_insights.go).
@@ -111,9 +115,39 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		types = []string{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"places":  places,
-		"content": s.listContentForViewer(r.Context(), c, content),
-		"terms":   terms,
-		"types":   types,
+		"places":     places,
+		"placeItems": s.searchPlaceItems(r, places),
+		"content":    s.listContentForViewer(r.Context(), c, content),
+		"terms":      terms,
+		"types":      types,
 	})
+}
+
+// searchPlaceItems is each found place in full, in the order found, as the
+// spot list sends it. The app shows a place from here when it hasn't loaded
+// that place's page of the spot list, which is most places once there are
+// more than one page of them. "places" still carries the ids alone, for
+// app versions that read only those.
+func (s *Server) searchPlaceItems(r *http.Request, ids []string) []map[string]any {
+	out := []map[string]any{}
+	if len(ids) == 0 {
+		return out
+	}
+	places, err := s.Store.PlacesByIDs(r.Context(), ids)
+	if err != nil {
+		log.Printf("search: load found places: %v", err)
+		return out
+	}
+	vibes, err := s.Store.VibeAggregates(r.Context(), ids)
+	if err != nil {
+		vibes = nil // best-effort, as the spot list treats it
+	}
+	for _, p := range places {
+		var vibe *domain.VibeAggregate
+		if v, ok := vibes[p.ID]; ok {
+			vibe = &v
+		}
+		out = append(out, s.placeJSONWithVibe(p, vibe))
+	}
+	return out
 }

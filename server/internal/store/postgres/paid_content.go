@@ -178,3 +178,35 @@ func escapeLike(s string) string {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// PlacesByIDs returns the visible places among ids, in the order of ids.
+// Hidden, merged or unknown ids are left out.
+func (s *Store) PlacesByIDs(ctx context.Context, ids []string) ([]domain.Place, error) {
+	if len(ids) == 0 {
+		return []domain.Place{}, nil
+	}
+	rows, err := s.Pool.Query(ctx,
+		`SELECT p.id, p.name, p.vendor_id, p.data FROM places p WHERE p.id = ANY($1) AND `+placeVisibleWhere, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	byID := make(map[string]domain.Place, len(ids))
+	for rows.Next() {
+		var p domain.Place
+		if err := rows.Scan(&p.ID, &p.Name, &p.VendorID, &p.Data); err != nil {
+			return nil, err
+		}
+		byID[p.ID] = p
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]domain.Place, 0, len(byID))
+	for _, id := range ids {
+		if p, ok := byID[id]; ok {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
