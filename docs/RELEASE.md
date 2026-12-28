@@ -10,8 +10,10 @@ What ships where:
 |---|---|---|
 | API + worker (one image) | `docker-images.yml` on every push to `main` | `ghcr.io/malinanu/travellingapp-api:sha-<commit>` and `:latest`, pulled by the Portainer stack |
 | Admin, vendor, website, CMS | `docker-images.yml` | `ghcr.io/malinanu/travellingapp-*` images, same stack |
-| Android app | `android-ci.yml` on `main` and manual runs | APK on the `android-testing` pre-release (testers); AAB as an Actions artifact (Play Console) |
-| iOS app | `ios-build.yml` on `main` (app changes) and manual runs | unsigned IPA on `ios-testing` (sideload); signed IPA as an Actions artifact (App Store Connect) |
+| Android app | `android-ci.yml` on `main` and manual runs | APK on the `android-testing` pre-release (testers); AAB as an Actions artifact |
+| Android store build | `mobile-release.yml` on `main` (app changes), `v*` tags and manual runs | Google Play internal testing; production from a manual run ([mobile-release.md](mobile-release.md)) |
+| iOS app | `ios-build.yml` on `main` (app changes) and manual runs | unsigned IPA on `ios-testing` (sideload) |
+| iOS store build | `mobile-release.yml`, same triggers | TestFlight; App Store review from a manual run ([mobile-release.md](mobile-release.md)) |
 
 ---
 
@@ -115,30 +117,15 @@ bundle explorer → the version → Downloads → ReTrace mapping file) so
 crash reports are readable. Artifacts are kept 14 days; change it with the
 `RELEASE_ARTIFACT_RETENTION_DAYS` repository variable.
 
-### iOS (signed IPA)
+### Store uploads (iOS and Android)
 
-`ios-build.yml` has a `build-ios-signed` job that runs on `main` and
-manual runs, only when all four signing secrets exist (otherwise it is
-skipped and the unsigned build carries on as before). Add them to the
-`IOS_MAPS_API_KEY` environment or as repository secrets:
-
-| Secret | Value |
-|---|---|
-| `IOS_DIST_CERT_P12_BASE64` | Apple Distribution certificate + private key exported from Keychain as .p12, `base64 -i dist.p12` |
-| `IOS_DIST_CERT_PASSWORD` | the .p12 export password |
-| `IOS_PROVISIONING_PROFILE_BASE64` | App Store profile for `com.spotto.spotto`, base64 |
-| `IOS_SHARE_EXTENSION_PROVISIONING_PROFILE_BASE64` | App Store profile for `com.spotto.spotto.ShareExtension`, base64 |
-| `IOS_MAPS_API_KEY` | already used; the signed job fails without it rather than ship a blank map |
-
-The team id and profile names are read from the profiles. Both profiles
-must include the capabilities in `Runner.entitlements` and
-`ShareExtension.entitlements` (App Group, push, Sign in with Apple, and so
-on), or the export step fails naming the missing one. The job switches the
-two targets to manual signing for that run only; local Xcode keeps
-automatic signing.
-
-Upload the IPA from the artifact with Apple's Transporter app (or
-`xcrun altool`). It then appears in TestFlight after processing.
+`mobile-release.yml` builds the signed IPA and AAB and uploads them to
+TestFlight and Google Play internal testing on every merge to `main` that
+changes the app. Setup, secrets, and how to send a build to App Store
+review or Play production: [mobile-release.md](mobile-release.md). It
+replaces the old `build-ios-signed` job in `ios-build.yml` (same signing
+secrets). Its build number is the workflow run number plus 100, not the
+`+BUILD` in `pubspec.yaml`.
 
 ## 4. Firebase: separate staging and production projects
 

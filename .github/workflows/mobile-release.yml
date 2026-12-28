@@ -1,0 +1,574 @@
+name: Mobile release (TestFlight + Google Play)
+
+# Builds the store versions of the app and uploads them:
+#   iOS     -> signed IPA -> App Store Connect / TestFlight
+#   Android -> signed AAB -> Google Play (internal testing track by default)
+#
+# When it runs:
+#   - every merge to main that touches app/ (switch off with the repository
+#     variable RELEASE_ON_MERGE=false; then only tags and manual runs ship)
+#   - a pushed tag v* (for example v1.0.0)
+#   - Actions tab -> Mobile release -> Run workflow, with the options below
+#
+# Automatic runs only go to testers: TestFlight (internal testers) and the
+# Play internal testing track. Sending a build to App Store review or to the
+# Play production track happens only from a manual run with that option
+# ticked. Nothing reaches the public by itself.
+#
+# Each platform's job is skipped, with a note in the run summary, until all
+# of its secrets are set (docs/mobile-release.md), so this workflow stays
+# green before the store accounts are ready.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'app/**'
+      - '.github/workflows/mobile-release.yml'
+  workflow_dispatch:
+    inputs:
+      ios:
+        description: Build and upload iOS to TestFlight
+        type: boolean
+        default: true
+      android:
+        description: Build and upload Android to Google Play
+        type: boolean
+        default: true
+      submit_ios_for_review:
+        description: After the TestFlight upload, submit this build to App Store review
+        type: boolean
+        default: false
+      android_track:
+        description: Google Play track
+        type: choice
+        options: [internal, alpha, beta, production]
+        default: internal
+      android_rollout:
+        description: Production only, share of users for the staged rollout (0.01 to 0.99; widen it later in Play Console)
+        type: string
+        default: '0.1'
+
+permissions:
+  contents: read
+
+# One release at a time. A running release is never cancelled; if several
+# merges land while one runs, GitHub keeps only the newest waiting run.
+concurrency:
+  group: mobile-release
+  cancel-in-progress: false
+
+jobs:
+  # Job-level `if` can't read secrets, so this cheap Linux job checks them and
+  # works out the build number and options. The macOS job (scarce runners)
+  # starts only when every iOS secret is set.
+  plan:
+    if: github.event_name != 'push' || vars.RELEASE_ON_MERGE != 'false' || startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    environment: IOS_MAPS_API_KEY
+    outputs:
+      ios: ${{ steps.plan.outputs.ios }}
+      android: ${{ steps.plan.outputs.android }}
+      build_number: ${{ steps.plan.outputs.build_number }}
+      build_name: ${{ steps.plan.outputs.build_name }}
+      submit_ios: ${{ steps.plan.outputs.submit_ios }}
+      track: ${{ steps.plan.outputs.track }}
+      status: ${{ steps.plan.outputs.status }}
+      rollout: ${{ steps.plan.outputs.rollout }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: app/pubspec.yaml
+          sparse-checkout-cone-mode: false
+
+      - id: plan
+        env:
+          WANT_IOS: ${{ github.event_name != 'workflow_dispatch' || inputs.ios }}
+          WANT_ANDROID: ${{ github.event_name != 'workflow_dispatch' || inputs.android }}
+          SUBMIT_IOS: ${{ github.event_name == 'workflow_dispatch' && inputs.submit_ios_for_review }}
+          TRACK: ${{ inputs.android_track || 'internal' }}
+          ROLLOUT: ${{ inputs.android_rollout || '0.1' }}
+          # Play refuses "completed" releases until the app's first release
+          # has passed review; set PLAY_RELEASE_STATUS=draft until then.
+          PLAY_STATUS: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
+          OFFSET: ${{ vars.MOBILE_BUILD_NUMBER_OFFSET || '100' }}
+          # Named after the secrets, so the run summary lists missing ones by name.
+          IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_SHARE_EXTENSION_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_SHARE_EXTENSION_PROVISIONING_PROFILE_BASE64 }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          IOS_MAPS_API_KEY: ${{ secrets.IOS_MAPS_API_KEY || vars.IOS_MAPS_API_KEY }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          ANDROID_MAPS_API_KEY: ${{ secrets.ANDROID_MAPS_API_KEY }}
+        run: |
+          set -euo pipefail
+          missing() { # prints the name of every empty variable given
+            local out=""
+            for n in "$@"; do [ -n "${!n}" ] || out="$out $n"; done
+            printf '%s' "$out"
+          }
+
+          IOS=false
+          if [ "$WANT_IOS" = "true" ]; then
+            M="$(missing IOS_DIST_CERT_P12_BASE64 IOS_DIST_CERT_PASSWORD IOS_PROVISIONING_PROFILE_BASE64 \
+              IOS_SHARE_EXTENSION_PROVISIONING_PROFILE_BASE64 APP_STORE_CONNECT_KEY_ID \
+              APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_PRIVATE_KEY IOS_MAPS_API_KEY)"
+            if [ -z "$M" ]; then IOS=true; else
+              echo "### iOS skipped, secrets not set:$M (docs/mobile-release.md)" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+
+          ANDROID=false
+          if [ "$WANT_ANDROID" = "true" ]; then
+            M="$(missing ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS \
+              ANDROID_KEY_PASSWORD PLAY_SERVICE_ACCOUNT_JSON ANDROID_MAPS_API_KEY)"
+            if [ -z "$M" ]; then ANDROID=true; else
+              echo "### Android skipped, secrets not set:$M (docs/mobile-release.md)" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+
+          case "$OFFSET" in ''|*[!0-9]*) echo "::error::MOBILE_BUILD_NUMBER_OFFSET must be a whole number"; exit 1;; esac
+          # Same number on both stores. Both refuse a number they have seen,
+          # so it only ever goes up; raise the offset if a manual upload
+          # already used a higher one.
+          BUILD_NUMBER=$(( GITHUB_RUN_NUMBER + OFFSET ))
+          BUILD_NAME="$(grep -E '^version:' app/pubspec.yaml | awk '{print $2}' | cut -d+ -f1)"
+          [ -n "$BUILD_NAME" ] || { echo "::error::No version: line in app/pubspec.yaml"; exit 1; }
+
+          if ! python3 -c 'import sys; v=float(sys.argv[1]); sys.exit(0 if 0.01 <= v <= 0.99 else 1)' "$ROLLOUT" 2>/dev/null; then
+            echo "::error::android_rollout must be between 0.01 and 0.99, got '$ROLLOUT'"; exit 1
+          fi
+          case "$PLAY_STATUS" in completed|draft) ;; *)
+            echo "::error::PLAY_RELEASE_STATUS must be completed or draft"; exit 1;;
+          esac
+
+          {
+            echo "ios=$IOS"
+            echo "android=$ANDROID"
+            echo "build_number=$BUILD_NUMBER"
+            echo "build_name=$BUILD_NAME"
+            echo "submit_ios=$SUBMIT_IOS"
+            echo "track=$TRACK"
+            echo "status=$PLAY_STATUS"
+            echo "rollout=$ROLLOUT"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Release $BUILD_NAME ($BUILD_NUMBER)"
+            echo "- iOS to TestFlight: $IOS (submit to App Store review: $SUBMIT_IOS)"
+            echo "- Android to Google Play: $ANDROID (track: $TRACK, status: $PLAY_STATUS)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  ios:
+    needs: plan
+    if: needs.plan.outputs.ios == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    environment: IOS_MAPS_API_KEY
+    env:
+      BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'com.spotto.spotto' }}
+      BUILD_NUMBER: ${{ needs.plan.outputs.build_number }}
+      BUILD_NAME: ${{ needs.plan.outputs.build_name }}
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Write Google Maps key for iOS
+        env:
+          IOS_MAPS_API_KEY: ${{ secrets.IOS_MAPS_API_KEY || vars.IOS_MAPS_API_KEY }}
+        run: |
+          CLEAN_KEY="$(printf '%s' "$IOS_MAPS_API_KEY" | tr -d '\r\n' | sed -e 's/^[[:space:]"'\'']*//' -e 's/[[:space:]"'\'']*$//')"
+          printf 'MAPS_API_KEY = %s\n' "$CLEAN_KEY" > ios/Flutter/Secrets.xcconfig
+          echo "MAPS_API_KEY written (len=${#CLEAN_KEY})."
+
+      # App Store Connect asks the export-compliance question for every build
+      # that doesn't answer it in Info.plist, and holds the build from testers
+      # until someone answers. The answer is yours to give: set the repository
+      # variable IOS_USES_NON_EXEMPT_ENCRYPTION to false (only standard
+      # HTTPS/OS encryption) or true. Unset, the question stays in App Store
+      # Connect. This run's copy of Info.plist only; nothing is committed.
+      - name: Export compliance answer
+        env:
+          ANSWER: ${{ vars.IOS_USES_NON_EXEMPT_ENCRYPTION }}
+        run: |
+          case "$ANSWER" in
+            true|false)
+              /usr/libexec/PlistBuddy -c "Delete :ITSAppUsesNonExemptEncryption" ios/Runner/Info.plist 2>/dev/null || true
+              /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool $ANSWER" ios/Runner/Info.plist
+              echo "ITSAppUsesNonExemptEncryption = $ANSWER";;
+            '') echo "IOS_USES_NON_EXEMPT_ENCRYPTION not set; answer the encryption question in App Store Connect for each build.";;
+            *) echo "::error::IOS_USES_NON_EXEMPT_ENCRYPTION must be true or false"; exit 1;;
+          esac
+
+      # A throwaway keychain that only this run can unlock, deleted at the end.
+      - name: Install distribution certificate
+        env:
+          P12: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/spotto-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 24)"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/dist.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/dist.p12"
+          security find-identity -v -p codesigning "$KEYCHAIN" | sed -E 's/[0-9A-F]{40}/<sha1>/'
+
+      # Installs both profiles and reads the team id and profile names from
+      # them, so neither needs a secret of its own.
+      - name: Install provisioning profiles
+        id: profiles
+        env:
+          APP_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          EXT_PROFILE: ${{ secrets.IOS_SHARE_EXTENSION_PROVISIONING_PROFILE_BASE64 }}
+          EXPECT_TEAM: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          install_profile() {
+            local b64="$1" out="$2" expect="$3"
+            printf '%s' "$b64" | base64 --decode > "$RUNNER_TEMP/$out.mobileprovision"
+            security cms -D -i "$RUNNER_TEMP/$out.mobileprovision" > "$RUNNER_TEMP/$out.plist"
+            local uuid name team appid
+            uuid="$(/usr/libexec/PlistBuddy -c 'Print UUID' "$RUNNER_TEMP/$out.plist")"
+            name="$(/usr/libexec/PlistBuddy -c 'Print Name' "$RUNNER_TEMP/$out.plist")"
+            team="$(/usr/libexec/PlistBuddy -c 'Print TeamIdentifier:0' "$RUNNER_TEMP/$out.plist")"
+            appid="$(/usr/libexec/PlistBuddy -c 'Print Entitlements:application-identifier' "$RUNNER_TEMP/$out.plist")"
+            if [ -n "$EXPECT_TEAM" ] && [ "$team" != "$EXPECT_TEAM" ]; then
+              echo "::error::The $out profile belongs to team $team, but APPLE_TEAM_ID is $EXPECT_TEAM."
+              exit 1
+            fi
+            if [ "$appid" != "$team.$expect" ]; then
+              echo "::error::The $out profile is for $appid, expected $team.$expect."
+              exit 1
+            fi
+            if [ "$out" = app ] && ! /usr/libexec/PlistBuddy -c 'Print Entitlements:com.apple.developer.applesignin' "$RUNNER_TEMP/$out.plist" >/dev/null 2>&1; then
+              echo "::error::The app profile has no Sign in with Apple. Turn the capability on for $expect, then make the App Store profile again."
+              exit 1
+            fi
+            for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+              mkdir -p "$dir"
+              cp "$RUNNER_TEMP/$out.mobileprovision" "$dir/$uuid.mobileprovision"
+            done
+            echo "${out}_name=$name" >> "$GITHUB_OUTPUT"
+            echo "team=$team" >> "$GITHUB_OUTPUT"
+            echo "Installed $out profile \"$name\" for $appid."
+          }
+          install_profile "$APP_PROFILE" app "$BUNDLE_ID"
+          install_profile "$EXT_PROFILE" ext "$BUNDLE_ID.ShareExtension"
+
+      # The project uses automatic signing for local development; a CI
+      # archive needs manual signing with the installed profiles. Only the
+      # app and Share Extension targets change; the edit is never committed.
+      - name: Switch the app targets to manual signing
+        env:
+          TEAM: ${{ steps.profiles.outputs.team }}
+          APP_PROFILE_NAME: ${{ steps.profiles.outputs.app_name }}
+          EXT_PROFILE_NAME: ${{ steps.profiles.outputs.ext_name }}
+        run: |
+          python3 - <<'EOF'
+          import os
+          path = 'ios/Runner.xcodeproj/project.pbxproj'
+          s = open(path, encoding='utf-8').read()
+          team = os.environ['TEAM']
+          bundle = os.environ['BUNDLE_ID']
+          def settings(profile):
+              return ('CODE_SIGN_STYLE = Manual;\n'
+                      f'\t\t\t\tDEVELOPMENT_TEAM = {team};\n'
+                      '\t\t\t\tCODE_SIGN_IDENTITY = "Apple Distribution";\n'
+                      '\t\t\t\t"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Distribution";\n'
+                      f'\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{profile}";\n\t\t\t\t')
+          # The project's ids are com.spotto.spotto(.ShareExtension); the
+          # IOS_BUNDLE_ID variable can swap them for this run.
+          for old, new, profile in (
+              ('com.spotto.spotto', bundle, os.environ['APP_PROFILE_NAME']),
+              ('com.spotto.spotto.ShareExtension', bundle + '.ShareExtension', os.environ['EXT_PROFILE_NAME'])):
+              line = f'PRODUCT_BUNDLE_IDENTIFIER = {old};'
+              n = s.count(line)
+              if n == 0:
+                  raise SystemExit(f'{line} not found in project.pbxproj')
+              s = s.replace(line, settings(profile) + f'PRODUCT_BUNDLE_IDENTIFIER = {new};')
+              print(f'{new}: manual signing in {n} build configurations')
+          open(path, 'w', encoding='utf-8').write(s)
+          EOF
+
+      - name: Write export options
+        env:
+          TEAM: ${{ steps.profiles.outputs.team }}
+          APP_PROFILE_NAME: ${{ steps.profiles.outputs.app_name }}
+          EXT_PROFILE_NAME: ${{ steps.profiles.outputs.ext_name }}
+        run: |
+          python3 - <<'EOF'
+          import os, plistlib
+          bundle = os.environ['BUNDLE_ID']
+          opts = {
+              'method': 'app-store',
+              'teamID': os.environ['TEAM'],
+              'signingStyle': 'manual',
+              'signingCertificate': 'Apple Distribution',
+              'provisioningProfiles': {
+                  bundle: os.environ['APP_PROFILE_NAME'],
+                  bundle + '.ShareExtension': os.environ['EXT_PROFILE_NAME'],
+              },
+              'uploadSymbols': True,
+              'manageAppVersionAndBuildNumber': False,
+              'destination': 'export',
+          }
+          with open(os.path.join(os.environ['RUNNER_TEMP'], 'ExportOptions.plist'), 'wb') as f:
+              plistlib.dump(opts, f)
+          EOF
+
+      # Store builds turn Sign in with Apple on. API_URL is left to the app's
+      # default (production) unless the RELEASE_API_URL variable is set.
+      - name: Build signed IPA
+        env:
+          GOOGLE_SERVER_CLIENT_ID: ${{ secrets.GOOGLE_SERVER_CLIENT_ID || vars.GOOGLE_SERVER_CLIENT_ID }}
+          RELEASE_API_URL: ${{ vars.RELEASE_API_URL }}
+        run: |
+          set -euo pipefail
+          DEFINES=(--dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID" --dart-define=ENABLE_APPLE_SIGN_IN=true)
+          if [ -n "$RELEASE_API_URL" ]; then DEFINES+=(--dart-define=API_URL="$RELEASE_API_URL"); fi
+          flutter build ipa --release \
+            --build-name="$BUILD_NAME" \
+            --build-number="$BUILD_NUMBER" \
+            --export-options-plist="$RUNNER_TEMP/ExportOptions.plist" \
+            "${DEFINES[@]}"
+          ls -la build/ios/ipa
+          IPA="$(ls build/ios/ipa/*.ipa | head -n 1)"
+          echo "IPA=$PWD/$IPA" >> "$GITHUB_ENV"
+
+      - name: Keep the IPA as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: spotto-ios-${{ env.BUILD_NAME }}+${{ env.BUILD_NUMBER }}-ipa
+          path: app/build/ios/ipa/*.ipa
+          if-no-files-found: error
+          retention-days: ${{ vars.RELEASE_ARTIFACT_RETENTION_DAYS || 14 }}
+
+      # fastlane ships on GitHub's macOS images; the key file lives in the
+      # runner's temp folder and is deleted at the end.
+      - name: Write App Store Connect API key
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          command -v fastlane >/dev/null || brew install fastlane
+          python3 - <<'EOF'
+          import base64, json, os
+          key = os.environ['PRIVATE_KEY'].strip()
+          # Accept the .p8 file's text or the same text base64-encoded.
+          if 'BEGIN PRIVATE KEY' not in key:
+              key = base64.b64decode(key).decode()
+          with open(os.path.join(os.environ['RUNNER_TEMP'], 'asc-api-key.json'), 'w') as f:
+              json.dump({'key_id': os.environ['KEY_ID'].strip(),
+                         'issuer_id': os.environ['ISSUER_ID'].strip(),
+                         'key': key, 'in_house': False}, f)
+          EOF
+
+      # Without a review submission there's nothing to wait for, so the job
+      # ends as soon as Apple has the file; TestFlight shows the build once
+      # Apple finishes processing it (usually 5 to 30 minutes).
+      - name: Upload to TestFlight
+        env:
+          SUBMIT: ${{ needs.plan.outputs.submit_ios }}
+        run: |
+          set -euo pipefail
+          # A review submission needs the processed build, so wait then.
+          SKIP_WAIT=true
+          [ "$SUBMIT" != "true" ] || SKIP_WAIT=false
+          fastlane pilot upload \
+            --api_key_path "$RUNNER_TEMP/asc-api-key.json" \
+            --ipa "$IPA" \
+            --app_identifier "$BUNDLE_ID" \
+            --skip_waiting_for_build_processing "$SKIP_WAIT" \
+            --distribute_external false
+          echo "### TestFlight: uploaded $BUILD_NAME ($BUILD_NUMBER)" >> "$GITHUB_STEP_SUMMARY"
+
+      # Only from a manual run with "submit to App Store review" ticked. The
+      # app's store listing, screenshots, App Privacy and review notes must
+      # already be filled in App Store Connect; this sends the build, nothing
+      # else. Release after approval stays manual (automatic_release false).
+      - name: Submit to App Store review
+        if: needs.plan.outputs.submit_ios == 'true'
+        run: |
+          set -euo pipefail
+          fastlane deliver \
+            --api_key_path "$RUNNER_TEMP/asc-api-key.json" \
+            --app_identifier "$BUNDLE_ID" \
+            --app_version "$BUILD_NAME" \
+            --build_number "$BUILD_NUMBER" \
+            --skip_binary_upload true \
+            --skip_metadata true \
+            --skip_screenshots true \
+            --skip_app_version_update false \
+            --submit_for_review true \
+            --automatic_release false \
+            --phased_release true \
+            --precheck_include_in_app_purchases false \
+            --run_precheck_before_submit false \
+            --force true
+          echo "### App Store: $BUILD_NAME ($BUILD_NUMBER) submitted for review" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove signing keychain, profiles and API key
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/spotto-signing.keychain-db" || true
+          rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/"*.mobileprovision \
+                "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/"*.mobileprovision \
+                "$RUNNER_TEMP"/*.mobileprovision "$RUNNER_TEMP"/*.plist \
+                "$RUNNER_TEMP/asc-api-key.json" || true
+
+  android:
+    needs: plan
+    if: needs.plan.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PACKAGE_NAME: ${{ vars.ANDROID_PACKAGE_NAME || 'com.spotto.spotto' }}
+      BUILD_NUMBER: ${{ needs.plan.outputs.build_number }}
+      BUILD_NAME: ${{ needs.plan.outputs.build_name }}
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cache Gradle packages
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # Same CI-only Gradle limits and Maven mirror as android-ci.yml.
+      - name: Fit Gradle to the runner
+        run: |
+          mkdir -p ~/.gradle/init.d
+          {
+            echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:ReservedCodeCacheSize=256m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8"
+            echo "kotlin.daemon.jvmargs=-Xmx1536m"
+            echo "org.gradle.workers.max=2"
+          } >> ~/.gradle/gradle.properties
+          cp "$GITHUB_WORKSPACE/.github/gradle/mirror.init.gradle.kts" ~/.gradle/init.d/
+
+      - name: Set up upload key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release.jks
+          {
+            echo "storeFile=app/release.jks"
+            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
+            echo "keyAlias=$ANDROID_KEY_ALIAS"
+            echo "keyPassword=$ANDROID_KEY_PASSWORD"
+          } > android/key.properties
+
+      # build.gradle.kts reads MAPS_API_KEY from the environment; without it
+      # the store build would show maps with no tiles, so plan refuses to
+      # start this job without ANDROID_MAPS_API_KEY.
+      - name: Build signed App Bundle (AAB)
+        env:
+          GOOGLE_SERVER_CLIENT_ID: ${{ secrets.GOOGLE_SERVER_CLIENT_ID }}
+          MAPS_API_KEY: ${{ secrets.ANDROID_MAPS_API_KEY }}
+          RELEASE_API_URL: ${{ vars.RELEASE_API_URL }}
+        run: |
+          set -euo pipefail
+          DEFINES=(--dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID")
+          if [ -n "$RELEASE_API_URL" ]; then DEFINES+=(--dart-define=API_URL="$RELEASE_API_URL"); fi
+          for attempt in 1 2; do
+            flutter build appbundle --release \
+              --android-skip-build-dependency-validation \
+              --build-name="$BUILD_NAME" \
+              --build-number="$BUILD_NUMBER" \
+              "${DEFINES[@]}" && break
+            if [ "$attempt" -eq 2 ]; then exit 1; fi
+            echo "Gradle build failed (attempt $attempt); retrying in 15s..."
+            sleep 15
+          done
+          AAB=build/app/outputs/bundle/release/app-release.aab
+          # Fingerprint only: must match Play Console > App integrity >
+          # Upload key certificate.
+          keytool -printcert -jarfile "$AAB" | grep -E 'SHA1:|SHA256:' || true
+
+      - name: Keep the AAB as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: spotto-android-${{ env.BUILD_NAME }}+${{ env.BUILD_NUMBER }}-aab
+          path: |
+            app/build/app/outputs/bundle/release/app-release.aab
+            app/build/app/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: ${{ vars.RELEASE_ARTIFACT_RETENTION_DAYS || 14 }}
+
+      # Internal testing by default. The production track and its staged
+      # rollout come only from a manual run that picks them.
+      - name: Upload to Google Play
+        if: needs.plan.outputs.track != 'production' || needs.plan.outputs.status == 'draft'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ env.PACKAGE_NAME }}
+          releaseFiles: app/build/app/outputs/bundle/release/app-release.aab
+          mappingFile: app/build/app/outputs/mapping/release/mapping.txt
+          releaseName: ${{ env.BUILD_NAME }} (${{ env.BUILD_NUMBER }})
+          track: ${{ needs.plan.outputs.track }}
+          status: ${{ needs.plan.outputs.status }}
+
+      - name: Upload to Google Play production (staged rollout)
+        if: needs.plan.outputs.track == 'production' && needs.plan.outputs.status != 'draft'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ env.PACKAGE_NAME }}
+          releaseFiles: app/build/app/outputs/bundle/release/app-release.aab
+          mappingFile: app/build/app/outputs/mapping/release/mapping.txt
+          releaseName: ${{ env.BUILD_NAME }} (${{ env.BUILD_NUMBER }})
+          track: production
+          status: inProgress
+          userFraction: ${{ needs.plan.outputs.rollout }}
+
+      - name: Summary
+        env:
+          TRACK: ${{ needs.plan.outputs.track }}
+        run: |
+          echo "### Google Play: $BUILD_NAME ($BUILD_NUMBER) uploaded to the $TRACK track" >> "$GITHUB_STEP_SUMMARY"
