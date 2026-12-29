@@ -6,7 +6,7 @@ import { useState } from 'react';
 import {
   FieldError, fieldErrorId, requiredRule, useRequiredFields, loadCategoryTaxonomy,
   VendorCategory, VendorSegment, VendorSegmentInfo, CategoryMeta, ReviewDimension, PinTone,
-  SUPPORTED_ICON_NAMES, PIN_TONE_HEX, segmentPinColor,
+  SUPPORTED_ICON_NAMES, PIN_TONE_HEX, segmentPinColor, errorMessage,
 } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
@@ -266,7 +266,7 @@ function CategoryModal({ category, segments, reviewDimensions, vibeDimensions, o
         >
           {mutation.isError && (
             <div className="bg-red-500/10 text-red-500 p-3 rounded text-sm font-semibold">
-              Couldn&apos;t save the category: {(mutation.error as Error)?.message || 'try again.'}
+              Couldn&apos;t save the category: {errorMessage(mutation.error, 'try again.')}
             </div>
           )}
 
@@ -500,7 +500,7 @@ function SegmentModal({ segment, pinTones, onClose, onSaved }: {
         >
           {mutation.isError && (
             <div className="bg-red-500/10 text-red-500 p-3 rounded text-sm font-semibold">
-              Couldn&apos;t save the segment: {(mutation.error as Error)?.message || 'try again.'}
+              Couldn&apos;t save the segment: {errorMessage(mutation.error, 'try again.')}
             </div>
           )}
           <div className="flex flex-col gap-1.5">

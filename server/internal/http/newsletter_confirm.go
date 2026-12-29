@@ -92,7 +92,7 @@ func (s *Server) handleNewsletterConfirmPage(w http.ResponseWriter, r *http.Requ
 	h.Set("Referrer-Policy", "no-referrer")
 	w.WriteHeader(status)
 	if err := newsletterPageTmpl.Execute(w, data); err != nil {
-		log.Printf("newsletter confirm page render: %v", err)
+		log.Printf("newsletter confirm: render page: %v", err)
 	}
 }
 
@@ -109,7 +109,7 @@ func (s *Server) confirmNewsletter(ctx context.Context, token string) (int, stri
 	case errors.Is(err, postgres.ErrNewsletterTokenExpired):
 		return http.StatusGone, "This link has expired. Please sign up again on our website."
 	}
-	log.Printf("newsletter confirm: %v", err)
+	log.Printf("newsletter confirm: apply confirm link: %v", err)
 	return http.StatusInternalServerError, "Something went wrong. Please try again in a minute."
 }
 

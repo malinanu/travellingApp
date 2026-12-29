@@ -40,7 +40,7 @@ func (s *Server) ownerHandover(ctx context.Context, u domain.User, newOwnerID st
 	}
 	team, err := s.Store.VendorTeamMembers(ctx, *u.VendorID)
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("owner handover user=%s vendor=%s: load team: %w", u.ID, *u.VendorID, err)
 	}
 	var others []domain.User
 	for _, m := range team {
@@ -68,25 +68,29 @@ func (s *Server) ownerHandover(ctx context.Context, u domain.User, newOwnerID st
 func (s *Server) deleteMediaFor(ctx context.Context, ownerType, ownerID string) {
 	items, err := s.Store.MediaAllByOwner(ctx, ownerType, ownerID)
 	if err != nil {
-		log.Printf("delete media for %s/%s: %v", ownerType, ownerID, err)
+		log.Printf("delete media: list for %s/%s: %v", ownerType, ownerID, err)
 		return
 	}
 	for _, m := range items {
 		if s.Media != nil {
-			_ = s.Media.Delete(ctx, m.ObjectKey)
-			if m.ThumbKey != "" {
-				_ = s.Media.Delete(ctx, m.ThumbKey)
+			for _, key := range []string{m.ObjectKey, m.ThumbKey} {
+				if key == "" {
+					continue
+				}
+				if err := s.Media.Delete(ctx, key); err != nil {
+					log.Printf("delete media %s (%s/%s): delete stored file key=%s (left in storage): %v", m.ID, ownerType, ownerID, key, err)
+				}
 			}
 		}
 		if err := s.Store.DeleteMedia(ctx, m.ID); err != nil && !errors.Is(err, postgres.ErrNotFound) {
-			log.Printf("delete media %s: %v", m.ID, err)
+			log.Printf("delete media %s (%s/%s): delete row: %v", m.ID, ownerType, ownerID, err)
 		}
 	}
 }
 
 func (s *Server) revokeSessionsBestEffort(ctx context.Context, userID string) {
 	if _, err := s.Store.RevokeAllUserSessions(ctx, userID); err != nil && !errors.Is(err, postgres.ErrNotFound) {
-		log.Printf("revoke sessions for %s: %v", userID, err)
+		log.Printf("revoke sessions user=%s: %v", userID, err)
 	}
 }
 
@@ -113,7 +117,7 @@ func (s *Server) handleAdminChangeUserRole(w http.ResponseWriter, r *http.Reques
 	}
 	reason := sanitizeText(req.Reason, 500)
 	if reason == "" {
-		writeErr(w, http.StatusBadRequest, "a reason is required")
+		writeErr(w, http.StatusBadRequest, "Please give a reason. It is saved in the audit log.")
 		return
 	}
 	target, err := s.Store.UserByID(r.Context(), chi.URLParam(r, "id"))
@@ -152,7 +156,7 @@ func (s *Server) handleAdminChangeUserRole(w http.ResponseWriter, r *http.Reques
 			switch req.VendorRole {
 			case domain.VendorRoleOwner, domain.VendorRoleManager, domain.VendorRoleStaff:
 			default:
-				writeErr(w, http.StatusBadRequest, "team role must be owner, manager or staff")
+				writeErr(w, http.StatusBadRequest, "The team role must be owner, manager or staff.")
 				return
 			}
 			ch.VendorID, ch.VendorRole = &v.ID, req.VendorRole
@@ -160,11 +164,11 @@ func (s *Server) handleAdminChangeUserRole(w http.ResponseWriter, r *http.Reques
 		} else {
 			name := sanitizeText(req.NewBusiness.Name, 120)
 			if name == "" {
-				writeErr(w, http.StatusBadRequest, "the new business needs a name")
+				writeErr(w, http.StatusBadRequest, "Please give the new business a name.")
 				return
 			}
 			if !domain.ValidCategoryID(req.NewBusiness.Category) {
-				writeErr(w, http.StatusBadRequest, "unknown business category")
+				writeErr(w, http.StatusBadRequest, "Please pick a business category from the list.")
 				return
 			}
 			v := domain.Vendor{
@@ -195,7 +199,7 @@ func (s *Server) handleAdminChangeUserRole(w http.ResponseWriter, r *http.Reques
 			audit["newOwnerId"] = handover.UserID
 		}
 	default:
-		writeErr(w, http.StatusBadRequest, "role must be traveller or vendor")
+		writeErr(w, http.StatusBadRequest, "The role must be traveller or vendor.")
 		return
 	}
 	audit["to"] = ch.Role
@@ -241,7 +245,7 @@ func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 	}
 	reason := sanitizeText(req.Reason, 500)
 	if reason == "" {
-		writeErr(w, http.StatusBadRequest, "a reason is required")
+		writeErr(w, http.StatusBadRequest, "Please give a reason. It is saved in the audit log.")
 		return
 	}
 	target, err := s.Store.UserByID(r.Context(), chi.URLParam(r, "id"))
@@ -304,7 +308,7 @@ func (s *Server) handleAdminDeleteVendor(w http.ResponseWriter, r *http.Request)
 	}
 	reason := sanitizeText(req.Reason, 500)
 	if reason == "" {
-		writeErr(w, http.StatusBadRequest, "a reason is required")
+		writeErr(w, http.StatusBadRequest, "Please give a reason. It is saved in the audit log.")
 		return
 	}
 	v, err := s.Store.VendorByID(r.Context(), chi.URLParam(r, "id"))
@@ -325,6 +329,8 @@ func (s *Server) handleAdminDeleteVendor(w http.ResponseWriter, r *http.Request)
 	if len(days) > 0 {
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":     fmt.Sprintf("This business sponsors the daily quest on %s. Reassign those days first.", strings.Join(days, ", ")),
+			"code":      "quest_days_assigned",
+			"requestId": w.Header().Get(requestIDHeader),
 			"questDays": days,
 		})
 		return

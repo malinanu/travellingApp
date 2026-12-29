@@ -36,7 +36,7 @@ func scanSupportTicket(row pgx.Row) (domain.SupportTicket, error) {
 		&t.Audience, &t.Category, &t.BookingID, &t.BookingCode, &t.PlaceID, &t.PlaceName,
 		&t.AssigneeID, &t.AssigneeName, &t.AwaitingSince,
 	)
-	return t, err
+	return t, wrapErr("scanSupportTicket: read row", err)
 }
 
 func collectSupportTickets(rows pgx.Rows) ([]domain.SupportTicket, error) {
@@ -71,7 +71,7 @@ func (s *Store) CreateSupportTicketThread(ctx context.Context, t domain.SupportT
 	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return t, err
+		return t, wrapErr("CreateSupportTicketThread: begin transaction", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err := tx.Exec(ctx, `
@@ -79,17 +79,17 @@ func (s *Store) CreateSupportTicketThread(ctx context.Context, t domain.SupportT
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())`,
 		t.ID, t.VendorID, t.UserID, t.Subject, t.Message, t.Audience, t.Category, t.BookingID, t.PlaceID,
 	); err != nil {
-		return t, err
+		return t, wrapErr("CreateSupportTicketThread: insert into support_tickets", err)
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO support_ticket_messages (id, ticket_id, author_id, author_kind, body, attachment_url)
 		VALUES ($1, $2, $3, 'user', $4, $5)`,
 		opsID("tmsg"), t.ID, t.UserID, t.Message, attachmentURL,
 	); err != nil {
-		return t, err
+		return t, wrapErr("CreateSupportTicketThread: insert into support_ticket_messages", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return t, err
+		return t, wrapErr("CreateSupportTicketThread: commit", err)
 	}
 	return s.SupportTicketByID(ctx, t.ID)
 }
@@ -114,7 +114,7 @@ func (s *Store) ListUserSupportTickets(ctx context.Context, userID, audience str
 		ORDER BY t.updated_at DESC
 		LIMIT $3`, userID, audience, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListUserSupportTickets: query", err)
 	}
 	return collectSupportTickets(rows)
 }
@@ -126,7 +126,7 @@ func (s *Store) CountUserTicketsSince(ctx context.Context, userID, audience stri
 	err := s.Pool.QueryRow(ctx, `
 		SELECT count(*) FROM support_tickets WHERE user_id=$1 AND audience=$2 AND created_at >= $3`,
 		userID, audience, since).Scan(&n)
-	return n, err
+	return n, wrapErr("CountUserTicketsSince: select from support_tickets", err)
 }
 
 // ListSupportInbox lists tickets for the admin inbox. Tickets waiting on
@@ -167,7 +167,7 @@ func (s *Store) ListSupportInbox(ctx context.Context, f domain.SupportTicketFilt
 		LIMIT $` + strconv.Itoa(len(args))
 	rows, err := s.Pool.Query(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListSupportInbox: query", err)
 	}
 	return collectSupportTickets(rows)
 }
@@ -182,14 +182,14 @@ func (s *Store) SupportMessages(ctx context.Context, ticketID string, includeInt
 		WHERE m.ticket_id=$1 AND ($2 OR NOT m.internal)
 		ORDER BY m.created_at, m.id`, ticketID, includeInternal)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("SupportMessages: select from support_ticket_messages", err)
 	}
 	defer rows.Close()
 	out := []domain.SupportMessage{}
 	for rows.Next() {
 		var m domain.SupportMessage
 		if err := rows.Scan(&m.ID, &m.TicketID, &m.AuthorID, &m.AuthorName, &m.AuthorKind, &m.Body, &m.Internal, &m.AttachmentURL, &m.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("SupportMessages: read row", err)
 		}
 		out = append(out, m)
 	}
@@ -203,7 +203,7 @@ func (s *Store) AddSupportUserMessage(ctx context.Context, ticketID, userID, aud
 	m := domain.SupportMessage{ID: opsID("tmsg"), TicketID: ticketID, AuthorID: &userID, AuthorKind: "user", Body: body, AttachmentURL: attachmentURL}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return m, err
+		return m, wrapErr("AddSupportUserMessage: begin transaction", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	tag, err := tx.Exec(ctx, `
@@ -211,7 +211,7 @@ func (s *Store) AddSupportUserMessage(ctx context.Context, ticketID, userID, aud
 		SET status='open', awaiting_since=COALESCE(awaiting_since, now()), updated_at=now()
 		WHERE id=$1 AND user_id=$2 AND audience=$3`, ticketID, userID, audience)
 	if err != nil {
-		return m, err
+		return m, wrapErr("AddSupportUserMessage: update support_tickets", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return m, ErrNotFound
@@ -220,7 +220,7 @@ func (s *Store) AddSupportUserMessage(ctx context.Context, ticketID, userID, aud
 		INSERT INTO support_ticket_messages (id, ticket_id, author_id, author_kind, body, attachment_url)
 		VALUES ($1, $2, $3, 'user', $4, $5)
 		RETURNING created_at`, m.ID, ticketID, userID, body, attachmentURL).Scan(&m.CreatedAt); err != nil {
-		return m, err
+		return m, wrapErr("AddSupportUserMessage: insert into support_ticket_messages", err)
 	}
 	return m, tx.Commit(ctx)
 }
@@ -233,7 +233,7 @@ func (s *Store) AddSupportStaffMessage(ctx context.Context, ticketID, adminID, b
 	m := domain.SupportMessage{ID: opsID("tmsg"), TicketID: ticketID, AuthorID: &adminID, AuthorKind: "staff", Body: body, Internal: internal}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return domain.SupportTicket{}, m, err
+		return domain.SupportTicket{}, m, wrapErr("AddSupportStaffMessage: begin transaction", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var found int64
@@ -260,10 +260,10 @@ func (s *Store) AddSupportStaffMessage(ctx context.Context, ticketID, adminID, b
 		INSERT INTO support_ticket_messages (id, ticket_id, author_id, author_kind, body, internal)
 		VALUES ($1, $2, $3, 'staff', $4, $5)
 		RETURNING created_at`, m.ID, ticketID, adminID, body, internal).Scan(&m.CreatedAt); err != nil {
-		return domain.SupportTicket{}, m, err
+		return domain.SupportTicket{}, m, wrapErr("AddSupportStaffMessage: insert into support_ticket_messages", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return domain.SupportTicket{}, m, err
+		return domain.SupportTicket{}, m, wrapErr("AddSupportStaffMessage: commit", err)
 	}
 	t, err := s.SupportTicketByID(ctx, ticketID)
 	return t, m, err
@@ -294,7 +294,7 @@ func (s *Store) UpdateSupportTicket(ctx context.Context, id string, u SupportTic
 			updated_at = now()
 		WHERE id=$1`, id, u.Status, u.AssigneeID != nil, assignee)
 	if err != nil {
-		return domain.SupportTicket{}, err
+		return domain.SupportTicket{}, wrapErr("UpdateSupportTicket: update support_tickets", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return domain.SupportTicket{}, ErrNotFound
@@ -309,14 +309,14 @@ func (s *Store) TravellerBookingForSupport(ctx context.Context, userID, bookingI
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrNotFound
 	}
-	return placeID, err
+	return placeID, wrapErr("TravellerBookingForSupport: select from bookings", err)
 }
 
 // PlaceExistsForSupport reports whether a place ID is real.
 func (s *Store) PlaceExistsForSupport(ctx context.Context, placeID string) (bool, error) {
 	var ok bool
 	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM places WHERE id=$1)`, placeID).Scan(&ok)
-	return ok, err
+	return ok, wrapErr("PlaceExistsForSupport: select", err)
 }
 
 // SupportBooking returns what the admin ticket view shows of a booking.
@@ -332,7 +332,7 @@ func (s *Store) SupportBooking(ctx context.Context, bookingID string) (domain.Su
 	if errors.Is(err, pgx.ErrNoRows) {
 		return b, ErrNotFound
 	}
-	return b, err
+	return b, wrapErr("SupportBooking: select from bookings", err)
 }
 
 // ListSupportAssignees lists the admin accounts a ticket can be assigned to.
@@ -340,14 +340,14 @@ func (s *Store) ListSupportAssignees(ctx context.Context) ([]domain.SupportAssig
 	rows, err := s.Pool.Query(ctx, `
 		SELECT id, name, email FROM users WHERE role='admin' ORDER BY lower(name), email LIMIT 200`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListSupportAssignees: select from users", err)
 	}
 	defer rows.Close()
 	out := []domain.SupportAssignee{}
 	for rows.Next() {
 		var a domain.SupportAssignee
 		if err := rows.Scan(&a.ID, &a.Name, &a.Email); err != nil {
-			return nil, err
+			return nil, wrapErr("ListSupportAssignees: read row", err)
 		}
 		out = append(out, a)
 	}
@@ -358,7 +358,7 @@ func (s *Store) ListSupportAssignees(ctx context.Context) ([]domain.SupportAssig
 func (s *Store) IsAdminUser(ctx context.Context, userID string) (bool, error) {
 	var ok bool
 	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id=$1 AND role='admin')`, userID).Scan(&ok)
-	return ok, err
+	return ok, wrapErr("IsAdminUser: select", err)
 }
 
 // ListSupportCannedReplies lists saved replies by title.
@@ -367,14 +367,14 @@ func (s *Store) ListSupportCannedReplies(ctx context.Context) ([]domain.SupportC
 		SELECT id, title, body, created_by, created_at, updated_at
 		FROM support_canned_replies ORDER BY lower(title) LIMIT 500`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListSupportCannedReplies: select from support_canned_replies", err)
 	}
 	defer rows.Close()
 	out := []domain.SupportCannedReply{}
 	for rows.Next() {
 		var c domain.SupportCannedReply
 		if err := rows.Scan(&c.ID, &c.Title, &c.Body, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("ListSupportCannedReplies: read row", err)
 		}
 		out = append(out, c)
 	}
@@ -406,7 +406,7 @@ func (s *Store) SaveSupportCannedReply(ctx context.Context, c domain.SupportCann
 func (s *Store) DeleteSupportCannedReply(ctx context.Context, id string) error {
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM support_canned_replies WHERE id=$1`, id)
 	if err != nil {
-		return err
+		return wrapErr("DeleteSupportCannedReply: delete from support_canned_replies", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound

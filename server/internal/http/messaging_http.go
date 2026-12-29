@@ -25,12 +25,12 @@ const maxWhatsAppWebhookBody = 1 << 20
 func (s *Server) handleWhatsAppWebhookVerify(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if s.whatsAppVerifyToken == "" {
-		writeErr(w, http.StatusServiceUnavailable, "WhatsApp webhook not configured")
+		writeErr(w, http.StatusServiceUnavailable, "The WhatsApp webhook isn't configured on this server.")
 		return
 	}
 	if q.Get("hub.mode") != "subscribe" ||
 		subtle.ConstantTimeCompare([]byte(q.Get("hub.verify_token")), []byte(s.whatsAppVerifyToken)) != 1 {
-		writeErr(w, http.StatusForbidden, "verification failed")
+		writeErr(w, http.StatusForbidden, "The webhook verification token doesn't match.")
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -43,16 +43,17 @@ func (s *Server) handleWhatsAppWebhookVerify(w http.ResponseWriter, r *http.Requ
 // posts are refused; anything else gets 200 so Meta doesn't retry it.
 func (s *Server) handleWhatsAppWebhook(w http.ResponseWriter, r *http.Request) {
 	if s.whatsAppAppSecret == "" {
-		writeErr(w, http.StatusServiceUnavailable, "WhatsApp webhook not configured")
+		writeErr(w, http.StatusServiceUnavailable, "The WhatsApp webhook isn't configured on this server.")
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWhatsAppWebhookBody))
 	if err != nil {
-		writeErr(w, http.StatusRequestEntityTooLarge, "body too large")
+		log.Printf("whatsapp webhook: read body: %v", err)
+		writeErr(w, http.StatusRequestEntityTooLarge, "The webhook body is too large or couldn't be read.")
 		return
 	}
 	if !messaging.VerifySignature(s.whatsAppAppSecret, body, r.Header.Get("X-Hub-Signature-256")) {
-		writeErr(w, http.StatusUnauthorized, "bad signature")
+		writeErr(w, http.StatusUnauthorized, "The webhook signature is missing or doesn't match.")
 		return
 	}
 	ev, err := messaging.ParseWebhook(body)
@@ -67,7 +68,7 @@ func (s *Server) handleWhatsAppWebhook(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if _, err := s.Store.UpdateMessageStatus(ctx, st.MessageID, st.Status, st.Error); err != nil {
-			log.Printf("whatsapp webhook: status %s: %v", st.Status, err)
+			log.Printf("whatsapp webhook: record status %s for message=%s: %v", st.Status, st.MessageID, err)
 		}
 		if st.Status == "failed" {
 			log.Printf("whatsapp webhook: message to %s failed: %s", phone.Masked("+"+st.Recipient), st.Error)
@@ -80,7 +81,7 @@ func (s *Server) handleWhatsAppWebhook(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if err := s.Store.SetWhatsAppConsent(ctx, key, optIn, "webhook_keyword"); err != nil {
-			log.Printf("whatsapp webhook: consent: %v", err)
+			log.Printf("whatsapp webhook: save consent opt_in=%v for %s: %v", optIn, phone.Masked("+"+m.From), err)
 		}
 	}
 	w.WriteHeader(http.StatusOK)
@@ -157,7 +158,7 @@ func (s *Server) handleAdminPutMessagingSettings(w http.ResponseWriter, r *http.
 		req.Kinds = map[string]messaging.KindSetting{}
 	}
 	if err := req.Validate(); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, asSentence(err.Error())) // validation text, written for the admin
 		return
 	}
 	before, err := s.Store.MessagingSettings(r.Context())
@@ -214,7 +215,7 @@ func (s *Server) handlePutWhatsAppConsent(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if req.OptIn == nil {
-		writeErr(w, http.StatusBadRequest, "optIn is required")
+		writeErr(w, http.StatusBadRequest, "Please say whether to turn WhatsApp messages on or off (optIn).")
 		return
 	}
 	u, err := s.Store.UserByID(r.Context(), c.Subject)

@@ -14,20 +14,20 @@ func (s *Store) ListAdminOffers(ctx context.Context, status, q string) ([]domain
 	counts := map[string]int{}
 	cRows, err := s.Pool.Query(ctx, `SELECT status, COUNT(*) FROM offers GROUP BY status`)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, wrapErr("ListAdminOffers: select from offers", err)
 	}
 	for cRows.Next() {
 		var st string
 		var n int
 		if err := cRows.Scan(&st, &n); err != nil {
 			cRows.Close()
-			return nil, nil, err
+			return nil, nil, wrapErr("ListAdminOffers: read row", err)
 		}
 		counts[st] = n
 	}
 	cRows.Close()
 	if err := cRows.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, wrapErr("ListAdminOffers: read rows", err)
 	}
 
 	var where []string
@@ -55,7 +55,7 @@ func (s *Store) ListAdminOffers(ctx context.Context, status, q string) ([]domain
 
 	rows, err := s.Pool.Query(ctx, sql, args...)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, wrapErr("ListAdminOffers: query", err)
 	}
 	defer rows.Close()
 
@@ -69,13 +69,13 @@ func (s *Store) ListAdminOffers(ctx context.Context, status, q string) ([]domain
 			&row.Limit, &row.Views, &row.UpdatedAt,
 			&row.VendorName, &row.VendorCategory, &row.VendorRegion, &row.VendorStatus,
 		); err != nil {
-			return nil, nil, err
+			return nil, nil, wrapErr("ListAdminOffers: read row", err)
 		}
 		out = append(out, row)
 		ids = append(ids, row.ID)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, wrapErr("ListAdminOffers: read rows", err)
 	}
 	if len(ids) > 0 {
 		claimCounts, err := s.ClaimCountsByOfferIDs(ctx, ids)

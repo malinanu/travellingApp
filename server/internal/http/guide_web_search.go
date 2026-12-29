@@ -15,6 +15,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -77,6 +78,9 @@ func (s *Server) guideWebSearchSettings(ctx context.Context) domain.GuideWebSear
 		return *st.cfg
 	}
 	cfg, err := s.Store.GetGuideWebSearch(ctx)
+	if err != nil {
+		log.Printf("guide web search: load settings (keeping the last good copy, if any): %v", err)
+	}
 	if err != nil && st.cfg != nil {
 		return *st.cfg // keep the last good copy through a DB blip
 	}
@@ -232,6 +236,7 @@ func (s *Server) runGuideWebSearch(ctx context.Context, tc gemini.ToolCall, run 
 	}
 	s.recordAIUsage(ctx, aiFeatureGuideWebSearch, "chat", model, 1, usage, start, err)
 	if err != nil {
+		log.Printf("guide web search: search failed: %v", err)
 		return `{"error":"web search failed"}`
 	}
 	if res.Summary == "" {
@@ -304,7 +309,7 @@ func (s *Server) handleAdminPutGuideWebSearch(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if body.DailyCap < 1 || body.DailyCap > guideWebSearchMaxCap {
-		writeErr(w, http.StatusBadRequest, "daily web search cap must be between 1 and 100000")
+		writeErr(w, http.StatusBadRequest, "The daily web search cap must be between 1 and 100,000.")
 		return
 	}
 	before, _ := s.Store.GetGuideWebSearch(r.Context())

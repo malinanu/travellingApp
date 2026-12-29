@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 
@@ -34,11 +35,11 @@ func (s *Server) handleVendorServices(w http.ResponseWriter, r *http.Request) {
 // or a table-only restaurant trying to offer a "session" service).
 func validateServiceType(category string, t domain.BookingType) error {
 	if !domain.ValidBookingType(t) {
-		return errors.New("type must be session, table, stay, rental, experience or event")
+		return errors.New("The booking type must be session, table, stay, rental, experience or event.")
 	}
 	allowed := domain.AllowedBookingTypesByCategory(category)
 	if len(allowed) == 0 {
-		return errors.New("vendor category does not support bookings")
+		return errors.New("Your business category doesn't take bookings.")
 	}
 	for _, a := range allowed {
 		if a == t {
@@ -49,7 +50,7 @@ func validateServiceType(category string, t domain.BookingType) error {
 	for i, a := range allowed {
 		names[i] = string(a)
 	}
-	return fmt.Errorf("vendor category only supports %s bookings", strings.Join(names, " or "))
+	return fmt.Errorf("Your business category only takes %s bookings.", strings.Join(names, " or "))
 }
 
 // normalizeService applies defaults and rejects invalid settings shared by
@@ -68,39 +69,39 @@ func normalizeService(svc *domain.BookableService) error {
 		}
 	case domain.CapacityBookings, domain.CapacityGuests:
 	default:
-		return errors.New("capacityUnit must be bookings or guests")
+		return errors.New("Capacity must be counted in bookings or guests.")
 	}
 	if svc.PricingMode == "" {
 		svc.PricingMode = domain.PricingFree
 	}
 	if !domain.ValidPricingMode(svc.PricingMode) {
-		return errors.New("pricingMode must be free, per_person, per_booking or per_night")
+		return errors.New("The pricing must be free, per person, per booking or per night.")
 	}
 	if svc.Currency == "" {
 		svc.Currency = domain.CurrencyLKR
 	}
 	if svc.Currency != domain.CurrencyLKR {
-		return errors.New("prices are in LKR")
+		return errors.New("Prices must be in LKR.")
 	}
 	switch {
 	case svc.PriceMinor < 0:
-		return errors.New("price can't be negative")
+		return errors.New("The price can't be negative.")
 	case svc.PricingMode == domain.PricingFree:
 		svc.PriceMinor = 0
 	case svc.PriceMinor == 0:
-		return errors.New("set a price, or make the service free")
+		return errors.New("Set a price, or make the service free.")
 	case svc.PriceMinor > maxServicePriceMinor:
-		return errors.New("price is too high")
+		return errors.New("That price looks too high. Please check it for an extra zero.")
 	}
 	if svc.PricingMode == domain.PricingPerNight && svc.Type != domain.BookingTypeStay {
-		return errors.New("per-night pricing is only for stays")
+		return errors.New("Per-night pricing is only for stays.")
 	}
 	switch svc.Scheduling {
 	case "":
 		svc.Scheduling = domain.SchedulingWeekly
 	case domain.SchedulingWeekly, domain.SchedulingOccurrences:
 	default:
-		return errors.New("scheduling must be weekly or occurrences")
+		return errors.New("Scheduling must be weekly or on set dates (occurrences).")
 	}
 	switch svc.Type {
 	case domain.BookingTypeEvent:
@@ -115,22 +116,22 @@ func normalizeService(svc *domain.BookableService) error {
 	cleaned := make([]string, 0, len(svc.BlackoutDates))
 	for _, d := range svc.BlackoutDates {
 		if _, err := parseLocalDate(d); err != nil {
-			return fmt.Errorf("blackout date %q must be YYYY-MM-DD", d)
+			return fmt.Errorf("The blackout date %q must look like 2026-12-24.", d)
 		}
 		cleaned = append(cleaned, d)
 	}
 	if len(cleaned) > 366 {
-		return errors.New("too many blackout dates")
+		return errors.New("A service can have at most 366 blackout dates.")
 	}
 	svc.BlackoutDates = cleaned
 	if svc.MeetingPoint != nil {
 		svc.MeetingPoint.Note = sanitizeText(svc.MeetingPoint.Note, 300)
 	}
 	if svc.FreeCancelHours < 0 || svc.FreeCancelHours > 24*60 {
-		return errors.New("freeCancelHours must be between 0 and 1440")
+		return errors.New("Free cancellation must be between 0 and 1440 hours before the start.")
 	}
 	if svc.LateCancelRefundPct < 0 || svc.LateCancelRefundPct > 100 {
-		return errors.New("lateCancelRefundPct must be between 0 and 100")
+		return errors.New("The late-cancellation refund must be between 0% and 100%.")
 	}
 	return nil
 }
@@ -147,7 +148,7 @@ func (s *Server) handleCreateService(w http.ResponseWriter, r *http.Request) {
 	// Existing services keep working after a downgrade; only new ones
 	// need a plan with reservations.
 	if !s.requireFeature(w, r, v, featReservations,
-		"your plan doesn't include bookings; upgrade on the Subscription page to take reservations") {
+		"Your plan doesn't include bookings. Upgrade on the Subscription page to take reservations.") {
 		return
 	}
 	var svc domain.BookableService
@@ -155,7 +156,7 @@ func (s *Server) handleCreateService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if svc.Name == "" {
-		writeErr(w, http.StatusBadRequest, "name required")
+		writeErr(w, http.StatusBadRequest, "Please give the service a name.")
 		return
 	}
 	if err := validateServiceType(v.Category, svc.Type); err != nil {
@@ -170,7 +171,7 @@ func (s *Server) handleCreateService(w http.ResponseWriter, r *http.Request) {
 	svc.VendorID = v.ID
 	svc.Active = true
 	if err := s.Store.UpsertBookableService(r.Context(), svc); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, fmt.Errorf("create service %s vendor=%s: %w", svc.ID, v.ID, err), "create service")
 		return
 	}
 	writeJSON(w, http.StatusCreated, svc)
@@ -182,8 +183,12 @@ func (s *Server) handleUpdateService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	existing, err := s.Store.BookableServiceByID(r.Context(), chi.URLParam(r, "id"))
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		writeInternalErr(w, fmt.Errorf("update service: load %s: %w", chi.URLParam(r, "id"), err), "update service")
+		return
+	}
 	if err != nil || existing.VendorID != v.ID {
-		writeErr(w, http.StatusNotFound, "service not found")
+		writeErr(w, http.StatusNotFound, "That service couldn't be found.")
 		return
 	}
 	var svc domain.BookableService
@@ -207,7 +212,7 @@ func (s *Server) handleUpdateService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.UpsertBookableService(r.Context(), svc); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, fmt.Errorf("update service %s vendor=%s: %w", svc.ID, v.ID, err), "update service")
 		return
 	}
 	writeJSON(w, http.StatusOK, svc)
@@ -262,8 +267,12 @@ func (s *Server) handleVendorCancelBooking(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	b, err := s.Store.BookingByID(r.Context(), chi.URLParam(r, "id"))
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		writeInternalErr(w, fmt.Errorf("vendor cancel booking: load %s: %w", chi.URLParam(r, "id"), err), "vendor cancel booking")
+		return
+	}
 	if err != nil || b.VendorID != v.ID {
-		writeErr(w, http.StatusNotFound, "The requested item could not be found.")
+		writeErr(w, http.StatusNotFound, "That booking couldn't be found.")
 		return
 	}
 	c := auth.FromContext(r.Context())
@@ -295,12 +304,12 @@ func (s *Server) handleSetBookingStatus(w http.ResponseWriter, r *http.Request) 
 	switch req.Status {
 	case domain.BookingCompleted, domain.BookingNoShow, domain.BookingConfirmed:
 	default:
-		writeErr(w, http.StatusBadRequest, "status must be completed, no_show or confirmed")
+		writeErr(w, http.StatusBadRequest, "The status must be completed, no_show or confirmed.")
 		return
 	}
 	if err := s.Store.SetBookingStatus(r.Context(), chi.URLParam(r, "id"), v.ID, req.Status); err != nil {
 		if errors.Is(err, postgres.ErrInvalidTransition) {
-			writeErr(w, http.StatusConflict, "this booking can no longer be changed")
+			writeErr(w, http.StatusConflict, "This booking can no longer be changed.")
 			return
 		}
 		storeErr(w, err)
@@ -349,7 +358,11 @@ func (s *Server) handleBookingCheckIn(w http.ResponseWriter, r *http.Request, v 
 	checkedIn, err := s.Store.CheckInBooking(r.Context(), booking.ID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		// Lost the race with a concurrent check-in.
-		booking, _ = s.Store.BookingByCode(r.Context(), code)
+		if again, err := s.Store.BookingByCode(r.Context(), code); err == nil {
+			booking = again
+		} else {
+			log.Printf("booking check-in vendor=%s booking=%s: reload after a concurrent check-in: %v", v.ID, booking.ID, err)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"result":     "already_redeemed",
 			"redeemedAt": booking.CheckedInAt,

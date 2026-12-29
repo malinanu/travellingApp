@@ -106,6 +106,7 @@ func (s *Server) paidPayment(ctx context.Context, b domain.Booking) (postgres.Pa
 	}
 	paid, err := s.Store.PaidPayments(ctx, []string{b.ID})
 	if err != nil {
+		log.Printf("payments: load paid payment for booking=%s failed, showing the booking without its charge: %v", b.ID, err)
 		return postgres.Payment{}, false
 	}
 	p, ok := paid[b.ID]
@@ -169,6 +170,8 @@ func (s *Server) startCheckout(r *http.Request, b domain.Booking, q gatewayQuote
 	if me, err := s.Store.UserByID(r.Context(), b.TravellerID); err == nil {
 		first, last, _ := strings.Cut(strings.TrimSpace(me.Name), " ")
 		customer = payments.Customer{FirstName: first, LastName: last, Email: me.Email, Phone: me.Phone}
+	} else {
+		log.Printf("payments: load traveller details for booking=%s user=%s failed, checkout opens without them: %v", b.ID, b.TravellerID, err)
 	}
 	returnURL := base + "/payments/return?booking=" + url.QueryEscape(b.ID) + "&gateway=" + url.QueryEscape(gw)
 	session, err := q.Gateway.CreateCheckout(r.Context(), payments.CheckoutRequest{
@@ -177,7 +180,7 @@ func (s *Server) startCheckout(r *http.Request, b domain.Booking, q gatewayQuote
 		ReturnURL: returnURL, CancelURL: returnURL + "&cancelled=1", NotifyURL: base + "/payments/" + gw + "/notify",
 	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("create %s checkout for booking=%s payment=%s: %w", gw, b.ID, pay.ID, err)
 	}
 	pay.CheckoutURL, pay.CheckoutFields, pay.GatewayCheckoutRef = session.URL, session.Fields, session.GatewayRef
 	pay.CheckoutMethod = payments.CheckoutPost
@@ -185,7 +188,7 @@ func (s *Server) startCheckout(r *http.Request, b domain.Booking, q gatewayQuote
 		pay.CheckoutMethod = payments.CheckoutGet
 	}
 	if err := s.Store.CreatePayment(r.Context(), pay); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("save %s payment=%s for booking=%s: %w", gw, pay.ID, b.ID, err)
 	}
 	return &checkoutInfo{PaymentID: pay.ID, Gateway: gw, ChargeAmountMinor: pay.AmountMinor, ChargeCurrency: pay.Currency,
 		URL:             base + "/payments/checkout/" + pay.ID,
@@ -211,11 +214,17 @@ main{max-width:360px;padding:24px;text-align:center}button{background:#f6b821;co
 // checkout with the payment's signed form.
 func (s *Server) handleCheckoutPage(w http.ResponseWriter, r *http.Request) {
 	pay, err := s.Store.PaymentByID(r.Context(), chi.URLParam(r, "id"))
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		log.Printf("payments: checkout page: load payment=%s failed: %v", chi.URLParam(r, "id"), err)
+	}
 	if err != nil || pay.Status != "created" {
 		writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to the "+brand.Name+" app to try again.")
 		return
 	}
 	b, err := s.Store.BookingByID(r.Context(), pay.BookingID)
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		log.Printf("payments: checkout page: load booking=%s for payment=%s failed: %v", pay.BookingID, pay.ID, err)
+	}
 	if err != nil || b.Status != domain.BookingAwaitingPayment || (b.HoldExpiresAt != nil && b.HoldExpiresAt.Before(time.Now())) {
 		writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to the "+brand.Name+" app to try again.")
 		return
@@ -223,6 +232,7 @@ func (s *Server) handleCheckoutPage(w http.ResponseWriter, r *http.Request) {
 	gateway, known := s.Payments.Get(pay.Gateway)
 	action, err := url.Parse(pay.CheckoutURL)
 	if !known || err != nil {
+		log.Printf("payments: checkout page: payment=%s gateway=%s known=%t, checkout URL unusable: %v", pay.ID, pay.Gateway, known, err)
 		writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to the "+brand.Name+" app to try again.")
 		return
 	}
@@ -247,7 +257,7 @@ func (s *Server) handleCheckoutPage(w http.ResponseWriter, r *http.Request) {
 	h.Set("Referrer-Policy", "no-referrer")
 	gw := gateway.DisplayName()
 	if err := checkoutPageTmpl.Execute(w, map[string]any{"URL": pay.CheckoutURL, "Fields": pay.CheckoutFields, "Nonce": nonce, "Gateway": gw}); err != nil {
-		log.Printf("checkout page: %v", err)
+		log.Printf("payments: checkout page: render payment=%s: %v", pay.ID, err)
 	}
 }
 
@@ -268,7 +278,9 @@ func writeHTMLMessage(w http.ResponseWriter, status int, title, body string) {
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	messagePageTmpl.Execute(w, map[string]string{"Title": title, "Body": body})
+	if err := messagePageTmpl.Execute(w, map[string]string{"Title": title, "Body": body}); err != nil {
+		log.Printf("payments: render message page %q: %v", title, err)
+	}
 }
 
 // handlePaymentReturn is where the gateway sends the traveller back. It
@@ -288,6 +300,9 @@ func (s *Server) handlePaymentReturn(w http.ResponseWriter, r *http.Request) {
 	if gw, ok := s.Payments.Get(q.Get("gateway")); ok {
 		if _, capturer := gw.(payments.Capturer); capturer && q.Get("token") != "" {
 			pay, err := s.Store.PaymentByCheckoutRef(r.Context(), gw.Name(), q.Get("token"))
+			if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+				log.Printf("payments: return: load %s payment by checkout ref for booking=%s failed: %v", gw.Name(), q.Get("booking"), err)
+			}
 			if err != nil || pay.BookingID != q.Get("booking") {
 				writeHTMLMessage(w, http.StatusNotFound, "We couldn't find that payment", "Go back to the "+brand.Name+" app to check your booking.")
 				return
@@ -297,7 +312,7 @@ func (s *Server) handlePaymentReturn(w http.ResponseWriter, r *http.Request) {
 				writeHTMLMessage(w, http.StatusOK, "This booking has expired", "Nothing was charged. Go back to the "+brand.Name+" app to book again.")
 				return
 			case err != nil:
-				log.Printf("payments: capture %s: %v", pay.ID, err)
+				log.Printf("payments: return: capture %s payment=%s booking=%s failed, waiting for the notification: %v", gw.Name(), pay.ID, pay.BookingID, err)
 				writeHTMLMessage(w, http.StatusOK, "We're still confirming your payment", "Check your booking in the "+brand.Name+" app in a few minutes.")
 				return
 			}
@@ -312,7 +327,7 @@ func (s *Server) handlePaymentNotify(w http.ResponseWriter, r *http.Request) {
 	gw, ok := s.Payments.Get(chi.URLParam(r, "gateway"))
 	if !ok {
 		s.recordWebhookRejection(r, webhookBookings, chi.URLParam(r, "gateway"), rejectUnknownGateway, "", nil)
-		writeErr(w, http.StatusNotFound, "unknown gateway")
+		writeErr(w, http.StatusNotFound, "That payment gateway isn't set up here.")
 		return
 	}
 	ev, err := gw.VerifyNotify(r)
@@ -323,13 +338,13 @@ func (s *Server) handlePaymentNotify(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, payments.ErrBadSignature):
 		s.recordWebhookRejection(r, webhookBookings, gw.Name(), rejectBadSignature, notifyOrderRef(r), err)
-		writeErr(w, http.StatusBadRequest, "invalid notification")
+		writeErr(w, http.StatusBadRequest, "The payment notification couldn't be verified.")
 		return
 	case err != nil:
 		// Couldn't check it right now (the gateway's API is down): let
 		// the gateway retry later.
 		s.recordWebhookRejection(r, webhookBookings, gw.Name(), rejectUnverified, notifyOrderRef(r), err)
-		writeErr(w, http.StatusServiceUnavailable, "try again later")
+		writeErr(w, http.StatusServiceUnavailable, "The notification couldn't be checked right now. Please retry later.")
 		return
 	}
 	noteWebhookVerified(r, ev.OrderID, "", ev.EventKey)
@@ -337,13 +352,21 @@ func (s *Server) handlePaymentNotify(w http.ResponseWriter, r *http.Request) {
 		// Approved but not yet paid: take the money now, in case the
 		// traveller never made it back to the return page.
 		pay, err := s.Store.PaymentByCheckoutRef(r.Context(), gw.Name(), ev.CheckoutRef)
-		if err != nil {
+		if errors.Is(err, postgres.ErrNotFound) {
+			log.Printf("payments: %s approval for unknown checkout order=%s event=%s, ignored", gw.Name(), ev.OrderID, ev.EventKey)
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
 			return
 		}
+		if err != nil {
+			// Don't drop an approved payment over a database blip: the
+			// gateway retries a 5xx.
+			log.Printf("payments: %s approval order=%s event=%s, load payment: %v", gw.Name(), ev.OrderID, ev.EventKey, err)
+			writeErr(w, http.StatusServiceUnavailable, "The notification couldn't be recorded right now. Please retry later.")
+			return
+		}
 		if err := s.capturePayment(r.Context(), gw, pay); err != nil && !errors.Is(err, errHoldLapsed) {
-			log.Printf("payments: capture %s from webhook: %v", pay.ID, err)
-			writeErr(w, http.StatusServiceUnavailable, "try again later")
+			log.Printf("payments: capture payment=%s order=%s from %s webhook: %v", pay.ID, ev.OrderID, gw.Name(), err)
+			writeErr(w, http.StatusServiceUnavailable, "The notification couldn't be recorded right now. Please retry later.")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -353,11 +376,12 @@ func (s *Server) handlePaymentNotify(w http.ResponseWriter, r *http.Request) {
 	noteBookingPaymentApplied(r, out, err)
 	if err != nil && !errors.Is(err, postgres.ErrPaymentMismatch) {
 		// Let the gateway retry later.
-		writeErr(w, http.StatusInternalServerError, "could not record payment")
+		log.Printf("payments: apply %s notification order=%s event=%s status=%s: %v", gw.Name(), ev.OrderID, ev.EventKey, ev.Status, err)
+		writeErr(w, http.StatusInternalServerError, "The payment couldn't be recorded right now. Please retry later.")
 		return
 	}
 	if out.Problem != "" {
-		log.Printf("payments: %s order %s: %s", ev.EventKey, ev.OrderID, out.Problem)
+		log.Printf("payments: %s notification order=%s event=%s: %s", gw.Name(), ev.OrderID, ev.EventKey, out.Problem)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
@@ -402,7 +426,7 @@ func (s *Server) processRefund(ctx context.Context, rf postgres.Refund) {
 func (s *Server) refundAtGateway(ctx context.Context, rf postgres.Refund) string {
 	gw, ok := s.Payments.Get(rf.Gateway)
 	if !ok || rf.GatewayPaymentID == "" {
-		s.Store.SetRefundStatus(ctx, rf.ID, "manual", "")
+		s.setRefundStatusLogged(ctx, rf.ID, "manual", "")
 		return "manual"
 	}
 	amount, currency := rf.GatewayAmountMinor, rf.GatewayCurrency
@@ -413,16 +437,26 @@ func (s *Server) refundAtGateway(ctx context.Context, rf postgres.Refund) string
 		AmountMinor: amount, Currency: currency, Reason: rf.Reason})
 	switch {
 	case errors.Is(err, payments.ErrRefundUnsupported):
-		s.Store.SetRefundStatus(ctx, rf.ID, "manual", "")
+		s.setRefundStatusLogged(ctx, rf.ID, "manual", "")
 		return "manual"
 	case err != nil:
-		log.Printf("payments: refund %s failed: %v", rf.ID, err)
-		s.Store.SetRefundStatus(ctx, rf.ID, "failed", "")
+		log.Printf("payments: refund=%s booking=%s via %s (%d %s) failed: %v", rf.ID, rf.BookingID, rf.Gateway, amount, currency, err)
+		s.setRefundStatusLogged(ctx, rf.ID, "failed", "")
 		s.alertRefundFailed(ctx, rf) // email_lifecycle_send.go
 		return "failed"
 	default:
-		s.Store.SetRefundStatus(ctx, rf.ID, "succeeded", res.GatewayRefundID)
+		s.setRefundStatusLogged(ctx, rf.ID, "succeeded", res.GatewayRefundID)
 		return "succeeded"
+	}
+}
+
+// setRefundStatusLogged records a refund's outcome. A failure here means
+// the money moved (or didn't) but the refund row doesn't say so, which the
+// finance team must reconcile by hand, so it is logged loudly.
+func (s *Server) setRefundStatusLogged(ctx context.Context, refundID, status, gatewayRefundID string) {
+	if err := s.Store.SetRefundStatus(context.WithoutCancel(ctx), refundID, status, gatewayRefundID); err != nil {
+		log.Printf("ALERT payments: refund=%s is now %s at the gateway but recording that failed (gateway_refund_id=%s): %v",
+			refundID, status, orDash(gatewayRefundID), err)
 	}
 }
 
@@ -438,7 +472,11 @@ func (s *Server) notifyBookingConfirmed(ctx context.Context, b domain.Booking) {
 		}
 	}
 	paid := s.paidLabel(ctx, b)
-	if me, err := s.Store.UserByID(ctx, b.TravellerID); err == nil && me.Email != "" {
+	me, err := s.Store.UserByID(ctx, b.TravellerID)
+	if err != nil {
+		log.Printf("payments: booking confirmed email, load traveller=%s booking=%s: %v", b.TravellerID, b.ID, err)
+	}
+	if err == nil && me.Email != "" {
 		receipt := s.documentEmailLink("Download your receipt (PDF)", func() (postgres.Document, error) { return s.issueBookingReceipt(ctx, b) })
 		_ = s.queueEmail(ctx, outEmail{Key: emailBookingConfirmed, To: me.Email, ToUserID: me.ID,
 			Subject: "Your " + brand.Name + " booking is confirmed", HTML: bookingConfirmedEmailHTML(b, serviceName, paid, receipt),
@@ -451,10 +489,12 @@ func (s *Server) notifyBookingConfirmed(ctx context.Context, b domain.Booking) {
 	if b.AmountMinor > 0 {
 		sub += ", paid " + formatLKR(b.AmountMinor)
 	}
-	s.Store.UpsertVendorNotification(ctx, b.VendorID, domain.VendorNotification{
+	if err := s.Store.UpsertVendorNotification(ctx, b.VendorID, domain.VendorNotification{
 		ID: "notif_booking_" + b.ID, Icon: "Calendar", Tone: "teal",
 		Title: "New booking: " + serviceName, Sub: sub, Time: "just now", Unread: true,
-	})
+	}); err != nil {
+		log.Printf("payments: vendor dashboard notification vendor=%s booking=%s: %v", b.VendorID, b.ID, err)
+	}
 	s.dispatchVendorPush(ctx, b.VendorID, "", "New booking: "+serviceName, sub, map[string]string{"type": "booking", "bookingId": b.ID})
 }
 
@@ -481,8 +521,12 @@ func formatLKR(minor int64) string {
 func (s *Server) ownBooking(w http.ResponseWriter, r *http.Request) (domain.Booking, bool) {
 	c := auth.FromContext(r.Context())
 	b, err := s.Store.BookingByID(r.Context(), chi.URLParam(r, "id"))
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		writeInternalErr(w, fmt.Errorf("load booking=%s for user=%s: %w", chi.URLParam(r, "id"), c.Subject, err), "bookings: own booking")
+		return b, false
+	}
 	if err != nil || b.TravellerID != c.Subject {
-		writeErr(w, http.StatusNotFound, "The requested item could not be found.")
+		writeErr(w, http.StatusNotFound, "That booking couldn't be found.")
 		return b, false
 	}
 	return b, true
@@ -523,7 +567,7 @@ func (s *Server) handleBookingCheckout(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.ContentLength != 0 {
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-			writeErr(w, http.StatusBadRequest, "invalid request body")
+			writeErr(w, http.StatusBadRequest, "The request body isn't valid JSON.")
 			return
 		}
 	}
@@ -575,7 +619,7 @@ func (s *Server) handleBookingCharge(w http.ResponseWriter, r *http.Request) {
 		PaymentMethodID string `json:"paymentMethodId"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil || strings.TrimSpace(req.PaymentMethodID) == "" {
-		writeErr(w, http.StatusBadRequest, "paymentMethodId is required")
+		writeErr(w, http.StatusBadRequest, "Choose a saved card to pay with.")
 		return
 	}
 	ctx := r.Context()
@@ -595,7 +639,7 @@ func (s *Server) handleBookingCharge(w http.ResponseWriter, r *http.Request) {
 	token, err := auth.DecryptSecret(s.TOTPKey, pm.TokenEnc)
 	if err != nil || token == "" {
 		log.Printf("payments: decrypt saved card %s: %v", pm.ID, err)
-		writeErr(w, http.StatusInternalServerError, "Couldn't read saved card.")
+		writeErr(w, http.StatusInternalServerError, "This saved card can't be used right now. Please pay another way.")
 		return
 	}
 	pay := postgres.Payment{
@@ -684,11 +728,12 @@ func (s *Server) handleBookingCharge(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusConflict, "Your payment couldn't be confirmed automatically. Our team will check it; please contact support if your booking isn't confirmed soon.")
 			return
 		}
-		storeErr(w, err)
+		writeInternalErr(w, fmt.Errorf("apply saved-card charge payment=%s booking=%s: %w", pay.ID, b.ID, err), "payments: saved-card charge")
 		return
 	}
 	updated, err := s.Store.BookingByID(ctx, b.ID)
 	if err != nil {
+		log.Printf("payments: reload booking=%s after saved-card charge payment=%s failed, returning the earlier copy: %v", b.ID, pay.ID, err)
 		updated = b
 	}
 	writeJSON(w, http.StatusOK, bookingWithCheckout{
@@ -759,14 +804,16 @@ var fakePayTmpl = template.Must(template.New("fakepay").Parse(`<!doctype html>
 // handleFakePay is the fake gateway's "hosted checkout" (development only).
 func (s *Server) handleFakePay(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.fakeGateway(); !ok || s.IsProduction {
-		writeErr(w, http.StatusNotFound, "not found")
+		writeErr(w, http.StatusNotFound, "Not found.")
 		return
 	}
 	r.ParseForm()
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fakePayTmpl.Execute(w, map[string]string{"Order": r.PostForm.Get("order_id"), "Amount": r.PostForm.Get("amount"),
-		"Currency": r.PostForm.Get("currency")})
+	if err := fakePayTmpl.Execute(w, map[string]string{"Order": r.PostForm.Get("order_id"), "Amount": r.PostForm.Get("amount"),
+		"Currency": r.PostForm.Get("currency")}); err != nil {
+		log.Printf("payments: fake gateway: render checkout page: %v", err)
+	}
 }
 
 // handleFakeComplete plays the gateway's part: it signs and applies the
@@ -774,7 +821,7 @@ func (s *Server) handleFakePay(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleFakeComplete(w http.ResponseWriter, r *http.Request) {
 	g, ok := s.fakeGateway()
 	if !ok || s.IsProduction {
-		writeErr(w, http.StatusNotFound, "not found")
+		writeErr(w, http.StatusNotFound, "Not found.")
 		return
 	}
 	r.ParseForm()
@@ -792,8 +839,12 @@ func (s *Server) handleFakeComplete(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(orderID, "pur_") {
 		// A one-off purchase (ad campaign, paid content), not a booking.
 		if ev, err := g.VerifyNotify(req); err == nil {
-			s.applyPurchaseEvent(r.Context(), postgres.PurchaseEvent{Gateway: g.Name(), OrderID: ev.OrderID,
-				GatewayPaymentID: ev.GatewayPaymentID, Status: string(ev.Status), AmountMinor: ev.AmountMinor, Currency: ev.Currency})
+			if _, err := s.applyPurchaseEvent(r.Context(), postgres.PurchaseEvent{Gateway: g.Name(), OrderID: ev.OrderID,
+				GatewayPaymentID: ev.GatewayPaymentID, Status: string(ev.Status), AmountMinor: ev.AmountMinor, Currency: ev.Currency}); err != nil {
+				log.Printf("payments: fake gateway: apply purchase order=%s: %v", orderID, err)
+			}
+		} else {
+			log.Printf("payments: fake gateway: verify purchase order=%s: %v", orderID, err)
 		}
 		target := "/purchases/return?purchase=" + url.QueryEscape(orderID)
 		if status != "succeeded" {
@@ -803,7 +854,11 @@ func (s *Server) handleFakeComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ev, err := g.VerifyNotify(req); err == nil {
-		s.applyPaymentEvent(r.Context(), g.Name(), ev)
+		if _, err := s.applyPaymentEvent(r.Context(), g.Name(), ev); err != nil {
+			log.Printf("payments: fake gateway: apply payment order=%s: %v", orderID, err)
+		}
+	} else {
+		log.Printf("payments: fake gateway: verify payment order=%s: %v", orderID, err)
 	}
 	// Send the traveller back to this API's own return page for the
 	// booking: never to a URL taken from the request.
@@ -824,7 +879,7 @@ func randomHexID() string { return strings.TrimPrefix(newID("x"), "x_") }
 func (s *Server) handlePaymentOptions(w http.ResponseWriter, r *http.Request) {
 	amount, err := strconv.ParseInt(r.URL.Query().Get("amountMinor"), 10, 64)
 	if err != nil || amount <= 0 || amount > 100_000_000_00 {
-		writeErr(w, http.StatusBadRequest, "amountMinor must be a positive amount")
+		writeErr(w, http.StatusBadRequest, "The amount must be a positive number in minor units (amountMinor).")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"currency": domain.CurrencyLKR, "amountMinor": amount,

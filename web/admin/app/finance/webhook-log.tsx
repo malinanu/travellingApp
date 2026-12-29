@@ -12,7 +12,8 @@ import { useState } from 'react';
 
 import {
   DataTable, DetailList, Drawer, EmptyState, formatLocalDateTime, useConfirm,
-  type WebhookLogDetail, type WebhookLogEntry, type WebhookLogResponse, type WebhookReplayResult } from '@spotto/shared';
+  type WebhookLogDetail, type WebhookLogEntry, type WebhookLogResponse, type WebhookReplayResult, errorMessage,
+} from '@spotto/shared';
 import { api } from '../../lib/api';
 import { colomboDay } from '../../lib/money-ui';
 
@@ -156,7 +157,7 @@ function WebhookDrawer({ id, canReplay, onClose }: { id: number; canReplay: bool
       qc.invalidateQueries({ queryKey: ['webhook-log'] });
       qc.invalidateQueries({ queryKey: ['webhook-log-entry', id] });
     },
-    onError: (e) => setError(e instanceof Error ? e.message : 'Couldn’t replay'),
+    onError: (e) => setError(errorMessage(e, 'Couldn’t replay it. Please try again.')),
   });
   const e = data?.entry;
   let payload = e?.payload ?? '';

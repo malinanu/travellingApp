@@ -12,14 +12,14 @@ func (s *Store) SaveEvent(ctx context.Context, userID, eventID string) error {
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO event_saves (event_id, user_id) VALUES ($1, $2)
 		ON CONFLICT (event_id, user_id) DO NOTHING`, eventID, userID)
-	return err
+	return wrapErr("SaveEvent: insert into event_saves", err)
 }
 
 // UnsaveEvent removes a traveller's save. Removing one that isn't there is
 // a no-op.
 func (s *Store) UnsaveEvent(ctx context.Context, userID, eventID string) error {
 	_, err := s.Pool.Exec(ctx, `DELETE FROM event_saves WHERE event_id=$1 AND user_id=$2`, eventID, userID)
-	return err
+	return wrapErr("UnsaveEvent: delete from event_saves", err)
 }
 
 // SavedEvents lists the events a traveller saved that are still
@@ -34,7 +34,7 @@ func (s *Store) SavedEvents(ctx context.Context, userID string, limit int) ([]do
 		ORDER BY es.saved_at DESC
 		LIMIT $3`, userID, domain.EventPublished, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("SavedEvents: query", err)
 	}
 	defer rows.Close()
 	out := []domain.Event{}
@@ -57,14 +57,14 @@ func (s *Store) EventSaverIDs(ctx context.Context, eventID, afterUserID string, 
 		ORDER BY user_id
 		LIMIT $3`, eventID, afterUserID, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("EventSaverIDs: select from event_saves", err)
 	}
 	defer rows.Close()
 	out := []string{}
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, err
+			return nil, wrapErr("EventSaverIDs: read row", err)
 		}
 		out = append(out, id)
 	}
@@ -76,7 +76,7 @@ func (s *Store) EventSaverIDs(ctx context.Context, eventID, afterUserID string, 
 func (s *Store) DeleteDraftEvent(ctx context.Context, eventID string) error {
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM events WHERE id=$1 AND status=$2`, eventID, domain.EventDraft)
 	if err != nil {
-		return err
+		return wrapErr("DeleteDraftEvent: delete from events", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound

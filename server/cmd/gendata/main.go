@@ -23,11 +23,11 @@ func main() {
 
 	store, err := postgres.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("database: %v", err)
+		log.Fatalf("startup: can't connect to the database (check DATABASE_URL): %v", err)
 	}
 	defer store.Close()
 	if err := store.Migrate(ctx); err != nil {
-		log.Fatalf("migrate: %v", err)
+		log.Fatalf("startup: database migration failed: %v", err)
 	}
 
 	// Vendors are given a category from the in-memory taxonomy, which only

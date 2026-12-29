@@ -58,8 +58,9 @@ class _EmailPrefsSectionState extends ConsumerState<EmailPrefsSection> {
     try {
       final res = await ref.read(apiProvider).dio.get('/me/email-prefs');
       if (mounted) setState(() => _prefs = EmailPref.listFrom(res.data));
-    } catch (_) {
+    } catch (e) {
       // Leave the section out rather than show a broken one.
+      logFailure('profile: load email preferences', e);
       if (mounted) setState(() => _prefs = const []);
     }
   }

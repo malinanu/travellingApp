@@ -10,7 +10,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Icons from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { FieldError, fieldErrorId, requiredRule, useRequiredFields, SUPPORTED_ICON_NAMES } from '@spotto/shared';
+import { FieldError, fieldErrorId, requiredRule, useRequiredFields, SUPPORTED_ICON_NAMES, errorMessage } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
@@ -80,7 +80,7 @@ export default function SignupOptionsPage() {
   const visible = category ? active.filter((o) => o.category === category) : active;
 
   const refresh = () => qc.invalidateQueries({ queryKey: QUERY_KEY });
-  const onError = (e: unknown) => setActionError((e as Error)?.message || 'Something went wrong. Try again.');
+  const onError = (e: unknown) => setActionError(errorMessage(e, 'Something went wrong. Try again.'));
 
   const reorder = useMutation({
     mutationFn: (slugs: string[]) => api.put(`/admin/signup-options/${kind}/order`, { slugs }),
@@ -352,7 +352,7 @@ function OptionModal({
         >
           {mutation.isError && (
             <div className="bg-red-500/10 text-red-500 p-3 rounded text-sm font-semibold">
-              Couldn&apos;t save: {(mutation.error as Error)?.message || 'try again.'}
+              Couldn&apos;t save: {errorMessage(mutation.error, 'try again.')}
             </div>
           )}
 

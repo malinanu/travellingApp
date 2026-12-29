@@ -400,7 +400,7 @@ func (r *paymentReconciler) lookupOrder(ctx context.Context, gateway, ref string
 		r.stats.Unchecked++
 	default:
 		r.stats.Errors++
-		log.Printf("payment recon: look up %s %s: %v", gateway, ref, err)
+		log.Printf("payment recon: look up %s checkout ref=%s failed, left for the next pass: %v", gateway, orDash(ref), err)
 	}
 	return payments.LookupResult{}, false
 }
@@ -424,7 +424,7 @@ func (r *paymentReconciler) recordFix(ctx context.Context, f postgres.ReconFlag,
 	f.Problem = reconFixedPaid
 	r.stats.Applied++
 	if err := r.s.Store.RecordReconFix(ctx, f, resolution); err != nil {
-		log.Printf("payment recon: record fix %s %s: %v", f.SubjectKind, f.SubjectID, err)
+		log.Printf("payment recon: payment was recorded but saving the fix note failed (%s=%s): %v", f.SubjectKind, f.SubjectID, err)
 	}
 }
 
@@ -570,15 +570,18 @@ func (r *paymentReconciler) billingOrder(ctx context.Context, o domain.PaymentOr
 // this plan checkout can only start the plan it paid for.
 func (r *paymentReconciler) planOrderSafeToApply(ctx context.Context, vendorID, orderID string) (bool, error) {
 	newer, err := r.s.Store.VendorHasNewerPaidOrder(ctx, vendorID, orderID)
-	if err != nil || newer {
-		return false, err
+	if err != nil {
+		return false, fmt.Errorf("check newer paid orders vendor=%s order=%s: %w", vendorID, orderID, err)
+	}
+	if newer {
+		return false, nil
 	}
 	cur, err := r.s.Store.VendorSubscription(ctx, vendorID)
 	if errors.Is(err, postgres.ErrNotFound) {
 		return true, nil
 	}
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("load subscription vendor=%s: %w", vendorID, err)
 	}
 	live := cur.Status == domain.SubActive || cur.Status == domain.SubPastDue || cur.Status == domain.SubCancelled
 	return !(live && cur.PayHereSubscriptionID != nil && *cur.PayHereSubscriptionID != ""), nil
@@ -615,7 +618,7 @@ func (r *paymentReconciler) renewal(ctx context.Context, lr postgres.LateRenewal
 		}
 		recorded, err := r.s.Store.BillingPaymentRecorded(ctx, p.GatewayPaymentID)
 		if err != nil {
-			return err
+			return fmt.Errorf("renewal vendor=%s order=%s: check payment %s recorded: %w", lr.VendorID, lr.OrderID, p.GatewayPaymentID, err)
 		}
 		if !recorded {
 			missing = append(missing, p)
@@ -721,7 +724,7 @@ func (s *Server) handleAdminPaymentReconAction(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if f.ResolvedAt != nil {
-		writeErr(w, http.StatusConflict, "already resolved")
+		writeErr(w, http.StatusConflict, "This flag is already resolved.")
 		return
 	}
 	by := "admin"
@@ -744,14 +747,14 @@ func (s *Server) handleAdminPaymentReconAction(w http.ResponseWriter, r *http.Re
 	case "apply":
 		s.applyReconBookingPayment(w, r, f, by, note)
 	default:
-		writeErr(w, http.StatusNotFound, "unknown action")
+		writeErr(w, http.StatusNotFound, "Unknown action. Use resolve or apply.")
 	}
 }
 
 func (s *Server) applyReconBookingPayment(w http.ResponseWriter, r *http.Request, f postgres.ReconFlag, by, note string) {
 	ctx := r.Context()
 	if f.SubjectKind != postgres.ReconKindBookingPayment || f.Problem != reconPaidNotRecorded {
-		writeErr(w, http.StatusBadRequest, "only a booking payment the gateway confirmed can be applied")
+		writeErr(w, http.StatusBadRequest, "Only a booking payment the gateway confirmed can be applied.")
 		return
 	}
 	pay, err := s.Store.PaymentByID(ctx, f.SubjectID)
@@ -760,7 +763,7 @@ func (s *Server) applyReconBookingPayment(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if pay.Status != "created" && pay.Status != "cancelled" && pay.Status != "failed" {
-		writeErr(w, http.StatusConflict, "this payment is already "+pay.Status)
+		writeErr(w, http.StatusConflict, "This payment is already "+pay.Status+".")
 		return
 	}
 	ref := pay.GatewayOrderID
@@ -769,20 +772,21 @@ func (s *Server) applyReconBookingPayment(w http.ResponseWriter, r *http.Request
 	}
 	looker, err := s.reconLooker(pay.Gateway)
 	if err != nil {
-		writeErr(w, http.StatusServiceUnavailable, "the gateway can't be checked right now")
+		log.Printf("payment recon: apply payment=%s: no status lookup for gateway %s: %v", pay.ID, pay.Gateway, err)
+		writeErr(w, http.StatusServiceUnavailable, "The gateway can't be checked right now. Please try again later.")
 		return
 	}
 	lctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	res, err := looker.LookupOrder(lctx, ref)
 	cancel()
 	if err != nil {
-		log.Printf("payment recon: apply %s: look up: %v", pay.ID, err)
-		writeErr(w, http.StatusServiceUnavailable, "the gateway can't be checked right now")
+		log.Printf("payment recon: apply payment=%s: look up %s ref=%s failed: %v", pay.ID, pay.Gateway, orDash(ref), err)
+		writeErr(w, http.StatusServiceUnavailable, "The gateway can't be checked right now. Please try again later.")
 		return
 	}
 	d := decideCheckout(res, pay.AmountMinor, pay.Currency, true)
 	if d.Verdict != verdictApplyPaid {
-		writeErr(w, http.StatusConflict, "the gateway no longer shows exactly this payment as taken; check it in the gateway dashboard")
+		writeErr(w, http.StatusConflict, "The gateway no longer shows exactly this payment as taken. Check it in the gateway dashboard.")
 		return
 	}
 	key := "payhere:" + pay.GatewayOrderID + ":" + d.Paid.GatewayPaymentID + ":2"
@@ -795,7 +799,7 @@ func (s *Server) applyReconBookingPayment(w http.ResponseWriter, r *http.Request
 		Raw: map[string]string{"source": "reconciliation", "applied_by": by, "gateway_status": d.Paid.RawStatus},
 	})
 	if err != nil && !errors.Is(err, postgres.ErrPaymentMismatch) {
-		storeErr(w, err)
+		writeInternalErr(w, fmt.Errorf("apply payment=%s flag=%s: %w", pay.ID, f.ID, err), "payment recon: apply")
 		return
 	}
 	result := "booking confirmed"
@@ -812,7 +816,7 @@ func (s *Server) applyReconBookingPayment(w http.ResponseWriter, r *http.Request
 		resolution += " (" + note + ")"
 	}
 	if err := s.Store.ResolveReconFlag(ctx, f.ID, by, resolution); err != nil && !errors.Is(err, postgres.ErrNotFound) {
-		log.Printf("payment recon: resolve %s: %v", f.ID, err)
+		log.Printf("payment recon: payment=%s applied but resolving flag=%s failed: %v", pay.ID, f.ID, err)
 	}
 	s.logAdminAction(ctx, "payment_recon.apply", "payment", pay.ID, map[string]any{
 		"flag": f.ID, "gatewayPaymentId": d.Paid.GatewayPaymentID, "result": result, "note": note})

@@ -9,7 +9,6 @@ package httpapi
 
 import (
 	"errors"
-	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -83,25 +82,22 @@ func (s *Server) handleAdminProcessingQueues(w http.ResponseWriter, r *http.Requ
 	limit := processingQueueLimit(r)
 	filter := r.URL.Query().Get("transcriptStatus")
 	if !validTranscriptFilter(filter) {
-		writeErr(w, http.StatusBadRequest, "unknown transcript status")
+		writeErr(w, http.StatusBadRequest, "That transcript status filter isn't one of the options. Reload the page and pick one from the list.")
 		return
 	}
 	thumbs, err := s.Store.ThumbnailQueue(ctx, limit)
 	if err != nil {
-		log.Printf("admin processing: thumbnails: %v", err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "admin processing: load thumbnail queue")
 		return
 	}
 	cert, err := s.Store.BRCertQueue(ctx, limit)
 	if err != nil {
-		log.Printf("admin processing: br-cert: %v", err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "admin processing: load BR certificate queue")
 		return
 	}
 	counts, items, err := s.Store.TranscriptQueue(ctx, filter, limit)
 	if err != nil {
-		log.Printf("admin processing: transcripts: %v", err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "admin processing: load transcript queue")
 		return
 	}
 	writeJSON(w, http.StatusOK, processingQueuesView{
@@ -137,7 +133,7 @@ func (s *Server) handleAdminRetryBRCert(w http.ResponseWriter, r *http.Request) 
 	res, err := s.Store.RetryBRCert(r.Context(), vendorID)
 	switch {
 	case errors.Is(err, postgres.ErrNotFound):
-		writeErr(w, http.StatusNotFound, "No such vendor.")
+		writeErr(w, http.StatusNotFound, "That vendor couldn't be found.")
 		return
 	case errors.Is(err, postgres.ErrNothingToRetry):
 		writeErr(w, http.StatusConflict, "Nothing to retry: the certificate read hasn't failed (or its file is gone) and the eROC check hasn't ended in manual review or invalid.")

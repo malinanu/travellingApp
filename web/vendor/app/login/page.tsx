@@ -13,7 +13,8 @@ import {
   codeRule, emailRule, fieldErrorId, isTwoFactorRequired, minLengthRule, requiredRule,
   useRequiredFields, type AuthResponse, type FieldProps, type TwoFactorRequiredResponse,
   type VendorBusinessMode, type VendorFactVerification, type VendorFactVerificationKey, BRAND_NAME, BRAND_PARTNERS_EMAIL,
-  fetchPublishedLegal, useCategoryTaxonomy } from '@spotto/shared';
+  fetchPublishedLegal, useCategoryTaxonomy, errorMessage,
+} from '@spotto/shared';
 import {
   ArrowLeft, ArrowRight, Check, ChevronDown, Clock, Eye, EyeOff, Lock, Mail, MapPin,
   MailCheck, PartyPopper, Phone, QrCode, Search, Send, Store, Tag,
@@ -321,7 +322,7 @@ function LoginPageInner() {
             finishSession(res, true);
           }
         })
-        .catch((err) => setError(err instanceof Error ? err.message : 'Google sign-in failed'))
+        .catch((err) => setError(errorMessage(err, 'Google sign-in failed. Please try again.')))
         .finally(() => { setBusy(false); router.replace('/login'); });
       return;
     }
@@ -336,7 +337,7 @@ function LoginPageInner() {
         })
         .catch((err) => {
           setResetTokenState('invalid');
-          setResetTokenError(err instanceof Error ? err.message : 'This reset link is invalid or has expired.');
+          setResetTokenError(errorMessage(err, 'This reset link is invalid or has expired.'));
         });
       router.replace('/login');
       return;
@@ -493,7 +494,7 @@ function LoginPageInner() {
       }
       finishSession(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong');
+      setError(errorMessage(err, 'Something went wrong. Please try again.'));
     } finally {
       setBusy(false);
     }
@@ -524,7 +525,7 @@ function LoginPageInner() {
       setEmailTaken(err instanceof ApiError && err.status === 409);
       setError(err instanceof ApiError && err.status === 409
         ? EMAIL_TAKEN_MESSAGE
-        : err instanceof Error ? err.message : 'Something went wrong');
+        : errorMessage(err, 'Something went wrong. Please try again.'));
     } finally {
       setBusy(false);
     }
@@ -569,7 +570,7 @@ function LoginPageInner() {
         setEmailTaken(true);
         setError(EMAIL_TAKEN_MESSAGE);
       } else {
-        setError(err instanceof Error ? err.message : 'Something went wrong');
+        setError(errorMessage(err, 'Something went wrong. Please try again.'));
       }
       api.setToken(null);
     } finally {
@@ -594,7 +595,7 @@ function LoginPageInner() {
       const res = await api.post<AuthResponse>('/auth/2fa/login-verify', { twoFactorToken, code: otp.join('') });
       finishSession(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid code');
+      setError(errorMessage(err, 'That code is wrong or has expired.'));
       setOtp(['', '', '', '', '', '']);
       otpRefs.current[0]?.focus();
     } finally {
@@ -611,7 +612,7 @@ function LoginPageInner() {
       setForgotSent(true);
     } catch (err) {
       // handleForgotPassword always 200s — this only fails on network error.
-      setError(err instanceof Error ? err.message : 'Something went wrong — try again in a moment.');
+      setError(errorMessage(err, 'Something went wrong — try again in a moment.'));
     } finally {
       setBusy(false);
     }
@@ -625,7 +626,7 @@ function LoginPageInner() {
       await api.post('/auth/reset-password', { token: resetToken, newPassword });
       setResetDone(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not reset password');
+      setError(errorMessage(err, 'Could not reset your password. Please try again.'));
     } finally {
       setBusy(false);
     }

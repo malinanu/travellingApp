@@ -36,7 +36,7 @@ func (s *Store) PayoutAccount(ctx context.Context, vendorID string) (PayoutAccou
 	if errors.Is(err, pgx.ErrNoRows) {
 		return a, ErrNotFound
 	}
-	return a, err
+	return a, wrapErr("PayoutAccount: select from vendor_payout_accounts", err)
 }
 
 // UpsertPayoutAccount saves bank details. Any change clears verification:
@@ -50,7 +50,7 @@ func (s *Store) UpsertPayoutAccount(ctx context.Context, a PayoutAccount) error 
 			account_number_enc=EXCLUDED.account_number_enc, account_last4=EXCLUDED.account_last4,
 			verified_at=NULL, verified_by='', updated_at=now()`,
 		a.VendorID, a.AccountHolder, a.BankName, a.Branch, a.AccountNumberEnc, a.AccountLast4)
-	return err
+	return wrapErr("UpsertPayoutAccount: insert into vendor_payout_accounts", err)
 }
 
 func (s *Store) VerifyPayoutAccount(ctx context.Context, vendorID, by string) error {
@@ -58,7 +58,7 @@ func (s *Store) VerifyPayoutAccount(ctx context.Context, vendorID, by string) er
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("VerifyPayoutAccount: update vendor_payout_accounts", err)
 }
 
 // ---- payouts ----
@@ -102,7 +102,7 @@ func scanPayout(row pgx.Row) (Payout, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, ErrNotFound
 	}
-	return p, err
+	return p, wrapErr("scanPayout: read row", err)
 }
 
 func (s *Store) PayoutByID(ctx context.Context, id string) (Payout, error) {
@@ -117,7 +117,7 @@ func (s *Store) Payouts(ctx context.Context, vendorID, status string, limit int)
 	rows, err := s.Pool.Query(ctx, `SELECT `+payoutCols+payoutFrom+`
 		WHERE ($1='' OR p.vendor_id=$1) AND ($2='' OR p.status=$2) ORDER BY p.created_at DESC LIMIT $3`, vendorID, status, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("Payouts: query", err)
 	}
 	defer rows.Close()
 	out := []Payout{}
@@ -160,14 +160,14 @@ func (s *Store) RunPayoutsForRun(ctx context.Context, runID string, asOf time.Ti
 	rows, err := s.Pool.Query(ctx, `
 		SELECT DISTINCT vendor_id FROM ledger_entries WHERE payout_id IS NULL AND payable_at <= $1`, asOf)
 	if err != nil {
-		return res, err
+		return res, wrapErr("RunPayoutsForRun: select from ledger_entries", err)
 	}
 	var vendors []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			rows.Close()
-			return res, err
+			return res, wrapErr("RunPayoutsForRun: read row", err)
 		}
 		vendors = append(vendors, id)
 	}
@@ -193,7 +193,7 @@ func (s *Store) RunPayoutsForRun(ctx context.Context, runID string, asOf time.Ti
 func (s *Store) runVendorPayout(ctx context.Context, runID, vendorID string, asOf time.Time, minMinor int64) (Payout, string, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return Payout{}, "", err
+		return Payout{}, "", wrapErr("runVendorPayout: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	rows, err := tx.Query(ctx, `
@@ -201,7 +201,7 @@ func (s *Store) runVendorPayout(ctx context.Context, runID, vendorID string, asO
 		WHERE vendor_id=$1 AND payout_id IS NULL AND payable_at <= $2
 		FOR UPDATE SKIP LOCKED`, vendorID, asOf)
 	if err != nil {
-		return Payout{}, "", err
+		return Payout{}, "", wrapErr("runVendorPayout: select from ledger_entries", err)
 	}
 	var ids []string
 	var total int64
@@ -210,7 +210,7 @@ func (s *Store) runVendorPayout(ctx context.Context, runID, vendorID string, asO
 		var amount int64
 		if err := rows.Scan(&id, &amount); err != nil {
 			rows.Close()
-			return Payout{}, "", err
+			return Payout{}, "", wrapErr("runVendorPayout: read row", err)
 		}
 		ids, total = append(ids, id), total+amount
 	}
@@ -223,7 +223,7 @@ func (s *Store) runVendorPayout(ctx context.Context, runID, vendorID string, asO
 	}
 	var verified bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM vendor_payout_accounts WHERE vendor_id=$1 AND verified_at IS NOT NULL)`, vendorID).Scan(&verified); err != nil {
-		return Payout{}, "", err
+		return Payout{}, "", wrapErr("runVendorPayout: select", err)
 	}
 	if !verified {
 		return Payout{}, "no_account", nil
@@ -232,13 +232,13 @@ func (s *Store) runVendorPayout(ctx context.Context, runID, vendorID string, asO
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO payouts (id, vendor_id, amount_minor, currency, period_end, status, run_id)
 		VALUES ($1,$2,$3,$4,$5,'draft',NULLIF($6,''))`, id, vendorID, total, domain.CurrencyLKR, asOf, runID); err != nil {
-		return Payout{}, "", err
+		return Payout{}, "", wrapErr("runVendorPayout: insert into payouts", err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE ledger_entries SET payout_id=$1 WHERE id = ANY($2)`, id, ids); err != nil {
-		return Payout{}, "", err
+		return Payout{}, "", wrapErr("runVendorPayout: update ledger_entries", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return Payout{}, "", err
+		return Payout{}, "", wrapErr("runVendorPayout: commit", err)
 	}
 	p, err := s.PayoutByID(ctx, id)
 	return p, "created", err
@@ -265,26 +265,26 @@ func (s *Store) MarkPayoutPaid(ctx context.Context, id, bankReference string) er
 func (s *Store) FailPayout(ctx context.Context, id, status, note string) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("FailPayout: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	tag, err := tx.Exec(ctx, `UPDATE payouts SET status=$2, note=$3, updated_at=now() WHERE id=$1 AND status IN ('draft','approved')`, id, status, note)
 	if err != nil {
-		return err
+		return wrapErr("FailPayout: update payouts", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return s.payoutMissingOrState(ctx, id)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE ledger_entries SET payout_id=NULL WHERE payout_id=$1`, id); err != nil {
-		return err
+		return wrapErr("FailPayout: update ledger_entries", err)
 	}
-	return tx.Commit(ctx)
+	return wrapErr("FailPayout: commit", tx.Commit(ctx))
 }
 
 func (s *Store) payoutStep(ctx context.Context, sql, id, arg string) error {
 	tag, err := s.Pool.Exec(ctx, sql, id, arg)
 	if err != nil {
-		return err
+		return wrapErr("payoutStep: exec", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return s.payoutMissingOrState(ctx, id)
@@ -303,7 +303,7 @@ func (s *Store) payoutMissingOrState(ctx context.Context, id string) error {
 func (s *Store) PayoutEntries(ctx context.Context, payoutID string) ([]LedgerEntry, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT `+ledgerCols+ledgerFrom+`WHERE l.payout_id=$1 ORDER BY l.created_at`, payoutID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PayoutEntries: query", err)
 	}
 	defer rows.Close()
 	out := []LedgerEntry{}
@@ -382,17 +382,17 @@ func (s *Store) FinanceSummary(ctx context.Context, from, to time.Time) (Finance
 		FROM bookings WHERE created_at >= $1 AND created_at < $2`, from, to).
 		Scan(&f.Bookings, &f.PaidBookings, &f.GrossMinor, &f.RefundedMinor, &f.CommissionMinor, &f.GuestFeesMinor, &f.VendorNetMinor)
 	if err != nil {
-		return f, err
+		return f, wrapErr("FinanceSummary: select from bookings", err)
 	}
 	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM payments WHERE status='chargeback'`).Scan(&f.Chargebacks); err != nil {
-		return f, err
+		return f, wrapErr("FinanceSummary: select from payments", err)
 	}
 	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM refunds WHERE status IN ('requested','manual','failed')`).Scan(&f.OpenRefunds); err != nil {
-		return f, err
+		return f, wrapErr("FinanceSummary: select from refunds", err)
 	}
 	if err := s.Pool.QueryRow(ctx, `SELECT count(*), COALESCE(sum(amount_minor),0) FROM payouts WHERE status IN ('draft','approved')`).
 		Scan(&f.PendingPayouts, &f.PendingPayoutMinor); err != nil {
-		return f, err
+		return f, wrapErr("FinanceSummary: select from payouts", err)
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT v.category, count(*),
@@ -402,13 +402,13 @@ func (s *Store) FinanceSummary(ctx context.Context, from, to time.Time) (Finance
 		WHERE b.created_at >= $1 AND b.created_at < $2
 		GROUP BY v.category ORDER BY 4 DESC, 2 DESC`, from, to)
 	if err != nil {
-		return f, err
+		return f, wrapErr("FinanceSummary: select from bookings", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var c CategoryMoney
 		if err := rows.Scan(&c.Category, &c.Bookings, &c.GrossMinor, &c.CommissionMinor); err != nil {
-			return f, err
+			return f, wrapErr("FinanceSummary: read row", err)
 		}
 		f.ByCategory = append(f.ByCategory, c)
 	}
@@ -447,7 +447,7 @@ func (s *Store) PaymentIssues(ctx context.Context, limit int) ([]PaymentIssue, e
 		WHERE e.outcome <> ''
 		ORDER BY e.received_at DESC LIMIT $1`, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PaymentIssues: select from payment_events", err)
 	}
 	defer rows.Close()
 	out := []PaymentIssue{}
@@ -455,7 +455,7 @@ func (s *Store) PaymentIssues(ctx context.Context, limit int) ([]PaymentIssue, e
 		var i PaymentIssue
 		if err := rows.Scan(&i.EventID, &i.Gateway, &i.Status, &i.Outcome, &i.ReceivedAt, &i.PaymentID, &i.BookingID,
 			&i.BookingCode, &i.VendorName, &i.AmountMinor, &i.Currency); err != nil {
-			return nil, err
+			return nil, wrapErr("PaymentIssues: read row", err)
 		}
 		out = append(out, i)
 	}

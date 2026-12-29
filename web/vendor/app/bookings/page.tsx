@@ -12,7 +12,8 @@ import { useMemo, useState } from 'react';
 
 import {
   DataTable, DetailList, Drawer, EmptyState, Money, StatusPill, formatLocalDateTime, formatMinor, useConfirm,
-  type BookableService, type Booking, BRAND_NAME } from '@spotto/shared';
+  type BookableService, type Booking, BRAND_NAME, errorMessage,
+} from '@spotto/shared';
 import Shell, { useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { BOOKING_TYPE_INFO, colomboToday } from '../../lib/booking-ui';
@@ -209,7 +210,7 @@ function BookingDrawer({ booking: b, canManage, onClose }: { booking: Booking; c
   const [confirm, confirmDialog] = useConfirm();
   const [error, setError] = useState<string | null>(null);
   const done = () => { qc.invalidateQueries({ queryKey: ['vendor-bookings'] }); onClose(); };
-  const fail = (e: unknown) => setError(e instanceof Error ? e.message : 'Something went wrong');
+  const fail = (e: unknown) => setError(errorMessage(e, 'Something went wrong. Please try again.'));
   const setStatus = useMutation({
     mutationFn: (status: 'completed' | 'no_show' | 'confirmed') => api.patch(`/vendor/bookings/${b.id}/status`, { status }),
     onSuccess: done, onError: fail,

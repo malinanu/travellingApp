@@ -373,11 +373,12 @@ func sealWebhookOriginal(key []byte, o webhookOriginal) string {
 	}
 	raw, err := json.Marshal(o)
 	if err != nil {
+		log.Printf("webhook log: encode original for replay failed, it can't be replayed (path=%s): %v", o.Path, err)
 		return ""
 	}
 	enc, err := auth.EncryptSecret(key, string(raw))
 	if err != nil {
-		log.Printf("webhook log: seal original: %v", err)
+		log.Printf("webhook log: encrypt original for replay failed, it can't be replayed (path=%s): %v", o.Path, err)
 		return ""
 	}
 	return enc
@@ -488,7 +489,12 @@ func (s *Server) serveLoggedWebhook(w http.ResponseWriter, r *http.Request, endp
 	var body []byte
 	truncated := false
 	if r.Body != nil {
-		body, _ = io.ReadAll(io.LimitReader(r.Body, webhookLogMaxBody+1))
+		var rerr error
+		body, rerr = io.ReadAll(io.LimitReader(r.Body, webhookLogMaxBody+1))
+		if rerr != nil {
+			// The handler sees the same broken body and answers it.
+			log.Printf("webhook log: read request body failed (endpoint=%s gateway=%s read=%d bytes): %v", endpoint, gateway, len(body), rerr)
+		}
 		if len(body) > webhookLogMaxBody {
 			truncated = true
 		}
@@ -538,7 +544,7 @@ func (s *Server) serveLoggedWebhook(w http.ResponseWriter, r *http.Request, endp
 	defer cancel()
 	id, err := s.Store.RecordWebhookLog(ctx, e)
 	if err != nil {
-		log.Printf("webhook log: store: %v", err)
+		log.Printf("webhook log: save entry failed (endpoint=%s gateway=%s outcome=%s order=%q): %v", endpoint, gateway, e.Outcome, e.OrderRef, err)
 		return e
 	}
 	e.ID = id
@@ -641,12 +647,13 @@ func (s *Server) handleAdminReplayWebhook(w http.ResponseWriter, r *http.Request
 	}
 	finish := func(outcome string, resolved bool) {
 		if err := s.Store.FinishWebhookReplay(context.WithoutCancel(ctx), id, outcome, resolved); err != nil {
-			log.Printf("webhook replay %d: finish: %v", id, err)
+			log.Printf("webhook replay: save result failed (entry_id=%d outcome=%s): %v", id, outcome, err)
 		}
 	}
 	handler := s.webhookHandler(e.Endpoint)
 	orig, err := openWebhookOriginal(s.TOTPKey, e.ReplayEnc)
 	if handler == nil || err != nil {
+		log.Printf("webhook replay: stored copy can't be used (entry_id=%d endpoint=%s handler_found=%t): %v", id, e.Endpoint, handler != nil, err)
 		finish("replay_error", false)
 		writeErr(w, http.StatusUnprocessableEntity, "The stored copy of this notification can't be read, so it can't be replayed.")
 		return
@@ -659,6 +666,7 @@ func (s *Server) handleAdminReplayWebhook(w http.ResponseWriter, r *http.Request
 	}
 	req, err := http.NewRequestWithContext(context.WithValue(rctx, chi.RouteCtxKey, route), http.MethodPost, orig.Path, bytes.NewReader(orig.Body))
 	if err != nil {
+		log.Printf("webhook replay: build request failed (entry_id=%d path=%s): %v", id, orig.Path, err)
 		finish("replay_error", false)
 		writeErr(w, http.StatusUnprocessableEntity, "The stored copy of this notification can't be replayed.")
 		return
@@ -681,7 +689,7 @@ func (s *Server) handleAdminReplayWebhook(w http.ResponseWriter, r *http.Request
 // pruneWebhookLog is housekeeping's pass over the log.
 func (s *Server) pruneWebhookLog(ctx context.Context, now time.Time) {
 	if n, err := s.Store.PruneWebhookLog(ctx, now.Add(-webhookLogRetention())); err != nil {
-		log.Printf("housekeeping: prune webhook log: %v", err)
+		log.Printf("housekeeping: prune webhook log failed: %v", err)
 	} else if n > 0 {
 		log.Printf("housekeeping: pruned %d webhook log entries", n)
 	}

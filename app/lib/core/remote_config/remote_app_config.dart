@@ -15,6 +15,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../data/repositories/repositories.dart';
 import '../brand.g.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 /// Feature flag keys. Keep in step with server/internal/domain/app_config.go.
 abstract final class AppFlags {
@@ -336,7 +337,7 @@ class RemoteAppConfigNotifier extends Notifier<RemoteAppConfig> {
     } catch (e) {
       // Offline or the API is down: keep what we have. If maintenance was
       // on, keep polling so the app reopens once the API answers again.
-      debugPrint('remote app config refresh failed: $e');
+      logFailure('remote app config refresh', e);
     } finally {
       _loading = false;
     }

@@ -25,7 +25,7 @@ func scanTaxonomyListItems(rows pgx.Rows, err error) ([]taxonomy.OverlayItem, er
 	for rows.Next() {
 		var it taxonomy.OverlayItem
 		if err := rows.Scan(&it.List, &it.ID, &it.Label, &it.VendorLabel, &it.Tags, &it.SortOrder, &it.Hidden); err != nil {
-			return nil, err
+			return nil, wrapErr("scanTaxonomyListItems: read row", err)
 		}
 		if it.Tags == nil {
 			it.Tags = []string{}
@@ -49,11 +49,11 @@ func (s *Store) ListTaxonomyListItems(ctx context.Context) ([]taxonomy.OverlayIt
 func (s *Store) EditTaxonomyListItems(ctx context.Context, change func(current []taxonomy.OverlayItem) ([]taxonomy.OverlayItem, error)) ([]taxonomy.OverlayItem, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("EditTaxonomyListItems: begin transaction", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('taxonomy_list_items'))`); err != nil {
-		return nil, err
+		return nil, wrapErr("EditTaxonomyListItems: select", err)
 	}
 	read := func() ([]taxonomy.OverlayItem, error) {
 		return scanTaxonomyListItems(tx.Query(ctx, taxonomyListItemsSQL))
@@ -78,7 +78,7 @@ func (s *Store) EditTaxonomyListItems(ctx context.Context, change func(current [
 				label = EXCLUDED.label, vendor_label = EXCLUDED.vendor_label, tags = EXCLUDED.tags,
 				sort_order = EXCLUDED.sort_order, hidden = EXCLUDED.hidden, updated_at = now()`,
 			it.List, it.ID, it.Label, it.VendorLabel, tags, it.SortOrder, it.Hidden); err != nil {
-			return nil, err
+			return nil, wrapErr("EditTaxonomyListItems: exec", err)
 		}
 	}
 	after, err := read()

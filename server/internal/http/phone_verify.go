@@ -144,7 +144,7 @@ func (s *Server) handlePhoneVerifyStart(w http.ResponseWriter, r *http.Request) 
 		req.Channel = s.phoneCodeDefaultChannel(settings, u.Phone)
 	}
 	if req.Channel != verifymsg.ChannelWhatsApp && req.Channel != verifymsg.ChannelSMS {
-		writeErr(w, http.StatusBadRequest, "channel must be whatsapp or sms")
+		writeErr(w, http.StatusBadRequest, "Choose WhatsApp or SMS for your code.")
 		return
 	}
 	if req.Channel == verifymsg.ChannelWhatsApp && !settings.WantsWhatsApp(messaging.KindPhoneVerification) {
@@ -179,7 +179,7 @@ func (s *Server) handlePhoneVerifyStart(w http.ResponseWriter, r *http.Request) 
 
 	code, err := newPhoneCode()
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, fmt.Errorf("generate code for user=%s: %w", u.ID, err), "phone codes: start")
 		return
 	}
 	sriLankan := phone.IsSriLankan(u.Phone)
@@ -202,14 +202,16 @@ func (s *Server) handlePhoneVerifyStart(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusTooManyRequests, "We can't send more codes right now — please try again later.")
 		return
 	case err != nil:
-		storeErr(w, err)
+		writeInternalErr(w, fmt.Errorf("reserve %s send for user=%s: %w", req.Channel, u.ID, err), "phone codes: start")
 		return
 	}
 	res, err := s.Verify.Send(r.Context(), req.Channel, u.Phone, code, settings.For(messaging.KindPhoneVerification).TemplateOptions())
 	s.logPhoneCodeSend(r, req.Channel, u.Phone, code, res, err)
 	if err != nil {
+		log.Printf("phone codes: send by %s to %s failed (user=%s provider=%s): %s",
+			req.Channel, phone.Masked(u.Phone), u.ID, orDash(res.Provider), scrubPhoneCodeErr(err, code, u.Phone))
 		if relErr := s.Store.ReleasePhoneCodeSend(r.Context(), sendID); relErr != nil {
-			log.Printf("phone codes: release send %d: %v", sendID, relErr)
+			log.Printf("phone codes: release reserved send=%d for user=%s after a failed send: %v", sendID, u.ID, relErr)
 		}
 		other := "SMS"
 		if req.Channel == verifymsg.ChannelSMS {
@@ -227,7 +229,8 @@ func (s *Server) handlePhoneVerifyStart(w http.ResponseWriter, r *http.Request) 
 		UserID: u.ID, Phone: u.Phone, Channel: req.Channel,
 		CodeHash: hashPhoneCode(u.ID, code), ExpiresAt: now.Add(phoneCodeTTL), SentAt: now,
 	}); err != nil {
-		storeErr(w, err)
+		// The code went out but can't be checked; the person asks again.
+		writeInternalErr(w, fmt.Errorf("save sent %s code for user=%s: %w", req.Channel, u.ID, err), "phone codes: start")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -238,12 +241,26 @@ func (s *Server) handlePhoneVerifyStart(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+// scrubPhoneCodeErr is a provider's send error fit for the log: the code
+// and the full number are blanked in case the provider repeats them.
+func scrubPhoneCodeErr(err error, code, rawPhone string) string {
+	text := scrubCode(err.Error(), code)
+	if e := phone.E164(rawPhone); e != "" {
+		text = strings.ReplaceAll(text, e, phone.Masked(rawPhone))
+		text = strings.ReplaceAll(text, strings.TrimPrefix(e, "+"), phone.Masked(rawPhone))
+	}
+	if p := strings.TrimSpace(rawPhone); p != "" {
+		text = strings.ReplaceAll(text, p, phone.Masked(rawPhone))
+	}
+	return text
+}
+
 // phoneCodeMessaging loads the admin's WhatsApp/SMS settings; on a store
 // error it uses the defaults (WhatsApp off), so SMS codes keep working.
 func (s *Server) phoneCodeMessaging(r *http.Request) messaging.Settings {
 	st, err := s.Store.MessagingSettings(r.Context())
 	if err != nil {
-		log.Printf("phone codes: messaging settings: %v", err)
+		log.Printf("phone codes: load messaging settings failed, using defaults (SMS only): %v", err)
 		return messaging.DefaultSettings()
 	}
 	return st
@@ -263,7 +280,7 @@ func (s *Server) logPhoneCodeSend(r *http.Request, channel, rawPhone, code strin
 		rec.Status, rec.Error = "failed", scrubCode(sendErr.Error(), code)
 	}
 	if err := s.Store.LogMessageSend(r.Context(), rec); err != nil {
-		log.Printf("phone codes: log send: %v", err)
+		log.Printf("phone codes: record %s send via %s (status=%s) failed: %v", channel, res.Provider, rec.Status, err)
 	}
 }
 
@@ -339,14 +356,14 @@ func (s *Server) handlePhoneVerifyConfirm(w http.ResponseWriter, r *http.Request
 	}
 	if subtle.ConstantTimeCompare([]byte(hashPhoneCode(u.ID, code)), []byte(v.CodeHash)) != 1 {
 		if err := s.Store.IncrementPhoneVerificationAttempts(r.Context(), u.ID); err != nil {
-			storeErr(w, err)
+			writeInternalErr(w, fmt.Errorf("count wrong code for user=%s: %w", u.ID, err), "phone codes: confirm")
 			return
 		}
 		writeErr(w, http.StatusBadRequest, "That code isn't right.")
 		return
 	}
 	if err := s.Store.MarkPhoneVerified(r.Context(), u.ID, v.Phone); err != nil {
-		storeErr(w, err)
+		writeInternalErr(w, fmt.Errorf("mark phone verified for user=%s: %w", u.ID, err), "phone codes: confirm")
 		return
 	}
 	u, err = s.Store.UserByID(r.Context(), u.ID)
@@ -385,7 +402,7 @@ func (s *Server) handleAdminPutPhoneCodeLimits(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if req.SriLanka < 1 || req.SriLanka > 100_000 || req.Other < 1 || req.Other > 100_000 {
-		writeErr(w, http.StatusBadRequest, "Each daily limit must be between 1 and 100000.")
+		writeErr(w, http.StatusBadRequest, "Each daily limit must be between 1 and 100,000.")
 		return
 	}
 	before, err := s.Store.PhoneCodeLimits(r.Context())

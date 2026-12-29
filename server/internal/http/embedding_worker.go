@@ -58,7 +58,7 @@ func (s *Server) runEmbeddingSweep(ctx context.Context) {
 	model := s.Gemini.EmbedModel
 	places, err := s.Store.PlacesMissingEmbedding(ctx, model, batch)
 	if err != nil {
-		log.Printf("embedding worker: list pending: %v", err)
+		log.Printf("embedding worker: list places missing an embedding (model=%s): %v", model, err)
 		s.embedStatus.set(0, err)
 		return
 	}
@@ -79,14 +79,14 @@ func (s *Server) runEmbeddingSweep(ctx context.Context) {
 		}
 		// Transient (rate limit/network) â€” left NULL, picked up again next
 		// tick, same as the thumbnail worker's transient-failure handling.
-		log.Printf("embedding worker: embed batch: %v", err)
+		log.Printf("embedding worker: embed batch of %d places (model=%s), will retry next tick: %v", len(places), model, err)
 		return
 	}
 
 	done := 0
 	for i, p := range places {
 		if err := s.Store.SetPlaceEmbedding(ctx, p.ID, embeddings[i], model); err != nil {
-			log.Printf("embedding worker: store %s: %v", p.ID, err)
+			log.Printf("embedding worker: save embedding place_id=%s: %v", p.ID, err)
 			continue
 		}
 		done++

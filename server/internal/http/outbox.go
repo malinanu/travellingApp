@@ -73,18 +73,18 @@ func (s *Server) handleAdminOutbox(w http.ResponseWriter, r *http.Request) {
 // {"ids": [...]} requeues those; an empty body or list requeues all.
 func (s *Server) handleAdminOutboxRequeue(w http.ResponseWriter, r *http.Request) {
 	if !s.OutboxRelay {
-		writeErr(w, http.StatusConflict, "no outbox relay is running (KAFKA_BROKERS is unset), so requeued events would never be published")
+		writeErr(w, http.StatusConflict, "No outbox relay is running on this server, so requeued events would never be published.") // KAFKA_BROKERS is unset
 		return
 	}
 	var req struct {
 		IDs []string `json:"ids"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-		writeErr(w, http.StatusBadRequest, "invalid json body")
+		writeErr(w, http.StatusBadRequest, "The request body isn't valid JSON.")
 		return
 	}
 	if len(req.IDs) > 500 {
-		writeErr(w, http.StatusBadRequest, "requeue at most 500 ids at a time, or send none to requeue every failed event")
+		writeErr(w, http.StatusBadRequest, "Requeue at most 500 events at a time, or send none to requeue every failed event.")
 		return
 	}
 	n, err := s.Store.RequeueFailedOutbox(r.Context(), req.IDs)

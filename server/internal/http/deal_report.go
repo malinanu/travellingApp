@@ -368,7 +368,7 @@ func (s *Server) handleVendorDealReport(w http.ResponseWriter, r *http.Request) 
 	if m := r.URL.Query().Get("month"); m != "" {
 		t, err := parseStatementMonth(m)
 		if err != nil || t.After(now) {
-			writeErr(w, http.StatusBadRequest, "month must be a past or current month like 2026-12")
+			writeErr(w, http.StatusBadRequest, "Pick this month or an earlier one, written like 2026-12.")
 			return
 		}
 		month = t

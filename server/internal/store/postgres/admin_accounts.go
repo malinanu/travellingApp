@@ -50,10 +50,10 @@ func promoteOwner(ctx context.Context, tx pgx.Tx, h *OwnerHandover) error {
 		return ErrNotOnTeam
 	}
 	if err != nil {
-		return err
+		return wrapErr("promoteOwner: update users", err)
 	}
 	_, err = tx.Exec(ctx, `UPDATE vendors SET owner=$2 WHERE id=$1`, h.VendorID, name)
-	return err
+	return wrapErr("promoteOwner: update vendors", err)
 }
 
 // ChangeUserRole applies ch and bumps the user's token_version so tokens
@@ -61,7 +61,7 @@ func promoteOwner(ctx context.Context, tx pgx.Tx, h *OwnerHandover) error {
 func (s *Store) ChangeUserRole(ctx context.Context, ch RoleChange) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("ChangeUserRole: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if ch.NewVendor != nil {
@@ -76,12 +76,12 @@ func (s *Store) ChangeUserRole(ctx context.Context, ch RoleChange) error {
 		UPDATE users SET role=$2, vendor_id=$3, vendor_role=$4, token_version=token_version+1
 		WHERE id=$1`, ch.UserID, ch.Role, ch.VendorID, ch.VendorRole)
 	if err != nil {
-		return err
+		return wrapErr("ChangeUserRole: update users", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return tx.Commit(ctx)
+	return wrapErr("ChangeUserRole: commit", tx.Commit(ctx))
 }
 
 // DeleteUserPermanently deletes the account and the rows that reference it
@@ -91,7 +91,7 @@ func (s *Store) ChangeUserRole(ctx context.Context, ch RoleChange) error {
 func (s *Store) DeleteUserPermanently(ctx context.Context, userID string, newOwner *OwnerHandover) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("DeleteUserPermanently: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if err := promoteOwner(ctx, tx, newOwner); err != nil {
@@ -103,17 +103,17 @@ func (s *Store) DeleteUserPermanently(ctx context.Context, userID string, newOwn
 		`UPDATE vendor_invites SET revoked=true WHERE created_by=$1 AND accepted_at IS NULL`,
 	} {
 		if _, err := tx.Exec(ctx, q, userID); err != nil {
-			return err
+			return wrapErr("DeleteUserPermanently: exec", err)
 		}
 	}
 	tag, err := tx.Exec(ctx, `DELETE FROM users WHERE id=$1`, userID)
 	if err != nil {
-		return err
+		return wrapErr("DeleteUserPermanently: delete from users", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return tx.Commit(ctx)
+	return wrapErr("DeleteUserPermanently: commit", tx.Commit(ctx))
 }
 
 // VendorQuestDaysFrom lists the daily quests vendorID sponsors on or after
@@ -122,14 +122,14 @@ func (s *Store) VendorQuestDaysFrom(ctx context.Context, vendorID, day string) (
 	rows, err := s.Pool.Query(ctx,
 		`SELECT date FROM daily_quests WHERE vendor_id=$1 AND date >= $2 ORDER BY date`, vendorID, day)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorQuestDaysFrom: select from daily_quests", err)
 	}
 	defer rows.Close()
 	var days []string
 	for rows.Next() {
 		var d string
 		if err := rows.Scan(&d); err != nil {
-			return nil, err
+			return nil, wrapErr("VendorQuestDaysFrom: read row", err)
 		}
 		days = append(days, d)
 	}
@@ -152,7 +152,7 @@ func (s *Store) DeleteVendorPermanently(ctx context.Context, vendorID, today str
 	var out DeletedVendor
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return out, err
+		return out, wrapErr("DeleteVendorPermanently: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 
@@ -166,7 +166,7 @@ func (s *Store) DeleteVendorPermanently(ctx context.Context, vendorID, today str
 		{`DELETE FROM vendor_profile_grants WHERE vendor_id=$1`, []any{vendorID}},
 	} {
 		if _, err := tx.Exec(ctx, q.sql, q.args...); err != nil {
-			return out, err
+			return out, wrapErr("DeleteVendorPermanently: exec", err)
 		}
 	}
 
@@ -175,7 +175,7 @@ func (s *Store) DeleteVendorPermanently(ctx context.Context, vendorID, today str
 	}
 	for _, placeID := range out.PlaceIDs {
 		if _, err := tx.Exec(ctx, `DELETE FROM saved_places WHERE place_id=$1`, placeID); err != nil {
-			return out, err
+			return out, wrapErr("DeleteVendorPermanently: delete from saved_places", err)
 		}
 	}
 	if out.DetachedUserIDs, err = collectIDs(ctx, tx, `
@@ -186,7 +186,7 @@ func (s *Store) DeleteVendorPermanently(ctx context.Context, vendorID, today str
 
 	tag, err := tx.Exec(ctx, `DELETE FROM vendors WHERE id=$1`, vendorID)
 	if err != nil {
-		return out, err
+		return out, wrapErr("DeleteVendorPermanently: delete from vendors", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return out, ErrNotFound
@@ -197,14 +197,14 @@ func (s *Store) DeleteVendorPermanently(ctx context.Context, vendorID, today str
 func collectIDs(ctx context.Context, tx pgx.Tx, sql string, args ...any) ([]string, error) {
 	rows, err := tx.Query(ctx, sql, args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("collectIDs: query", err)
 	}
 	defer rows.Close()
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, err
+			return nil, wrapErr("collectIDs: read row", err)
 		}
 		ids = append(ids, id)
 	}
@@ -217,7 +217,7 @@ func (s *Store) MediaAllByOwner(ctx context.Context, ownerType, ownerID string) 
 	rows, err := s.Pool.Query(ctx,
 		`SELECT `+mediaCols+` FROM media WHERE owner_type=$1 AND owner_id=$2`, ownerType, ownerID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("MediaAllByOwner: query", err)
 	}
 	defer rows.Close()
 	var out []domain.Media

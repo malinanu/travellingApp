@@ -10,7 +10,7 @@ import { History } from 'lucide-react';
 
 import {
   formatCurrency, timeAgo, useConfirm,
-  type AdminVendorTier, type AdminVendorTiers, type Vendor, type VendorTierChange,
+  type AdminVendorTier, type AdminVendorTiers, type Vendor, type VendorTierChange, errorMessage,
 } from '@spotto/shared';
 import { api } from '../lib/api';
 import { InlineErrorBanner } from './route-status';
@@ -101,7 +101,7 @@ export function VendorTierControl({ vendor, canEdit }: { vendor: Vendor; canEdit
           save.mutate({ tier, reason });
         }}
       />
-      {save.isError && <span className="text-[11.5px] font-semibold" style={{ color: '#e11d48' }}>{(save.error as Error).message}</span>}
+      {save.isError && <span className="text-[11.5px] font-semibold" style={{ color: '#e11d48' }}>{errorMessage(save.error)}</span>}
       {dialog}
     </>
   );
@@ -144,7 +144,7 @@ export function BulkTierBar({ ids, onDone }: { ids: string[]; onDone: () => void
         }}
       />
       <button className="btn !py-1 text-[12.5px]" onClick={onDone} disabled={move.isPending}>Clear</button>
-      {move.isError && <span className="text-[12px] font-semibold" style={{ color: '#e11d48' }}>{(move.error as Error).message}</span>}
+      {move.isError && <span className="text-[12px] font-semibold" style={{ color: '#e11d48' }}>{errorMessage(move.error)}</span>}
       {dialog}
     </div>
   );

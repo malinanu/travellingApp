@@ -88,7 +88,7 @@ func (n *Notifier) Send(ctx context.Context, m Message) (Outcome, error) {
 	}
 	settings, err := n.Store.MessagingSettings(ctx)
 	if err != nil {
-		log.Printf("messaging: settings unavailable, using SMS: %v", err)
+		log.Printf("messaging: load settings failed, sending %s by SMS with default settings: %v", m.Kind, err)
 		settings = DefaultSettings()
 	}
 	ks := settings.For(m.Kind)
@@ -121,7 +121,7 @@ func (n *Notifier) Send(ctx context.Context, m Message) (Outcome, error) {
 		if errors.Is(err, verifymsg.ErrChannelUnavailable) {
 			return Outcome{}, ErrNoChannel
 		}
-		return Outcome{}, err
+		return Outcome{}, fmt.Errorf("messaging: send %s by SMS to %s: %w", m.Kind, phone.Masked(m.Phone), err)
 	}
 	return Outcome{Channel: ChannelSMS, FellBack: triedWhatsApp || settings.WantsWhatsApp(m.Kind)}, nil
 }
@@ -143,7 +143,7 @@ func (n *Notifier) optedIn(ctx context.Context, kind, key string) bool {
 	}
 	ok, err := n.Store.WhatsAppOptedIn(ctx, key)
 	if err != nil {
-		log.Printf("messaging: opt-in lookup failed, using SMS: %v", err)
+		log.Printf("messaging: WhatsApp opt-in lookup for %s failed, sending by SMS instead: %v", kind, err)
 		return false
 	}
 	return ok
@@ -151,6 +151,6 @@ func (n *Notifier) optedIn(ctx context.Context, kind, key string) bool {
 
 func (n *Notifier) log(ctx context.Context, rec SendRecord) {
 	if err := n.Store.LogMessageSend(ctx, rec); err != nil {
-		log.Printf("messaging: log send: %v", err)
+		log.Printf("messaging: record %s send (channel=%s status=%s) failed: %v", rec.Kind, rec.Channel, rec.Status, err)
 	}
 }

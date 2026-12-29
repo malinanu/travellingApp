@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -60,7 +61,9 @@ func (e VendorEntitlements) AtLeast(level string) bool {
 
 func (s *Server) resolveVendorEntitlements(ctx context.Context, v domain.Vendor) VendorEntitlements {
 	cfg := domain.DefaultPackagesConfig()
-	if loaded, err := s.Store.GetVendorPackages(ctx); err == nil && len(loaded.Packages) > 0 {
+	if loaded, err := s.Store.GetVendorPackages(ctx); err != nil {
+		log.Printf("entitlements: load package catalogue for vendor=%s, using the default catalogue: %v", v.ID, err)
+	} else if len(loaded.Packages) > 0 {
 		cfg = loaded
 	}
 	return ResolveEntitlementsForPackages(string(v.Tier), cfg)

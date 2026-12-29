@@ -1,10 +1,14 @@
 package httpapi
 
 import (
-	"github.com/spotto/server/internal/brand"
+	"errors"
 	"html/template"
 	"log"
 	"net/http"
+	"time"
+
+	"github.com/spotto/server/internal/brand"
+	"github.com/spotto/server/internal/store/postgres"
 )
 
 // handleResetPasswordPage serves the browser page travellers land on from
@@ -31,15 +35,17 @@ func (s *Server) handleResetPasswordPage(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}
-	if r.Method == http.MethodGet && data.Token != "" {
-		if _, err := s.Store.PasswordResetTokenByHash(r.Context(), hashResetToken(data.Token)); err != nil {
-			status, data.Error, data.Invalid = http.StatusBadRequest, "This reset link is invalid, already used, or expired. Request a new one from the app.", true
-		}
+	if r.Method == http.MethodGet && data.Token != "" && !s.resetTokenUsable(r, data.Token) {
+		status, data.Error, data.Invalid = http.StatusBadRequest, msgResetLinkInvalid, true
 	}
 	if data.Token == "" && !data.Done {
 		status, data.Error, data.Invalid = http.StatusBadRequest, "This reset link is incomplete. Request a new one from the app.", true
-	} else if data.Error == "invalid or expired reset link" {
-		data.Error, data.Invalid = "This reset link is invalid, already used, or expired. Request a new one from the app.", true
+	} else if r.Method == http.MethodPost && status == http.StatusBadRequest && data.Error != "" && !s.resetTokenUsable(r, data.Token) {
+		// The link itself is the problem (not the new password), so say so
+		// in words that match this page and hide the form. Checked against
+		// the token rather than resetPassword's message, so rewording that
+		// message can't break this page.
+		data.Error, data.Invalid = msgResetLinkInvalid, true
 	}
 
 	h := w.Header()
@@ -51,8 +57,27 @@ func (s *Server) handleResetPasswordPage(w http.ResponseWriter, r *http.Request)
 	h.Set("Referrer-Policy", "no-referrer") // keep the token out of Referer headers
 	w.WriteHeader(status)
 	if err := resetPageTmpl.Execute(w, data); err != nil {
-		log.Printf("reset password page render: %v", err)
+		log.Printf("reset password page: render template (status=%d): %v", status, err)
 	}
+}
+
+// msgResetLinkInvalid is shown for an unknown, used or expired reset link.
+const msgResetLinkInvalid = "This reset link is invalid, already used, or expired. Request a new one from the app."
+
+// resetTokenUsable reports whether a reset token can still set a password.
+// A lookup that fails for a reason other than "no such token" is logged.
+func (s *Server) resetTokenUsable(r *http.Request, token string) bool {
+	if token == "" {
+		return false
+	}
+	rt, err := s.Store.PasswordResetTokenByHash(r.Context(), hashResetToken(token))
+	if err != nil {
+		if !errors.Is(err, postgres.ErrNotFound) {
+			log.Printf("reset password page: look up reset token: %v", err)
+		}
+		return false
+	}
+	return rt.UsedAt == nil && time.Now().Before(rt.ExpiresAt)
 }
 
 type resetPageData struct {

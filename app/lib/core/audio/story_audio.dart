@@ -24,6 +24,9 @@ const kStorySkip = Duration(seconds: 15);
 /// Playback speeds the player offers.
 const kStorySpeeds = [0.75, 1.0, 1.25, 1.5, 2.0];
 
+/// Thrown (as a [StateError]) for a post without audio; shown as written.
+const kNoStoryAudio = 'This post has no audio.';
+
 /// What the lock screen and notification show while [item] is at [pos]: the
 /// playing chapter (-1 before the first, or with no chapters), its photo
 /// (else the cover; '' for neither) and its title ('' outside a chapter).
@@ -36,7 +39,7 @@ class StoryAudioHandler extends BaseAudioHandler {
   StoryAudioHandler({AudioPlayer? player}) : _player = player ?? AudioPlayer() {
     _player.playbackEventStream.listen(
       (_) => _broadcast(),
-      onError: (Object e, StackTrace st) => debugPrint('story audio: playback error: $e'),
+      onError: (Object e, StackTrace st) => debugPrint('story audio: playback error: ${describeError(e)}'),
     );
     _player.playingStream.listen((_) => _broadcast());
     _player.speedStream.listen((_) => _broadcast());
@@ -90,13 +93,13 @@ class StoryAudioHandler extends BaseAudioHandler {
   /// already the loaded post (the media link may be newer, e.g. after the
   /// old one expired, so a fresh one is loaded when it changed).
   Future<void> playStory(ContentItem item, {Duration? start}) async {
-    if (item.audioUrl.isEmpty) throw StateError('This post has no audio.');
+    if (item.audioUrl.isEmpty) throw StateError(kNoStoryAudio);
     if (!_sessionReady) {
       try {
         final session = await AudioSession.instance;
         await session.configure(const AudioSessionConfiguration.speech());
       } catch (e) {
-        debugPrint('story audio: audio session setup failed: $e');
+        logFailure('story audio: audio session setup', e);
       }
       _sessionReady = true;
     }
@@ -204,7 +207,7 @@ Future<StoryAudioHandler> initStoryAudio() async {
       ),
     ).timeout(const Duration(seconds: 5));
   } catch (e) {
-    debugPrint('story audio: background service unavailable, playing in the app only: $e');
+    debugPrint('story audio: background service unavailable, playing in the app only: ${describeError(e)}');
     return StoryAudioHandler();
   }
 }

@@ -82,14 +82,14 @@ func (s *Store) VisitImportCandidates(ctx context.Context, categories []string, 
 		ORDER BY (SELECT count(*) FROM reviews r WHERE r.place_id = p.id) DESC, p.id
 		LIMIT $2`, categories, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VisitImportCandidates: select from places", err)
 	}
 	defer rows.Close()
 	out := []VisitImportCandidate{}
 	for rows.Next() {
 		var c VisitImportCandidate
 		if err := rows.Scan(&c.ID, &c.Name, &c.CategoryID, &c.Town, &c.Region, &c.Address, &c.Blurb, &c.Lat, &c.Lng); err != nil {
-			return nil, err
+			return nil, wrapErr("VisitImportCandidates: read row", err)
 		}
 		out = append(out, c)
 	}
@@ -101,14 +101,14 @@ func (s *Store) VisitImportCandidates(ctx context.Context, categories []string, 
 func (s *Store) InsertPlaceVisitProposal(ctx context.Context, placeID string, v domain.PlaceVisit) (bool, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
-		return false, err
+		return false, wrapErr("InsertPlaceVisitProposal: encode json", err)
 	}
 	tag, err := s.Pool.Exec(ctx, `
 		INSERT INTO place_visit_proposals (place_id, proposal)
 		VALUES ($1, $2::jsonb)
 		ON CONFLICT (place_id) WHERE status = 'pending' DO NOTHING`, placeID, raw)
 	if err != nil {
-		return false, err
+		return false, wrapErr("InsertPlaceVisitProposal: insert into place_visit_proposals", err)
 	}
 	return tag.RowsAffected() == 1, nil
 }
@@ -141,7 +141,7 @@ func (s *Store) PlaceVisitProposals(ctx context.Context, status string, limit, o
 	var total int
 	if err := s.Pool.QueryRow(ctx,
 		`SELECT count(*) FROM place_visit_proposals WHERE ($1 = '' OR status = $1)`, status).Scan(&total); err != nil {
-		return nil, 0, err
+		return nil, 0, wrapErr("PlaceVisitProposals: select from place_visit_proposals", err)
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT q.id, q.place_id, p.name, COALESCE(p.data->>'categoryId', ''), COALESCE(p.data->>'town', ''),
@@ -152,7 +152,7 @@ func (s *Store) PlaceVisitProposals(ctx context.Context, status string, limit, o
 		ORDER BY q.created_at DESC, q.id DESC
 		LIMIT $2 OFFSET $3`, status, limit, offset)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, wrapErr("PlaceVisitProposals: select from place_visit_proposals", err)
 	}
 	defer rows.Close()
 	out := []PlaceVisitProposal{}
@@ -161,7 +161,7 @@ func (s *Store) PlaceVisitProposals(ctx context.Context, status string, limit, o
 		var proposal, data []byte
 		if err := rows.Scan(&p.ID, &p.PlaceID, &p.PlaceName, &p.CategoryID, &p.Town, &p.Region,
 			&proposal, &data, &p.Status, &p.ReviewedBy, &p.ReviewedAt, &p.CreatedAt); err != nil {
-			return nil, 0, err
+			return nil, 0, wrapErr("PlaceVisitProposals: read row", err)
 		}
 		if err := json.Unmarshal(proposal, &p.Proposal); err != nil {
 			return nil, 0, fmt.Errorf("proposal %d: %w", p.ID, err)
@@ -196,14 +196,14 @@ func (s *Store) ApprovePlaceVisitProposals(ctx context.Context, ids []int64, rev
 		WHERE p.id = d.place_id
 		RETURNING p.id`, ids, reviewerID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ApprovePlaceVisitProposals: update places", err)
 	}
 	defer rows.Close()
 	out := []string{}
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, err
+			return nil, wrapErr("ApprovePlaceVisitProposals: read row", err)
 		}
 		out = append(out, id)
 	}
@@ -221,7 +221,7 @@ func (s *Store) RejectPlaceVisitProposals(ctx context.Context, ids []int64, revi
 		SET status = 'rejected', reviewed_by = NULLIF($2, ''), reviewed_at = now()
 		WHERE id = ANY($1) AND status = 'pending'`, ids, reviewerID)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("RejectPlaceVisitProposals: update place_visit_proposals", err)
 	}
 	return int(tag.RowsAffected()), nil
 }

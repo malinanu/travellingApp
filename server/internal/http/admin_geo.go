@@ -6,6 +6,7 @@ package httpapi
 // chosen period with the one before it and ranks towns (nearestRegion).
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -77,7 +78,7 @@ func parseGeoFilter(r *http.Request) (postgres.GeoFilter, int, string) {
 		IncludeImported: q.Get("imported") == "1",
 	}
 	if !geoStatuses[f.Status] {
-		return f, days, "unknown status"
+		return f, days, "That status filter isn't one we know. Please pick one from the list."
 	}
 	if t := q.Get("types"); t != "" {
 		known := map[string]bool{}
@@ -86,7 +87,7 @@ func parseGeoFilter(r *http.Request) (postgres.GeoFilter, int, string) {
 		}
 		for _, k := range strings.Split(t, ",") {
 			if !known[k] {
-				return f, days, "unknown activity type " + k
+				return f, days, fmt.Sprintf("The activity type %q isn't one we know. Please pick types from the list.", k)
 			}
 			f.Types = append(f.Types, k)
 		}
@@ -240,7 +241,7 @@ func (s *Server) handleAdminGeoHeat(w http.ResponseWriter, r *http.Request) {
 		}
 
 	default:
-		writeErr(w, http.StatusBadRequest, "layer must be travellers, activity, opportunity, businesses, wanted or trips")
+		writeErr(w, http.StatusBadRequest, "The map layer must be travellers, activity, opportunity, businesses, wanted or trips.")
 		return
 	}
 	resp.Regions = stats
@@ -292,7 +293,7 @@ func (s *Server) handleAdminGeoArea(w http.ResponseWriter, r *http.Request) {
 	lat, err1 := strconv.ParseFloat(q.Get("lat"), 64)
 	lng, err2 := strconv.ParseFloat(q.Get("lng"), 64)
 	if err1 != nil || err2 != nil {
-		writeErr(w, http.StatusBadRequest, "lat and lng are required")
+		writeErr(w, http.StatusBadRequest, "Please pick a point on the map (lat and lng are needed).")
 		return
 	}
 	radius := 5.0

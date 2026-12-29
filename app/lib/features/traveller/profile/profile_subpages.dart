@@ -112,7 +112,8 @@ class _SecurityPageState extends ConsumerState<SecurityPage> with RequiredFields
           _sessionsLoading = false;
         });
       }
-    } catch (_) {
+    } catch (e, st) {
+      logFailure('profile: load signed-in devices', e, stack: st);
       if (mounted) setState(() => _sessionsLoading = false);
     }
   }
@@ -676,8 +677,9 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
       final res = await ref.read(apiProvider).dio.get('/me/push-settings');
       final parsed = parsePushSettings(res.data);
       if (mounted && parsed != null) setState(() => _push = parsed);
-    } catch (_) {
+    } catch (e) {
       // Offline or an older server: leave the section out.
+      debugPrint('profile: push settings unavailable: ${describeError(e)}');
     }
   }
 
@@ -782,7 +784,7 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to download data: ${ApiClient.errorMessage(e)}')),
+          SnackBar(content: Text("Couldn't download your data. ${ApiClient.errorMessage(e)}")),
         );
       }
     } finally {

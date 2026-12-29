@@ -22,7 +22,7 @@ func scanSignupOption(row pgx.Row) (domain.SignupOption, error) {
 	var kind string
 	var raw []byte
 	if err := row.Scan(&kind, &o.Slug, &o.Label, &o.Blurb, &o.Icon, &o.Category, &o.SortOrder, &o.Active, &raw); err != nil {
-		return o, err
+		return o, wrapErr("scanSignupOption: read row", err)
 	}
 	o.Kind = domain.SignupOptionKind(kind)
 	o.Translations = map[string]domain.SignupOptionTranslation{}
@@ -42,7 +42,7 @@ func (s *Store) ListSignupOptions(ctx context.Context, includeArchived bool) ([]
 	q += ` ORDER BY kind, sort_order, slug`
 	rows, err := s.Pool.Query(ctx, q)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListSignupOptions: query", err)
 	}
 	defer rows.Close()
 	out := []domain.SignupOption{}
@@ -72,7 +72,7 @@ func (s *Store) GetSignupOption(ctx context.Context, kind domain.SignupOptionKin
 func (s *Store) CreateSignupOption(ctx context.Context, o domain.SignupOption) (domain.SignupOption, error) {
 	tr, err := json.Marshal(o.Translations)
 	if err != nil {
-		return o, err
+		return o, wrapErr("CreateSignupOption: encode json", err)
 	}
 	return scanSignupOption(s.Pool.QueryRow(ctx, `
 		INSERT INTO signup_options (kind, slug, label, blurb, icon, category, sort_order, active, translations)
@@ -88,7 +88,7 @@ func (s *Store) CreateSignupOption(ctx context.Context, o domain.SignupOption) (
 func (s *Store) UpdateSignupOption(ctx context.Context, o domain.SignupOption) (domain.SignupOption, error) {
 	tr, err := json.Marshal(o.Translations)
 	if err != nil {
-		return o, err
+		return o, wrapErr("UpdateSignupOption: encode json", err)
 	}
 	out, err := scanSignupOption(s.Pool.QueryRow(ctx, `
 		UPDATE signup_options
@@ -120,27 +120,27 @@ func (s *Store) SetSignupOptionActive(ctx context.Context, kind domain.SignupOpt
 func (s *Store) ReorderSignupOptions(ctx context.Context, kind domain.SignupOptionKind, slugs []string) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("ReorderSignupOptions: begin transaction", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
 	// Lock the kind's rows so two reorders can't interleave.
 	rows, err := tx.Query(ctx, `SELECT slug FROM signup_options WHERE kind=$1 FOR UPDATE`, string(kind))
 	if err != nil {
-		return err
+		return wrapErr("ReorderSignupOptions: select from signup_options", err)
 	}
 	have := map[string]bool{}
 	for rows.Next() {
 		var slug string
 		if err := rows.Scan(&slug); err != nil {
 			rows.Close()
-			return err
+			return wrapErr("ReorderSignupOptions: read row", err)
 		}
 		have[slug] = true
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return err
+		return wrapErr("ReorderSignupOptions: read rows", err)
 	}
 	if len(slugs) != len(have) {
 		return fmt.Errorf("%w: the list has %d options, expected %d", ErrSignupOrderMismatch, len(slugs), len(have))
@@ -156,8 +156,8 @@ func (s *Store) ReorderSignupOptions(ctx context.Context, kind domain.SignupOpti
 		if _, err := tx.Exec(ctx,
 			`UPDATE signup_options SET sort_order=$3, updated_at=now() WHERE kind=$1 AND slug=$2 AND sort_order<>$3`,
 			string(kind), slug, (i+1)*10); err != nil {
-			return err
+			return wrapErr("ReorderSignupOptions: update signup_options", err)
 		}
 	}
-	return tx.Commit(ctx)
+	return wrapErr("ReorderSignupOptions: commit", tx.Commit(ctx))
 }

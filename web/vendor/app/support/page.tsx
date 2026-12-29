@@ -1,5 +1,5 @@
 'use client';
-import { BRAND_NAME } from '@spotto/shared';
+import { BRAND_NAME, errorMessage } from '@spotto/shared';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { HelpCircle, Send } from 'lucide-react';
@@ -83,7 +83,7 @@ export default function VendorSupportPage() {
           {sent && <p className="text-[13px] font-bold text-[#16a34a]">Ticket sent! Our team will reply soon.</p>}
           {submit.isError && (
             <p className="text-[13px] font-bold text-rose-600" role="alert">
-              Couldn&apos;t send your question: {submit.error instanceof Error ? submit.error.message : 'please try again.'}
+              Couldn&apos;t send your question: {errorMessage(submit.error, 'please try again.')}
             </p>
           )}
           <button

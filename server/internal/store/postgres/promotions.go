@@ -60,7 +60,7 @@ func scanBoost(row pgx.Row) (VendorBoost, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return b, ErrNotFound
 	}
-	return b, err
+	return b, wrapErr("scanBoost: read row", err)
 }
 
 // lockPromotions serialises a vendor's promotion spending and returns how
@@ -71,12 +71,12 @@ func lockPromotions(ctx context.Context, tx pgx.Tx, vendorID string, limit int, 
 		return ErrNoIncludedPromotions
 	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('promo_credit:' || $1))`, vendorID); err != nil {
-		return err
+		return wrapErr("lockPromotions: select", err)
 	}
 	var used int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM vendor_promotion_credits WHERE vendor_id=$1 AND used_at >= $2`,
 		vendorID, monthStart).Scan(&used); err != nil {
-		return err
+		return wrapErr("lockPromotions: select from vendor_promotion_credits", err)
 	}
 	if limit > 0 && used >= limit {
 		return ErrPromotionLimit
@@ -93,7 +93,7 @@ const boostStartSQL = `greatest(now(), coalesce((SELECT max(ends_at) FROM vendor
 func (s *Store) UseIncludedBoost(ctx context.Context, boostID, creditID, vendorID, actor string, days, limit int, monthStart time.Time) (VendorBoost, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return VendorBoost{}, err
+		return VendorBoost{}, wrapErr("UseIncludedBoost: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if err := lockPromotions(ctx, tx, vendorID, limit, monthStart); err != nil {
@@ -109,7 +109,7 @@ func (s *Store) UseIncludedBoost(ctx context.Context, boostID, creditID, vendorI
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO vendor_promotion_credits (id, vendor_id, kind, subject_id) VALUES ($1,$2,$3,$4)`,
 		creditID, vendorID, CreditBoost, b.ID); err != nil {
-		return VendorBoost{}, err
+		return VendorBoost{}, wrapErr("UseIncludedBoost: insert into vendor_promotion_credits", err)
 	}
 	return b, tx.Commit(ctx)
 }
@@ -126,7 +126,7 @@ func (s *Store) CreatePendingBoost(ctx context.Context, boostID, vendorID, actor
 func (s *Store) SetBoostPurchase(ctx context.Context, boostID, purchaseID string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE vendor_boosts SET purchase_id=$2, updated_at=now() WHERE id=$1 AND status='pending_payment'`,
 		boostID, purchaseID)
-	return err
+	return wrapErr("SetBoostPurchase: update vendor_boosts", err)
 }
 
 // activatePaidBoost starts a paid boost once its payment lands.
@@ -137,21 +137,21 @@ func activatePaidBoost(ctx context.Context, tx pgx.Tx, boostID, purchaseID strin
 		return nil // already active, or not a boost we know
 	}
 	if err != nil {
-		return err
+		return wrapErr("activatePaidBoost: select from vendor_boosts", err)
 	}
 	// Take the vendor's promotion lock (as UseIncludedBoost does) before
 	// working out the start: two boosts paid at the same moment would
 	// otherwise both read the same last end and run side by side, so the
 	// vendor would pay for 14 days and get 7.
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('promo_credit:' || $1))`, vendorID); err != nil {
-		return err
+		return wrapErr("activatePaidBoost: select", err)
 	}
 	_, err = tx.Exec(ctx, `
 		UPDATE vendor_boosts b SET status='active', starts_at=q.st, ends_at=q.st + make_interval(days => b.days),
 			purchase_id=$3, updated_at=now()
 		FROM (SELECT `+boostStartSQL+` AS st) q
 		WHERE b.id=$2`, vendorID, boostID, purchaseID)
-	return err
+	return wrapErr("activatePaidBoost: exec", err)
 }
 
 // UseIncludedCampaign spends one of this month's included promotions to
@@ -163,7 +163,7 @@ func (s *Store) UseIncludedCampaign(ctx context.Context, creditID, vendorID, cam
 	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("UseIncludedCampaign: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if err := lockPromotions(ctx, tx, vendorID, limit, monthStart); err != nil {
@@ -177,20 +177,20 @@ func (s *Store) UseIncludedCampaign(ctx context.Context, creditID, vendorID, cam
 		return ErrCampaignNotPayable
 	}
 	if err != nil {
-		return err
+		return wrapErr("UseIncludedCampaign: select from ad_campaigns", err)
 	}
 	if impressions > maxImpressions {
 		return ErrCampaignTooLarge
 	}
 	if _, err := tx.Exec(ctx, `UPDATE ad_campaigns SET paid_at=now(), payment_ref=$2, status='scheduled', updated_at=now()
 		WHERE id=$1`, campaignID, "credit:"+creditID); err != nil {
-		return err
+		return wrapErr("UseIncludedCampaign: update ad_campaigns", err)
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO vendor_promotion_credits (id, vendor_id, kind, subject_id) VALUES ($1,$2,$3,$4)`,
 		creditID, vendorID, CreditCampaign, campaignID); err != nil {
-		return err
+		return wrapErr("UseIncludedCampaign: insert into vendor_promotion_credits", err)
 	}
-	return tx.Commit(ctx)
+	return wrapErr("UseIncludedCampaign: commit", tx.Commit(ctx))
 }
 
 // PromotionCreditsUsedSince counts the included promotions the vendor
@@ -199,7 +199,7 @@ func (s *Store) PromotionCreditsUsedSince(ctx context.Context, vendorID string, 
 	var n int
 	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM vendor_promotion_credits WHERE vendor_id=$1 AND used_at >= $2`,
 		vendorID, since).Scan(&n)
-	return n, err
+	return n, wrapErr("PromotionCreditsUsedSince: select from vendor_promotion_credits", err)
 }
 
 // BoostedUntil is when the vendor's last active boost ends, or nil when
@@ -211,7 +211,7 @@ func (s *Store) BoostedUntil(ctx context.Context, vendorID string) (*time.Time, 
 		WHERE vendor_id=$1 AND status='active' AND ends_at > now()
 		  AND EXISTS (SELECT 1 FROM vendor_boosts b2 WHERE b2.vendor_id=$1 AND b2.status='active'
 		              AND b2.starts_at <= now() AND b2.ends_at > now())`, vendorID).Scan(&until)
-	return until, err
+	return until, wrapErr("BoostedUntil: select from vendor_boosts", err)
 }
 
 // EndExpiredBoosts ends the boosts whose time is up and returns the
@@ -222,7 +222,7 @@ func (s *Store) EndExpiredBoosts(ctx context.Context, now time.Time) ([]string, 
 		WHERE status='active' AND ends_at <= $1
 		RETURNING vendor_id`, now)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("EndExpiredBoosts: update vendor_boosts", err)
 	}
 	defer rows.Close()
 	seen := map[string]bool{}
@@ -230,7 +230,7 @@ func (s *Store) EndExpiredBoosts(ctx context.Context, now time.Time) ([]string, 
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, err
+			return nil, wrapErr("EndExpiredBoosts: read row", err)
 		}
 		if !seen[id] {
 			seen[id] = true

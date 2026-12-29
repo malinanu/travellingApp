@@ -18,6 +18,7 @@ import 'deal_used_prompt.dart';
 import 'engine_events.dart';
 import '../features/traveller/vibe/ask_again_prompts.dart';
 import 'post_visit_feedback.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 /// A visit the server says can be asked about.
 class PendingVisit {
@@ -166,7 +167,7 @@ class _PostVisitFeedbackPromptState extends ConsumerState<PostVisitFeedbackPromp
       if (feedbackOn && await _askFeedback(dealsOn)) return;
       if (dealsOn && mounted) await _askDealUsed();
     } catch (e) {
-      debugPrint('post-visit prompt: $e');
+      debugPrint('post-visit prompt: ${describeError(e)}');
     } finally {
       _busy = false;
     }

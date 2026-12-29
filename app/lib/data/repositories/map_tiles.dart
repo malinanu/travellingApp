@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/remote_config/remote_app_config.dart';
 import '../models/models.dart';
 import 'repositories.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 typedef MapTile = ({int z, int x, int y});
 
@@ -138,7 +139,7 @@ class MapTilePlacesNotifier extends Notifier<List<Place>> {
         _trim();
         return places;
       } catch (e) {
-        debugPrint('mapTilePlacesProvider: tile ${t.z}/${t.x}/${t.y} failed: $e');
+        debugPrint('mapTilePlacesProvider: tile ${t.z}/${t.x}/${t.y} failed: ${describeError(e)}');
         return null;
       } finally {
         _inFlight.remove(t);

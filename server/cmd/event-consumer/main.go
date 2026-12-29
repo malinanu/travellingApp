@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/spotto/server/internal/observability"
 	"log"
 	"os"
 	"os/signal"
@@ -18,6 +19,9 @@ import (
 )
 
 func main() {
+	// Mask secrets and contact details in every log line, and stamp lines
+	// with UTC microsecond times (internal/observability/redact.go).
+	observability.InstallLogRedaction(os.Stderr)
 	brokers := splitCSV(getenv("KAFKA_BROKERS", "localhost:19092"))
 	clientID := getenv("KAFKA_CLIENT_ID", "spotto-event-consumer")
 	topics := splitCSV(getenv("KAFKA_TOPICS", strings.Join([]string{
@@ -32,7 +36,7 @@ func main() {
 		ClientID: clientID,
 	}, topics, fromBeginning)
 	if err != nil {
-		log.Fatalf("consumer init: %v", err)
+		log.Fatalf("startup: create Kafka consumer (brokers=%v topics=%v): %v", brokers, topics, err)
 	}
 	defer consumer.Close()
 
@@ -46,7 +50,7 @@ func main() {
 			if ctx.Err() != nil {
 				break
 			}
-			log.Printf("poll error: %v", err)
+			log.Printf("event-consumer: poll failed, retrying in 2s (brokers=%v): %v", brokers, err)
 			select {
 			case <-ctx.Done():
 				break
@@ -68,8 +72,14 @@ func main() {
 				log.Printf("[%s p=%d off=%d] key=%s type=%s id=%s",
 					rec.Topic, rec.Partition, rec.Offset, string(rec.Key), env.Type, env.ID)
 			} else {
-				log.Printf("[%s p=%d off=%d] key=%s payload=%s",
-					rec.Topic, rec.Partition, rec.Offset, string(rec.Key), string(rec.Value))
+				// Not a domain event envelope. The payload isn't printed: it
+				// may hold personal data.
+				reason := "no event type"
+				if err != nil {
+					reason = err.Error()
+				}
+				log.Printf("[%s p=%d off=%d] key=%s unreadable event (%d bytes): %s",
+					rec.Topic, rec.Partition, rec.Offset, string(rec.Key), len(rec.Value), reason)
 			}
 		}
 	}

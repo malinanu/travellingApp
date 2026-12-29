@@ -30,7 +30,7 @@ func (s *Store) UpsertPhoneVerification(ctx context.Context, v PhoneVerification
 		ON CONFLICT (user_id) DO UPDATE SET phone=EXCLUDED.phone, channel=EXCLUDED.channel,
 			code_hash=EXCLUDED.code_hash, expires_at=EXCLUDED.expires_at, attempts=0, sent_at=EXCLUDED.sent_at`,
 		v.UserID, v.Phone, v.Channel, v.CodeHash, v.ExpiresAt, v.SentAt)
-	return err
+	return wrapErr("UpsertPhoneVerification: insert into phone_verifications", err)
 }
 
 func (s *Store) PhoneVerificationByUser(ctx context.Context, userID string) (PhoneVerification, error) {
@@ -42,12 +42,12 @@ func (s *Store) PhoneVerificationByUser(ctx context.Context, userID string) (Pho
 	if errors.Is(err, pgx.ErrNoRows) {
 		return v, ErrNotFound
 	}
-	return v, err
+	return v, wrapErr("PhoneVerificationByUser: select from phone_verifications", err)
 }
 
 func (s *Store) IncrementPhoneVerificationAttempts(ctx context.Context, userID string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE phone_verifications SET attempts = attempts + 1 WHERE user_id=$1`, userID)
-	return err
+	return wrapErr("IncrementPhoneVerificationAttempts: update phone_verifications", err)
 }
 
 // MarkPhoneVerified records that the user confirmed phoneNumber — only if
@@ -55,16 +55,16 @@ func (s *Store) IncrementPhoneVerificationAttempts(ctx context.Context, userID s
 func (s *Store) MarkPhoneVerified(ctx context.Context, userID, phoneNumber string) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("MarkPhoneVerified: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `UPDATE users SET phone_verified_at = now() WHERE id=$1 AND phone=$2`, userID, phoneNumber); err != nil {
-		return err
+		return wrapErr("MarkPhoneVerified: update users", err)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM phone_verifications WHERE user_id=$1`, userID); err != nil {
-		return err
+		return wrapErr("MarkPhoneVerified: delete from phone_verifications", err)
 	}
-	return tx.Commit(ctx)
+	return wrapErr("MarkPhoneVerified: commit", tx.Commit(ctx))
 }
 
 // PhoneUsedByOtherUser reports whether any account other than
@@ -75,7 +75,7 @@ func (s *Store) PhoneUsedByOtherUser(ctx context.Context, key, exceptUserID stri
 	err := s.Pool.QueryRow(ctx, `
 		SELECT EXISTS(SELECT 1 FROM users WHERE id <> $2 AND phone <> '' AND `+phone.KeySQL("phone")+` = $1)`,
 		key, exceptUserID).Scan(&used)
-	return used, err
+	return used, wrapErr("PhoneUsedByOtherUser: query row", err)
 }
 
 // VendorTeamHasVerifiedPhone reports whether someone on vendorID's team
@@ -86,7 +86,7 @@ func (s *Store) VendorTeamHasVerifiedPhone(ctx context.Context, vendorID, key st
 		SELECT EXISTS(SELECT 1 FROM users WHERE vendor_id=$1 AND phone_verified_at IS NOT NULL
 			AND `+phone.KeySQL("phone")+` = $2)`,
 		vendorID, key).Scan(&found)
-	return found, err
+	return found, wrapErr("VendorTeamHasVerifiedPhone: query row", err)
 }
 
 // OtherVendorWithContactPhone finds another business whose public contact
@@ -101,7 +101,7 @@ func (s *Store) OtherVendorWithContactPhone(ctx context.Context, key, exceptVend
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, err
+		return "", false, wrapErr("OtherVendorWithContactPhone: query row", err)
 	}
 	return name, true, nil
 }
@@ -145,7 +145,7 @@ func phoneCodeLimits(ctx context.Context, q querier) (PhoneCodeLimits, error) {
 		SELECT COALESCE((SELECT value::int FROM platform_settings WHERE key='phone_codes_daily_limit_lk'), $1),
 		       COALESCE((SELECT value::int FROM platform_settings WHERE key='phone_codes_daily_limit_intl'), $2)`,
 		lim.SriLanka, lim.Other).Scan(&lim.SriLanka, &lim.Other)
-	return lim, err
+	return lim, wrapErr("phoneCodeLimits: select", err)
 }
 
 func (s *Store) PhoneCodeLimits(ctx context.Context) (PhoneCodeLimits, error) {
@@ -157,7 +157,7 @@ func (s *Store) SetPhoneCodeLimits(ctx context.Context, lim PhoneCodeLimits) err
 		INSERT INTO platform_settings (key, value) VALUES
 			('phone_codes_daily_limit_lk', to_jsonb($1::int)), ('phone_codes_daily_limit_intl', to_jsonb($2::int))
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, lim.SriLanka, lim.Other)
-	return err
+	return wrapErr("SetPhoneCodeLimits: insert into platform_settings", err)
 }
 
 // PhoneCodeUsage is how many codes went out in the last 24 hours.
@@ -173,7 +173,7 @@ func (s *Store) PhoneCodesSentLast24h(ctx context.Context) (PhoneCodeUsage, erro
 		SELECT count(*) FILTER (WHERE sri_lankan), count(*) FILTER (WHERE NOT sri_lankan),
 		       COALESCE(max(sent_at), '1970-01-01')
 		FROM phone_code_sends WHERE sent_at > now() - interval '1 day'`).Scan(&u.SriLanka, &u.Other, &u.LastSent)
-	return u, err
+	return u, wrapErr("PhoneCodesSentLast24h: select from phone_code_sends", err)
 }
 
 // ReservePhoneCodeSend records a code about to be sent to phoneKey for
@@ -184,14 +184,14 @@ func (s *Store) PhoneCodesSentLast24h(ctx context.Context) (PhoneCodeUsage, erro
 func (s *Store) ReservePhoneCodeSend(ctx context.Context, userID, phoneKey, channel string, sriLankan bool, lim PhoneSendLimits) (int64, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("ReservePhoneCodeSend: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('phone_code_sends'))`); err != nil {
-		return 0, err
+		return 0, wrapErr("ReservePhoneCodeSend: select", err)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM phone_code_sends WHERE sent_at < now() - interval '2 days'`); err != nil {
-		return 0, err
+		return 0, wrapErr("ReservePhoneCodeSend: delete from phone_code_sends", err)
 	}
 	daily, err := phoneCodeLimits(ctx, tx)
 	if err != nil {
@@ -209,7 +209,7 @@ func (s *Store) ReservePhoneCodeSend(ctx context.Context, userID, phoneKey, chan
 		       count(*) FILTER (WHERE sri_lankan=$3)
 		FROM phone_code_sends WHERE sent_at > now() - interval '1 day'`, userID, phoneKey, sriLankan).
 		Scan(&userHour, &userDay, &numberDay, &groupDay); err != nil {
-		return 0, err
+		return 0, wrapErr("ReservePhoneCodeSend: select from phone_code_sends", err)
 	}
 	over := func(n, limit int) bool { return limit > 0 && n >= limit }
 	switch {
@@ -224,7 +224,7 @@ func (s *Store) ReservePhoneCodeSend(ctx context.Context, userID, phoneKey, chan
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO phone_code_sends (user_id, phone_key, channel, sri_lankan) VALUES ($1,$2,$3,$4) RETURNING id`,
 		userID, phoneKey, channel, sriLankan).Scan(&id); err != nil {
-		return 0, err
+		return 0, wrapErr("ReservePhoneCodeSend: insert into phone_code_sends", err)
 	}
 	return id, tx.Commit(ctx)
 }
@@ -232,5 +232,5 @@ func (s *Store) ReservePhoneCodeSend(ctx context.Context, userID, phoneKey, chan
 // ReleasePhoneCodeSend forgets a reservation whose message couldn't be sent.
 func (s *Store) ReleasePhoneCodeSend(ctx context.Context, id int64) error {
 	_, err := s.Pool.Exec(ctx, `DELETE FROM phone_code_sends WHERE id=$1`, id)
-	return err
+	return wrapErr("ReleasePhoneCodeSend: delete from phone_code_sends", err)
 }

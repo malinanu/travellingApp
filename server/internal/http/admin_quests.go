@@ -52,7 +52,7 @@ func (s *Server) handleAdminUpdateSponsorshipStatus(w http.ResponseWriter, r *ht
 		targetID = chi.URLParam(r, "vendor_id")
 	}
 	if targetID == "" {
-		writeErr(w, http.StatusBadRequest, "id or vendor_id is required")
+		writeErr(w, http.StatusBadRequest, "Please say which sponsorship to update (id or vendor_id).")
 		return
 	}
 	var req struct {
@@ -62,7 +62,7 @@ func (s *Server) handleAdminUpdateSponsorshipStatus(w http.ResponseWriter, r *ht
 		return
 	}
 	if req.Status != "approved" && req.Status != "rejected" && req.Status != "pending" {
-		writeErr(w, http.StatusBadRequest, "invalid status")
+		writeErr(w, http.StatusBadRequest, "The status must be approved, rejected or pending.")
 		return
 	}
 	
@@ -91,7 +91,7 @@ func (s *Server) handleAdminSetQuestSchedule(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if req.Date == "" || req.VendorID == "" {
-		writeErr(w, http.StatusBadRequest, "date and vendorId required")
+		writeErr(w, http.StatusBadRequest, "Please pick a date and a business for the quest.")
 		return
 	}
 	if req.Goal <= 0 {
@@ -107,7 +107,7 @@ func (s *Server) handleAdminSetQuestSchedule(w http.ResponseWriter, r *http.Requ
 func (s *Server) handleAdminDeleteQuestSchedule(w http.ResponseWriter, r *http.Request) {
 	date := chi.URLParam(r, "date")
 	if date == "" {
-		writeErr(w, http.StatusBadRequest, "date required")
+		writeErr(w, http.StatusBadRequest, "Please say which date to clear.")
 		return
 	}
 	if err := s.Store.DeleteQuestSchedule(r.Context(), date); err != nil {
@@ -131,14 +131,14 @@ func (s *Server) handleAdminQuestCompletions(w http.ResponseWriter, r *http.Requ
 	if b := q.Get("before"); b != "" {
 		t, err := time.Parse(time.RFC3339Nano, b)
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, "before must be an RFC3339 timestamp")
+			writeErr(w, http.StatusBadRequest, "The \"before\" cursor must be a timestamp like 2026-12-24T10:00:00Z.")
 			return
 		}
 		f.Before = &t
 	}
 	list, err := s.Store.ListQuestCompletions(r.Context(), f)
 	if err != nil {
-		log.Printf("admin quest completions: %v", err)
+		log.Printf("admin quest completions: list: %v", err)
 		writeErr(w, http.StatusInternalServerError, "Couldn't load quest completions. Please try again.")
 		return
 	}

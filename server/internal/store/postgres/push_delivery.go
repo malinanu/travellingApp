@@ -32,7 +32,7 @@ func scanPushDevices(rows pgx.Rows) ([]domain.PushDevice, error) {
 	for rows.Next() {
 		var d domain.PushDevice
 		if err := rows.Scan(&d.ID, &d.UserID, &d.Token, &d.Platform); err != nil {
-			return nil, err
+			return nil, wrapErr("scanPushDevices: read row", err)
 		}
 		out = append(out, d)
 	}
@@ -45,7 +45,7 @@ func (s *Store) UserPushDevices(ctx context.Context, userID string) ([]domain.Pu
 		SELECT id, user_id, device_token, platform FROM user_push_tokens
 		WHERE user_id = $1 ORDER BY created_at`, userID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("UserPushDevices: select from user_push_tokens", err)
 	}
 	return scanPushDevices(rows)
 }
@@ -61,7 +61,7 @@ func (s *Store) FlashAudienceDevices(ctx context.Context, lat, lng, radiusKm flo
 		ORDER BY t.user_id, t.id`,
 		lat, lng, radiusKm, day.Format("2006-01-02"))
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("FlashAudienceDevices: query", err)
 	}
 	return scanPushDevices(rows)
 }
@@ -86,7 +86,7 @@ func (s *Store) WritePushDeliveryLog(ctx context.Context, entries []domain.PushD
 			AS l(user_id, vendor_id, device_id, platform, kind, status, error_code)
 		WHERE EXISTS (SELECT 1 FROM users u WHERE u.id = l.user_id)`,
 		users, vendors, devices, platforms, kinds, statuses, codes)
-	return err
+	return wrapErr("WritePushDeliveryLog: insert into push_delivery_log", err)
 }
 
 // PrunePushDeliveryLog deletes log rows older than cutoff, batch rows at a
@@ -103,7 +103,7 @@ func (s *Store) PrunePushDeliveryLog(ctx context.Context, cutoff time.Time, batc
 			)
 			DELETE FROM push_delivery_log p USING old WHERE p.id = old.id`, cutoff, batch)
 		if err != nil {
-			return total, err
+			return total, wrapErr("PrunePushDeliveryLog: delete from push_delivery_log", err)
 		}
 		total += tag.RowsAffected()
 		if tag.RowsAffected() < int64(batch) {
@@ -126,7 +126,7 @@ func (s *Store) UserPushSettings(ctx context.Context, userID string) (domain.Pus
 		return domain.DefaultPushSettings(), nil
 	}
 	if err != nil {
-		return domain.DefaultPushSettings(), err
+		return domain.DefaultPushSettings(), wrapErr("UserPushSettings: select from user_push_settings", err)
 	}
 	return p, nil
 }
@@ -140,5 +140,5 @@ func (s *Store) SetUserPushSettings(ctx context.Context, userID string, p domain
 			bookings = EXCLUDED.bookings, flash_sales = EXCLUDED.flash_sales,
 			inspiration = EXCLUDED.inspiration, news = EXCLUDED.news, updated_at = now()`,
 		userID, p.Bookings, p.FlashSales, p.Inspiration, p.News)
-	return err
+	return wrapErr("SetUserPushSettings: insert into user_push_settings", err)
 }

@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { api } from '../lib/api';
+import { errorMessage } from '@spotto/shared';
 
 export default function LegalAcceptPrompt() {
   const qc = useQueryClient();
@@ -23,7 +24,7 @@ export default function LegalAcceptPrompt() {
     mutationFn: () => api.post<MyLegalStatus>('/me/legal/accept', { type: data!.type, version: data!.currentVersion }),
     onSuccess: (st) => { setError(null); qc.setQueryData(['me-legal'], st); },
     onError: (e) => {
-      setError((e as Error)?.message || 'Something went wrong. Try again.');
+      setError(errorMessage(e, 'Something went wrong. Try again.'));
       qc.invalidateQueries({ queryKey: ['me-legal'] });
     },
   });

@@ -14,6 +14,7 @@ import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 import { PageHeader } from '../../lib/money-ui';
+import { errorMessage } from '@spotto/shared';
 
 type Timing = {
   name: string;
@@ -60,7 +61,7 @@ const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 const hourLabel = (h: number) => `${String(h).padStart(2, '0')}:00`;
 
 function errText(e: unknown): string {
-  return e instanceof Error ? e.message : 'Something went wrong. Try again.';
+  return errorMessage(e, 'Something went wrong. Try again.');
 }
 
 export default function EmailAutomationsPage() {

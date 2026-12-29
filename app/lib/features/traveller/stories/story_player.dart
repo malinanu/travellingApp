@@ -21,10 +21,12 @@ import 'story_widgets.dart';
 Future<void> playStoryAudio(BuildContext context, WidgetRef ref, ContentItem item, {Duration? start}) async {
   try {
     await ref.read(audioHandlerProvider).playStory(item, start: start);
-  } catch (e) {
+  } catch (e, st) {
+    final noAudio = e is StateError && e.message == kNoStoryAudio;
+    if (!noAudio) logFailure('story audio: play (post=${item.id})', e, stack: st);
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Couldn't play this audio. ${e is StateError ? e.message : 'Check your connection and try again.'}")),
+        SnackBar(content: Text("Couldn't play this audio. ${noAudio ? kNoStoryAudio : 'Check your connection and try again.'}")),
       );
     }
   }

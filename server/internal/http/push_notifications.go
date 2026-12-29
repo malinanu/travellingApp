@@ -22,7 +22,7 @@ func (s *Server) handleRegisterPushToken(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if req.DeviceToken == "" {
-		writeErr(w, http.StatusBadRequest, "deviceToken required")
+		writeErr(w, http.StatusBadRequest, "The device's notification token is missing.")
 		return
 	}
 	if req.Platform == "" {
@@ -38,7 +38,7 @@ func (s *Server) handleRegisterPushToken(w http.ResponseWriter, r *http.Request)
 	}
 
 	if err := s.Store.UpsertUserPushToken(r.Context(), token); err != nil {
-		writeErr(w, http.StatusInternalServerError, "could not save push token")
+		writeInternalErr(w, err, "push: save device token user="+c.Subject+" platform="+req.Platform)
 		return
 	}
 
@@ -55,12 +55,12 @@ func (s *Server) handleUnregisterPushToken(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if req.DeviceToken == "" {
-		writeErr(w, http.StatusBadRequest, "deviceToken required")
+		writeErr(w, http.StatusBadRequest, "The device's notification token is missing.")
 		return
 	}
 
 	if err := s.Store.DeleteUserPushToken(r.Context(), c.Subject, req.DeviceToken); err != nil {
-		writeErr(w, http.StatusInternalServerError, "could not unregister push token")
+		writeInternalErr(w, err, "push: delete device token user="+c.Subject)
 		return
 	}
 

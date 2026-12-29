@@ -140,6 +140,7 @@ func (s *Server) searchPlaceItems(r *http.Request, ids []string) []map[string]an
 	}
 	vibes, err := s.Store.VibeAggregates(r.Context(), ids)
 	if err != nil {
+		log.Printf("search: load vibe aggregates for %d places failed, showing without vibes: %v", len(ids), err)
 		vibes = nil // best-effort, as the spot list treats it
 	}
 	for _, p := range places {

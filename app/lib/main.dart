@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode, kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,6 +26,10 @@ import 'package:spotto/core/brand.g.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Developer log lines are for debug and profile builds. In a store build
+  // they would only reach the phone's system log, where other apps and
+  // anyone with a cable can read them; Crashlytics gets what matters.
+  if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
   await ApiClient.detectDevice();
   AnalyticsService.instance.initialize();
   ErrorWidget.builder = buildErrorFallback;
@@ -34,7 +39,8 @@ Future<void> main() async {
   } catch (e, st) {
     // Show the failure instead of leaving a blank launch screen.
     AnalyticsService.instance.logCrash(e, st, context: 'LocalStore.init');
-    runApp(_StartupErrorApp(error: e));
+    debugPrint('startup: local storage failed to open: ${describeError(e)}');
+    runApp(const _StartupErrorApp());
     return;
   }
   // Stories audio keeps playing in the background, so its service starts
@@ -102,8 +108,7 @@ class SpottoApp extends ConsumerWidget {
 
 /// Minimal fallback shown when startup fails before the real app can build.
 class _StartupErrorApp extends StatelessWidget {
-  const _StartupErrorApp({required this.error});
-  final Object error;
+  const _StartupErrorApp();
 
   @override
   Widget build(BuildContext context) {
@@ -113,7 +118,10 @@ class _StartupErrorApp extends StatelessWidget {
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Text("$kBrandName couldn't start.\n\n$error", textAlign: TextAlign.center),
+            child: Text(
+              "$kBrandName couldn't start. Please close the app and open it again.",
+              textAlign: TextAlign.center,
+            ),
           ),
         ),
       ),
@@ -121,8 +129,9 @@ class _StartupErrorApp extends StatelessWidget {
   }
 }
 
-/// Replaces Flutter's silent release-mode grey box with a readable diagnostic
-/// card so sideloaded/TestFlight builds surface build errors on-device.
+/// Replaces Flutter's silent release-mode grey box with a plain card. Debug
+/// builds show the error and stack on it; every build can copy them for a
+/// support message with Copy details.
 Widget buildErrorFallback(FlutterErrorDetails details) => _BuildErrorFallback(details: details);
 
 class _BuildErrorFallback extends StatefulWidget {
@@ -186,10 +195,19 @@ class _BuildErrorFallbackState extends State<_BuildErrorFallback> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    SelectableText(
-                      _summary,
-                      style: const TextStyle(fontSize: 12, height: 1.4, color: Color(0xFF4B5563)),
-                    ),
+                    // The exception and stack are for developers: shown in
+                    // debug builds, and in any build only via Copy details
+                    // (for a support message). Crashlytics has them too.
+                    if (kDebugMode)
+                      SelectableText(
+                        _summary,
+                        style: const TextStyle(fontSize: 12, height: 1.4, color: Color(0xFF4B5563)),
+                      )
+                    else
+                      const Text(
+                        "This part of the screen couldn't be shown. Please go back and try again.",
+                        style: TextStyle(fontSize: 13, height: 1.4, color: Color(0xFF4B5563)),
+                      ),
                     const SizedBox(height: 14),
                     TextButton.icon(
                       onPressed: _copy,

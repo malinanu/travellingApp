@@ -13,6 +13,8 @@ package httpapi
 import (
 	"encoding/csv"
 	"errors"
+	"fmt"
+	"log"
 	"net/http"
 	"net/mail"
 	"strconv"
@@ -111,7 +113,7 @@ type adminEmailDetail struct {
 func (s *Server) adminEmailDetail(r *http.Request, id string) (adminEmailDetail, error) {
 	m, err := s.Store.EmailByID(r.Context(), id)
 	if err != nil {
-		return adminEmailDetail{}, err
+		return adminEmailDetail{}, fmt.Errorf("load email %s: %w", id, err)
 	}
 	d := adminEmailDetail{Email: m}
 	if m.Category == postgres.EmailSecurity {
@@ -121,7 +123,7 @@ func (s *Server) adminEmailDetail(r *http.Request, id string) (adminEmailDetail,
 		d.BodyRemoved = true
 	}
 	if d.Suppressed, err = s.Store.EmailSuppression(r.Context(), m.To); err != nil {
-		return d, err
+		return d, fmt.Errorf("check suppression for email %s: %w", id, err)
 	}
 	switch {
 	case d.BodyHidden:
@@ -177,6 +179,10 @@ func (s *Server) handleAdminEmailExport(w http.ResponseWriter, r *http.Request) 
 			m.Status, m.Provider, m.ProviderMessageID, strconv.Itoa(m.Attempts), ts(m.SentAt), ts(m.DeliveredAt), csvSafe(m.Error), csvSafe(m.Detail)})
 	}
 	cw.Flush()
+	if err := cw.Error(); err != nil {
+		// Headers are already sent; all that's left is to say why the file is short.
+		log.Printf("admin email export: write CSV (%d rows): %v", len(items), err)
+	}
 }
 
 func (s *Server) handleAdminEmailResend(w http.ResponseWriter, r *http.Request) {
@@ -199,7 +205,7 @@ func (s *Server) handleAdminEmailResend(w http.ResponseWriter, r *http.Request) 
 		Subject: m.Subject, HTML: m.HTML, Text: m.Text,
 	})
 	if errors.Is(err, postgres.ErrNoJobQueue) {
-		writeErr(w, http.StatusServiceUnavailable, "the email queue isn't running")
+		writeErr(w, http.StatusServiceUnavailable, "The email queue isn't running, so nothing was resent. Please try again later.")
 		return
 	}
 	if err != nil {
@@ -239,7 +245,7 @@ func (s *Server) handleAdminAddEmailSuppression(w http.ResponseWriter, r *http.R
 	}
 	addr, ok := cleanEmailAddress(in.Address)
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "enter one email address, like name@example.com")
+		writeErr(w, http.StatusBadRequest, "Please enter one email address, like name@example.com.")
 		return
 	}
 	note := strings.TrimSpace(in.Note)
@@ -274,7 +280,7 @@ func (s *Server) handleAdminRemoveEmailSuppression(w http.ResponseWriter, r *htt
 	addr := postgres.NormalizeEmailAddress(in.Address)
 	reason := strings.TrimSpace(in.Reason)
 	if len(reason) < 3 {
-		writeErr(w, http.StatusBadRequest, "say why this address can receive email again")
+		writeErr(w, http.StatusBadRequest, "Please say why this address can receive email again.")
 		return
 	}
 	prev, err := s.Store.SuppressedAddressByAddress(r.Context(), addr)
@@ -288,7 +294,7 @@ func (s *Server) handleAdminRemoveEmailSuppression(w http.ResponseWriter, r *htt
 		return
 	}
 	if !removed {
-		writeErr(w, http.StatusNotFound, "that address isn't on the suppression list")
+		writeErr(w, http.StatusNotFound, "That address isn't on the suppression list.")
 		return
 	}
 	if len(reason) > 500 {

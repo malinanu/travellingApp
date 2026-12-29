@@ -42,12 +42,12 @@ func main() {
 
 	data, err := os.ReadFile(jsonPath)
 	if err != nil {
-		log.Fatalf("failed to read json: %v", err)
+		log.Fatalf("read %s: %v", jsonPath, err)
 	}
 
 	var spots []domain.Place
 	if err := json.Unmarshal(data, &spots); err != nil {
-		log.Fatalf("failed to parse json: %v", err)
+		log.Fatalf("parse %s as a list of places: %v", jsonPath, err)
 	}
 
 	cfg := config.Load()
@@ -55,7 +55,7 @@ func main() {
 
 	store, err := postgres.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("database: %v", err)
+		log.Fatalf("startup: can't connect to the database (check DATABASE_URL): %v", err)
 	}
 	defer store.Close()
 
@@ -146,7 +146,10 @@ func runImport(ctx context.Context, store *postgres.Store, spots []domain.Place)
 		if contact, ok := data["contact"]; ok {
 			profile["contact"] = contact
 		}
-		profileBytes, _ := json.Marshal(profile)
+		profileBytes, err := json.Marshal(profile)
+		if err != nil {
+			return fmt.Errorf("marshal vendor profile for %s: %w", p.ID, err)
+		}
 
 		var googlePlaceID *string
 		if sid, ok := data["sourceId"].(string); ok && sid != "" {
@@ -172,9 +175,11 @@ func runImport(ctx context.Context, store *postgres.Store, spots []domain.Place)
 				url = strings.ReplaceAll(url, "/media/raw/", "https://spotto-images.threelogiq.com/")
 				
 				contentType, _ := photo["content_type"].(string)
-				width := int(photo["width"].(float64))
-				height := int(photo["height"].(float64))
-				size := int(photo["size"].(float64))
+				// A missing number is stored as 0 rather than stopping the import.
+				widthF, _ := photo["width"].(float64)
+				heightF, _ := photo["height"].(float64)
+				sizeF, _ := photo["size"].(float64)
+				width, height, size := int(widthF), int(heightF), int(sizeF)
 				thumbKey, _ := photo["thumb_key"].(string)
 				microThumb, _ := photo["micro_thumb"].(string)
 

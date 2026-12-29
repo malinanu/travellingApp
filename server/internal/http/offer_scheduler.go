@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"time"
 
@@ -17,13 +18,13 @@ const offerSchedulerInterval = time.Minute
 func (s *Server) RunOfferSchedules(ctx context.Context, now time.Time) (postgres.OfferScheduleCounts, error) {
 	res, err := s.Store.ReconcileOfferSchedules(ctx, now, s.vendorOfferLimit)
 	if err != nil {
-		return res, err
+		return res, fmt.Errorf("offer scheduler: reconcile schedules: %w", err)
 	}
 	// Unused coupons stop at the end of the window they were claimed in
 	// (and when their deal ends), after the pass above ended overdue deals.
 	coupons, err := s.Store.ExpireCoupons(ctx, now)
 	if err != nil {
-		return res, err
+		return res, fmt.Errorf("offer scheduler: expire coupons: %w", err)
 	}
 	if res.Activated > 0 || res.Expired > 0 || res.Skipped > 0 || coupons > 0 {
 		log.Printf("offer scheduler: activated=%d expired=%d skipped_over_limit=%d coupons_expired=%d", res.Activated, res.Expired, res.Skipped, coupons)
@@ -38,7 +39,7 @@ func (s *Server) RunOfferSchedules(ctx context.Context, now time.Time) (postgres
 func (s *Server) vendorOfferLimit(ctx context.Context, vendorID string) (int, error) {
 	v, err := s.Store.VendorByID(ctx, vendorID)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("load vendor=%s for offer limit: %w", vendorID, err)
 	}
 	return s.resolveVendorEntitlements(ctx, v).ActiveOffersLimit, nil
 }

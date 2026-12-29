@@ -15,7 +15,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 
-import { FieldError, fieldErrorId, useRequiredFields, type VendorCategory } from '@spotto/shared';
+import { FieldError, fieldErrorId, useRequiredFields, type VendorCategory, errorMessage } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
@@ -376,7 +376,7 @@ function SpotForm({ place, onDone, onCancel }: { place?: AdminPlace; onDone: (p:
         <summary className="text-[12.5px] font-bold cursor-pointer">Visit details (trip planning, optional)</summary>
         <div className="mt-3"><VisitFields value={visit} onChange={setVisit} /></div>
       </details>
-      {save.isError && <p className="text-[12px] font-semibold" style={{ color: RED }}>{(save.error as Error).message}</p>}
+      {save.isError && <p className="text-[12px] font-semibold" style={{ color: RED }}>{errorMessage(save.error)}</p>}
       <div className="flex justify-end gap-2">
         <button type="button" className="btn py-1.5 px-3 text-[12px]" onClick={onCancel}>Cancel</button>
         <button type="submit" className="btn btn-primary py-1.5 px-3 text-[12px]" disabled={save.isPending}>
@@ -439,7 +439,7 @@ function HidePanel({ place }: { place: AdminPlace }) {
       ) : (
         <button className="btn py-1.5 px-3 text-[12px]" onClick={() => { run.reset(); setConfirming(true); }}>{hidden ? 'Show in the app again' : 'Hide from the app'}</button>
       )}
-      {run.isError && <p className="text-[11.5px] font-semibold mt-2" style={{ color: RED }}>{(run.error as Error).message}</p>}
+      {run.isError && <p className="text-[11.5px] font-semibold mt-2" style={{ color: RED }}>{errorMessage(run.error)}</p>}
     </div>
   );
 }
@@ -534,7 +534,7 @@ function MergePanel({ place, onMerged }: { place: AdminPlace; onMerged: (id: str
           </div>
         </form>
       )}
-      {merge.isError && <p className="text-[11.5px] font-semibold mt-2" style={{ color: RED }}>{(merge.error as Error).message}</p>}
+      {merge.isError && <p className="text-[11.5px] font-semibold mt-2" style={{ color: RED }}>{errorMessage(merge.error)}</p>}
     </div>
   );
 }

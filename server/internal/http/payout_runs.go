@@ -168,7 +168,7 @@ func (s *Server) runPayoutPeriodAsOf(ctx context.Context, trigger string, now, a
 	if err != nil {
 		// The row stays "running" and is marked interrupted after
 		// staleAfter; the drafts themselves are already committed.
-		log.Printf("payouts: record run %s: %v", run.ID, err)
+		log.Printf("payouts: run=%s finished but recording its outcome failed (it will show as interrupted): %v", run.ID, err)
 		finished = run
 		finished.Status = postgres.PayoutRunFailed
 		if runErr == nil {
@@ -223,15 +223,18 @@ func (s *Server) runManualPayouts(ctx context.Context) (postgres.PayoutRunResult
 	}
 	run, err := s.Store.StartManualPayoutRun(ctx, by)
 	if err != nil {
-		return postgres.PayoutRunResult{}, err
+		return postgres.PayoutRunResult{}, fmt.Errorf("payouts: start manual run (by=%s): %w", orDash(by), err)
 	}
 	res, runErr := s.Store.RunPayoutsForRun(ctx, run.ID, time.Now(), minPayoutMinor)
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	if _, err := s.Store.FinishPayoutRun(fctx, run.ID, res, runErr); err != nil {
-		log.Printf("payouts: record manual run %s: %v", run.ID, err)
+		log.Printf("payouts: manual run=%s finished but recording its outcome failed (it will show as interrupted): %v", run.ID, err)
 	}
-	return res, runErr
+	if runErr != nil {
+		return res, fmt.Errorf("payouts: manual run=%s: %w", run.ID, runErr)
+	}
+	return res, nil
 }
 
 // ---- finance alerts ----
@@ -242,7 +245,7 @@ func (s *Server) runManualPayouts(ctx context.Context) (postgres.PayoutRunResult
 func (s *Server) payoutAlertRecipients(ctx context.Context) []string {
 	list, err := s.Store.PayoutAlertRecipients(ctx, PermFinancePayouts)
 	if err != nil {
-		log.Printf("payouts: finance alert recipients: %v", err)
+		log.Printf("payouts: load finance alert recipients failed, alerting the ops inbox instead: %v", err)
 	}
 	if len(list) == 0 {
 		return s.opsRecipients()

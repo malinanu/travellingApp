@@ -43,7 +43,8 @@ import {
   type Vendor,
   type VendorCategory,
   type VendorRole,
-  FieldError, fieldErrorId, requiredRule, useRequiredFields, type FieldProps, BRAND_NAME } from '@spotto/shared';
+  FieldError, fieldErrorId, requiredRule, useRequiredFields, type FieldProps, BRAND_NAME, errorMessage,
+} from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
@@ -360,7 +361,7 @@ function UserAccessControlPanel({
       qc.invalidateQueries({ queryKey: ['admin-user', user.id] });
       qc.invalidateQueries({ queryKey: ['admin-users'] });
     },
-    onError: (err: any) => setMutationError(err?.message || 'Failed to update publisher access'),
+    onError: (err: any) => setMutationError(errorMessage(err, 'Couldn’t update publisher access. Please try again.')),
   });
 
   const demoMutation = useMutation({
@@ -371,7 +372,7 @@ function UserAccessControlPanel({
       qc.invalidateQueries({ queryKey: ['admin-user', user.id] });
       qc.invalidateQueries({ queryKey: ['admin-users'] });
     },
-    onError: (err: any) => setMutationError(err?.message || 'Failed to update demo privilege'),
+    onError: (err: any) => setMutationError(errorMessage(err, 'Couldn’t update the demo privilege. Please try again.')),
   });
 
   const vendorLoginsMutation = useMutation({
@@ -381,7 +382,7 @@ function UserAccessControlPanel({
       closeModal();
       qc.invalidateQueries({ queryKey: ['admin-user', user.id] });
     },
-    onError: (err: any) => setMutationError(err?.message || 'Failed to update admin permissions'),
+    onError: (err: any) => setMutationError(errorMessage(err, 'Couldn’t update admin permissions. Please try again.')),
   });
 
   const openModal = (type: 'publisher' | 'demo' | 'vendor_logins', isEditLocation: boolean = false) => {
@@ -838,7 +839,7 @@ function SignOutEverywhere({ userId }: { userId: string }) {
           )}
         </div>
       )}
-      {revoke.isError && <p className="text-[11.5px] font-semibold mt-2" style={{ color: RED }}>{(revoke.error as Error).message}</p>}
+      {revoke.isError && <p className="text-[11.5px] font-semibold mt-2" style={{ color: RED }}>{errorMessage(revoke.error)}</p>}
     </div>
   );
 }
@@ -1005,7 +1006,7 @@ function AccountStandingPanel({ userId, standing, canModerate }: { userId: strin
           )}
         </div>
       )}
-      {run.isError && <p className="text-[11.5px] font-semibold mt-2" style={{ color: RED }}>{(run.error as Error).message}</p>}
+      {run.isError && <p className="text-[11.5px] font-semibold mt-2" style={{ color: RED }}>{errorMessage(run.error)}</p>}
     </div>
   );
 }
@@ -1448,7 +1449,7 @@ function FormButtons({ note, onCancel, submitLabel, disabled, danger }: {
 }
 
 function ErrorText({ error }: { error: unknown }) {
-  return <p className="text-[11.5px] font-semibold" style={{ color: RED }}>{(error as Error).message}</p>;
+  return <p className="text-[11.5px] font-semibold" style={{ color: RED }}>{errorMessage(error)}</p>;
 }
 
 function RolePill({ role }: { role: string }) {

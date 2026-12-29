@@ -15,6 +15,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -85,14 +86,14 @@ func pushLogFilterFrom(q map[string][]string) (postgres.PushLogFilter, string) {
 	if b := get("before"); b != "" {
 		n, err := strconv.ParseInt(b, 10, 64)
 		if err != nil || n <= 0 {
-			return f, "Bad page cursor."
+			return f, "The page cursor isn't valid. Reload the list and try again."
 		}
 		f.Before = n
 	}
 	if l := get("limit"); l != "" {
 		n, err := strconv.Atoi(l)
 		if err != nil || n < 1 || n > pushLogPageMax {
-			return f, "Limit must be from 1 to 500."
+			return f, "Limit must be from 1 to " + strconv.Itoa(pushLogPageMax) + "."
 		}
 		f.Limit = n
 	}
@@ -114,7 +115,7 @@ func (s *Server) resolvePushLogUser(ctx context.Context, v string) (id string, f
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, err
+		return "", false, fmt.Errorf("push log: look up user by email: %w", err)
 	}
 	return u.ID, true, nil
 }
@@ -127,7 +128,10 @@ func (s *Server) handleAdminPushLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retentionDays := int(pushLogRetention() / (24 * time.Hour))
-	client, _ := s.pushClient(r.Context())
+	client, err := s.pushClient(r.Context())
+	if err != nil {
+		log.Printf("push log: messaging client (shown as not configured): %v", err)
+	}
 	resp := map[string]any{
 		"items":         []postgres.PushLogEntry{},
 		"summary":       postgres.PushLogSummary{Errors: []postgres.PushLogCount{}},
@@ -213,7 +217,7 @@ func (s *Server) handleAdminUserTestPush(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if client == nil {
-		writeErr(w, http.StatusServiceUnavailable, errPushNotConfigured.Error())
+		writeErr(w, http.StatusServiceUnavailable, "Push notifications aren't set up on this server (Firebase isn't configured).")
 		return
 	}
 	limit := pushTestMaxPerHour()

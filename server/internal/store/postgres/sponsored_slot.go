@@ -23,11 +23,11 @@ func (s *Store) SponsoredSlotSettings(ctx context.Context) (domain.SponsoredSlot
 		return domain.SponsoredSlotDefaults(), nil
 	}
 	if err != nil {
-		return domain.SponsoredSlotDefaults(), err
+		return domain.SponsoredSlotDefaults(), wrapErr("SponsoredSlotSettings: select from platform_settings", err)
 	}
 	cfg := domain.SponsoredSlotDefaults()
 	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return domain.SponsoredSlotDefaults(), err
+		return domain.SponsoredSlotDefaults(), wrapErr("SponsoredSlotSettings: decode json", err)
 	}
 	if err := cfg.Validate(); err != nil {
 		return domain.SponsoredSlotDefaults(), err
@@ -41,5 +41,5 @@ func (s *Store) SetSponsoredSlotSettings(ctx context.Context, cfg domain.Sponsor
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO platform_settings (key, value) VALUES ($1, $2)
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, domain.SponsoredSlotSettingsKey, jsonb(cfg))
-	return err
+	return wrapErr("SetSponsoredSlotSettings: insert into platform_settings", err)
 }

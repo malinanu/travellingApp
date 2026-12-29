@@ -82,7 +82,7 @@ func (s *Store) RecordUserActivity(ctx context.Context, userID string, day time.
 		ON CONFLICT (user_id, day) DO UPDATE SET platform = EXCLUDED.platform
 		WHERE user_activity_days.platform = 'unknown' AND EXCLUDED.platform <> 'unknown'`,
 		userID, day.Format("2006-01-02"), platform)
-	return err
+	return wrapErr("RecordUserActivity: insert into user_activity_days", err)
 }
 
 // MetricsRollupRun reports what one RebuildInvestorMetrics did.
@@ -112,7 +112,7 @@ func (s *Store) InvestorMetricsState(ctx context.Context) (MetricsRollupState, e
 		return st, nil
 	}
 	if err != nil {
-		return st, err
+		return st, wrapErr("InvestorMetricsState: select from metrics_rollup_state", err)
 	}
 	st.Ready, st.UpdatedAt, st.HistoryFrom = true, &updated, &from
 	return st, nil
@@ -145,7 +145,7 @@ func (s *Store) RebuildInvestorMetrics(ctx context.Context, cfg MetricsConfig, n
 	if run.Full {
 		var earliest *time.Time
 		if err := s.Pool.QueryRow(ctx, `SELECT min(day) FROM user_activity_days`).Scan(&earliest); err != nil {
-			return run, err
+			return run, wrapErr("RebuildInvestorMetrics: select from user_activity_days", err)
 		}
 		run.From = today
 		if earliest != nil && earliest.Before(today) {
@@ -170,7 +170,7 @@ func (s *Store) RebuildInvestorMetrics(ctx context.Context, cfg MetricsConfig, n
 		INSERT INTO metrics_rollup_state (id, config_hash, history_from, updated_at) VALUES (1, $1, $2::date, now())
 		ON CONFLICT (id) DO UPDATE SET config_hash = EXCLUDED.config_hash, history_from = EXCLUDED.history_from, updated_at = now()`,
 		cfg.Hash(), historyFrom.Format("2006-01-02")); err != nil {
-		return run, err
+		return run, wrapErr("RebuildInvestorMetrics: insert into metrics_rollup_state", err)
 	}
 	run.Duration = time.Since(start).Round(time.Millisecond).String()
 	return run, nil
@@ -187,7 +187,7 @@ const rollupChunkDays = 7
 func (s *Store) RollupInvestorMetricsRange(ctx context.Context, cfg MetricsConfig, from, to, today time.Time, wipeDaily bool) (int, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("RollupInvestorMetricsRange: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 
@@ -204,20 +204,20 @@ func (s *Store) RollupInvestorMetricsRange(ctx context.Context, cfg MetricsConfi
 		FROM users u
 		LEFT JOIN user_match_profiles mp ON mp.user_id = u.id
 		WHERE `+metricsEligibleUser, cfg.emailPatterns(), cfg.userIDs()); err != nil {
-		return 0, err
+		return 0, wrapErr("RollupInvestorMetricsRange: exec", err)
 	}
 	if _, err := tx.Exec(ctx, `CREATE INDEX ON mx_users (user_id)`); err != nil {
-		return 0, err
+		return 0, wrapErr("RollupInvestorMetricsRange: create", err)
 	}
 	var users int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM mx_users`).Scan(&users); err != nil {
-		return 0, err
+		return 0, wrapErr("RollupInvestorMetricsRange: select from mx_users", err)
 	}
 
 	fromS, toS := from.Format("2006-01-02"), to.Format("2006-01-02")
 	if wipeDaily {
 		if _, err := tx.Exec(ctx, `DELETE FROM metrics_daily`); err != nil {
-			return 0, err
+			return 0, wrapErr("RollupInvestorMetricsRange: delete from metrics_daily", err)
 		}
 	} else if _, err := tx.Exec(ctx, `DELETE FROM metrics_daily WHERE day BETWEEN $1::date AND $2::date`, fromS, toS); err != nil {
 		return 0, err
@@ -245,7 +245,7 @@ func (s *Store) RollupInvestorMetricsRange(ctx context.Context, cfg MetricsConfi
 				  AND a.day + g.lag BETWEEN $1::date AND $2::date
 			) x
 			GROUP BY x.day, CUBE (x.platform, x.segment, x.area)`, lo.Format("2006-01-02"), hi.Format("2006-01-02")); err != nil {
-			return 0, err
+			return 0, wrapErr("RollupInvestorMetricsRange: insert into metrics_daily", err)
 		}
 	}
 	if _, err := tx.Exec(ctx, `
@@ -255,14 +255,14 @@ func (s *Store) RollupInvestorMetricsRange(ctx context.Context, cfg MetricsConfi
 		WHERE signup_day BETWEEN $1::date AND $2::date
 		GROUP BY signup_day, CUBE (platform, segment, area)
 		ON CONFLICT (day, platform, segment, area) DO UPDATE SET new_users = EXCLUDED.new_users`, fromS, toS); err != nil {
-		return 0, err
+		return 0, wrapErr("RollupInvestorMetricsRange: insert into metrics_daily", err)
 	}
 
 	// Cohorts: every signup week in the window that has ended.
 	thisWeek := mondayOf(today)
 	cohortFrom := thisWeek.AddDate(0, 0, -7*cfg.CohortHistoryWeeks)
 	if _, err := tx.Exec(ctx, `DELETE FROM metrics_cohorts`); err != nil {
-		return 0, err
+		return 0, wrapErr("RollupInvestorMetricsRange: delete from metrics_cohorts", err)
 	}
 	if _, err := tx.Exec(ctx, `
 		WITH cu AS (
@@ -292,12 +292,12 @@ func (s *Store) RollupInvestorMetricsRange(ctx context.Context, cfg MetricsConfi
 		             AND ret.p = sizes.p AND ret.s = sizes.s AND ret.a = sizes.a
 		WHERE sizes.cohort_week + 7 * (g.k + 1) <= $2::date`,
 		cohortFrom.Format("2006-01-02"), thisWeek.Format("2006-01-02"), cfg.CohortWeeks); err != nil {
-		return 0, err
+		return 0, wrapErr("RollupInvestorMetricsRange: insert into metrics_cohorts", err)
 	}
 
 	// Milestones: when each counted traveller first reached each step.
 	if _, err := tx.Exec(ctx, `DELETE FROM metrics_user_milestones`); err != nil {
-		return 0, err
+		return 0, wrapErr("RollupInvestorMetricsRange: delete from metrics_user_milestones", err)
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO metrics_user_milestones
@@ -318,7 +318,7 @@ func (s *Store) RollupInvestorMetricsRange(ctx context.Context, cfg MetricsConfi
 		LEFT JOIN (SELECT traveller_id, min(claimed_at) AS first_at FROM claims WHERE status <> 'void' GROUP BY traveller_id) cl ON cl.traveller_id = mu.user_id
 		LEFT JOIN (SELECT traveller_id, min(created_at) AS first_at FROM bookings
 		           WHERE status NOT IN ('awaiting_payment', 'expired') GROUP BY traveller_id) bk ON bk.traveller_id = mu.user_id`); err != nil {
-		return 0, err
+		return 0, wrapErr("RollupInvestorMetricsRange: insert into metrics_user_milestones", err)
 	}
 	return users, tx.Commit(ctx)
 }
@@ -356,7 +356,7 @@ func (s *Store) InvestorDailySeries(ctx context.Context, from, to time.Time, f M
 		ORDER BY 1`,
 		from.Format("2006-01-02"), to.Format("2006-01-02"), orAll(f.Platform), orAll(f.Segment), orAll(f.Area))
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("InvestorDailySeries: select", err)
 	}
 	defer rows.Close()
 	out := []MetricsDay{}
@@ -364,7 +364,7 @@ func (s *Store) InvestorDailySeries(ctx context.Context, from, to time.Time, f M
 		var d time.Time
 		var m MetricsDay
 		if err := rows.Scan(&d, &m.DAU, &m.WAU, &m.MAU, &m.NewUsers); err != nil {
-			return nil, err
+			return nil, wrapErr("InvestorDailySeries: read row", err)
 		}
 		m.Day = d.Format("2006-01-02")
 		out = append(out, m)
@@ -390,7 +390,7 @@ func (s *Store) InvestorCohorts(ctx context.Context, from, to time.Time, f Metri
 		ORDER BY cohort_week, week_offset`,
 		mondayOf(from).Format("2006-01-02"), to.Format("2006-01-02"), orAll(f.Platform), orAll(f.Segment), orAll(f.Area))
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("InvestorCohorts: select from metrics_cohorts", err)
 	}
 	defer rows.Close()
 	out := []MetricsCohort{}
@@ -398,7 +398,7 @@ func (s *Store) InvestorCohorts(ctx context.Context, from, to time.Time, f Metri
 		var wk time.Time
 		var size, k, n int
 		if err := rows.Scan(&wk, &size, &k, &n); err != nil {
-			return nil, err
+			return nil, wrapErr("InvestorCohorts: read row", err)
 		}
 		label := wk.Format("2006-01-02")
 		if len(out) == 0 || out[len(out)-1].Week != label {
@@ -437,7 +437,7 @@ func (s *Store) InvestorFunnel(ctx context.Context, from, to time.Time, f Metric
 		  AND ($3 = 'all' OR platform = $3) AND ($4 = 'all' OR segment = $4) AND ($5 = 'all' OR area = $5)`,
 		from.Format("2006-01-02"), to.Format("2006-01-02"), orAll(f.Platform), orAll(f.Segment), orAll(f.Area)).
 		Scan(&out.SignedUp, &out.Onboarded, &out.SavedSpot, &out.Rated, &out.Converted)
-	return out, err
+	return out, wrapErr("InvestorFunnel: select from metrics_user_milestones", err)
 }
 
 // MetricsArea is a home area travellers picked, with how many did.
@@ -452,14 +452,14 @@ func (s *Store) InvestorAreas(ctx context.Context) ([]MetricsArea, error) {
 		SELECT area, count(*)::int FROM metrics_user_milestones
 		WHERE area <> 'unknown' GROUP BY area ORDER BY 2 DESC, 1 LIMIT 200`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("InvestorAreas: select from metrics_user_milestones", err)
 	}
 	defer rows.Close()
 	out := []MetricsArea{}
 	for rows.Next() {
 		var a MetricsArea
 		if err := rows.Scan(&a.Area, &a.Users); err != nil {
-			return nil, err
+			return nil, wrapErr("InvestorAreas: read row", err)
 		}
 		out = append(out, a)
 	}
@@ -538,5 +538,5 @@ func (s *Store) InvestorMarketplace(ctx context.Context, cfg MetricsConfig, from
 		cfg.emailPatterns(), cfg.userIDs(), from.Format("2006-01-02"), to.Format("2006-01-02"), domain.PackageCurrency).
 		Scan(&m.ApprovedVendors, &m.ActiveVendors, &m.LiveOffers, &m.Claims, &m.Redemptions, &m.Bookings,
 			&m.PaidBookings, &m.GMVMinor, &m.CommissionMinor, &m.RefundsMinor, &m.Refunds, &m.PerGuestFeeMinor)
-	return m, err
+	return m, wrapErr("InvestorMarketplace: query row", err)
 }

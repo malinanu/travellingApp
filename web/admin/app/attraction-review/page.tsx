@@ -17,7 +17,7 @@ import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { visitSummary, type PlaceVisit } from '../../components/visit-details';
 import { api } from '../../lib/api';
-import { StackTable } from '@spotto/shared';
+import { StackTable, errorMessage } from '@spotto/shared';
 
 interface Proposal {
   id: number;
@@ -84,7 +84,7 @@ export default function AttractionReviewPage() {
       </div>
       {note && <p className="text-[12.5px] font-semibold mb-3">{note}</p>}
       {(review.isError || runImport.isError) && (
-        <InlineErrorBanner message={((review.error ?? runImport.error) as Error).message} />
+        <InlineErrorBanner message={errorMessage(review.error ?? runImport.error, 'That didn’t work. Please try again.')} />
       )}
       {isError && <InlineErrorBanner message="Couldn't load proposals. Try again." />}
 

@@ -5,7 +5,9 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -56,6 +58,7 @@ func (s *Server) personName(ctx context.Context, userID string) string {
 	}
 	u, err := s.Store.UserByID(ctx, userID)
 	if err != nil {
+		log.Printf("documents: load billed-to name user=%s: %v (left blank)", userID, err)
 		return ""
 	}
 	return strings.TrimSpace(u.Name)
@@ -65,10 +68,12 @@ func (s *Server) vendorName(ctx context.Context, vendorID, known string) string 
 	if known != "" || vendorID == "" {
 		return known
 	}
-	if v, err := s.Store.VendorByID(ctx, vendorID); err == nil {
-		return v.Name
+	v, err := s.Store.VendorByID(ctx, vendorID)
+	if err != nil {
+		log.Printf("documents: load business name vendor=%s: %v (left blank)", vendorID, err)
+		return ""
 	}
-	return ""
+	return v.Name
 }
 
 // ---- booking receipt (T4) ----
@@ -182,10 +187,15 @@ func (s *Server) issueSubscriptionInvoice(ctx context.Context, ev postgres.Billi
 		return postgres.Document{}, errNoDocument
 	}
 	vendorID := *ev.Order.VendorID
-	v, _ := s.Store.VendorByID(ctx, vendorID)
+	v, err := s.Store.VendorByID(ctx, vendorID)
+	if err != nil {
+		log.Printf("documents: subscription invoice: load vendor=%s: %v (business details left blank)", vendorID, err)
+	}
 	var periodEnd *time.Time
 	if sub, err := s.Store.VendorSubscription(ctx, vendorID); err == nil && sub.Status == domain.SubActive {
 		periodEnd = sub.CurrentPeriodEnd
+	} else if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		log.Printf("documents: subscription invoice: load subscription vendor=%s: %v (period end left out)", vendorID, err)
 	}
 	currency := ev.Currency
 	if currency == "" {

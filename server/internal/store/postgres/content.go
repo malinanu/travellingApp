@@ -47,7 +47,7 @@ func scanContent(row pgx.Row) (domain.ContentItem, error) {
 		return c, ErrNotFound
 	}
 	if err != nil {
-		return c, err
+		return c, wrapErr("scanContent: read row", err)
 	}
 	_ = json.Unmarshal(chapters, &c.Chapters)
 	_ = json.Unmarshal(placeIDs, &c.PlaceIDs)
@@ -90,7 +90,7 @@ func (s *Store) CreateContent(ctx context.Context, c domain.ContentItem) error {
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'draft',now(),now())`,
 		c.ID, c.Type, c.Slug, c.Title, c.Summary, c.Body, c.AudioSeconds, chapters, placeIDs, days,
 		nonNil(c.Tags), c.RegionID, c.Language, c.AuthorID)
-	return err
+	return wrapErr("CreateContent: insert into content_items", err)
 }
 
 // UpdateContent saves a post's editable fields. The slug only follows the
@@ -107,7 +107,7 @@ func (s *Store) UpdateContent(ctx context.Context, c domain.ContentItem) error {
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("UpdateContent: update content_items", err)
 }
 
 // SetContentMedia records an uploaded cover image or audio file ("cover"
@@ -118,7 +118,7 @@ func (s *Store) SetContentMedia(ctx context.Context, id, role, path string) erro
 		return fmt.Errorf("content media role %q", role)
 	}
 	_, err := s.Pool.Exec(ctx, `UPDATE content_items SET `+col+`=$2, updated_at=now() WHERE id=$1`, id, path)
-	return err
+	return wrapErr("SetContentMedia: exec", err)
 }
 
 func (s *Store) ContentByID(ctx context.Context, id string) (domain.ContentItem, error) {
@@ -201,7 +201,7 @@ func (s *Store) ListContent(ctx context.Context, f ContentFilter) ([]domain.Cont
 	rows, err := s.Pool.Query(ctx, contentSelect(false)+where+order+
 		fmt.Sprintf(` LIMIT $%d OFFSET $%d`, len(args)-1, len(args)), args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListContent: query", err)
 	}
 	defer rows.Close()
 	out := []domain.ContentItem{}
@@ -221,7 +221,7 @@ func (s *Store) ContentStatusCounts(ctx context.Context, authorID string) (map[s
 	rows, err := s.Pool.Query(ctx,
 		`SELECT status, count(*)::int FROM content_items WHERE $1 = '' OR author_id = $1 GROUP BY status`, authorID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ContentStatusCounts: select from content_items", err)
 	}
 	defer rows.Close()
 	out := map[string]int{}
@@ -229,7 +229,7 @@ func (s *Store) ContentStatusCounts(ctx context.Context, authorID string) (map[s
 		var st string
 		var n int
 		if err := rows.Scan(&st, &n); err != nil {
-			return nil, err
+			return nil, wrapErr("ContentStatusCounts: read row", err)
 		}
 		out[st] = n
 	}
@@ -249,7 +249,7 @@ func (s *Store) TransitionContent(ctx context.Context, id string, from []string,
 			updated_at = now()
 		WHERE id=$1 AND status = ANY($2)`, id, from, to, actorID, note)
 	if err != nil {
-		return domain.ContentItem{}, err
+		return domain.ContentItem{}, wrapErr("TransitionContent: update content_items", err)
 	}
 	if tag.RowsAffected() == 0 {
 		if _, err := s.ContentByID(ctx, id); err != nil {
@@ -265,20 +265,20 @@ func (s *Store) DeleteContent(ctx context.Context, id string) error {
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("DeleteContent: delete from content_items", err)
 }
 
 // CountContentInReview is how many posts wait for an admin.
 func (s *Store) CountContentInReview(ctx context.Context) (int, error) {
 	var n int
 	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM content_items WHERE status='in_review'`).Scan(&n)
-	return n, err
+	return n, wrapErr("CountContentInReview: select from content_items", err)
 }
 
 // CountContentView / CountContentPlay add one view or play to a live post.
 func (s *Store) CountContentView(ctx context.Context, id string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE content_items SET views=views+1 WHERE id=$1 AND status='published'`, id)
-	return err
+	return wrapErr("CountContentView: update content_items", err)
 }
 
 func (s *Store) CountContentPlay(ctx context.Context, id string) error {
@@ -287,7 +287,7 @@ func (s *Store) CountContentPlay(ctx context.Context, id string) error {
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("CountContentPlay: update content_items", err)
 }
 
 const contentPlaceCols = `p.id, p.name, COALESCE(NULLIF(p.data->>'type', ''), p.data->>'categoryId', ''),
@@ -300,7 +300,7 @@ func scanContentPlaces(rows pgx.Rows) ([]domain.ContentPlace, error) {
 	for rows.Next() {
 		var p domain.ContentPlace
 		if err := rows.Scan(&p.ID, &p.Name, &p.Category, &p.Lat, &p.Lng, &p.Cover); err != nil {
-			return nil, err
+			return nil, wrapErr("scanContentPlaces: read row", err)
 		}
 		out = append(out, p)
 	}
@@ -317,7 +317,7 @@ func (s *Store) ContentPlaces(ctx context.Context, ids []string) ([]domain.Conte
 		JOIN unnest($1::text[]) WITH ORDINALITY AS want(id, n) ON want.id = p.id
 		WHERE `+placeVisibleWhere+` ORDER BY want.n`, ids)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ContentPlaces: query", err)
 	}
 	return scanContentPlaces(rows)
 }
@@ -329,7 +329,7 @@ func (s *Store) SearchPlacesByName(ctx context.Context, q string, limit int) ([]
 		WHERE p.name ILIKE '%' || $1 || '%' AND `+placeVisibleWhere+`
 		ORDER BY (lower(p.name) = lower($1)) DESC, length(p.name), p.name LIMIT $2`, q, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("SearchPlacesByName: query", err)
 	}
 	return scanContentPlaces(rows)
 }

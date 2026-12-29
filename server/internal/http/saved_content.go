@@ -80,8 +80,7 @@ func (s *Server) handleListSavedGuides(w http.ResponseWriter, r *http.Request) {
 	max := savedGuidesMax()
 	rows, err := s.Store.SavedContentList(r.Context(), c.Subject, max)
 	if err != nil {
-		log.Printf("saved guides user=%s: %v", c.Subject, err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "list saved guides user="+c.Subject)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": s.savedGuideViews(r.Context(), c, rows), "max": max})
@@ -100,7 +99,7 @@ func (s *Server) handleSaveGuide(w http.ResponseWriter, r *http.Request) {
 	}
 	lang, depth, ok := normalizeGuidePick(req.Language, req.Depth)
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "Unknown language or depth.")
+		writeErr(w, http.StatusBadRequest, "Choose a language and depth from the list.")
 		return
 	}
 	id := chi.URLParam(r, "id")
@@ -131,6 +130,8 @@ func (s *Server) savedGuidesExport(ctx context.Context, userID string) []map[str
 	out := []map[string]any{}
 	rows, err := s.Store.SavedContentList(ctx, userID, savedGuidesMax())
 	if err != nil {
+		// The export goes on without saved guides rather than failing whole.
+		log.Printf("data export: saved guides left out (user_id=%s): %v", userID, err)
 		return out
 	}
 	for _, r := range rows {

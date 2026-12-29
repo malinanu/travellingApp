@@ -186,7 +186,7 @@ func (s *Server) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 		if s.Store == nil {
 			status, data.Error = http.StatusServiceUnavailable, "We couldn't save that just now. Please try again in a minute."
 		} else if err := s.setEmailTopic(r.Context(), userID, topic, resubscribe, unsubscribeSource(r)); err != nil {
-			log.Printf("unsubscribe user=%s topic=%s resubscribe=%v: %v", userID, topic, resubscribe, err)
+			log.Printf("unsubscribe: save choice user=%s topic=%s resubscribe=%v: %v", userID, topic, resubscribe, err)
 			status, data.Error = http.StatusInternalServerError, "We couldn't save that just now. Please try again in a minute."
 		} else if resubscribe {
 			log.Printf("unsubscribe: user=%s turned %s email back on", userID, topic)
@@ -202,7 +202,7 @@ func (s *Server) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 	writeBrandPageHeaders(w) // no-referrer keeps the token out of Referer headers
 	w.WriteHeader(status)
 	if err := unsubscribePageTmpl.Execute(w, data); err != nil {
-		log.Printf("unsubscribe page render: %v", err)
+		log.Printf("unsubscribe: render page user=%s topic=%s: %v", orDash(userID), orDash(topic), err)
 	}
 }
 

@@ -21,7 +21,7 @@ func (s *Store) LoyaltyProgram(ctx context.Context, vendorID string) (domain.Loy
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, ErrNotFound
 	}
-	return p, err
+	return p, wrapErr("LoyaltyProgram: select from loyalty_programs", err)
 }
 
 // SetLoyaltyProgram saves a vendor's loyalty card setup. The caller
@@ -33,7 +33,7 @@ func (s *Store) SetLoyaltyProgram(ctx context.Context, p domain.LoyaltyProgram) 
 		ON CONFLICT (vendor_id) DO UPDATE SET stamps_needed = EXCLUDED.stamps_needed,
 			reward = EXCLUDED.reward, active = EXCLUDED.active, updated_at = now()
 		RETURNING updated_at`, p.VendorID, p.StampsNeeded, p.Reward, p.Active).Scan(&p.UpdatedAt)
-	return p, err
+	return p, wrapErr("SetLoyaltyProgram: insert into loyalty_programs", err)
 }
 
 const loyaltyCardCols = `id, vendor_id, traveller_id, stamps, stamps_needed, reward, status, started_at,
@@ -46,7 +46,7 @@ func scanLoyaltyCard(row pgx.Row) (domain.LoyaltyCard, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
 	}
-	return c, err
+	return c, wrapErr("scanLoyaltyCard: read row", err)
 }
 
 // OpenLoyaltyCard returns a traveller's card at a vendor that is still
@@ -62,22 +62,22 @@ func (s *Store) OpenLoyaltyCard(ctx context.Context, vendorID, travellerID strin
 func (s *Store) IssueLoyaltyQR(ctx context.Context, tokenHash, travellerID, vendorID string, expiresAt time.Time) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("IssueLoyaltyQR: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `UPDATE loyalty_qr_tokens SET used_at = now()
 		WHERE traveller_id = $1 AND vendor_id = $2 AND used_at IS NULL`, travellerID, vendorID); err != nil {
-		return err
+		return wrapErr("IssueLoyaltyQR: update loyalty_qr_tokens", err)
 	}
 	// Old used and expired tokens aren't needed for anything.
 	if _, err := tx.Exec(ctx, `DELETE FROM loyalty_qr_tokens WHERE expires_at < now() - interval '1 day'`); err != nil {
-		return err
+		return wrapErr("IssueLoyaltyQR: delete from loyalty_qr_tokens", err)
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO loyalty_qr_tokens (token_hash, traveller_id, vendor_id, expires_at)
 		VALUES ($1, $2, $3, $4)`, tokenHash, travellerID, vendorID, expiresAt); err != nil {
-		return err
+		return wrapErr("IssueLoyaltyQR: insert into loyalty_qr_tokens", err)
 	}
-	return tx.Commit(ctx)
+	return wrapErr("IssueLoyaltyQR: commit", tx.Commit(ctx))
 }
 
 // Loyalty QR token checks (UseLoyaltyQR).
@@ -95,7 +95,7 @@ func (s *Store) UseLoyaltyQR(ctx context.Context, tokenHash string, now time.Tim
 		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2
 		RETURNING traveller_id, vendor_id`, tokenHash, now).Scan(&travellerID, &vendorID)
 	if err == nil || !errors.Is(err, pgx.ErrNoRows) {
-		return travellerID, vendorID, err
+		return travellerID, vendorID, wrapErr("UseLoyaltyQR: update loyalty_qr_tokens", err)
 	}
 	var used *time.Time
 	var expires time.Time
@@ -143,14 +143,14 @@ type LoyaltyScan struct {
 func (s *Store) ScanLoyalty(ctx context.Context, in LoyaltyScan) (string, domain.LoyaltyCard, *string, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return "", domain.LoyaltyCard{}, nil, err
+		return "", domain.LoyaltyCard{}, nil, wrapErr("ScanLoyalty: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	// Serialises scans of one traveller's card at one vendor, including
 	// the first one, before a card row exists to lock.
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('loyalty:' || $1 || ':' || $2, 0))`,
 		in.VendorID, in.TravellerID); err != nil {
-		return "", domain.LoyaltyCard{}, nil, err
+		return "", domain.LoyaltyCard{}, nil, wrapErr("ScanLoyalty: select", err)
 	}
 	card, err := scanLoyaltyCard(tx.QueryRow(ctx, `SELECT `+loyaltyCardCols+` FROM loyalty_cards
 		WHERE vendor_id = $1 AND traveller_id = $2 AND status <> 'redeemed' FOR UPDATE`, in.VendorID, in.TravellerID))
@@ -164,7 +164,7 @@ func (s *Store) ScanLoyalty(ctx context.Context, in LoyaltyScan) (string, domain
 	var lastStamp *time.Time
 	if err := tx.QueryRow(ctx, `SELECT max(created_at) FROM loyalty_stamps WHERE vendor_id = $1 AND traveller_id = $2`,
 		in.VendorID, in.TravellerID).Scan(&lastStamp); err != nil {
-		return "", domain.LoyaltyCard{}, nil, err
+		return "", domain.LoyaltyCard{}, nil, wrapErr("ScanLoyalty: select from loyalty_stamps", err)
 	}
 	step := domain.LoyaltyScanStep(open, lastStamp, in.Offered, in.Gap, in.Now)
 	switch step {
@@ -204,11 +204,11 @@ func (s *Store) ScanLoyalty(ctx context.Context, in LoyaltyScan) (string, domain
 		  AND NOT EXISTS (SELECT 1 FROM loyalty_stamps ls WHERE ls.visit_claim_id = ds.claim_id)
 		ORDER BY ds.created_at DESC LIMIT 1`, in.VendorID, in.TravellerID, in.Now.Add(-in.SameVisit), in.Now).Scan(&visitClaim)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", domain.LoyaltyCard{}, nil, err
+		return "", domain.LoyaltyCard{}, nil, wrapErr("ScanLoyalty: select from deal_scans", err)
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO loyalty_stamps (card_id, vendor_id, traveller_id, scanned_by, visit_claim_id, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6)`, card.ID, in.VendorID, in.TravellerID, in.ScannedBy, visitClaim, in.Now); err != nil {
-		return "", domain.LoyaltyCard{}, nil, err
+		return "", domain.LoyaltyCard{}, nil, wrapErr("ScanLoyalty: insert into loyalty_stamps", err)
 	}
 	card, err = scanLoyaltyCard(tx.QueryRow(ctx, `UPDATE loyalty_cards SET stamps = stamps + 1, last_stamp_at = $2,
 			status = CASE WHEN stamps + 1 >= stamps_needed THEN 'reward_ready' ELSE status END,
@@ -241,13 +241,13 @@ func (s *Store) LoyaltyStatsFor(ctx context.Context, vendorID string, monthStart
 	rows, err := s.Pool.Query(ctx, `SELECT GREATEST(stamps_needed - stamps, 0), count(*) FROM loyalty_cards
 		WHERE vendor_id = $1 AND status <> 'redeemed' GROUP BY 1`, vendorID)
 	if err != nil {
-		return st, err
+		return st, wrapErr("LoyaltyStatsFor: select from loyalty_cards", err)
 	}
 	for rows.Next() {
 		var away, n int
 		if err := rows.Scan(&away, &n); err != nil {
 			rows.Close()
-			return st, err
+			return st, wrapErr("LoyaltyStatsFor: read row", err)
 		}
 		st.AwayCounts[away] = n
 		st.Holders += n
@@ -257,12 +257,12 @@ func (s *Store) LoyaltyStatsFor(ctx context.Context, vendorID string, monthStart
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return st, err
+		return st, wrapErr("LoyaltyStatsFor: read rows", err)
 	}
 	err = s.Pool.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM loyalty_stamps WHERE vendor_id = $1 AND created_at >= $2),
 		(SELECT count(*) FROM loyalty_stamps WHERE vendor_id = $1 AND created_at >= $2 AND visit_claim_id IS NOT NULL),
 		(SELECT count(*) FROM loyalty_cards WHERE vendor_id = $1 AND redeemed_at >= $2)`,
 		vendorID, monthStart).Scan(&st.StampsThisMonth, &st.StampsWithCouponMonth, &st.RewardsGivenThisMonth)
-	return st, err
+	return st, wrapErr("LoyaltyStatsFor: select", err)
 }

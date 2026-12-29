@@ -16,6 +16,7 @@ import (
 	"crypto/md5"
 	"crypto/subtle"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -95,18 +96,23 @@ func (g *Gateway) CreateCheckout(_ context.Context, req payments.CheckoutRequest
 // -3 chargeback.
 func (g *Gateway) VerifyNotify(r *http.Request) (payments.NotifyEvent, error) {
 	if err := r.ParseForm(); err != nil {
-		return payments.NotifyEvent{}, payments.ErrBadSignature
+		return payments.NotifyEvent{}, fmt.Errorf("%w: payhere notify: unreadable form: %v", payments.ErrBadSignature, err)
 	}
 	f := r.PostForm
 	merchantID, orderID := f.Get("merchant_id"), f.Get("order_id")
 	amount, currency, code := f.Get("payhere_amount"), f.Get("payhere_currency"), f.Get("status_code")
 	want := md5Upper(merchantID + orderID + amount + currency + code + md5Upper(g.cfg.MerchantSecret))
-	if merchantID != g.cfg.MerchantID || subtle.ConstantTimeCompare([]byte(want), []byte(strings.ToUpper(f.Get("md5sig")))) != 1 {
-		return payments.NotifyEvent{}, payments.ErrBadSignature
+	if merchantID != g.cfg.MerchantID {
+		// Another merchant's notify, or PAYHERE_MERCHANT_ID is wrong.
+		return payments.NotifyEvent{}, fmt.Errorf("%w: payhere notify for order %s: merchant_id does not match ours", payments.ErrBadSignature, orderID)
+	}
+	if subtle.ConstantTimeCompare([]byte(want), []byte(strings.ToUpper(f.Get("md5sig")))) != 1 {
+		// Forged or tampered, or signed with another merchant secret.
+		return payments.NotifyEvent{}, fmt.Errorf("%w: payhere notify for order %s: md5sig mismatch", payments.ErrBadSignature, orderID)
 	}
 	minor, err := payments.ParseAmount(amount)
 	if err != nil {
-		return payments.NotifyEvent{}, payments.ErrBadSignature
+		return payments.NotifyEvent{}, fmt.Errorf("%w: payhere notify for order %s: %v", payments.ErrBadSignature, orderID, err)
 	}
 	status := payments.EventFailed
 	switch code {

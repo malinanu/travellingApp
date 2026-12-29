@@ -8,12 +8,16 @@ package holidays
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"time"
+
+	"github.com/spotto/server/internal/upstream"
 )
 
 type Holiday struct {
@@ -101,25 +105,28 @@ func fetchFromGoogle(ctx context.Context, apiKey, calendarID string, days int) (
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
-		return nil, err
+		// reqURL carries the API key, so it stays out of the error.
+		return nil, fmt.Errorf("holidays: google calendar %s: build request failed", calendarID)
 	}
 	referer := os.Getenv("NEXT_PUBLIC_API_URL")
 	if referer == "" {
-		return nil, fmt.Errorf("holidays: api url is missing")
+		return nil, errors.New("holidays: NEXT_PUBLIC_API_URL is not set; it is sent as the Referer the Google Calendar key is restricted to")
 	}
 	req.Header.Set("Referer", referer)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, err
+		// http.Client errors quote the full address, key included.
+		return nil, fmt.Errorf("holidays: google calendar %s: %w", calendarID, upstream.ScrubURL(err))
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("google calendar api: unexpected status %d", res.StatusCode)
+		msg, _ := io.ReadAll(io.LimitReader(res.Body, 2048))
+		return nil, fmt.Errorf("holidays: google calendar %s: HTTP %d: %s", calendarID, res.StatusCode, upstream.Message(msg))
 	}
 
 	var parsed calendarEventsResponse
 	if err := json.NewDecoder(res.Body).Decode(&parsed); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("holidays: google calendar %s: unreadable response: %w", calendarID, err)
 	}
 	return parseCalendarEvents(parsed), nil
 }

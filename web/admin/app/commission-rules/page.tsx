@@ -12,7 +12,8 @@ import { useMemo, useState } from 'react';
 
 import {
   DataTable, Drawer, EmptyState, VENDOR_CATEGORIES, formatLocalDate, formatMinor, parseMajorToMinor, useConfirm,
-  type CommissionRule, type CommissionScope, BRAND_NAME, useCategoryTaxonomy } from '@spotto/shared';
+  type CommissionRule, type CommissionScope, BRAND_NAME, useCategoryTaxonomy, errorMessage,
+} from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
@@ -104,7 +105,7 @@ function AddRule({ onClose, onDone }: { onClose: () => void; onDone: () => void 
       });
     },
     onSuccess: onDone,
-    onError: (e) => setError(e instanceof Error ? e.message : 'Couldn’t save'),
+    onError: (e) => setError(errorMessage(e, 'Couldn’t save. Please try again.')),
   });
   const set = (k: keyof typeof form, v: string) => setForm({ ...form, [k]: v });
   return (

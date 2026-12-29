@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -86,6 +87,8 @@ func (s *Server) handleVendorEarnings(w http.ResponseWriter, r *http.Request) {
 	if a, err := s.Store.PayoutAccount(r.Context(), v.ID); err == nil {
 		account = map[string]any{"set": true, "bankName": a.BankName, "accountLast4": a.AccountLast4,
 			"accountHolder": a.AccountHolder, "verified": a.VerifiedAt != nil}
+	} else if !errors.Is(err, postgres.ErrNotFound) {
+		log.Printf("vendor earnings: load payout account vendor=%s (shown as not set): %v", v.ID, err)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"payableMinor": bal.PayableMinor, "pendingMinor": bal.PendingMinor, "currency": bal.Currency,
@@ -152,6 +155,9 @@ func writeLedgerCSV(w http.ResponseWriter, filename string, entries []postgres.L
 		cw.Write(row)
 	}
 	cw.Flush()
+	if err := cw.Error(); err != nil {
+		log.Printf("ledger CSV: write %s (%d rows): %v", filename, len(entries), err)
+	}
 }
 
 // formatMinorPlain renders minor units as "-1234.50".
@@ -214,7 +220,7 @@ func (s *Server) handlePutPayoutAccount(w http.ResponseWriter, r *http.Request) 
 	}
 	enc, err := auth.EncryptSecret(s.PayoutKey, number)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "encrypt payout account number for vendor "+v.ID)
 		return
 	}
 	if err := s.Store.UpsertPayoutAccount(r.Context(), postgres.PayoutAccount{VendorID: v.ID, AccountHolder: holder,
@@ -232,8 +238,12 @@ func (s *Server) handleVendorBooking(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b, err := s.Store.BookingByID(r.Context(), chi.URLParam(r, "id"))
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		writeInternalErr(w, err, "load booking "+chi.URLParam(r, "id")+" for vendor "+v.ID)
+		return
+	}
 	if err != nil || b.VendorID != v.ID {
-		writeErr(w, http.StatusNotFound, "The requested item could not be found.")
+		writeErr(w, http.StatusNotFound, "That booking couldn't be found.")
 		return
 	}
 	writeJSON(w, http.StatusOK, b)
@@ -295,7 +305,7 @@ func (s *Server) handleAdminCancelBooking(w http.ResponseWriter, r *http.Request
 	}
 	reason := sanitizeText(req.Reason, 500)
 	if reason == "" {
-		writeErr(w, http.StatusBadRequest, "a reason is required")
+		writeErr(w, http.StatusBadRequest, "Please give a reason.")
 		return
 	}
 	b, err := s.Store.BookingByID(r.Context(), chi.URLParam(r, "id"))
@@ -352,7 +362,7 @@ func (s *Server) handleAdminLedgerAdjustment(w http.ResponseWriter, r *http.Requ
 	}
 	memo := sanitizeText(req.Memo, 300)
 	if req.VendorID == "" || req.AmountMinor == 0 || memo == "" {
-		writeErr(w, http.StatusBadRequest, "vendorId, a non-zero amountMinor and a memo are required")
+		writeErr(w, http.StatusBadRequest, "Choose a vendor, enter an amount other than zero, and add a memo.")
 		return
 	}
 	if _, err := s.Store.VendorByID(r.Context(), req.VendorID); err != nil {
@@ -393,7 +403,7 @@ func (s *Server) handleAdminRefundDone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if rf.Status != "manual" && !refundNeedsAction(rf) {
-		writeErr(w, http.StatusConflict, "only a manual, failed or stuck refund can be marked done by hand")
+		writeErr(w, http.StatusConflict, "Only a manual, failed or stuck refund can be marked done by hand.")
 		return
 	}
 	ref := sanitizeText(req.Reference, 120)
@@ -424,11 +434,15 @@ func (s *Server) handleAdminRetryRefund(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !refundNeedsAction(rf) {
-		writeErr(w, http.StatusConflict, "only a failed or stuck refund can be retried")
+		writeErr(w, http.StatusConflict, "Only a failed or stuck refund can be retried.")
 		return
 	}
 	s.processRefund(r.Context(), rf)
-	rf, _ = s.Store.RefundByID(r.Context(), rf.ID)
+	if fresh, err := s.Store.RefundByID(r.Context(), rf.ID); err != nil {
+		log.Printf("admin refunds: reload refund=%s after retry (showing the state before it): %v", rf.ID, err)
+	} else {
+		rf = fresh
+	}
 	s.logAdminAction(r.Context(), "refund.retry", "refund", rf.ID, map[string]any{"status": rf.Status})
 	writeJSON(w, http.StatusOK, rf)
 }
@@ -484,7 +498,7 @@ func (s *Server) handleAdminPayoutAction(w http.ResponseWriter, r *http.Request)
 	case "mark-paid":
 		ref := sanitizeText(req.BankReference, 120)
 		if ref == "" {
-			writeErr(w, http.StatusBadRequest, "the bank transfer reference is required")
+			writeErr(w, http.StatusBadRequest, "Please enter the bank transfer reference.")
 			return
 		}
 		err = s.Store.MarkPayoutPaid(r.Context(), id, ref)
@@ -492,7 +506,7 @@ func (s *Server) handleAdminPayoutAction(w http.ResponseWriter, r *http.Request)
 		status := map[string]string{"fail": "failed", "cancel": "cancelled"}[action]
 		err = s.Store.FailPayout(r.Context(), id, status, sanitizeText(req.Note, 300))
 	default:
-		writeErr(w, http.StatusNotFound, "unknown action")
+		writeErr(w, http.StatusNotFound, "That payout action isn't recognised.")
 		return
 	}
 	if errors.Is(err, postgres.ErrPayoutState) {
@@ -533,12 +547,18 @@ func (s *Server) handleAdminPayoutsExport(w http.ResponseWriter, r *http.Request
 		if len(s.PayoutKey) == 32 && p.AccountEnc != "" {
 			if n, err := auth.DecryptSecret(s.PayoutKey, p.AccountEnc); err == nil {
 				number = n
+			} else {
+				// The row goes out with an empty account number; finance must fix it by hand.
+				log.Printf("admin payouts export: decrypt account number payout=%s vendor=%s: %v", p.ID, p.VendorID, err)
 			}
 		}
 		cw.Write([]string{p.ID, csvSafe(p.VendorName), csvSafe(p.AccountHolder), csvSafe(p.BankName), csvSafe(p.Branch),
 			number, formatMinorPlain(p.AmountMinor), p.Status})
 	}
 	cw.Flush()
+	if err := cw.Error(); err != nil {
+		log.Printf("admin payouts export: write CSV (%d payouts, status=%s): %v", len(list), status, err)
+	}
 }
 
 // handleAdminPayoutAccount shows a vendor's bank details in full, for
@@ -550,7 +570,12 @@ func (s *Server) handleAdminPayoutAccount(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if len(s.PayoutKey) == 32 {
-		a.AccountNumber, _ = auth.DecryptSecret(s.PayoutKey, a.AccountNumberEnc)
+		num, err := auth.DecryptSecret(s.PayoutKey, a.AccountNumberEnc)
+		if err != nil {
+			// Wrong or rotated PAYOUT_KEY, or a damaged value: show only the last 4.
+			log.Printf("admin payouts: decrypt account number vendor=%s: %v", a.VendorID, err)
+		}
+		a.AccountNumber = num
 	}
 	s.logAdminAction(r.Context(), "payout_account.view", "vendor", a.VendorID, nil)
 	writeJSON(w, http.StatusOK, a)
@@ -598,7 +623,7 @@ func (s *Server) handleAdminCreateCommissionRule(w http.ResponseWriter, r *http.
 		} else if d, err := parseLocalDate(req.ActiveFrom); err == nil {
 			rule.ActiveFrom = d
 		} else {
-			writeErr(w, http.StatusBadRequest, "activeFrom must be a date")
+			writeErr(w, http.StatusBadRequest, "The start date must be a date like 2026-12-23 or a full date and time.")
 			return
 		}
 	}
@@ -610,7 +635,7 @@ func (s *Server) handleAdminCreateCommissionRule(w http.ResponseWriter, r *http.
 	rule.CreatedBy = "admin:" + c.Subject
 	if err := s.Store.CreateCommissionRule(r.Context(), rule); err != nil {
 		if postgres.IsUniqueViolation(err) {
-			writeErr(w, http.StatusConflict, "a rule for that scope already starts at that time")
+			writeErr(w, http.StatusConflict, "A rule for that scope already starts at that time.")
 			return
 		}
 		storeErr(w, err)
@@ -626,32 +651,32 @@ func validateCommissionRule(r *domain.CommissionRule) string {
 		r.ScopeKey = ""
 	case domain.ScopeBookingType:
 		if !domain.ValidBookingType(domain.BookingType(r.ScopeKey)) {
-			return "scopeKey must be a booking type"
+			return "Choose a booking type for this rule."
 		}
 	case domain.ScopeCategory:
 		if _, ok := domain.CategoryByID(r.ScopeKey); !ok {
-			return "scopeKey must be a category id"
+			return "Choose a category for this rule."
 		}
 	case domain.ScopeVendor:
 		if r.ScopeKey == "" {
-			return "scopeKey must be a vendor id"
+			return "Choose a vendor for this rule."
 		}
 	default:
-		return "scope must be default, booking_type, category or vendor"
+		return "Scope must be default, booking type, category or vendor."
 	}
 	switch r.Mode {
 	case domain.CommissionPercent:
 		if r.RateBps < 0 || r.RateBps > 5000 {
-			return "rate must be between 0% and 50%"
+			return "The rate must be between 0% and 50%."
 		}
 		r.FeePerGuestMinor = 0
 	case domain.CommissionPerGuestFee:
 		if r.FeePerGuestMinor < 0 || r.FeePerGuestMinor > 1000000 {
-			return "fee per guest must be between LKR 0 and LKR 10,000"
+			return "The fee per guest must be between LKR 0 and LKR 10,000."
 		}
 		r.RateBps = 0
 	default:
-		return "mode must be percent or per_guest_fee"
+		return "Mode must be percent or per-guest fee."
 	}
 	return ""
 }

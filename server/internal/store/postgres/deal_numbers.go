@@ -37,7 +37,7 @@ func (s *Store) DealMonthNumbers(ctx context.Context, f DealNumbersFilter) ([]do
 		GROUP BY c.vendor_id, COALESCE(c.offer_id, ''), month
 		ORDER BY c.vendor_id, month, 3`, f.VendorID, f.From, f.To)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("DealMonthNumbers: select from claims", err)
 	}
 	defer rows.Close()
 	var out []domain.DealMonthNumbers
@@ -45,7 +45,7 @@ func (s *Store) DealMonthNumbers(ctx context.Context, f DealNumbersFilter) ([]do
 		var n domain.DealMonthNumbers
 		if err := rows.Scan(&n.VendorID, &n.OfferID, &n.OfferTitle, &n.Month,
 			&n.Claimed, &n.CustomerConfirmed, &n.StaffScanned); err != nil {
-			return nil, err
+			return nil, wrapErr("DealMonthNumbers: read row", err)
 		}
 		out = append(out, n)
 	}

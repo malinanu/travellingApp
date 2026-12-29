@@ -19,7 +19,7 @@ func scanDestination(row pgx.Row) (domain.Destination, error) {
 	err := row.Scan(&d.ID, &d.Name, &d.Region, &d.Lat, &d.Lng, &d.RadiusKm, &months, &d.Tags, &d.AreaIDs,
 		&d.Blurb, &d.ImageURL, &d.Sort, &d.Active, &d.UpdatedAt, &d.Aliases, &d.SignatureTags, &d.ShowInWeather, &d.RegionID)
 	if err != nil {
-		return d, err
+		return d, wrapErr("scanDestination: read row", err)
 	}
 	d.BestMonths = make([]int, 0, len(months))
 	for _, m := range months {
@@ -58,7 +58,7 @@ func (s *Store) ListDestinations(ctx context.Context, includeInactive bool) ([]d
 	q += ` ORDER BY sort, id`
 	rows, err := s.Pool.Query(ctx, q)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListDestinations: query", err)
 	}
 	defer rows.Close()
 	out := []domain.Destination{}
@@ -145,5 +145,5 @@ func (s *Store) SyncDestinationRegion(ctx context.Context, d domain.Destination)
 		INSERT INTO regions (id, name, lat, lng) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, lat = EXCLUDED.lat, lng = EXCLUDED.lng`,
 		d.RegionID, d.Name, d.Lat, d.Lng)
-	return err
+	return wrapErr("SyncDestinationRegion: insert into regions", err)
 }

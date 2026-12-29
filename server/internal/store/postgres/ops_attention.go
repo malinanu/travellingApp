@@ -63,7 +63,7 @@ func (s *Store) OpsAttentionCounts(ctx context.Context) (OpsAttentionCounts, err
 		&c.PushScheduled.Count, &c.PushScheduled.Latest,
 		&c.NextPushAt,
 	)
-	return c, err
+	return c, wrapErr("OpsAttentionCounts: select", err)
 }
 
 // AdminNotificationsLastRead is when adminID last marked the bell read
@@ -73,5 +73,5 @@ func (s *Store) AdminNotificationsLastRead(ctx context.Context, adminID string) 
 	err := s.Pool.QueryRow(ctx,
 		`SELECT COALESCE((SELECT last_read_at FROM admin_notification_reads WHERE admin_id=$1), '1970-01-01')`, adminID,
 	).Scan(&t)
-	return t, err
+	return t, wrapErr("AdminNotificationsLastRead: select", err)
 }

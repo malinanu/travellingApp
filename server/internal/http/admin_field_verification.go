@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log"
 	"net/http"
 	"sort"
 	"strconv"
@@ -111,19 +113,19 @@ func countLabel(n int, one, many string) string {
 func (s *Server) fieldCheckView(ctx context.Context, v domain.Vendor) (fieldCheckView, error) {
 	check, err := s.Store.VendorFieldCheck(ctx, v.ID)
 	if err != nil {
-		return fieldCheckView{}, err
+		return fieldCheckView{}, fmt.Errorf("field check view vendor=%s: load check: %w", v.ID, err)
 	}
 	factChecks, err := s.Store.VendorFactChecks(ctx, v.ID)
 	if err != nil {
-		return fieldCheckView{}, err
+		return fieldCheckView{}, fmt.Errorf("field check view vendor=%s: load fact checks: %w", v.ID, err)
 	}
 	photoChecks, err := s.Store.VendorPhotoChecks(ctx, v.ID)
 	if err != nil {
-		return fieldCheckView{}, err
+		return fieldCheckView{}, fmt.Errorf("field check view vendor=%s: load photo checks: %w", v.ID, err)
 	}
 	media, err := s.Store.MediaByOwner(ctx, "vendor", v.ID)
 	if err != nil {
-		return fieldCheckView{}, err
+		return fieldCheckView{}, fmt.Errorf("field check view vendor=%s: load media: %w", v.ID, err)
 	}
 
 	decided := map[string]domain.VendorFactCheck{}
@@ -174,7 +176,9 @@ func (s *Server) fieldCheckView(ctx context.Context, v domain.Vendor) (fieldChec
 		PriceRange     string `json:"priceRange"`
 		SpendPerPerson *int   `json:"spendPerPerson"`
 	}
-	_ = json.Unmarshal(orEmpty(v.Profile), &spend)
+	if err := json.Unmarshal(orEmpty(v.Profile), &spend); err != nil {
+		log.Printf("field check view vendor=%s: read spend from profile (shown as empty): %v", v.ID, err)
+	}
 	vendorSpend := map[string]any{"priceRange": spend.PriceRange}
 	if spend.SpendPerPerson != nil {
 		vendorSpend["spendPerPerson"] = *spend.SpendPerPerson
@@ -272,7 +276,7 @@ func (s *Server) handleAdminUpdateFieldCheck(w http.ResponseWriter, r *http.Requ
 		ids := make([]string, 0, len(req.Facts))
 		for fid := range req.Facts {
 			if !claimed[fid] {
-				writeErr(w, http.StatusBadRequest, "That isn't a fact this business listed: "+fid)
+				writeErr(w, http.StatusBadRequest, "That isn't a fact this business listed ("+fid+").")
 				return
 			}
 			ids = append(ids, fid)
@@ -326,8 +330,10 @@ func (s *Server) handleAdminCompleteFieldCheck(w http.ResponseWriter, r *http.Re
 	}
 	if len(view.Missing) > 0 {
 		writeJSON(w, http.StatusConflict, map[string]any{
-			"error":   "The field check isn't finished yet.",
-			"missing": view.Missing,
+			"error":     "The field check isn't finished yet.",
+			"code":      "field_check_incomplete",
+			"requestId": w.Header().Get(requestIDHeader),
+			"missing":   view.Missing,
 		})
 		return
 	}
@@ -396,7 +402,7 @@ func (s *Server) VerifiedFactIDsByVendor(ctx context.Context, vendors []domain.V
 	}
 	stored, err := s.Store.VerifiedFactIDsByVendor(ctx, ids)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("load verified facts for %d vendors: %w", len(ids), err)
 	}
 	out := map[string][]string{}
 	for _, v := range vendors {
@@ -435,6 +441,9 @@ func (s *Server) setPlaceVerification(ctx context.Context, v domain.Vendor, tags
 // syncVendorPlace first creates it.
 func (s *Server) refreshPlaceVerification(ctx context.Context, vendorID string) {
 	if _, err := s.Store.PlaceByVendorID(ctx, vendorID); err != nil {
+		if !errors.Is(err, postgres.ErrNotFound) {
+			log.Printf("field check: refresh place vendor=%s: load place: %v", vendorID, err)
+		}
 		return
 	}
 	s.resyncVendorPlaceByID(ctx, vendorID)

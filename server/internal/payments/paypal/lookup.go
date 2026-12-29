@@ -28,11 +28,11 @@ func (g *Gateway) LookupOrder(ctx context.Context, orderRef string) (payments.Lo
 		case apiErr.Status == http.StatusNotFound:
 			return payments.LookupResult{Status: payments.LookupNotPaid, RawStatus: "NOT_FOUND"}, nil
 		case apiErr.Status == http.StatusUnauthorized || apiErr.Status == http.StatusForbidden:
-			return payments.LookupResult{}, fmt.Errorf("%w: %v", payments.ErrLookupUnavailable, err)
+			return payments.LookupResult{}, fmt.Errorf("%w: paypal lookup order %s: %w", payments.ErrLookupUnavailable, orderRef, err)
 		}
 	}
 	if err != nil {
-		return payments.LookupResult{}, err
+		return payments.LookupResult{}, fmt.Errorf("paypal lookup order %s: %w", orderRef, err)
 	}
 	return lookupFromOrder(o), nil
 }

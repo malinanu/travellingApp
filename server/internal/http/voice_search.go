@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -247,7 +248,7 @@ func (s *Server) runVoiceStep(ctx context.Context, turns []voiceTurn, asked, max
 	}
 	reply, _, err := s.aiComplete(ctx, aiFeatureVoiceSearch, msgs, tools)
 	if err != nil {
-		return voiceStep{}, err
+		return voiceStep{}, fmt.Errorf("voice search AI step: %w", err)
 	}
 	return decideVoiceStep(reply, canAsk), nil
 }
@@ -261,13 +262,18 @@ func decideVoiceStep(reply *gemini.Message, canAsk bool) voiceStep {
 			switch call.Function.Name {
 			case voiceSearchTool:
 				var in voiceIntent
-				_ = json.Unmarshal([]byte(call.Function.Arguments), &in)
+				if err := json.Unmarshal([]byte(call.Function.Arguments), &in); err != nil {
+					// Searching with what could be read beats failing the turn.
+					log.Printf("voice search: AI search arguments can't be read, searching with defaults (%d bytes): %v", len(call.Function.Arguments), err)
+				}
 				return voiceStep{Intent: &in}
 			case voiceAskTool:
 				var a struct {
 					Question string `json:"question"`
 				}
-				_ = json.Unmarshal([]byte(call.Function.Arguments), &a)
+				if err := json.Unmarshal([]byte(call.Function.Arguments), &a); err != nil {
+					log.Printf("voice search: AI question arguments can't be read (%d bytes): %v", len(call.Function.Arguments), err)
+				}
 				if q := strings.TrimSpace(a.Question); canAsk && q != "" {
 					return voiceStep{Question: clipRunes(q, 200)}
 				}
@@ -326,7 +332,7 @@ type voiceSearchResponse struct {
 // handleVoiceSearchTurn: POST /voice-search/turn.
 func (s *Server) handleVoiceSearchTurn(w http.ResponseWriter, r *http.Request) {
 	if s.GeminiAPIKey == "" && s.chatCompleter == nil {
-		writeErr(w, http.StatusNotImplemented, "voice search is not configured")
+		writeErr(w, http.StatusNotImplemented, "Voice search isn't available right now. You can type your search instead.")
 		return
 	}
 	c := auth.FromContext(r.Context())
@@ -347,7 +353,7 @@ func (s *Server) handleVoiceSearchTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Lat != nil && !validLatLng(*req.Lat, *req.Lng) {
-		writeErr(w, http.StatusBadRequest, "lat or lng is out of range.")
+		writeErr(w, http.StatusBadRequest, "The location is out of range (lat -90 to 90, lng -180 to 180).")
 		return
 	}
 	maxQ := s.appConfig(r.Context()).VoiceMaxQuestions()
@@ -362,7 +368,7 @@ func (s *Server) handleVoiceSearchTurn(w http.ResponseWriter, r *http.Request) {
 	step, err := s.runVoiceStep(ctx, req.Turns, asked, maxQ, now, req.Language == "si")
 	cancel()
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, "Voice search couldn't think just now. Please try again.")
+		writeUpstreamErr(w, http.StatusBadGateway, err, "voice search turn", "Voice search couldn't think just now. Please try again.")
 		return
 	}
 	if step.Question != "" {

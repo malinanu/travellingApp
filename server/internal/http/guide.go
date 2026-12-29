@@ -98,7 +98,7 @@ ALWAYS:
 
 func (s *Server) handleGuideChat(w http.ResponseWriter, r *http.Request) {
 	if s.GeminiAPIKey == "" {
-		writeErr(w, http.StatusNotImplemented, "local guide is not configured")
+		writeErr(w, http.StatusNotImplemented, "Local Guide isn't available right now.")
 		return
 	}
 	c := auth.FromContext(r.Context())
@@ -108,7 +108,9 @@ func (s *Server) handleGuideChat(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.guideLimit != nil && !s.guideLimit.allowInc(limitKey) {
 		writeJSON(w, http.StatusTooManyRequests, map[string]any{
-			"error": "Local Guide rate limit exceeded — please wait a moment before sending another message",
+			"error":     "You're sending messages quickly. Please wait a moment before sending another.",
+			"code":      "rate_limited",
+			"requestId": w.Header().Get(requestIDHeader),
 		})
 		return
 	}
@@ -128,7 +130,7 @@ func (s *Server) handleGuideChat(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Message = strings.TrimSpace(req.Message)
 	if req.Message == "" {
-		writeErr(w, http.StatusBadRequest, "message is required")
+		writeErr(w, http.StatusBadRequest, "Please type a message.")
 		return
 	}
 	if !validateTextLength(w, "Message", req.Message, 1000) {
@@ -149,7 +151,7 @@ func (s *Server) handleGuideChat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if owner != c.Subject {
-			writeErr(w, http.StatusForbidden, "not allowed")
+			writeErr(w, http.StatusForbidden, "That conversation belongs to another account.")
 			return
 		}
 	}
@@ -185,7 +187,7 @@ func (s *Server) handleGuideChat(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, gemini.ErrRateLimited) {
 			status = "rate_limited"
 		}
-		log.Printf("guide: chat (%s): %v", status, err)
+		log.Printf("guide: chat failed (%s) conversation=%s user=%s after %dms: %v", status, convID, orDash(c.Subject), latencyMs, err)
 		s.recordGuideRequest(ctx, convID, c.Subject, status, err.Error(), latencyMs, meta)
 		// Includes conversationId even on failure — the conversation row
 		// already exists (created above), and without this the client has
@@ -196,19 +198,25 @@ func (s *Server) handleGuideChat(w http.ResponseWriter, r *http.Request) {
 			// moment" would just send the traveller into the same wall.
 			writeJSON(w, http.StatusTooManyRequests, map[string]any{
 				"error":          "Local Guide has reached today's AI usage limit. It resets at midnight Pacific time (1:30 PM in Sri Lanka).",
+				"code":           "daily_quota",
+				"requestId":      w.Header().Get(requestIDHeader),
 				"conversationId": convID,
 			})
 			return
 		}
 		if status == "rate_limited" {
 			writeJSON(w, http.StatusTooManyRequests, map[string]any{
-				"error":          "Local Guide is busy right now — try again in a moment",
+				"error":          "Local Guide is busy right now. Please try again in a moment.",
+				"code":           "rate_limited",
+				"requestId":      w.Header().Get(requestIDHeader),
 				"conversationId": convID,
 			})
 			return
 		}
 		writeJSON(w, http.StatusInternalServerError, map[string]any{
-			"error":          "An unexpected error occurred. Please try again later.",
+			"error":          msgInternal,
+			"code":           "internal",
+			"requestId":      w.Header().Get(requestIDHeader),
 			"conversationId": convID,
 		})
 		return
@@ -250,12 +258,12 @@ func (s *Server) handleGuideChat(w http.ResponseWriter, r *http.Request) {
 	if err := s.Store.InsertGuideMessage(ctx, domain.GuideMessage{
 		ConversationID: convID, Role: "user", Content: req.Message,
 	}); err != nil {
-		log.Printf("guide: save user message: %v", err)
+		log.Printf("guide: save user message conversation=%s: %v", convID, err)
 	}
 	if err := s.Store.InsertGuideMessage(ctx, domain.GuideMessage{
 		ConversationID: convID, Role: "assistant", Content: reply, PlaceIDs: placeIDs, Payload: stored,
 	}); err != nil {
-		log.Printf("guide: save assistant message: %v", err)
+		log.Printf("guide: save assistant message conversation=%s: %v", convID, err)
 	}
 
 	suggestions := guideSuggestionsForReply(res, cards)
@@ -335,7 +343,7 @@ func (s *Server) recordGuideRequest(ctx context.Context, convID, travellerID, st
 		InputTokens:       meta.InputTokens,
 		OutputTokens:      meta.OutputTokens,
 	}); err != nil {
-		log.Printf("guide: record request: %v", err)
+		log.Printf("guide: record request conversation=%s status=%s: %v", convID, status, err)
 	}
 }
 
@@ -714,6 +722,7 @@ func (s *Server) guideWeatherCondition(ctx context.Context, lat, lng float64) st
 	}
 	snap, _, err := s.getOrFetchWeather(ctx, lat, lng)
 	if err != nil {
+		log.Printf("guide: current weather for the prompt (shown as unknown): %v", err)
 		return "unknown"
 	}
 	return snap.Now.Condition
@@ -930,7 +939,7 @@ func (s *Server) runGuideTool(ctx context.Context, tc gemini.ToolCall, loc guide
 		var queryEmbedding []float64
 		if q := strings.TrimSpace(args.Query); q != "" {
 			if vecs, err := s.aiEmbed(ctx, aiFeatureGuideEmbed, []string{q}); err != nil {
-				log.Printf("guide: embed query: %v", err)
+				log.Printf("guide: embed search query, falling back to all places: %v", err)
 			} else {
 				queryEmbedding = vecs[0]
 			}
@@ -947,6 +956,7 @@ func (s *Server) runGuideTool(ctx context.Context, tc gemini.ToolCall, loc guide
 			places, err = s.Store.PlacesNear(ctx, guideNearQuery(effectiveLoc, args.MaxDistanceKm, candidates))
 		}
 		if err != nil {
+			log.Printf("guide: tool search_places, load places: %v", err)
 			return `{"error":"could not load places"}`, nil, false
 		}
 
@@ -1027,6 +1037,9 @@ func (s *Server) runGuideTool(ctx context.Context, tc gemini.ToolCall, loc guide
 		_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
 		p, err := s.Store.PlaceByID(ctx, args.PlaceID)
 		if err != nil {
+			if !errors.Is(err, postgres.ErrNotFound) {
+				log.Printf("guide: tool get_place_details place_id=%s: %v", args.PlaceID, err)
+			}
 			return `{"error":"place not found"}`, nil, false
 		}
 		b, _ := json.Marshal(s.placeJSON(ctx, p))
@@ -1052,6 +1065,7 @@ func (s *Server) runGuideTool(ctx context.Context, tc gemini.ToolCall, loc guide
 			// Not a Spotto listing (most towns aren't): find it on Google.
 			g, err := s.Places.SearchText(ctx, name)
 			if err != nil {
+				log.Printf("guide: tool get_weather, look up location on Google Places: %v", err)
 				return `{"error":"couldn't find that location"}`, nil, false
 			}
 			name, facts.Lat, facts.Lng = g.Name, g.Lat, g.Lng
@@ -1063,6 +1077,7 @@ func (s *Server) runGuideTool(ctx context.Context, tc gemini.ToolCall, loc guide
 		}
 		snap, _, err := s.getOrFetchWeather(ctx, facts.Lat, facts.Lng)
 		if err != nil {
+			log.Printf("guide: tool get_weather for %q: %v", name, err)
 			return `{"error":"weather unavailable right now"}`, nil, false
 		}
 		b, _ := json.Marshal(map[string]any{
@@ -1097,6 +1112,7 @@ func (s *Server) runGuideTool(ctx context.Context, tc gemini.ToolCall, loc guide
 			Limit:    20,
 		})
 		if err != nil {
+			log.Printf("guide: tool search_events: %v", err)
 			return `{"error":"events unavailable"}`, nil, false
 		}
 		b, _ := json.Marshal(map[string]any{"events": events})
@@ -1141,11 +1157,18 @@ func (s *Server) handleGuideClearConversation(w http.ResponseWriter, r *http.Req
 	var req struct {
 		ConversationID string `json:"conversationId"`
 	}
-	_ = readJSON(w, r, &req)
+	// The body is optional (no body clears the latest conversation), so a
+	// missing or unreadable one isn't an error; readJSON would answer 400.
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	var err error
 	if req.ConversationID != "" {
-		_ = s.Store.ClearGuideConversation(r.Context(), req.ConversationID, c.Subject)
+		err = s.Store.ClearGuideConversation(r.Context(), req.ConversationID, c.Subject)
 	} else {
-		_ = s.Store.ClearLatestGuideConversation(r.Context(), c.Subject)
+		err = s.Store.ClearLatestGuideConversation(r.Context(), c.Subject)
+	}
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		writeInternalErr(w, err, "clear guide conversation "+orDash(req.ConversationID)+" user="+c.Subject)
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":  "ok",
@@ -1158,6 +1181,9 @@ func (s *Server) handleGuideSummarizeConversation(w http.ResponseWriter, r *http
 	c := auth.FromContext(r.Context())
 	conv, err := s.Store.LatestGuideConversation(r.Context(), c.Subject)
 	if err != nil {
+		if !errors.Is(err, postgres.ErrNotFound) {
+			log.Printf("guide: summary, load latest conversation user=%s (answered as empty): %v", c.Subject, err)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"title":   "Travel Summary",
 			"summary": "No conversation history to summarize yet. Chat with Local Guide to explore places and plan trips!",
@@ -1166,6 +1192,9 @@ func (s *Server) handleGuideSummarizeConversation(w http.ResponseWriter, r *http
 		return
 	}
 	messages, err := s.Store.GuideMessagesByConversation(r.Context(), conv.ID)
+	if err != nil {
+		log.Printf("guide: summary, load messages conversation=%s (answered as empty): %v", conv.ID, err)
+	}
 	if err != nil || len(messages) == 0 {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"title":   "Travel Summary",
@@ -1214,7 +1243,11 @@ Keep it concise, clear, and actionable. Do not use generic filler.`
 		{Role: "system", Content: prompt},
 		{Role: "user", Content: transcript.String()},
 	}
-	if resp, _, err := s.aiComplete(r.Context(), aiFeatureGuideChat, aiMessages, nil); err == nil && resp.Content != "" {
+	resp, _, err := s.aiComplete(r.Context(), aiFeatureGuideChat, aiMessages, nil)
+	if err != nil {
+		log.Printf("guide: summary, AI call conversation=%s (using the plain summary): %v", conv.ID, err)
+	}
+	if err == nil && resp.Content != "" {
 		summaryText = resp.Content
 		lines := strings.Split(summaryText, "\n")
 		for _, line := range lines {

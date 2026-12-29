@@ -92,9 +92,14 @@ class _BookingPaymentSheetState extends ConsumerState<BookingPaymentSheet> with 
       setState(() => _phase = _Phase.waiting);
       _poll?.cancel();
       _poll = Timer.periodic(ref.read(paymentPollIntervalProvider), (_) => _check());
-    } catch (e) {
+    } catch (e, st) {
+      if (e is StateError) {
+        debugPrint('bookings: payment page did not open (booking=${_booking.id})');
+      } else {
+        logFailure('bookings: start payment (booking=${_booking.id})', e, stack: st);
+      }
       messenger?.showSnackBar(
-        SnackBar(content: Text(e is StateError ? l10n.couldNotOpenPayment : ApiClient.errorMessage(e))),
+        SnackBar(content: Text(e is StateError ? l10n.couldNotOpenPayment : userMessage(e))),
       );
     } finally {
       if (mounted) setState(() => _opening = false);
@@ -122,8 +127,9 @@ class _BookingPaymentSheetState extends ConsumerState<BookingPaymentSheet> with 
       _poll?.cancel();
       _poll = Timer.periodic(ref.read(paymentPollIntervalProvider), (_) => _check());
       unawaited(_check());
-    } catch (e) {
-      messenger?.showSnackBar(SnackBar(content: Text(ApiClient.errorMessage(e))));
+    } catch (e, st) {
+      logFailure('bookings: pay with saved card (booking=${_booking.id})', e, stack: st);
+      messenger?.showSnackBar(SnackBar(content: Text(userMessage(e))));
     } finally {
       if (mounted) setState(() => _charging = false);
     }
@@ -150,8 +156,10 @@ class _BookingPaymentSheetState extends ConsumerState<BookingPaymentSheet> with 
         }
       });
       if (_phase == _Phase.confirmed || _phase == _Phase.expired) _poll?.cancel();
-    } catch (_) {
-      // Offline for a moment: keep polling.
+    } catch (e) {
+      // Offline for a moment: keep polling. Requests are logged by
+      // ApiClient; anything else is a bug worth seeing.
+      if (Failure.from(e).isBug) logFailure('bookings: payment status check (booking=${_booking.id})', e);
     }
   }
 

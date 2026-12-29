@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"math/rand/v2"
 	"net/http"
@@ -47,7 +48,7 @@ func (s *Server) handleServeAds(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	placement := q.Get("placement")
 	if !domain.AdPlacements[placement] {
-		writeErr(w, http.StatusBadRequest, "unknown placement")
+		writeErr(w, http.StatusBadRequest, "That ad placement isn't one we know.")
 		return
 	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
@@ -242,7 +243,7 @@ func (s *Server) handleAdEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(req.Events) > maxEventsPerBatch {
-		writeErr(w, http.StatusRequestEntityTooLarge, "too many events")
+		writeErr(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("Send at most %d ad events at a time.", maxEventsPerBatch))
 		return
 	}
 	day := colomboToday(time.Now())
@@ -441,8 +442,12 @@ func (s *Server) signCampaign(c domain.AdCampaign) domain.AdCampaign {
 func (s *Server) ownAdCampaign(w http.ResponseWriter, r *http.Request) (domain.AdCampaign, bool) {
 	c := auth.FromContext(r.Context())
 	camp, err := s.Store.AdCampaignByID(r.Context(), chi.URLParam(r, "id"))
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		writeInternalErr(w, fmt.Errorf("load ad campaign %s: %w", chi.URLParam(r, "id"), err), "vendor ad campaign")
+		return camp, false
+	}
 	if err != nil || c.VendorID == "" || camp.AdvertiserVendorID != c.VendorID {
-		writeErr(w, http.StatusNotFound, "The requested item could not be found.")
+		writeErr(w, http.StatusNotFound, "That campaign couldn't be found.")
 		return camp, false
 	}
 	return camp, true
@@ -455,7 +460,10 @@ func (s *Server) handleVendorAdCampaigns(w http.ResponseWriter, r *http.Request)
 		storeErr(w, err)
 		return
 	}
-	pricing, _ := s.Store.GetAdPricing(r.Context())
+	pricing, err := s.Store.GetAdPricing(r.Context())
+	if err != nil {
+		log.Printf("vendor ad campaigns vendor=%s: load pricing (sent empty): %v", c.VendorID, err)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"campaigns": list, "pricing": pricing})
 }
 
@@ -479,7 +487,10 @@ func (s *Server) writeCampaignDetail(w http.ResponseWriter, r *http.Request, cam
 		storeErr(w, err)
 		return
 	}
-	pricing, _ := s.Store.GetAdPricing(r.Context())
+	pricing, err := s.Store.GetAdPricing(r.Context())
+	if err != nil {
+		log.Printf("vendor ad campaign %s: load pricing (sent empty): %v", camp.ID, err)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"campaign": s.signCampaign(camp), "days": days, "venueClicks": venueClicks,
 		"quoteMinor": pricing.Quote(camp.TotalImpressions, camp.Placements, campaignHasVideo(camp)),
@@ -504,7 +515,12 @@ func (s *Server) handleVendorCreateAdCampaign(w http.ResponseWriter, r *http.Req
 	if !readJSON(w, r, &req) {
 		return
 	}
-	pricing, _ := s.Store.GetAdPricing(r.Context())
+	// The minimum order comes from pricing; without it nothing can be checked.
+	pricing, err := s.Store.GetAdPricing(r.Context())
+	if err != nil {
+		storeErr(w, fmt.Errorf("vendor ad campaign: load pricing: %w", err))
+		return
+	}
 	if msg := s.validateAdCampaign(r.Context(), &req, v, true, pricing.MinImpressions); msg != "" {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
@@ -537,7 +553,12 @@ func (s *Server) handleVendorUpdateAdCampaign(w http.ResponseWriter, r *http.Req
 		return
 	}
 	req.Objective = camp.Objective // fixed once created
-	pricing, _ := s.Store.GetAdPricing(r.Context())
+	// The minimum order comes from pricing; without it nothing can be checked.
+	pricing, err := s.Store.GetAdPricing(r.Context())
+	if err != nil {
+		storeErr(w, fmt.Errorf("vendor ad campaign: load pricing: %w", err))
+		return
+	}
 	if msg := s.validateAdCampaign(r.Context(), &req, v, true, pricing.MinImpressions); msg != "" {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
@@ -581,6 +602,10 @@ func (s *Server) addCreative(w http.ResponseWriter, r *http.Request, camp domain
 	}
 	ctx := r.Context()
 	m, err := s.Store.MediaByID(ctx, req.MediaID)
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		writeInternalErr(w, fmt.Errorf("ad creative campaign=%s: load media %s: %w", camp.ID, req.MediaID, err), "add ad creative")
+		return
+	}
 	if err != nil || m.OwnerType != "ad" || m.OwnerID != camp.ID || (m.Role != "ad_image" && m.Role != "ad_video") {
 		writeErr(w, http.StatusBadRequest, "Upload the image or video for this campaign first.")
 		return
@@ -594,21 +619,25 @@ func (s *Server) addCreative(w http.ResponseWriter, r *http.Request, camp domain
 		req.CTA = "View"
 	}
 	if !domain.AdCTAs[req.CTA] {
-		writeErr(w, http.StatusBadRequest, "Unknown button label.")
+		writeErr(w, http.StatusBadRequest, "Please pick a button label from the list.")
 		return
 	}
 	cr := domain.AdCreative{ID: newID("crv"), CampaignID: camp.ID, Kind: "image", MediaURL: m.URL,
 		Headline: req.Headline, Body: req.Body, CTA: req.CTA}
 	if m.Role == "ad_video" {
 		if m.Size > adMaxVideoBytes {
-			writeErr(w, http.StatusBadRequest, "Videos can be at most 20 MB.")
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("Videos can be at most %d MB.", adMaxVideoBytes>>20))
 			return
 		}
 		if req.DurationS < 1 || req.DurationS > domain.AdMaxVideoSeconds {
-			writeErr(w, http.StatusBadRequest, "Videos can be at most 15 seconds.")
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("Videos can be at most %d seconds.", domain.AdMaxVideoSeconds))
 			return
 		}
 		poster, err := s.Store.MediaByID(ctx, req.PosterMediaID)
+		if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+			writeInternalErr(w, fmt.Errorf("ad creative campaign=%s: load cover %s: %w", camp.ID, req.PosterMediaID, err), "add ad creative")
+			return
+		}
 		if err != nil || poster.OwnerType != "ad" || poster.OwnerID != camp.ID || poster.Role != "ad_poster" {
 			writeErr(w, http.StatusBadRequest, "A video needs a cover image.")
 			return
@@ -653,7 +682,7 @@ func (s *Server) setVenues(w http.ResponseWriter, r *http.Request, camp domain.A
 		return
 	}
 	if len(req.Venues) > adMaxVenues {
-		writeErr(w, http.StatusBadRequest, "A campaign can list at most 200 venues.")
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("A campaign can list at most %d venues.", adMaxVenues))
 		return
 	}
 	in := make([]postgres.AdVenueInput, 0, len(req.Venues))
@@ -883,6 +912,10 @@ func (s *Server) handleAdminCreateAdCampaign(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	v, err := s.Store.VendorByID(r.Context(), req.AdvertiserVendorID)
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		writeInternalErr(w, fmt.Errorf("admin ad campaign: load advertiser %s: %w", req.AdvertiserVendorID, err), "admin create ad campaign")
+		return
+	}
 	if err != nil || v.Status != domain.VendorApproved {
 		writeErr(w, http.StatusBadRequest, "Pick an approved advertiser.")
 		return
@@ -982,7 +1015,12 @@ func (s *Server) handleAdminApproveAdCampaign(w http.ResponseWriter, r *http.Req
 		return
 	}
 	c := auth.FromContext(r.Context())
-	pricing, _ := s.Store.GetAdPricing(r.Context())
+	// The price is fixed at approval; a missing price list must not price it at 0.
+	pricing, err := s.Store.GetAdPricing(r.Context())
+	if err != nil {
+		storeErr(w, fmt.Errorf("approve ad campaign %s: load pricing: %w", camp.ID, err))
+		return
+	}
 	status, err := s.Store.ApproveAdCampaign(r.Context(), camp.ID, c.Subject, req.InvoiceRef,
 		pricing.Quote(camp.TotalImpressions, camp.Placements, campaignHasVideo(camp)))
 	if err != nil {
@@ -1073,7 +1111,7 @@ func (s *Server) handleAdminSaveAdPricing(w http.ResponseWriter, r *http.Request
 	p.Currency = "LKR"
 	for k, v := range p.CPMMinor {
 		if !domain.AdPlacements[k] || v < 0 {
-			writeErr(w, http.StatusBadRequest, "Invalid price.")
+			writeErr(w, http.StatusBadRequest, "Prices can't be negative, and every placement must be one we know.")
 			return
 		}
 	}
@@ -1084,7 +1122,7 @@ func (s *Server) handleAdminSaveAdPricing(w http.ResponseWriter, r *http.Request
 		}
 	}
 	if p.VideoSurchargeBps < 0 || p.VideoSurchargeBps > 50000 || p.MinSpendMinor < 0 || p.MinImpressions < 1 {
-		writeErr(w, http.StatusBadRequest, "Invalid price.")
+		writeErr(w, http.StatusBadRequest, "Please check the prices: the video surcharge must be 0 to 50000 basis points, the minimum spend 0 or more, and the minimum order at least 1 impression.")
 		return
 	}
 	if err := s.Store.SaveAdPricing(r.Context(), p); err != nil {

@@ -30,7 +30,7 @@ func (s *Store) EngineLearningState(ctx context.Context) (LearningState, error) 
 	if errors.Is(err, pgx.ErrNoRows) {
 		_, err = s.Pool.Exec(ctx, `INSERT INTO engine_learning_state (id) VALUES (1) ON CONFLICT DO NOTHING`)
 	}
-	return st, err
+	return st, wrapErr("EngineLearningState: read or create engine_learning_state", err)
 }
 
 // UserLearnEvent is one engine event of one user, for learning.
@@ -56,7 +56,7 @@ func (s *Store) LearnEventsAfter(ctx context.Context, afterID int64, settled tim
 		ORDER BY e.id
 		LIMIT $4`, afterID, settled, matching.LearnKinds, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("LearnEventsAfter: select from engine_events", err)
 	}
 	defer rows.Close()
 	var out []UserLearnEvent
@@ -65,7 +65,7 @@ func (s *Store) LearnEventsAfter(ctx context.Context, afterID int64, settled tim
 		var data, placeTags []byte
 		var energy, style, crowd *int
 		if err := rows.Scan(&e.ID, &e.UserID, &e.Kind, &e.At, &data, &e.Tags, &energy, &style, &crowd, &placeTags); err != nil {
-			return nil, err
+			return nil, wrapErr("LearnEventsAfter: read row", err)
 		}
 		_ = json.Unmarshal(data, &e.Data)
 		if energy != nil && style != nil && crowd != nil {
@@ -86,7 +86,7 @@ func scanLearned(row pgx.Row) (matching.LearnedProfile, error) {
 	var p matching.LearnedProfile
 	var aff, sliders, picks []byte
 	if err := row.Scan(&p.Energy, &p.Style, &p.Crowd, &aff, &sliders, &picks); err != nil {
-		return p, err
+		return p, wrapErr("scanLearned: read row", err)
 	}
 	p.Affinity, p.Sliders, p.OccasionPicks = map[string]float64{}, map[string]float64{}, map[string]map[string]float64{}
 	_ = json.Unmarshal(aff, &p.Affinity)
@@ -102,7 +102,7 @@ func writeLearned(ctx context.Context, tx pgx.Tx, userID string, p matching.Lear
 	_, err := tx.Exec(ctx, `UPDATE user_match_profiles
 		SET learned_affinity = $2, learned_sliders = $3, occasion_picks = $4
 		WHERE user_id = $1`, userID, aff, sliders, picks)
-	return err
+	return wrapErr("writeLearned: update user_match_profiles", err)
 }
 
 // ApplyLearnEvents applies events (from LearnEventsAfter) with learn, in
@@ -138,7 +138,7 @@ func (s *Store) ApplyLearnEvents(ctx context.Context, events []UserLearnEvent, l
 			users++
 		}
 		_, err := tx.Exec(ctx, `UPDATE engine_learning_state SET last_event_id = GREATEST(last_event_id, $1), updated_at = now() WHERE id = 1`, lastID)
-		return err
+		return wrapErr("ApplyLearnEvents: update engine_learning_state", err)
 	})
 	return users, err
 }
@@ -155,19 +155,19 @@ func (s *Store) DecayLearning(ctx context.Context, now time.Time, decay func(p *
 			WHERE user_id > $1 AND (learned_affinity <> '{}' OR learned_sliders <> '{}' OR occasion_picks <> '{}')
 			ORDER BY user_id LIMIT 500`, after)
 		if err != nil {
-			return n, err
+			return n, wrapErr("DecayLearning: select from user_match_profiles", err)
 		}
 		for rows.Next() {
 			var id string
 			if err := rows.Scan(&id); err != nil {
 				rows.Close()
-				return n, err
+				return n, wrapErr("DecayLearning: read row", err)
 			}
 			ids = append(ids, id)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return n, err
+			return n, wrapErr("DecayLearning: read rows", err)
 		}
 		if len(ids) == 0 {
 			break
@@ -197,5 +197,5 @@ func (s *Store) DecayLearning(ctx context.Context, now time.Time, decay func(p *
 		after = ids[len(ids)-1]
 	}
 	_, err := s.Pool.Exec(ctx, `UPDATE engine_learning_state SET last_decay_at = $1, updated_at = now() WHERE id = 1`, now)
-	return n, err
+	return n, wrapErr("DecayLearning: update engine_learning_state", err)
 }

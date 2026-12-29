@@ -15,7 +15,7 @@ import { useState } from 'react';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
-import { StackTable } from '@spotto/shared';
+import { StackTable, errorMessage } from '@spotto/shared';
 
 // Leaflet touches `window` at import time, so the maps stay out of the
 // server-rendered bundle.
@@ -254,7 +254,7 @@ function DestinationModal({
         >
           {(formError || mutation.isError) && (
             <div className="bg-red-500/10 text-red-500 p-3 rounded text-sm font-semibold">
-              {formError ?? `Couldn't save: ${(mutation.error as Error)?.message || 'try again.'}`}
+              {formError ?? `Couldn't save: ${errorMessage(mutation.error, 'try again.')}`}
             </div>
           )}
 

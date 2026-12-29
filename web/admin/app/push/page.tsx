@@ -7,7 +7,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, CalendarClock, Send, Smartphone, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { BRAND_NAME, StackTable } from '@spotto/shared';
+import { BRAND_NAME, StackTable, errorMessage } from '@spotto/shared';
 
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
@@ -87,7 +87,7 @@ function fmt(ts?: string) {
 }
 
 function errText(e: unknown) {
-  return e instanceof Error ? e.message : 'Something went wrong. Try again.';
+  return errorMessage(e, 'Something went wrong. Try again.');
 }
 
 export default function PushPage() {

@@ -33,7 +33,7 @@ func scanMatchProfile(row pgx.Row) (MatchProfileRow, error) {
 		&p.Energy, &p.Style, &p.Crowd, &aff, &learned, &budget,
 		&p.Dietary, &p.Alcohol, &p.Values, &p.MustHaves, &answers, &p.SkippedQuestions, &completion,
 		&r.OnboardingCompletedAt, &r.UpdatedAt, &p.UserKind, &p.VisitUntil, &sliders, &picks); err != nil {
-		return r, err
+		return r, wrapErr("scanMatchProfile: read row", err)
 	}
 	p.BudgetTier, p.ProfileCompletion = int(budget), int(completion)
 	p.Affinity, p.LearnedAffinity = map[string]float64{}, map[string]float64{}
@@ -74,7 +74,7 @@ func (s *Store) UpdateMatchProfile(ctx context.Context, userID string, complete 
 	apply func(prev *matchprofile.Profile) (matchprofile.Profile, error)) (MatchProfileRow, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return MatchProfileRow{}, err
+		return MatchProfileRow{}, wrapErr("UpdateMatchProfile: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 
@@ -95,7 +95,7 @@ func (s *Store) UpdateMatchProfile(ctx context.Context, userID string, complete 
 	learned, _ := json.Marshal(p.LearnedAffinity)
 	answers, err := json.Marshal(p.Answers)
 	if err != nil {
-		return MatchProfileRow{}, err
+		return MatchProfileRow{}, wrapErr("UpdateMatchProfile: encode json", err)
 	}
 	out, err := scanMatchProfile(tx.QueryRow(ctx, `
 		INSERT INTO user_match_profiles (user_id, home_area, home_area_defaulted, work_area, usual_company,
@@ -124,7 +124,7 @@ func (s *Store) UpdateMatchProfile(ctx context.Context, userID string, complete 
 		return MatchProfileRow{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return MatchProfileRow{}, err
+		return MatchProfileRow{}, wrapErr("UpdateMatchProfile: commit", err)
 	}
 	return out, nil
 }

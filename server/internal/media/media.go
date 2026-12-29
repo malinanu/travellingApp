@@ -137,7 +137,7 @@ func (r *R2) PresignPut(ctx context.Context, key, contentType string, ttl time.D
 		ContentType: aws.String(contentType),
 	}, s3.WithPresignExpires(ttl))
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("r2: presign upload %s: %w", key, err)
 	}
 	return req.URL, nil
 }
@@ -148,7 +148,7 @@ func (r *R2) Head(ctx context.Context, key string) (int64, string, error) {
 		Key:    aws.String(key),
 	})
 	if err != nil {
-		return 0, "", err
+		return 0, "", fmt.Errorf("r2: head %s: %w", key, err)
 	}
 	var size int64
 	if out.ContentLength != nil {
@@ -170,7 +170,7 @@ func (r *R2) Get(ctx context.Context, key string) (io.ReadCloser, string, error)
 		Key:    aws.String(key),
 	})
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("r2: get %s: %w", key, err)
 	}
 	ct := ""
 	if out.ContentType != nil {
@@ -190,7 +190,7 @@ func (r *R2) GetRange(ctx context.Context, key, byteRange string) (Object, error
 		if errors.As(err, &re) && re.HTTPStatusCode() == 416 {
 			return Object{}, ErrInvalidRange
 		}
-		return Object{}, err
+		return Object{}, fmt.Errorf("r2: get %s (range %q): %w", key, byteRange, err)
 	}
 	obj := Object{Body: out.Body, Length: -1}
 	if out.ContentType != nil {
@@ -214,7 +214,10 @@ func (r *R2) Put(ctx context.Context, key, contentType string, body io.Reader) e
 		ContentType: aws.String(contentType),
 		Body:        body,
 	})
-	return err
+	if err != nil {
+		return fmt.Errorf("r2: put %s (%s): %w", key, contentType, err)
+	}
+	return nil
 }
 
 func (r *R2) Delete(ctx context.Context, key string) error {
@@ -222,7 +225,10 @@ func (r *R2) Delete(ctx context.Context, key string) error {
 		Bucket: aws.String(r.bucket),
 		Key:    aws.String(key),
 	})
-	return err
+	if err != nil {
+		return fmt.Errorf("r2: delete %s: %w", key, err)
+	}
+	return nil
 }
 
 // PublicURL returns the app-relative proxy path for media objects.
@@ -245,7 +251,7 @@ func (r *R2) List(ctx context.Context, fn func(StoredObject) error) error {
 	for p.HasMorePages() {
 		page, err := p.NextPage(ctx)
 		if err != nil {
-			return err
+			return fmt.Errorf("r2: list bucket: %w", err)
 		}
 		for _, o := range page.Contents {
 			obj := StoredObject{Key: aws.ToString(o.Key), Size: aws.ToInt64(o.Size)}

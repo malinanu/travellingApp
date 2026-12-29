@@ -221,8 +221,7 @@ func (s *Server) jobHealth(ctx context.Context) (jobHealthReport, error) {
 func (s *Server) handleAdminJobs(w http.ResponseWriter, r *http.Request) {
 	rep, err := s.jobHealth(r.Context())
 	if err != nil {
-		log.Printf("admin jobs: %v", err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "build job health report")
 		return
 	}
 	writeJSON(w, http.StatusOK, rep)
@@ -255,7 +254,7 @@ func (s *Server) handleJobsReady(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	status, body := http.StatusOK, map[string]any{"status": "ok"}
 	if rep, err := s.jobHealth(ctx); err != nil {
-		log.Printf("readyz/jobs: %v", err)
+		log.Printf("readyz/jobs: build job health report: %v", err)
 		status, body = http.StatusServiceUnavailable, map[string]any{"status": "error", "problems": []string{"check_failed"}}
 	} else if !rep.OK {
 		codes := []string{}
@@ -276,17 +275,17 @@ func (s *Server) handleJobsReady(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAdminRetryJob(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil || id <= 0 {
-		writeErr(w, http.StatusBadRequest, "invalid job id")
+		writeErr(w, http.StatusBadRequest, "That job id isn't valid.")
 		return
 	}
 	if s.River == nil {
-		writeErr(w, http.StatusServiceUnavailable, "no job queue is configured")
+		writeErr(w, http.StatusServiceUnavailable, "The job queue isn't configured on this server.")
 		return
 	}
 	var state, kind string
 	err = s.Store.Pool.QueryRow(r.Context(), `SELECT state::text, kind FROM river_job WHERE id = $1`, id).Scan(&state, &kind)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeErr(w, http.StatusNotFound, "no such job; finished jobs are kept for about a day")
+		writeErr(w, http.StatusNotFound, "That job couldn't be found. Finished jobs are kept for about a day.")
 		return
 	}
 	if err != nil {
@@ -296,16 +295,15 @@ func (s *Server) handleAdminRetryJob(w http.ResponseWriter, r *http.Request) {
 	switch state {
 	case "discarded", "retryable", "cancelled":
 	default:
-		writeErr(w, http.StatusConflict, "only a job that gave up, was cancelled or is waiting to retry can be retried; this one is "+state)
+		writeErr(w, http.StatusConflict, "Only a job that gave up, was cancelled or is waiting to retry can be retried. This one is "+state+".")
 		return
 	}
 	if _, err := s.River.JobRetry(r.Context(), id); err != nil {
 		if errors.Is(err, rivertype.ErrNotFound) {
-			writeErr(w, http.StatusNotFound, "no such job")
+			writeErr(w, http.StatusNotFound, "That job couldn't be found.")
 			return
 		}
-		log.Printf("admin jobs: retry %d: %v", id, err)
-		storeErr(w, err)
+		writeInternalErr(w, err, fmt.Sprintf("retry job %d (%s)", id, kind))
 		return
 	}
 	s.logAdminAction(r.Context(), "jobs.retry", "job", strconv.FormatInt(id, 10), map[string]any{"kind": kind, "from": state})
@@ -324,11 +322,11 @@ func (s *Server) handleAdminRunTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !known {
-		writeErr(w, http.StatusNotFound, "no such scheduled task")
+		writeErr(w, http.StatusNotFound, "That scheduled task couldn't be found.")
 		return
 	}
 	if s.River == nil {
-		writeErr(w, http.StatusServiceUnavailable, "no job queue is configured")
+		writeErr(w, http.StatusServiceUnavailable, "The job queue isn't configured on this server.")
 		return
 	}
 	s.runScheduledNow(r.Context(), task)

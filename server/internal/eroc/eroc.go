@@ -38,11 +38,11 @@ func VerifyCompany(ctx context.Context, certNo string) (*Result, error) {
 
 	body, err := json.Marshal(map[string]string{"certificateNo": certNo})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("eroc: encode request: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, verifyURL, bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("eroc: build request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 

@@ -20,11 +20,11 @@ func (s *Store) MatchVisitorSettings(ctx context.Context) (matching.VisitorConfi
 		return matching.VisitorDefaults(), nil
 	}
 	if err != nil {
-		return matching.VisitorDefaults(), err
+		return matching.VisitorDefaults(), wrapErr("MatchVisitorSettings: select from platform_settings", err)
 	}
 	cfg := matching.VisitorDefaults()
 	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return matching.VisitorDefaults(), err
+		return matching.VisitorDefaults(), wrapErr("MatchVisitorSettings: decode json", err)
 	}
 	return cfg.Normalize(), nil
 }
@@ -35,5 +35,5 @@ func (s *Store) SetMatchVisitorSettings(ctx context.Context, cfg matching.Visito
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO platform_settings (key, value) VALUES ($1, $2)
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, matching.VisitorSettingsKey, jsonb(cfg))
-	return err
+	return wrapErr("SetMatchVisitorSettings: insert into platform_settings", err)
 }

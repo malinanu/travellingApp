@@ -8,13 +8,13 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/storage/local_store.dart';
 import '../catalog/discovery.dart';
 import 'repositories.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 const kDiscoveryPath = '/api/v1/discovery';
 const kDiscoveryFreshFor = Duration(minutes: 30);
@@ -65,7 +65,7 @@ class DiscoveryNotifier extends Notifier<DiscoveryFeed?> {
         await store.setString(StoreKeys.discoveryEtag, newEtag);
       }
     } catch (e) {
-      debugPrint('discoveryProvider refresh failed: $e');
+      logFailure('discoveryProvider refresh', e);
     }
   }
 }

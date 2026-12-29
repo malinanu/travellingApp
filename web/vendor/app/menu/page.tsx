@@ -15,7 +15,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import {
   FieldError, fieldErrorId, resolveMediaUrl, uploadMedia, useAutoSave, useRequiredFields, validateFile, WEEKDAYS,
-  type FieldRules, type MenuPreset, type MenuSection, type StoredMenuDoc, type Weekday,
+  type FieldRules, type MenuPreset, type MenuSection, type StoredMenuDoc, type Weekday, errorMessage,
 } from '@spotto/shared';
 import { LoadError } from '../../components/load-error';
 import Shell, { RoleLockedCard, useBusiness, useMe } from '../../components/shell';
@@ -130,7 +130,7 @@ export default function MenuPage() {
       setSaveError(null);
       qc.invalidateQueries({ queryKey: ['menu'] });
     },
-    onError: (err) => setSaveError(err instanceof Error ? err.message : 'Something went wrong — try again.'),
+    onError: (err) => setSaveError(errorMessage(err, 'Something went wrong — try again.')),
   });
 
   // Auto-save: debounced while typing/editing, plus an immediate flush()
@@ -228,7 +228,7 @@ export default function MenuPage() {
       const m = await uploadMedia(api, file, { ownerType: 'vendor', ownerId: business.id, role: 'menu_item' });
       setItemImg(sid, iid, m.url);
     } catch (e) {
-      setUploadError(e instanceof Error ? e.message : 'Upload failed — try again.');
+      setUploadError(errorMessage(e, 'Upload failed — try again.'));
     } finally {
       setUploadingItem(null);
     }

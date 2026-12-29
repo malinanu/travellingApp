@@ -3,6 +3,7 @@ package media
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	_ "image/png" // register PNG decoding for image.Decode
@@ -53,7 +54,7 @@ func GenerateThumbnails(r io.Reader) (*Thumbnails, error) {
 	// full decode), and anything larger was never a valid upload.
 	data, err := io.ReadAll(io.LimitReader(r, maxImage+1))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("thumbnails: read image: %w", err)
 	}
 	if len(data) > maxImage {
 		return nil, ErrImageTooLarge
@@ -62,28 +63,28 @@ func GenerateThumbnails(r io.Reader) (*Thumbnails, error) {
 	// declare 40000x40000 pixels, and image.Decode would allocate gigabytes.
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("thumbnails: read image header: %w", err)
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > MaxDecodeSide || cfg.Height > MaxDecodeSide ||
 		int64(cfg.Width)*int64(cfg.Height) > MaxDecodePixels {
 		return nil, ErrImageTooLarge
 	}
-	src, _, err := image.Decode(bytes.NewReader(data))
+	src, format, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("thumbnails: decode %dx%d image: %w", cfg.Width, cfg.Height, err)
 	}
 	bounds := src.Bounds()
 	if bounds.Dx() <= 0 || bounds.Dy() <= 0 {
-		return nil, errors.New("empty image")
+		return nil, errors.New("thumbnails: empty image")
 	}
 
 	thumb, err := scaleAndEncode(src, bounds, ThumbMaxDim, 75)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("thumbnails: encode %dpx thumb from %s: %w", ThumbMaxDim, format, err)
 	}
 	micro, err := scaleAndEncode(src, bounds, MicroMaxDim, microJPEGQuality)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("thumbnails: encode %dpx placeholder from %s: %w", MicroMaxDim, format, err)
 	}
 	return &Thumbnails{Thumb: thumb, Micro: micro}, nil
 }

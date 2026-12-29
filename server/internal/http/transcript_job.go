@@ -107,7 +107,7 @@ func (w *transcriptWorker) Work(ctx context.Context, job *river.Job[bgjobs.Trans
 	s, a := w.s, job.Args
 	ok, err := s.Store.StartTranscript(ctx, a.ContentID, a.AudioPath)
 	if err != nil {
-		return err
+		return fmt.Errorf("transcript content=%s: start: %w", a.ContentID, err)
 	}
 	if !ok {
 		log.Printf("transcript content=%s: nothing to do (audio replaced, or already done or failed)", a.ContentID)
@@ -122,7 +122,7 @@ func (w *transcriptWorker) Work(ctx context.Context, job *river.Job[bgjobs.Trans
 			stored, err := s.Store.CompleteTranscript(context.WithoutCancel(ctx), a.ContentID, a.AudioPath,
 				res.language, res.duration, res.segments)
 			if err != nil {
-				return err
+				return fmt.Errorf("transcript content=%s: save result: %w", a.ContentID, err)
 			}
 			log.Printf("transcript content=%s: %d lines, %.0fs, language=%q, stored=%v",
 				a.ContentID, len(res.segments), res.duration, res.language, stored)
@@ -183,7 +183,7 @@ func (s *Server) transcribeAudio(ctx context.Context, audioPath string) (transcr
 	f, err := os.CreateTemp("", "spotto-transcript-*")
 	if err != nil {
 		body.Close()
-		return transcriptResult{}, err
+		return transcriptResult{}, fmt.Errorf("create temp file for audio: %w", err)
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
@@ -210,7 +210,7 @@ func (s *Server) transcribeAudio(ctx context.Context, audioPath string) (transcr
 		return t.mp4(ctx, f, size)
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return transcriptResult{}, err
+		return transcriptResult{}, fmt.Errorf("rewind temp audio file: %w", err)
 	}
 	total, err := audiosplit.Split(f, format, transcriptPieceSeconds, gemini.InlineAudioLimit, func(p audiosplit.Piece) error {
 		if p.Start >= transcriptMaxSeconds {
@@ -224,7 +224,7 @@ func (s *Server) transcribeAudio(ctx context.Context, audioPath string) (transcr
 	case errors.Is(err, audiosplit.ErrNoAudio):
 		return transcriptResult{}, permanent("No audio could be read from this recording.", err)
 	case err != nil:
-		return transcriptResult{}, err
+		return transcriptResult{}, fmt.Errorf("split and transcribe %s audio: %w", format.MimeType(), err)
 	}
 	return t.result(total)
 }
@@ -288,7 +288,7 @@ func (t *transcriber) mp4(ctx context.Context, f *os.File, size int64) (transcri
 	}
 	data, err := io.ReadAll(io.NewSectionReader(f, 0, size))
 	if err != nil {
-		return transcriptResult{}, err
+		return transcriptResult{}, fmt.Errorf("read temp audio file: %w", err)
 	}
 	mime := audiosplit.FormatMP4.MimeType()
 	req := gemini.TranscribeRequest{MimeType: mime, Duration: dur}

@@ -250,7 +250,7 @@ func TestDealCouponLimitsAndWindows(t *testing.T) {
 		if st, out := claim(6, offerID); st != http.StatusCreated {
 			t.Fatalf("want today's coupon, got %d %v", st, out)
 		}
-		if st, out := claim(7, offerID); st != http.StatusBadRequest || !strings.Contains(fmt.Sprint(out["error"]), "today") {
+		if st, out := claim(7, offerID); st != http.StatusBadRequest || !strings.Contains(strings.ToLower(fmt.Sprint(out["error"])), "today") {
 			t.Fatalf("want today's coupons gone, got %d %v", st, out)
 		}
 	})

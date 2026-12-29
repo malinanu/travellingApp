@@ -7,6 +7,7 @@ import type { AdminMatchSettings, LearningConfig, MatchConfig, MatchWeights } fr
 import { InlineErrorBanner } from './route-status';
 import { useMe } from './shell';
 import { api } from '../lib/api';
+import { errorMessage } from '@spotto/shared';
 
 /** The form keeps weights as whole percents and the radius steps as text. */
 interface Draft {
@@ -279,7 +280,7 @@ export default function MatchingSettingsPanel() {
 
         <div className="flex flex-wrap items-center justify-end gap-3 mt-5">
           {parsed.error && <span className="text-sm font-medium text-rose-400 mr-auto" role="alert">{parsed.error}</span>}
-          {!parsed.error && save.isError && <span className="text-sm font-medium text-rose-400 mr-auto">{(save.error as Error).message}</span>}
+          {!parsed.error && save.isError && <span className="text-sm font-medium text-rose-400 mr-auto">{errorMessage(save.error)}</span>}
           {!parsed.error && save.isSuccess && !changed && <span className="text-sm font-medium text-emerald-400 mr-auto">Saved.</span>}
           {canEdit ? (
             <>

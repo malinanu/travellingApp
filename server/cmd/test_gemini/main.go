@@ -15,6 +15,9 @@ import (
 )
 
 func main() {
+	if os.Getenv("GEMINI_API_KEY") == "" {
+		fail("GEMINI_API_KEY is not set")
+	}
 	c := gemini.NewClient(os.Getenv("GEMINI_API_KEY"), os.Getenv("GEMINI_CHAT_MODEL"), os.Getenv("GEMINI_EMBED_MODEL"))
 	ctx := context.Background()
 	fmt.Printf("chat model %s, embed model %s\n", c.ChatModel, c.EmbedModel)

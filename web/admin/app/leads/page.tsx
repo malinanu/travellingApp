@@ -9,7 +9,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-q
 import { Download, Inbox, Mail, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import { DataTable, DetailList, Drawer, EmptyState, downloadAuthed, formatLocalDateTime, useConfirm } from '@spotto/shared';
+import { DataTable, DetailList, Drawer, EmptyState, downloadAuthed, formatLocalDateTime, useConfirm, errorMessage } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { PageHeader, Tabs } from '../../lib/money-ui';
@@ -159,7 +159,7 @@ function ContactMessages({ canManage }: { canManage: boolean }) {
     <>
       <div className="mb-3"><Tabs value={status} onChange={setStatus} options={tabs} /></div>
       <Toolbar q={q} setQ={setQ} placeholder="Name, email or words in the message"
-        onExport={() => downloadAuthed(api, `/admin/leads/contacts/export.csv?${params}`, `spotto-contact-messages${status ? '-' + status : ''}.csv`)} />
+        onExport={() => downloadAuthed(api, `/admin/leads/contacts/export.csv?${params}`, `spotto-contact-messages${status ? '-' + status : ''}.csv`).catch((e) => window.alert(errorMessage(e, 'Couldn’t download the file. Please try again.')))} />
       {isError && <p className="text-rose-600 text-[13px] font-semibold mb-2">Couldn’t load contact messages. Try again.</p>}
       <div className="panel overflow-hidden">
         <DataTable
@@ -215,7 +215,7 @@ function ContactDrawer({ lead, canManage, onClose }: { lead: ContactLead; canMan
       subtitle={<span className="inline-flex items-center gap-2">{lead.email} <Pill value={lead.status} /></span>}
       footer={canManage ? (
         <div className="flex flex-col gap-2 w-full">
-          {save.isError && <p className="text-[12px] text-rose-600 font-semibold">{(save.error as Error).message}</p>}
+          {save.isError && <p className="text-[12px] text-rose-600 font-semibold">{errorMessage(save.error)}</p>}
           <div className="flex items-center gap-2">
             <select className="input !w-auto" value={status} aria-label="Status" onChange={(e) => setStatus(e.target.value as ContactLead['status'])}>
               <option value="new">New</option>
@@ -266,7 +266,7 @@ function Subscribers({ canManage }: { canManage: boolean }) {
     <>
       <div className="mb-3"><Tabs value={state} onChange={setState} options={tabs} /></div>
       <Toolbar q={q} setQ={setQ} placeholder="Email, or part of it"
-        onExport={() => downloadAuthed(api, `/admin/leads/newsletter/export.csv?${params}`, `spotto-newsletter${state ? '-' + state : ''}.csv`)} />
+        onExport={() => downloadAuthed(api, `/admin/leads/newsletter/export.csv?${params}`, `spotto-newsletter${state ? '-' + state : ''}.csv`).catch((e) => window.alert(errorMessage(e, 'Couldn’t download the file. Please try again.')))} />
       <p className="text-[12px] text-muted font-semibold mb-2">
         Confirmed means the person clicked the confirmation link in their sign-up email; unconfirmed means they haven’t (yet).
       </p>
@@ -315,7 +315,7 @@ function SubscriberDrawer({ lead, canManage, onClose }: { lead: NewsletterLead; 
       subtitle={<Pill value={lead.state} />}
       footer={canManage && lead.state !== 'unsubscribed' ? (
         <div className="flex flex-col gap-1 w-full">
-          {unsubscribe.isError && <p className="text-[12px] text-rose-600 font-semibold">{(unsubscribe.error as Error).message}</p>}
+          {unsubscribe.isError && <p className="text-[12px] text-rose-600 font-semibold">{errorMessage(unsubscribe.error)}</p>}
           <div>
             <button className="btn" disabled={unsubscribe.isPending} onClick={async () => {
               const ok = await confirm({

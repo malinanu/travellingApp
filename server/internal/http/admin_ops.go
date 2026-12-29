@@ -2,6 +2,9 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
 	"net/http"
 	"strings"
 
@@ -9,6 +12,7 @@ import (
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/store/postgres"
 )
 
 var validReportTargets = map[string]bool{"place": true, "review": true, "photo": true}
@@ -32,16 +36,16 @@ func (s *Server) handleCreateReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validReportTargets[req.TargetType] {
-		writeErr(w, http.StatusBadRequest, "invalid targetType")
+		writeErr(w, http.StatusBadRequest, "That kind of content can't be reported.")
 		return
 	}
 	if !validReportReasons[req.Reason] {
-		writeErr(w, http.StatusBadRequest, "invalid reason")
+		writeErr(w, http.StatusBadRequest, "Please pick a reason for the report from the list.")
 		return
 	}
 	targetID := strings.TrimSpace(req.TargetID)
 	if targetID == "" || len(targetID) > 128 {
-		writeErr(w, http.StatusBadRequest, "invalid targetId")
+		writeErr(w, http.StatusBadRequest, "The report doesn't say which item it is about.")
 		return
 	}
 	details := sanitizeText(req.Details, 1000)
@@ -66,7 +70,7 @@ func (s *Server) handleCreateReport(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAdminReports(w http.ResponseWriter, r *http.Request) {
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
 	if status != "" && status != "open" && status != "resolved" && status != "dismissed" {
-		writeErr(w, http.StatusBadRequest, "invalid status filter")
+		writeErr(w, http.StatusBadRequest, "The status filter must be open, resolved or dismissed.")
 		return
 	}
 	items, err := s.Store.ListContentReports(r.Context(), status, 100)
@@ -94,7 +98,7 @@ func (s *Server) handleAdminReportAction(w http.ResponseWriter, r *http.Request)
 	case "dismiss":
 		status = "dismissed"
 	default:
-		writeErr(w, http.StatusBadRequest, "action must be resolve, dismiss, or takedown")
+		writeErr(w, http.StatusBadRequest, "The action must be resolve, dismiss or takedown.")
 		return
 	}
 
@@ -107,25 +111,37 @@ func (s *Server) handleAdminReportAction(w http.ResponseWriter, r *http.Request)
 	}
 
 	if req.Action == "takedown" {
+		var takeErr error
 		switch rep.TargetType {
 		case "review":
-			_ = s.Store.DeleteReview(r.Context(), rep.TargetID)
+			takeErr = s.Store.DeleteReview(r.Context(), rep.TargetID)
 		case "photo":
-			_ = s.Store.DeleteMedia(r.Context(), rep.TargetID)
+			takeErr = s.Store.DeleteMedia(r.Context(), rep.TargetID)
 		case "place":
-			if place, pErr := s.Store.PlaceByID(r.Context(), rep.TargetID); pErr == nil && place.VendorID != nil {
-				_ = s.Store.SetVendorStatus(r.Context(), *place.VendorID, domain.VendorRejected)
+			place, pErr := s.Store.PlaceByID(r.Context(), rep.TargetID)
+			switch {
+			case pErr != nil:
+				takeErr = fmt.Errorf("load place: %w", pErr)
+			case place.VendorID != nil:
+				takeErr = s.Store.SetVendorStatus(r.Context(), *place.VendorID, domain.VendorRejected)
 			}
+		}
+		if takeErr != nil && !errors.Is(takeErr, postgres.ErrNotFound) {
+			log.Printf("content report %s: take down %s %s: %v", rep.ID, rep.TargetType, rep.TargetID, takeErr)
+			writeErr(w, http.StatusInternalServerError, "The report was marked resolved, but taking the content down failed. Please remove it by hand or try again.")
+			return
 		}
 	}
 	meta, _ := json.Marshal(map[string]string{"note": note})
-	_ = s.Store.InsertAdminAuditLog(r.Context(), domain.AdminAuditLog{
+	if err := s.Store.InsertAdminAuditLog(r.Context(), domain.AdminAuditLog{
 		ActorID:    adminID,
 		Action:     "report." + req.Action,
 		TargetType: rep.TargetType,
 		TargetID:   rep.TargetID,
 		Metadata:   meta,
-	})
+	}); err != nil {
+		log.Printf("content report %s: write audit log action=%s admin=%s: %v", rep.ID, req.Action, adminID, err)
+	}
 	writeJSON(w, http.StatusOK, rep)
 }
 
@@ -160,7 +176,7 @@ func (s *Server) handleVendorSupportCreate(w http.ResponseWriter, r *http.Reques
 	subject := sanitizeText(req.Subject, 160)
 	message := sanitizeText(req.Message, 2000)
 	if subject == "" || message == "" {
-		writeErr(w, http.StatusBadRequest, "subject and message are required")
+		writeErr(w, http.StatusBadRequest, "Please fill in both the subject and the message.")
 		return
 	}
 	tkt, err := s.Store.CreateSupportTicket(r.Context(), domain.SupportTicket{

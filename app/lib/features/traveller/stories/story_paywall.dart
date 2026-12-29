@@ -104,9 +104,14 @@ class _StoryPaywallState extends ConsumerState<StoryPaywall> with WidgetsBinding
       setState(() => _purchaseId = co.purchaseId);
       _poll?.cancel();
       _poll = Timer.periodic(ref.read(paymentPollIntervalProvider), (_) => _check());
-    } catch (e) {
+    } catch (e, st) {
+      if (e is StateError) {
+        debugPrint('stories: payment page did not open (item=${widget.item.id})');
+      } else {
+        logFailure('stories: start purchase (item=${widget.item.id})', e, stack: st);
+      }
       messenger?.showSnackBar(SnackBar(
-        content: Text(e is StateError ? "Couldn't open the payment page." : ApiClient.errorMessage(e)),
+        content: Text(e is StateError ? "Couldn't open the payment page." : userMessage(e)),
       ));
     } finally {
       if (mounted) setState(() => _opening = false);
@@ -134,8 +139,10 @@ class _StoryPaywallState extends ConsumerState<StoryPaywall> with WidgetsBinding
           const SnackBar(content: Text("The payment didn't go through, so you weren't charged.")),
         );
       }
-    } catch (_) {
-      // Offline for a moment: keep polling.
+    } catch (e) {
+      // Offline for a moment: keep polling. Requests are logged by
+      // ApiClient; anything else is a bug worth seeing.
+      if (Failure.from(e).isBug) logFailure('stories: purchase status check (item=${widget.item.id})', e);
     }
   }
 

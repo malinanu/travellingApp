@@ -35,14 +35,14 @@ func (s *Store) OtherSessionDevices(ctx context.Context, userID, exceptSessionID
 		WHERE user_id = $1 AND id <> $2
 		ORDER BY created_at DESC LIMIT $3`, userID, exceptSessionID, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("OtherSessionDevices: select from user_sessions", err)
 	}
 	defer rows.Close()
 	var out []SessionDevice
 	for rows.Next() {
 		var d SessionDevice
 		if err := rows.Scan(&d.Client, &d.DeviceLabel); err != nil {
-			return nil, err
+			return nil, wrapErr("OtherSessionDevices: read row", err)
 		}
 		out = append(out, d)
 	}
@@ -112,14 +112,14 @@ func (s *Store) VendorClaimsForDay(ctx context.Context, from, to time.Time) ([]V
 		WHERE v.status = 'approved' AND d.claimed > 0
 		ORDER BY d.vendor_id`, from, to)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorClaimsForDay: query day", err)
 	}
 	defer rows.Close()
 	var out []VendorClaimsDay
 	for rows.Next() {
 		var d VendorClaimsDay
 		if err := rows.Scan(&d.VendorID, &d.VendorName, &d.Claimed, &d.Redeemed, &d.TopOffer, &d.TopOfferN); err != nil {
-			return nil, err
+			return nil, wrapErr("VendorClaimsForDay: read row", err)
 		}
 		out = append(out, d)
 	}
@@ -133,14 +133,14 @@ func (s *Store) EmailDigestDone(ctx context.Context, kind string, day time.Time)
 	var done bool
 	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM email_digest_runs WHERE kind = $1 AND day = $2::date)`,
 		kind, day.Format("2006-01-02")).Scan(&done)
-	return done, err
+	return done, wrapErr("EmailDigestDone: select", err)
 }
 
 // MarkEmailDigestDone records that the digest kind went out for day.
 func (s *Store) MarkEmailDigestDone(ctx context.Context, kind string, day time.Time) error {
 	_, err := s.Pool.Exec(ctx, `INSERT INTO email_digest_runs (kind, day) VALUES ($1, $2::date) ON CONFLICT DO NOTHING`,
 		kind, day.Format("2006-01-02"))
-	return err
+	return wrapErr("MarkEmailDigestDone: insert into email_digest_runs", err)
 }
 
 // ---- plan renewals ----
@@ -157,7 +157,7 @@ func (s *Store) SubscriptionsEndingBetween(ctx context.Context, from, to time.Ti
 			WHERE m.idempotency_key = $3 || vs.vendor_id || ':' || to_char(vs.current_period_end AT TIME ZONE 'UTC', 'YYYY-MM-DD'))
 		ORDER BY vs.current_period_end`, from, to, idempotencyPrefix)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("SubscriptionsEndingBetween: query", err)
 	}
 	defer rows.Close()
 	var out []domain.VendorSubscription
@@ -208,7 +208,7 @@ func (s *Store) OpsDigestCounts(ctx context.Context, since time.Time) (OpsDigest
 			(SELECT count(*) FROM river_job WHERE state = 'discarded' AND finalized_at >= $1)`, since).Scan(
 		&c.VendorApplications, &c.OpenReports, &c.OpenSupport, &c.RefundsToAction, &c.PayoutDrafts, &c.PayoutsFailed,
 		&c.PaymentIssues, &c.EmailsBounced, &c.EmailsFailed, &c.JobBacklog, &c.JobsDiscarded)
-	return c, err
+	return c, wrapErr("OpsDigestCounts: select", err)
 }
 
 // ---- newsletter double opt-in ----
@@ -220,7 +220,7 @@ func (s *Store) NewsletterConfirmed(ctx context.Context, email string) (bool, er
 	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM public_leads
 		WHERE kind = 'newsletter' AND lower(email) = lower($1) AND confirmed_at IS NOT NULL
 		AND unsubscribed_at IS NULL)`, email).Scan(&ok)
-	return ok, err
+	return ok, wrapErr("NewsletterConfirmed: select", err)
 }
 
 // CreateNewsletterLead stores a newsletter sign-up waiting for its
@@ -236,7 +236,7 @@ func (s *Store) CreateNewsletterLead(ctx context.Context, id, email, source, tok
 		WHERE id = (SELECT id FROM public_leads WHERE kind = 'newsletter' AND lower(email) = lower($1)
 			ORDER BY created_at DESC LIMIT 1)`, email, tokenHash, expiresAt)
 	if err != nil {
-		return err
+		return wrapErr("CreateNewsletterLead: update public_leads", err)
 	}
 	if tag.RowsAffected() > 0 {
 		return nil
@@ -244,7 +244,7 @@ func (s *Store) CreateNewsletterLead(ctx context.Context, id, email, source, tok
 	_, err = s.Pool.Exec(ctx, `
 		INSERT INTO public_leads (id, kind, email, source, confirm_token_hash, confirm_expires_at)
 		VALUES ($1, 'newsletter', $2, $3, $4, $5)`, id, email, source, tokenHash, expiresAt)
-	return err
+	return wrapErr("CreateNewsletterLead: insert into public_leads", err)
 }
 
 // ErrNewsletterTokenExpired is returned for a confirm link past its time.
@@ -263,7 +263,7 @@ func (s *Store) ConfirmNewsletter(ctx context.Context, tokenHash string, now tim
 		return "", ErrNotFound
 	}
 	if err != nil {
-		return "", err
+		return "", wrapErr("ConfirmNewsletter: select from public_leads", err)
 	}
 	if confirmed != nil {
 		return email, nil
@@ -273,5 +273,5 @@ func (s *Store) ConfirmNewsletter(ctx context.Context, tokenHash string, now tim
 	}
 	_, err = s.Pool.Exec(ctx, `UPDATE public_leads SET confirmed_at = $2 WHERE confirm_token_hash = $1 AND confirmed_at IS NULL`,
 		tokenHash, now)
-	return email, err
+	return email, wrapErr("ConfirmNewsletter: update public_leads", err)
 }

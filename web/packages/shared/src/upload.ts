@@ -1,4 +1,4 @@
-import type { Api } from './api';
+import { UserError, type Api } from './api';
 import type { Media } from './types';
 
 /** What role a piece of media plays for its owner. */
@@ -49,19 +49,23 @@ export async function uploadMedia(api: Api, file: File, target: UploadTarget): P
       headers: { 'Content-Type': file.type },
       body: file,
     });
-  } catch {
+  } catch (e) {
     // fetch() throws its own bare "TypeError: Failed to fetch" — with no
     // HTTP status at all — when the request never gets a response. For
     // this direct-to-R2 PUT that is either a browser extension blocking it
-    // (net::ERR_BLOCKED_BY_CLIENT) or R2's bucket CORS policy not allowing
-    // this origin (a Cloudflare dashboard setting,
-    // not something wrong with the file or a transient blip most of the
-    // time). Rethrow something a vendor/admin can actually act on instead
-    // of that cryptic browser string, naming the site that has to be in the
-    // bucket's AllowedOrigins (each web app uploads from its own origin).
-    const origin = typeof window === 'undefined' ? 'this site' : window.location.origin;
-    throw new Error(
-      `Couldn't reach file storage. If you use an ad blocker or privacy extension, turn it off for this site and try again. Otherwise the storage may not allow uploads from ${origin} yet (Cloudflare R2 → bucket → Settings → CORS policy). It's not your file.`,
+    // (net::ERR_BLOCKED_BY_CLIENT), the connection dropping, or R2's bucket
+    // CORS policy not allowing this origin (a Cloudflare dashboard setting:
+    // R2 → bucket → Settings → CORS policy; each web app uploads from its
+    // own origin). The user gets something they can act on; the developer
+    // detail goes to the console, not the screen.
+    const origin = typeof window === 'undefined' ? 'unknown' : window.location.origin;
+    console.error(
+      `upload: PUT to file storage got no response (role=${target.role} ownerType=${target.ownerType} origin=${origin} ` +
+        `type=${file.type || '-'} size=${file.size}): ${e instanceof Error ? e.name : 'error'}. ` +
+        'Likely an ad blocker, a dropped connection, or the R2 bucket CORS policy not listing this origin.',
+    );
+    throw new UserError(
+      "Couldn't upload the file. Check your connection, turn off any ad blocker or privacy extension for this site, and try again.",
     );
   }
   if (!put.ok) {
@@ -70,10 +74,11 @@ export async function uploadMedia(api: Api, file: File, target: UploadTarget): P
     // outlive that window and get a real 403 from R2 — surface something
     // actionable instead of a bare status code, same reasoning as the
     // network-failure case above.
+    console.error(`upload: PUT to file storage failed (status=${put.status} role=${target.role} ownerType=${target.ownerType} size=${file.size})`);
     if (put.status === 403) {
-      throw new Error("Upload took too long and the link expired — try again.");
+      throw new UserError('Upload took too long and the link expired — try again.');
     }
-    throw new Error(`Upload failed (${put.status})`);
+    throw new UserError("Couldn't upload the file. Please try again in a moment.");
   }
 
   return api.post<Media>('/media/confirm', {

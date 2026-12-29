@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-import { timeAgo, type ValidateResponse, BRAND_NAME } from '@spotto/shared';
+import { timeAgo, type ValidateResponse, BRAND_NAME, errorMessage } from '@spotto/shared';
 import Shell from '../../components/shell';
 import QrScanner from '../../components/qr-scanner';
 import { api } from '../../lib/api';
@@ -114,7 +114,7 @@ export default function ValidatePage() {
                 </form>
                 {validate.isError && (
                   <p className="text-coral font-bold text-[13px] mt-3">
-                    {validate.error instanceof Error ? validate.error.message : 'Failed'}
+                    {errorMessage(validate.error, 'Couldn’t check that code. Please try again.')}
                   </p>
                 )}
               </div>

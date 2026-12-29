@@ -12,7 +12,7 @@ import { useState } from 'react';
 import type { TwoFactorSetupResponse } from '@spotto/shared';
 import Shell, { useMe, type AdminTwoFactorState } from '../../components/shell';
 import { api } from '../../lib/api';
-import { FieldError, codeRule, fieldErrorId, minLengthRule, requiredRule, useRequiredFields } from '@spotto/shared';
+import { FieldError, codeRule, fieldErrorId, minLengthRule, requiredRule, useRequiredFields, errorMessage } from '@spotto/shared';
 
 export default function AdminProfilePage() {
   const router = useRouter();
@@ -82,7 +82,7 @@ function ChangePasswordSection() {
       setSuccess(true);
       setTimeout(() => setSuccess(false), 2500);
     },
-    onError: (e) => setError(e instanceof Error ? e.message : 'Could not change password'),
+    onError: (e) => setError(errorMessage(e, 'Could not change your password. Please try again.')),
   });
 
   if (!open) {
@@ -136,7 +136,7 @@ function TwoFactorSection({ enabled, enforced }: { enabled: boolean; enforced: b
       setCode('');
       qc.invalidateQueries({ queryKey: ['admin-me'] });
     },
-    onError: (e) => setError(e instanceof Error ? e.message : 'Invalid code'),
+    onError: (e) => setError(errorMessage(e, 'That code is wrong or has expired.')),
   });
   const disable = useMutation({
     mutationFn: () => api.post('/auth/2fa/disable', { code: disableCode }),
@@ -144,7 +144,7 @@ function TwoFactorSection({ enabled, enforced }: { enabled: boolean; enforced: b
       setDisableCode('');
       qc.invalidateQueries({ queryKey: ['admin-me'] });
     },
-    onError: (e) => setError(e instanceof Error ? e.message : 'Invalid code'),
+    onError: (e) => setError(errorMessage(e, 'That code is wrong or has expired.')),
   });
 
   return (

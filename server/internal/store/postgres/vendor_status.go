@@ -22,5 +22,5 @@ func (s *Store) ChangeVendorStatus(ctx context.Context, id string, status domain
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrNotFound
 	}
-	return prev, err
+	return prev, wrapErr("ChangeVendorStatus: update vendors", err)
 }

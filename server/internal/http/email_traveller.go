@@ -64,11 +64,12 @@ func (s *Server) sendEmailVerification(ctx context.Context, u domain.User) error
 		return nil
 	}
 	if s.PublicAPIURL == "" {
-		log.Printf("email verification: PUBLIC_API_URL unset, no link sent to user=%s", u.ID)
+		log.Printf("email verification: PUBLIC_API_URL is not set, so no confirm link was sent to user=%s", u.ID)
 		return errVerifyNotConfigured
 	}
 	raw, id := newResetToken(), newID("evt")
 	if err := s.Store.CreateEmailVerificationToken(ctx, id, u.ID, u.Email, hashResetToken(raw), time.Now().Add(emailVerifyTTL)); err != nil {
+		// Most callers ignore the result (sign-up, email change), so log here.
 		log.Printf("email verification: store link user=%s: %v", u.ID, err)
 		return err
 	}
@@ -94,8 +95,8 @@ func (s *Server) verifyEmail(ctx context.Context, token string) (int, string) {
 	case errors.Is(err, postgres.ErrEmailVerificationStale):
 		return http.StatusBadRequest, "This link was for an email address your account no longer uses."
 	default:
-		log.Printf("email verification: %v", err)
-		return http.StatusInternalServerError, "An unexpected error occurred. Please try again later."
+		log.Printf("email verification: apply confirm link: %v", err)
+		return http.StatusInternalServerError, msgInternal
 	}
 }
 
@@ -129,7 +130,7 @@ func (s *Server) handleResendEmailVerification(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if noRealInbox(u.Email) {
-		writeErr(w, http.StatusConflict, "this account's email can't receive mail")
+		writeErr(w, http.StatusConflict, "This account's email address can't receive mail, so there's nothing to confirm.")
 		return
 	}
 	if at, err := s.Store.LatestEmailVerificationSentAt(r.Context(), u.ID); err != nil {
@@ -141,10 +142,10 @@ func (s *Server) handleResendEmailVerification(w http.ResponseWriter, r *http.Re
 	}
 	switch err := s.sendEmailVerification(r.Context(), u); {
 	case errors.Is(err, errVerifyNotConfigured):
-		writeErr(w, http.StatusServiceUnavailable, "email verification isn't set up yet")
+		writeErr(w, http.StatusServiceUnavailable, "Email confirmation isn't available yet. Please try again later.")
 		return
 	case err != nil:
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "send email confirmation link user="+u.ID)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"sent": true})
@@ -171,7 +172,11 @@ func verifyMail(src copySource, link string) mail.Email {
 // what the gateway did with the refund ("" when there is none).
 func (s *Server) emailBookingCancelledTraveller(ctx context.Context, b domain.Booking, by string, refund postgres.Refund, refundStatus string) {
 	me, err := s.Store.UserByID(ctx, b.TravellerID)
-	if err != nil || me.Email == "" {
+	if err != nil {
+		log.Printf("email: booking cancelled email, load traveller=%s booking=%s: %v", b.TravellerID, b.ID, err)
+		return
+	}
+	if me.Email == "" {
 		return
 	}
 	_ = s.queueEmail(ctx, outEmail{Key: emailBookingCancelled, To: me.Email, ToUserID: me.ID,
@@ -222,7 +227,7 @@ func cancelMoneyLine(b domain.Booking, refund postgres.Refund, refundStatus stri
 func (s *Server) emailRefundProcessed(ctx context.Context, refundID string) {
 	rf, err := s.Store.RefundByID(ctx, refundID)
 	if err != nil {
-		log.Printf("refund email: load %s: %v", refundID, err)
+		log.Printf("refund email: load refund=%s: %v", refundID, err)
 		return
 	}
 	if rf.Status != "succeeded" && rf.Status != "manual_done" {
@@ -230,11 +235,15 @@ func (s *Server) emailRefundProcessed(ctx context.Context, refundID string) {
 	}
 	b, err := s.Store.BookingByID(ctx, rf.BookingID)
 	if err != nil {
-		log.Printf("refund email: booking for %s: %v", refundID, err)
+		log.Printf("refund email: load booking=%s for refund=%s: %v", rf.BookingID, refundID, err)
 		return
 	}
 	me, err := s.Store.UserByID(ctx, b.TravellerID)
-	if err != nil || me.Email == "" {
+	if err != nil {
+		log.Printf("refund email: load traveller=%s for refund=%s: %v", b.TravellerID, refundID, err)
+		return
+	}
+	if me.Email == "" {
 		return
 	}
 	note := s.documentEmailLink("Download your refund note (PDF)", func() (postgres.Document, error) { return s.issueRefundNote(ctx, rf, b) })
@@ -305,7 +314,11 @@ func (s *Server) applyPurchaseEvent(ctx context.Context, ev postgres.PurchaseEve
 
 func (s *Server) emailPurchaseReceipt(ctx context.Context, p postgres.Purchase) {
 	me, err := s.Store.UserByID(ctx, p.UserID)
-	if err != nil || noRealInbox(me.Email) {
+	if err != nil {
+		log.Printf("email: purchase receipt, load user=%s purchase=%s: %v", p.UserID, p.ID, err)
+		return
+	}
+	if noRealInbox(me.Email) {
 		return
 	}
 	receipt := s.documentEmailLink("Download your receipt (PDF)", func() (postgres.Document, error) { return s.issuePurchaseReceipt(ctx, p) })

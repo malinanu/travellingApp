@@ -18,7 +18,7 @@ func scanSession(row pgx.Row) (domain.Session, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Session{}, ErrNotFound
 	}
-	return s, err
+	return s, wrapErr("scanSession: read row", err)
 }
 
 // CreateSession stores a new signed-in device under the hash of its refresh token.
@@ -27,7 +27,7 @@ func (s *Store) CreateSession(ctx context.Context, sess domain.Session, refreshH
 		INSERT INTO user_sessions (id, user_id, refresh_hash, client, device_label, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6)`,
 		sess.ID, sess.UserID, refreshHash, sess.Client, sess.DeviceLabel, sess.ExpiresAt)
-	return err
+	return wrapErr("CreateSession: insert into user_sessions", err)
 }
 
 // SessionByRefreshHash finds the session whose current refresh token hashes to hash.
@@ -51,7 +51,7 @@ func (s *Store) RotateSession(ctx context.Context, id, oldHash, newHash string, 
 		WHERE id = $1 AND refresh_hash = $2 AND revoked_at IS NULL`,
 		id, oldHash, newHash, expiresAt)
 	if err != nil {
-		return false, err
+		return false, wrapErr("RotateSession: update user_sessions", err)
 	}
 	return tag.RowsAffected() == 1, nil
 }
@@ -59,14 +59,14 @@ func (s *Store) RotateSession(ctx context.Context, id, oldHash, newHash string, 
 // RevokeSession ends one session (if it isn't already).
 func (s *Store) RevokeSession(ctx context.Context, id string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE user_sessions SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL`, id)
-	return err
+	return wrapErr("RevokeSession: update user_sessions", err)
 }
 
 // RevokeUserSession ends one session owned by userID.
 func (s *Store) RevokeUserSession(ctx context.Context, userID, id string) error {
 	tag, err := s.Pool.Exec(ctx, `UPDATE user_sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`, id, userID)
 	if err != nil {
-		return err
+		return wrapErr("RevokeUserSession: update user_sessions", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -81,7 +81,7 @@ func (s *Store) RevokeOtherUserSessions(ctx context.Context, userID, keepID stri
 		UPDATE user_sessions SET revoked_at = now()
 		WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL`, userID, keepID)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("RevokeOtherUserSessions: update user_sessions", err)
 	}
 	return tag.RowsAffected(), nil
 }
@@ -93,22 +93,22 @@ func (s *Store) RevokeOtherUserSessions(ctx context.Context, userID, keepID stri
 func (s *Store) RevokeAllUserSessions(ctx context.Context, userID string) (int64, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("RevokeAllUserSessions: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	tag, err := tx.Exec(ctx, `UPDATE users SET token_version = token_version + 1 WHERE id = $1`, userID)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("RevokeAllUserSessions: update users", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return 0, ErrNotFound
 	}
 	ended, err := tx.Exec(ctx, `UPDATE user_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("RevokeAllUserSessions: update user_sessions", err)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM user_push_tokens WHERE user_id = $1`, userID); err != nil {
-		return 0, err
+		return 0, wrapErr("RevokeAllUserSessions: delete from user_push_tokens", err)
 	}
 	return ended.RowsAffected(), tx.Commit(ctx)
 }
@@ -120,7 +120,7 @@ func (s *Store) ActiveUserSessions(ctx context.Context, userID string) ([]domain
 		WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
 		ORDER BY last_used_at DESC`, userID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ActiveUserSessions: query", err)
 	}
 	defer rows.Close()
 	out := []domain.Session{}
@@ -141,7 +141,7 @@ func (s *Store) AllUserSessions(ctx context.Context, userID string) ([]domain.Se
 		WHERE user_id = $1
 		ORDER BY created_at DESC`, userID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("AllUserSessions: query", err)
 	}
 	defer rows.Close()
 	out := []domain.Session{}
@@ -183,14 +183,14 @@ func (s *Store) SearchUsersByStatus(ctx context.Context, q, status string, limit
 		ORDER BY u.created_at DESC
 		LIMIT $2`, q, limit, status)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("SearchUsersByStatus: select from users", err)
 	}
 	defer rows.Close()
 	out := []domain.AdminUserSummary{}
 	for rows.Next() {
 		var u domain.AdminUserSummary
 		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.VendorName, &u.Publisher, &u.CreatedAt, &u.ActiveSessions, &u.LastActiveAt, &u.DemoPrivilege, &u.DemoLocation, &u.DemoLat, &u.DemoLng, &u.AdminGroupID, &u.AdminGroupName, &u.AccountStatus, &u.SuspendedUntil, &u.StatusReason); err != nil {
-			return nil, err
+			return nil, wrapErr("SearchUsersByStatus: read row", err)
 		}
 		out = append(out, u)
 	}

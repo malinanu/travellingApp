@@ -18,7 +18,7 @@ import {
   type AdminGuideStatsResponse,
   type AdminGuideErrorEntry, type AdminAIQuota, type AdminAIHealthResponse, type AdminAIUsageRow,
   type AdminGuideWebSearch,
-  type AdminAIDailyPoint, FieldError, fieldErrorId, useRequiredFields } from '@spotto/shared';
+  type AdminAIDailyPoint, FieldError, fieldErrorId, useRequiredFields, errorMessage } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
@@ -446,7 +446,7 @@ function HealthCard({ models }: { models: { chat: string; embed: string } }) {
           <Zap size={12} /> {health.isPending ? 'Testing…' : 'Test connection'}
         </button>
       )}
-      {health.isError && <ErrorDetail message={(health.error as Error).message} />}
+      {health.isError && <ErrorDetail message={errorMessage(health.error)} />}
     </div>
   );
 }
@@ -525,7 +525,7 @@ function EmbeddingsCard({ embeddings, worker, quota, used }: {
         )}
       </div>
       )}
-      {reembed.isError && <p className="text-[11.5px] font-semibold mt-1" style={{ color: RED }}>{(reembed.error as Error).message}</p>}
+      {reembed.isError && <p className="text-[11.5px] font-semibold mt-1" style={{ color: RED }}>{errorMessage(reembed.error)}</p>}
     </div>
   );
 }
@@ -654,7 +654,7 @@ function LimitsForm({ quota, rateLimitRPM }: { quota: AdminAIQuota; rateLimitRPM
           <span className="text-[11.5px] font-semibold text-muted">A super-admin can let you change these in Admin access.</span>
         )}
         {save.isSuccess && <span className="text-[11.5px] font-semibold flex items-center gap-1" style={{ color: GREEN }}><CheckCircle2 size={12} /> Saved</span>}
-        {save.isError && <span className="text-[11.5px] font-semibold" style={{ color: RED }}>{(save.error as Error).message}</span>}
+        {save.isError && <span className="text-[11.5px] font-semibold" style={{ color: RED }}>{errorMessage(save.error)}</span>}
       </div>
     </form>
   );
@@ -722,7 +722,7 @@ function WebSearchForm({ webSearch }: { webSearch: AdminGuideWebSearch }) {
           <span className="text-[11.5px] font-semibold text-muted">A super-admin can let you change these in Admin access.</span>
         )}
         {save.isSuccess && <span className="text-[11.5px] font-semibold flex items-center gap-1" style={{ color: GREEN }}><CheckCircle2 size={12} /> Saved</span>}
-        {save.isError && <span className="text-[11.5px] font-semibold" style={{ color: RED }}>{(save.error as Error).message}</span>}
+        {save.isError && <span className="text-[11.5px] font-semibold" style={{ color: RED }}>{errorMessage(save.error)}</span>}
       </div>
     </form>
   );

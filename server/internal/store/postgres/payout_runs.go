@@ -52,7 +52,7 @@ func scanPayoutRun(row pgx.Row) (PayoutRun, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotFound
 	}
-	return r, err
+	return r, wrapErr("scanPayoutRun: read row", err)
 }
 
 // PayoutClaim says what ClaimPayoutPeriod found.
@@ -104,7 +104,7 @@ func (s *Store) ClaimPayoutPeriod(ctx context.Context, period time.Time, trigger
 			OR (NOT EXISTS (SELECT 1 FROM payout_runs WHERE period_start = $1)
 				AND EXISTS (SELECT 1 FROM scheduled_task_runs WHERE task = 'payouts' AND last_ok_at >= $1))`,
 		period).Scan(&done); err != nil {
-		return run, "", interrupted, err
+		return run, "", interrupted, wrapErr("ClaimPayoutPeriod: select", err)
 	}
 	if done {
 		return run, PayoutPeriodDone, interrupted, nil
@@ -113,7 +113,7 @@ func (s *Store) ClaimPayoutPeriod(ctx context.Context, period time.Time, trigger
 	var failed int
 	if err := s.Pool.QueryRow(ctx,
 		`SELECT count(*) FROM payout_runs WHERE period_start = $1 AND status = 'failed'`, period).Scan(&failed); err != nil {
-		return run, "", interrupted, err
+		return run, "", interrupted, wrapErr("ClaimPayoutPeriod: select from payout_runs", err)
 	}
 	if maxAttempts > 0 && failed >= maxAttempts {
 		return run, PayoutPeriodGaveUp, interrupted, nil
@@ -150,7 +150,7 @@ func (s *Store) failStalePayoutRuns(ctx context.Context, staleAfter time.Duratio
 		WHERE status = 'running' AND started_at < now() - make_interval(secs => $1)
 		RETURNING `+payoutRunCols, staleAfter.Seconds(), interruptedRunError)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("failStalePayoutRuns: query", err)
 	}
 	defer rows.Close()
 	var out []PayoutRun
@@ -206,7 +206,7 @@ func (s *Store) PayoutRuns(ctx context.Context, limit int) ([]PayoutRun, error) 
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT `+payoutRunCols+` FROM payout_runs ORDER BY started_at DESC LIMIT $1`, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PayoutRuns: query", err)
 	}
 	defer rows.Close()
 	out := []PayoutRun{}
@@ -233,14 +233,14 @@ func (s *Store) PayoutAlertRecipients(ctx context.Context, perm string) ([]strin
 			AND ($1 = ANY(COALESCE(u.admin_permissions, '{}')) OR $1 = ANY(COALESCE(g.permissions, '{}')))
 		ORDER BY 1`, perm)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PayoutAlertRecipients: select from users", err)
 	}
 	defer rows.Close()
 	out := []string{}
 	for rows.Next() {
 		var e string
 		if err := rows.Scan(&e); err != nil {
-			return nil, err
+			return nil, wrapErr("PayoutAlertRecipients: read row", err)
 		}
 		out = append(out, e)
 	}

@@ -11,7 +11,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eye, EyeOff, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
-import { FieldError, fieldErrorId, formatLocalDateTime, renderMarkdown, requiredRule, useConfirm, useRequiredFields, Drawer } from '@spotto/shared';
+import { FieldError, fieldErrorId, formatLocalDateTime, renderMarkdown, requiredRule, useConfirm, useRequiredFields, Drawer, errorMessage } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { MarkdownEditor } from '../../components/content-fields';
@@ -106,12 +106,12 @@ function FaqTab({ canPublish }: { canPublish: boolean }) {
   const save = useMutation({
     mutationFn: (a: HelpArticle) => api.put(`/admin/help/${a.id}`, a),
     onSuccess: () => { setActionError(null); refresh(); },
-    onError: (e) => setActionError((e as Error)?.message || 'Something went wrong. Try again.'),
+    onError: (e) => setActionError(errorMessage(e, 'Something went wrong. Try again.')),
   });
   const remove = useMutation({
     mutationFn: (id: string) => api.del(`/admin/help/${id}`),
     onSuccess: () => { setActionError(null); refresh(); },
-    onError: (e) => setActionError((e as Error)?.message || 'Something went wrong. Try again.'),
+    onError: (e) => setActionError(errorMessage(e, 'Something went wrong. Try again.')),
   });
 
   return (
@@ -240,7 +240,7 @@ function FaqModal({ article, audience, locales, onClose, onSaved }: {
           }}>
           {mutation.isError && (
             <div className="bg-red-500/10 text-red-500 p-3 rounded text-sm font-semibold">
-              Couldn&apos;t save: {(mutation.error as Error)?.message || 'try again.'}
+              Couldn&apos;t save: {errorMessage(mutation.error, 'try again.')}
             </div>
           )}
           <div className="grid grid-cols-2 gap-4">
@@ -365,7 +365,7 @@ function LegalEditor({ summary, onClose }: { summary: LegalSummary; onClose: () 
   const [confirm, confirmDialog] = useConfirm();
   const nextVersion = summary.draft?.version ?? (summary.current?.version ?? 0) + 1;
   const refresh = () => qc.invalidateQueries({ queryKey: LEGAL_KEY });
-  const fail = (e: unknown) => setErr((e as Error)?.message || 'Something went wrong. Try again.');
+  const fail = (e: unknown) => setErr(errorMessage(e, 'Something went wrong. Try again.'));
 
   const saveDraft = useMutation({
     mutationFn: () => api.put<LegalDoc>(`/admin/legal/${summary.type}/draft`, { title, body, changeNote }),

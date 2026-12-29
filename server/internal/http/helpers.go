@@ -5,12 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/base32"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
-	"github.com/spotto/server/internal/store/postgres"
 )
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -56,32 +54,6 @@ func etagMatches(headerVal, current string) bool {
 		}
 	}
 	return false
-}
-
-func writeErr(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
-}
-
-// storeErr maps ErrNotFound to 404, everything else to 500.
-func storeErr(w http.ResponseWriter, err error) {
-	if errors.Is(err, postgres.ErrNotFound) {
-		writeErr(w, http.StatusNotFound, "The requested item could not be found.")
-		return
-	}
-	writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
-}
-
-func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) {
-			writeErr(w, http.StatusRequestEntityTooLarge, "request body too large")
-			return false
-		}
-		writeErr(w, http.StatusBadRequest, "invalid json body")
-		return false
-	}
-	return true
 }
 
 const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // no 0/O/1/I

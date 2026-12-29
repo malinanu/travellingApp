@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"log"
 	"path"
 	"strings"
@@ -58,7 +59,7 @@ func (s *Server) runThumbnailSweep(ctx context.Context) {
 	}
 	pending, err := s.Store.MediaPendingThumbnails(ctx, thumbnailBatchSize)
 	if err != nil {
-		log.Printf("thumbnail worker: list pending: %v", err)
+		log.Printf("thumbnail worker: list pending media failed: %v", err)
 		return
 	}
 
@@ -72,11 +73,11 @@ func (s *Server) runThumbnailSweep(ctx context.Context) {
 			done++
 			continue
 		}
-		log.Printf("thumbnail worker: %s: %v", m.ID, err)
+		log.Printf("thumbnail worker: make thumbnails failed (media_id=%s): %v", m.ID, err)
 		var decodeErr *errThumbnailDecode
 		if errors.As(err, &decodeErr) {
 			if serr := s.Store.SetMediaThumbnailError(ctx, m.ID, err.Error()); serr != nil {
-				log.Printf("thumbnail worker: record error for %s: %v", m.ID, serr)
+				log.Printf("thumbnail worker: save thumbnail error failed (media_id=%s): %v", m.ID, serr)
 			}
 			failed++
 		} else {
@@ -85,7 +86,9 @@ func (s *Server) runThumbnailSweep(ctx context.Context) {
 			retrying++
 		}
 	}
-	log.Printf("thumbnail worker: %d done, %d failed, %d retrying (of %d pending)", done, failed, retrying, len(pending))
+	if len(pending) > 0 { // runs every few seconds; stay quiet when idle
+		log.Printf("thumbnail worker: %d done, %d failed, %d retrying (of %d pending)", done, failed, retrying, len(pending))
+	}
 }
 
 // generateAndStoreThumbnails fetches m's original bytes, generates both
@@ -94,20 +97,23 @@ func (s *Server) runThumbnailSweep(ctx context.Context) {
 func (s *Server) generateAndStoreThumbnails(ctx context.Context, m domain.Media) error {
 	body, _, err := s.Media.Get(ctx, m.ObjectKey)
 	if err != nil {
-		return err
+		return fmt.Errorf("fetch original %s: %w", m.ObjectKey, err)
 	}
 	defer body.Close()
 
 	thumbs, err := media.GenerateThumbnails(body)
 	if err != nil {
-		return &errThumbnailDecode{err}
+		return &errThumbnailDecode{fmt.Errorf("decode image: %w", err)}
 	}
 
 	thumbKey := strings.TrimSuffix(m.ObjectKey, path.Ext(m.ObjectKey)) + "_thumb.jpg"
 	if err := s.Media.Put(ctx, thumbKey, "image/jpeg", bytes.NewReader(thumbs.Thumb)); err != nil {
-		return err
+		return fmt.Errorf("upload thumbnail %s: %w", thumbKey, err)
 	}
 
 	micro := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(thumbs.Micro)
-	return s.Store.SetMediaThumbnails(ctx, m.ID, thumbKey, micro)
+	if err := s.Store.SetMediaThumbnails(ctx, m.ID, thumbKey, micro); err != nil {
+		return fmt.Errorf("save thumbnails: %w", err)
+	}
+	return nil
 }

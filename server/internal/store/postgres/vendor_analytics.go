@@ -28,7 +28,7 @@ func (s *Store) insertPlaceEvents(ctx context.Context, events []domain.PlaceEven
 	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("insertPlaceEvents: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 
@@ -67,7 +67,7 @@ func (s *Store) insertPlaceEvents(ctx context.Context, events []domain.PlaceEven
 		LEFT JOIN users u ON u.id = e.user_id`,
 		placeIDs, kinds, sources, userIDs, ats, keys, counted)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("insertPlaceEvents: insert into place_events", err)
 	}
 	n := tag.RowsAffected()
 	if n > 0 && emitOutbox {
@@ -80,7 +80,7 @@ func (s *Store) insertPlaceEvents(ctx context.Context, events []domain.PlaceEven
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return 0, err
+		return 0, wrapErr("insertPlaceEvents: commit", err)
 	}
 	return n, nil
 }
@@ -92,11 +92,11 @@ func (s *Store) RecordOfferView(ctx context.Context, offerID, userID string) err
 	rows, err := s.Pool.Query(ctx, `
 		SELECT p.id FROM offers o JOIN places p ON p.vendor_id = o.vendor_id WHERE o.id = $1`, offerID)
 	if err != nil {
-		return err
+		return wrapErr("RecordOfferView: select from offers", err)
 	}
 	placeIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return err
+		return wrapErr("RecordOfferView: read rows", err)
 	}
 	now := time.Now()
 	events := make([]domain.PlaceEvent, 0, len(placeIDs))
@@ -177,7 +177,7 @@ func (s *Store) VendorDailySeries(ctx context.Context, vendorID string, from, to
 		LEFT JOIN ck ON ck.day = days.day
 		ORDER BY days.day`, vendorID, start, end)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorDailySeries: query days", err)
 	}
 	defer rows.Close()
 	var out []domain.VendorDay
@@ -186,7 +186,7 @@ func (s *Store) VendorDailySeries(ctx context.Context, vendorID string, from, to
 		var day time.Time
 		if err := rows.Scan(&day, &d.Impressions, &d.ProfileViews, &d.Directions, &d.Calls,
 			&d.Websites, &d.Socials, &d.OfferViews, &d.Claims, &d.Redemptions, &d.Bookings, &d.Checkins); err != nil {
-			return nil, err
+			return nil, wrapErr("VendorDailySeries: read row", err)
 		}
 		d.Day = time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, domain.ColomboTZ)
 		out = append(out, d)
@@ -211,13 +211,13 @@ func (s *Store) VendorHourly(ctx context.Context, vendorID string, since time.Ti
 			WHERE p.vendor_id = $1 AND c.created_at >= $2
 		) x GROUP BY h`, vendorID, since)
 	if err != nil {
-		return out, err
+		return out, wrapErr("VendorHourly: select", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var h, n int
 		if err := rows.Scan(&h, &n); err != nil {
-			return out, err
+			return out, wrapErr("VendorHourly: read row", err)
 		}
 		if h >= 0 && h < 24 {
 			out[h] = n
@@ -245,13 +245,13 @@ func (s *Store) WeeklyProfileViews(ctx context.Context, vendorID, category strin
 		  AND created_at < $3 AND created_at >= $3::timestamptz - make_interval(days => 7 * $2)
 		GROUP BY w`, vendorID, weeks, end)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, wrapErr("WeeklyProfileViews: select from place_events", err)
 	}
 	for rows.Next() {
 		var w, n int
 		if err := rows.Scan(&w, &n); err != nil {
 			rows.Close()
-			return nil, nil, err
+			return nil, nil, wrapErr("WeeklyProfileViews: read row", err)
 		}
 		if w >= 0 && w < weeks {
 			you[weeks-1-w] = n
@@ -259,13 +259,13 @@ func (s *Store) WeeklyProfileViews(ctx context.Context, vendorID, category strin
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, wrapErr("WeeklyProfileViews: read rows", err)
 	}
 
 	var cohort int
 	if err := s.Pool.QueryRow(ctx,
 		`SELECT count(*) FROM vendors WHERE status = 'approved' AND category = $1`, category).Scan(&cohort); err != nil {
-		return nil, nil, err
+		return nil, nil, wrapErr("WeeklyProfileViews: select from vendors", err)
 	}
 	if cohort < MinBenchmarkCohort {
 		return you, nil, nil
@@ -288,14 +288,14 @@ func (s *Store) WeeklyProfileViews(ctx context.Context, vendorID, category strin
 		LEFT JOIN counts c ON c.vendor_id = v.id AND c.w = w.w
 		GROUP BY w.w`, category, weeks, end)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, wrapErr("WeeklyProfileViews: query v", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var w int
 		var median float64
 		if err := rows.Scan(&w, &median); err != nil {
-			return nil, nil, err
+			return nil, nil, wrapErr("WeeklyProfileViews: read row", err)
 		}
 		if w >= 0 && w < weeks {
 			cat[weeks-1-w] = median
@@ -309,7 +309,7 @@ func (s *Store) ActiveOfferCount(ctx context.Context, vendorID string) (int, err
 	var n int
 	err := s.Pool.QueryRow(ctx,
 		`SELECT count(*) FROM offers WHERE vendor_id = $1 AND status = 'live'`, vendorID).Scan(&n)
-	return n, err
+	return n, wrapErr("ActiveOfferCount: select from offers", err)
 }
 
 // CommittedOfferCount counts the offers that use one of a vendor's plan
@@ -321,7 +321,7 @@ func (s *Store) CommittedOfferCount(ctx context.Context, vendorID, excludeID str
 		SELECT count(*) FROM offers
 		WHERE vendor_id = $1 AND status IN ('live', 'ending', 'scheduled')
 		  AND taken_down_at IS NULL AND id <> $2`, vendorID, excludeID).Scan(&n)
-	return n, err
+	return n, wrapErr("CommittedOfferCount: select from offers", err)
 }
 
 // TopOfferSince returns the title and redemptions of the vendor's offer with
@@ -336,7 +336,7 @@ func (s *Store) TopOfferSince(ctx context.Context, vendorID string, since time.T
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", 0, nil
 	}
-	return title, n, err
+	return title, n, wrapErr("TopOfferSince: select from claims", err)
 }
 
 // VendorOwner returns the vendor's owner account. domain.Vendor.Owner is the
@@ -360,7 +360,7 @@ func (s *Store) LastFlashSale(ctx context.Context, vendorID string) (time.Time, 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return time.Time{}, 0, nil
 	}
-	return at, pct, err
+	return at, pct, wrapErr("LastFlashSale: select from vendor_flash_sales", err)
 }
 
 // FlashSaleResult says whether RecordFlashSaleIfAllowed recorded a send.
@@ -381,11 +381,11 @@ const (
 func (s *Store) RecordFlashSaleIfAllowed(ctx context.Context, vendorID string, discountPct int, cooldown time.Duration, monthlyLimit int, monthStart time.Time) (FlashSaleResult, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("RecordFlashSaleIfAllowed: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('flash_sale:' || $1))`, vendorID); err != nil {
-		return 0, err
+		return 0, wrapErr("RecordFlashSaleIfAllowed: select", err)
 	}
 	var recent bool
 	var thisMonth int
@@ -394,7 +394,7 @@ func (s *Store) RecordFlashSaleIfAllowed(ctx context.Context, vendorID string, d
 		       count(*) FILTER (WHERE sent_at >= $3)
 		FROM vendor_flash_sales WHERE vendor_id = $1`,
 		vendorID, cooldown.Seconds(), monthStart).Scan(&recent, &thisMonth); err != nil {
-		return 0, err
+		return 0, wrapErr("RecordFlashSaleIfAllowed: select from vendor_flash_sales", err)
 	}
 	if recent {
 		return FlashSaleCoolingDown, nil
@@ -404,7 +404,7 @@ func (s *Store) RecordFlashSaleIfAllowed(ctx context.Context, vendorID string, d
 	}
 	if _, err := tx.Exec(ctx,
 		`INSERT INTO vendor_flash_sales (vendor_id, discount_pct) VALUES ($1, $2)`, vendorID, discountPct); err != nil {
-		return 0, err
+		return 0, wrapErr("RecordFlashSaleIfAllowed: insert into vendor_flash_sales", err)
 	}
 	return FlashSaleRecorded, tx.Commit(ctx)
 }
@@ -414,7 +414,7 @@ func (s *Store) FlashSalesSince(ctx context.Context, vendorID string, since time
 	var n int
 	err := s.Pool.QueryRow(ctx,
 		`SELECT count(*) FROM vendor_flash_sales WHERE vendor_id = $1 AND sent_at >= $2`, vendorID, since).Scan(&n)
-	return n, err
+	return n, wrapErr("FlashSalesSince: select from vendor_flash_sales", err)
 }
 
 // nearbyTravellersCTE selects distinct users whose presence cell (degrees x
@@ -442,7 +442,7 @@ func (s *Store) FlashReach(ctx context.Context, lat, lng, radiusKm float64, day 
 		       count(*) FILTER (WHERE `+flashSaleAudienceSQL+`)
 		FROM near JOIN users u ON u.id = near.user_id`,
 		lat, lng, radiusKm, day.Format("2006-01-02")).Scan(&r.InRange, &r.Nomads, &r.Surfers, &r.Reachable)
-	return r, err
+	return r, wrapErr("FlashReach: query row", err)
 }
 
 // ClaimVendorReportWeek records that this week's report is being sent.
@@ -451,7 +451,7 @@ func (s *Store) ClaimVendorReportWeek(ctx context.Context, vendorID string, week
 	tag, err := s.Pool.Exec(ctx, `INSERT INTO vendor_report_sends (vendor_id, week_start)
 		VALUES ($1, $2::date) ON CONFLICT DO NOTHING`, vendorID, weekStart.Format("2006-01-02"))
 	if err != nil {
-		return false, err
+		return false, wrapErr("ClaimVendorReportWeek: insert into vendor_report_sends", err)
 	}
 	return tag.RowsAffected() == 1, nil
 }
@@ -461,7 +461,7 @@ func (s *Store) ClaimVendorReportWeek(ctx context.Context, vendorID string, week
 func (s *Store) ReleaseVendorReportWeek(ctx context.Context, vendorID string, weekStart time.Time) error {
 	_, err := s.Pool.Exec(ctx, `DELETE FROM vendor_report_sends WHERE vendor_id = $1 AND week_start = $2::date`,
 		vendorID, weekStart.Format("2006-01-02"))
-	return err
+	return wrapErr("ReleaseVendorReportWeek: delete from vendor_report_sends", err)
 }
 
 // VendorPlaceProfile is a vendor-linked place with the vendor profile its
@@ -481,14 +481,14 @@ func (s *Store) VendorPlaceProfiles(ctx context.Context) ([]VendorPlaceProfile, 
 		       COALESCE(p.data->>'hours', ''), CASE WHEN jsonb_typeof(p.data->'openNow') = 'boolean' THEN (p.data->>'openNow')::boolean ELSE false END
 		FROM places p JOIN vendors v ON v.id = p.vendor_id`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorPlaceProfiles: select from places", err)
 	}
 	defer rows.Close()
 	var out []VendorPlaceProfile
 	for rows.Next() {
 		var p VendorPlaceProfile
 		if err := rows.Scan(&p.PlaceID, &p.Profile, &p.Hours, &p.OpenNow); err != nil {
-			return nil, err
+			return nil, wrapErr("VendorPlaceProfiles: read row", err)
 		}
 		out = append(out, p)
 	}
@@ -501,5 +501,5 @@ func (s *Store) SetPlaceOpenState(ctx context.Context, placeID, hours string, op
 		UPDATE places
 		SET data = jsonb_set(jsonb_set(data, '{hours}', to_jsonb($2::text)), '{openNow}', to_jsonb($3::boolean))
 		WHERE id = $1`, placeID, hours, openNow)
-	return err
+	return wrapErr("SetPlaceOpenState: update places", err)
 }

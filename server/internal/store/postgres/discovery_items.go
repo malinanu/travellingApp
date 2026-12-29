@@ -29,7 +29,7 @@ func scanDiscoveryItems(rows pgx.Rows, err error) ([]discovery.Item, error) {
 		var tr []byte
 		if err := rows.Scan(&it.Slot, &it.Key, &it.Label, &it.Subtitle, &it.Icon, &it.Query, &it.Moment, &it.Tags,
 			&it.SortOrder, &it.StartsOn, &it.EndsOn, &it.Areas, &tr, &it.Hidden); err != nil {
-			return nil, err
+			return nil, wrapErr("scanDiscoveryItems: read row", err)
 		}
 		it.Translations = map[string]discovery.Translation{}
 		if len(tr) > 0 {
@@ -66,11 +66,11 @@ type DiscoveryEdit struct {
 func (s *Store) EditDiscoveryItems(ctx context.Context, change func(current []discovery.Item) (DiscoveryEdit, error)) ([]discovery.Item, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("EditDiscoveryItems: begin transaction", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('discovery_items'))`); err != nil {
-		return nil, err
+		return nil, wrapErr("EditDiscoveryItems: select", err)
 	}
 	current, err := scanDiscoveryItems(tx.Query(ctx, discoveryItemsSQL))
 	if err != nil {
@@ -82,7 +82,7 @@ func (s *Store) EditDiscoveryItems(ctx context.Context, change func(current []di
 	}
 	for _, it := range edit.Deletes {
 		if _, err := tx.Exec(ctx, `DELETE FROM discovery_items WHERE slot = $1 AND item_key = $2`, it.Slot, it.Key); err != nil {
-			return nil, err
+			return nil, wrapErr("EditDiscoveryItems: delete from discovery_items", err)
 		}
 	}
 	for _, it := range edit.Upserts {
@@ -99,7 +99,7 @@ func (s *Store) EditDiscoveryItems(ctx context.Context, change func(current []di
 		}
 		trJSON, err := json.Marshal(tr)
 		if err != nil {
-			return nil, err
+			return nil, wrapErr("EditDiscoveryItems: encode json", err)
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO discovery_items (slot, item_key, label, subtitle, icon, query, moment, tags, sort_order,
@@ -112,7 +112,7 @@ func (s *Store) EditDiscoveryItems(ctx context.Context, change func(current []di
 				translations = EXCLUDED.translations, hidden = EXCLUDED.hidden, updated_at = now()`,
 			it.Slot, it.Key, it.Label, it.Subtitle, it.Icon, it.Query, it.Moment, tags, it.SortOrder,
 			it.StartsOn, it.EndsOn, areas, trJSON, it.Hidden); err != nil {
-			return nil, err
+			return nil, wrapErr("EditDiscoveryItems: insert into discovery_items", err)
 		}
 	}
 	after, err := scanDiscoveryItems(tx.Query(ctx, discoveryItemsSQL))

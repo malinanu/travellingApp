@@ -76,7 +76,7 @@ func (p *KafkaPublisher) Publish(ctx context.Context, topic, key string, value [
 	numParts, err := p.ensureTopicPartitions(ctx, topic)
 	if err != nil {
 		p.resetConn()
-		return err
+		return fmt.Errorf("events: publish to %s: read partitions: %w", topic, err)
 	}
 	part := partitionForKey(key, numParts)
 
@@ -85,9 +85,12 @@ func (p *KafkaPublisher) Publish(ctx context.Context, topic, key string, value [
 	resp, err := p.roundTrip(ctx, req)
 	if err != nil {
 		p.resetConn()
-		return err
+		return fmt.Errorf("events: publish to %s[%d]: %w", topic, part, err)
 	}
-	return decodeProduceResponse(resp, topic, part)
+	if err := decodeProduceResponse(resp, topic, part); err != nil {
+		return fmt.Errorf("events: publish to %s[%d]: %w", topic, part, err)
+	}
+	return nil
 }
 
 func (p *KafkaPublisher) ensureTopicPartitions(ctx context.Context, topic string) (int32, error) {
@@ -204,7 +207,7 @@ func (c *KafkaConsumer) Poll(ctx context.Context) ([]Record, error) {
 
 	if err := c.ensureOffsets(ctx); err != nil {
 		c.resetConn()
-		return nil, err
+		return nil, fmt.Errorf("events: poll %v: read offsets: %w", c.topics, err)
 	}
 	if len(c.offsets) == 0 {
 		return nil, nil
@@ -214,11 +217,11 @@ func (c *KafkaConsumer) Poll(ctx context.Context) ([]Record, error) {
 	resp, err := c.roundTrip(ctx, req)
 	if err != nil {
 		c.resetConn()
-		return nil, err
+		return nil, fmt.Errorf("events: poll %v: fetch: %w", c.topics, err)
 	}
 	recs, nextOffsets, err := decodeFetchResponse(resp)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("events: poll %v: decode fetch response: %w", c.topics, err)
 	}
 	for topic, parts := range nextOffsets {
 		if c.offsets[topic] == nil {
@@ -308,7 +311,7 @@ func (c *KafkaConsumer) roundTrip(ctx context.Context, frame []byte) ([]byte, er
 	}
 	_ = c.conn.SetDeadline(deadline)
 	if err := writeAll(c.conn, frame); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("events: write request: %w", err)
 	}
 	return readFrame(c.conn)
 }

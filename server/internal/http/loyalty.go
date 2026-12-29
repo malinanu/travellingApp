@@ -23,7 +23,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -69,10 +68,10 @@ func (s *Server) loyaltyStateFor(ctx context.Context, vendorID string) (loyaltyS
 	case err == nil:
 		st.Program, st.HasProgram = p, true
 	case !errors.Is(err, postgres.ErrNotFound):
-		return st, err
+		return st, fmt.Errorf("load loyalty program vendor=%s: %w", vendorID, err)
 	}
 	if st.Access, err = s.VendorDealsAccess(ctx, vendorID); err != nil {
-		return st, err
+		return st, fmt.Errorf("load deals access vendor=%s: %w", vendorID, err)
 	}
 	st.Offered = st.HasProgram && st.Program.Active && st.Access.CanOfferDeals
 	return st, nil
@@ -138,8 +137,7 @@ func (s *Server) handlePutVendorLoyalty(w http.ResponseWriter, r *http.Request) 
 	}
 	p := domain.LoyaltyProgram{VendorID: v.ID, StampsNeeded: req.StampsNeeded, Reward: req.Reward, Active: req.Active}
 	if err := p.Validate(); err != nil {
-		msg := err.Error()
-		writeErr(w, http.StatusBadRequest, strings.ToUpper(msg[:1])+msg[1:]+".")
+		writeErr(w, http.StatusBadRequest, asSentence(err.Error())) // validation text, written for the vendor
 		return
 	}
 	ctx := r.Context()
@@ -150,10 +148,8 @@ func (s *Server) handlePutVendorLoyalty(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if !a.CanOfferDeals {
-			writeJSON(w, http.StatusPaymentRequired, map[string]string{
-				"error": "Your free period for deals has ended. Choose a plan to offer the loyalty card again.",
-				"code":  "deals_subscription_required",
-			})
+			writeErrCode(w, http.StatusPaymentRequired, "deals_subscription_required",
+				"Your free period for deals has ended. Choose a plan to offer the loyalty card again.")
 			return
 		}
 	}
@@ -298,7 +294,7 @@ func (s *Server) validateLoyalty(w http.ResponseWriter, r *http.Request, v domai
 	staffID := auth.FromContext(ctx).Subject
 	limitKey := v.ID + ":" + staffID
 	if !s.dealScanLimit.allow(limitKey) {
-		writeErr(w, http.StatusTooManyRequests, "too many codes that don't match; wait a few minutes and try again")
+		writeErr(w, http.StatusTooManyRequests, "Too many codes didn't match. Please wait a few minutes and try again.")
 		return
 	}
 	now := time.Now()

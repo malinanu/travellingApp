@@ -3,6 +3,7 @@
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/gemini"
+	"github.com/spotto/server/internal/observability"
 )
 
 // handleAdminGuideStats powers the Local Guide dashboard's stat-card grid
@@ -118,14 +120,17 @@ func (s *Server) handleAdminPutGuideRateLimit(w http.ResponseWriter, r *http.Req
 		RateLimitRPM int `json:"rateLimitRPM"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeErr(w, http.StatusBadRequest, "The request body isn't valid JSON.")
 		return
 	}
 	if body.RateLimitRPM < 1 {
-		writeErr(w, http.StatusBadRequest, "rate limit must be >= 1")
+		writeErr(w, http.StatusBadRequest, "The rate limit must be at least 1 request per minute.")
 		return
 	}
-	before, _ := s.Store.GetGuideRateLimitRPM(r.Context())
+	before, err := s.Store.GetGuideRateLimitRPM(r.Context())
+	if err != nil {
+		log.Printf("admin guide rate limit: read current value for the audit log: %v", err)
+	}
 	if err := s.Store.SetGuideRateLimitRPM(r.Context(), body.RateLimitRPM); err != nil {
 		storeErr(w, err)
 		return
@@ -142,10 +147,13 @@ func (s *Server) handleAdminPutAIQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.ChatRequestsPerDay < 1 || body.ChatTokensPerDay < 1 || body.EmbedRequestsPerDay < 1 {
-		writeErr(w, http.StatusBadRequest, "every quota limit must be at least 1")
+		writeErr(w, http.StatusBadRequest, "Every quota limit must be at least 1.")
 		return
 	}
-	before, _ := s.Store.GetAIQuota(r.Context())
+	before, err := s.Store.GetAIQuota(r.Context())
+	if err != nil {
+		log.Printf("admin AI quota: read current value for the audit log: %v", err)
+	}
 	if err := s.Store.SetAIQuota(r.Context(), body); err != nil {
 		storeErr(w, err)
 		return
@@ -161,7 +169,8 @@ func (s *Server) handleAdminPutAIQuota(w http.ResponseWriter, r *http.Request) {
 // model ids actually work, without sending a real Local Guide message.
 func (s *Server) handleAdminGuideHealth(w http.ResponseWriter, r *http.Request) {
 	if s.GeminiAPIKey == "" {
-		writeErr(w, http.StatusNotImplemented, "GEMINI_API_KEY is not set on the server")
+		log.Printf("admin guide health: Gemini key not configured (GEMINI_API_KEY empty)")
+		writeErr(w, http.StatusNotImplemented, "Gemini isn't configured on the server, so the Local Guide can't be checked.")
 		return
 	}
 	check := func(model string, fn func() error) map[string]any {
@@ -173,7 +182,10 @@ func (s *Server) handleAdminGuideHealth(w http.ResponseWriter, r *http.Request) 
 			"latencyMs": time.Since(start).Milliseconds(),
 		}
 		if err != nil {
-			out["error"] = err.Error()
+			// Admin-only diagnostics: the provider's own text, with
+			// anything secret-looking masked.
+			out["error"] = observability.Redact(err.Error())
+			log.Printf("admin guide health: model=%s check failed: %v", model, err)
 		}
 		return out
 	}

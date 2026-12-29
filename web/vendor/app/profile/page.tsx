@@ -22,7 +22,7 @@ import type {
   VendorFactVerificationKey, VendorProfile, VendorProfileGrant, Weekday,
 } from '@spotto/shared';
 import {
-  ApiError, FieldError, VENDOR_BUSINESS_MODES, VENDOR_FACT_VERIFICATION_ITEMS,
+  FieldError, errorMessage, VENDOR_BUSINESS_MODES, VENDOR_FACT_VERIFICATION_ITEMS,
   fieldErrorId, requiredRule, useAutoSave, useRequiredFields, WEEKDAYS, BRAND_NAME, BRAND_PARTNERS_EMAIL, useCategoryTaxonomy } from '@spotto/shared';
 import AddressSearchField from '../../components/address-search-field';
 import LocationPicker from '../../components/location-picker-auto';
@@ -232,7 +232,7 @@ export default function ProfilePage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [identityError, setIdentityError] = useState<string | null>(null);
   const saveErrorMessage = (err: unknown, what: string) =>
-    err instanceof ApiError || err instanceof Error ? `Couldn’t save ${what}: ${err.message}` : `Couldn’t save ${what}. Try again in a moment.`;
+    `Couldn’t save ${what}: ${errorMessage(err, 'please try again in a moment.')}`;
 
   const save = useMutation({
     mutationFn: async () => {

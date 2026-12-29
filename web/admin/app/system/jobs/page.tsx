@@ -18,6 +18,7 @@ import { InlineErrorBanner } from '../../../components/route-status';
 import { api } from '../../../lib/api';
 import ReelQueueSection from './reel-queue';
 import AlertsSection from './alerts';
+import { errorMessage } from '@spotto/shared';
 
 type Problem = { code: string; detail: string };
 type JobProblem = {
@@ -123,7 +124,7 @@ function IntervalField({ t, onSaved }: { t: ScheduledTask; onSaved: () => void }
       ? api.del(`/admin/system/scheduled/${t.task}/interval`)
       : api.put(`/admin/system/scheduled/${t.task}/interval`, { everySecs: secs }),
     onSuccess: () => { setText(null); setErr(''); onSaved(); },
-    onError: (e) => setErr(e instanceof Error ? e.message : 'Could not save'),
+    onError: (e) => setErr(errorMessage(e, 'Could not save. Please try again.')),
   });
   const commit = () => {
     if (text === null) return;
@@ -184,7 +185,7 @@ export default function SystemJobsPage() {
   // above the page; cleared when the next action starts.
   const [actionError, setActionError] = useState('');
   const onAction = { onMutate: () => setActionError(''), onSuccess: refresh };
-  const failed = (what: string) => (e: unknown) => setActionError(`Couldn't ${what}: ${e instanceof Error ? e.message : 'please try again.'}`);
+  const failed = (what: string) => (e: unknown) => setActionError(`Couldn't ${what}: ${errorMessage(e, 'please try again.')}`);
   const retry = useMutation({ mutationFn: (id: number) => api.post(`/admin/system/jobs/${id}/retry`, {}), ...onAction, onError: failed('retry the job') });
   const runTask = useMutation({ mutationFn: (task: string) => api.post(`/admin/system/scheduled/${task}/run`, {}), ...onAction, onError: failed('start the task') });
   const setPaused = useMutation({

@@ -74,7 +74,7 @@ func (s *Server) eventWithinPlan(w http.ResponseWriter, r *http.Request, v domai
 	}
 	n, err := s.Store.UpcomingPublishedEventCount(r.Context(), v.ID, excludeID, now)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "plan limit: count upcoming events vendor="+v.ID)
 		return false
 	}
 	if n >= limit {
@@ -117,7 +117,7 @@ func (s *Server) vendorMediaWithinPlan(w http.ResponseWriter, r *http.Request, c
 	}
 	n, err := s.Store.VendorMediaCount(r.Context(), ownerID, mediaRoleGallery)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "plan limit: count gallery photos vendor="+ownerID)
 		return false
 	}
 	if n >= limit {

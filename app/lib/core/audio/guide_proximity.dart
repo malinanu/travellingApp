@@ -14,7 +14,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -24,6 +23,7 @@ import '../../data/repositories/nearby_alerts_repository.dart';
 import '../../data/repositories/repositories.dart';
 import '../location/nearby_alerts.dart';
 import '../remote_config/remote_app_config.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 /// A located place of a guide, by catalog place id.
 typedef GuidePlaceCoord = ({String name, double lat, double lng});
@@ -216,7 +216,7 @@ Future<LatLngAt?> readGuidePosition() async {
     }
     return pos == null ? null : (lat: pos.latitude, lng: pos.longitude);
   } catch (e) {
-    debugPrint('guide proximity: position failed: $e');
+    logFailure('guide proximity: position', e);
     return null;
   }
 }

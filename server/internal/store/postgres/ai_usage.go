@@ -25,7 +25,7 @@ func (s *Store) InsertAIUsage(ctx context.Context, e domain.AIUsageEvent) error 
 		VALUES ($1,$2,$3,$4,NULLIF($5,''),$6,$7,$8,$9,$10)`,
 		e.Feature, e.Kind, e.Model, e.Status, e.ErrorMessage,
 		e.InputTokens, e.OutputTokens, e.TokensEstimated, e.Items, e.LatencyMs)
-	return err
+	return wrapErr("InsertAIUsage: insert into ai_usage_events", err)
 }
 
 // AIUsageByFeature aggregates the trailing 30 days per feature+model, with
@@ -50,7 +50,7 @@ func (s *Store) AIUsageByFeature(ctx context.Context) ([]domain.AIUsageRow, erro
 		GROUP BY feature, kind, model
 		ORDER BY count(*) DESC`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("AIUsageByFeature: query", err)
 	}
 	defer rows.Close()
 	out := []domain.AIUsageRow{}
@@ -60,7 +60,7 @@ func (s *Store) AIUsageByFeature(ctx context.Context) ([]domain.AIUsageRow, erro
 			&r.RequestsToday, &r.Requests7d, &r.Requests30d, &r.Errors7d, &r.RateLimited7d,
 			&r.InputTokensToday, &r.OutputTokensToday, &r.InputTokens7d, &r.OutputTokens7d,
 			&r.InputTokens30d, &r.OutputTokens30d, &r.TokensEstimated); err != nil {
-			return nil, err
+			return nil, wrapErr("AIUsageByFeature: read row", err)
 		}
 		out = append(out, r)
 	}
@@ -87,14 +87,14 @@ func (s *Store) AIUsageDaily(ctx context.Context, days int) ([]domain.AIDailyPoi
 		GROUP BY d.day
 		ORDER BY d.day`, days)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("AIUsageDaily: query d", err)
 	}
 	defer rows.Close()
 	out := []domain.AIDailyPoint{}
 	for rows.Next() {
 		var p domain.AIDailyPoint
 		if err := rows.Scan(&p.Day, &p.Requests, &p.InputTokens, &p.OutputTokens); err != nil {
-			return nil, err
+			return nil, wrapErr("AIUsageDaily: read row", err)
 		}
 		out = append(out, p)
 	}
@@ -113,7 +113,7 @@ func (s *Store) AIQuotaUsageToday(ctx context.Context) (domain.AIQuotaUsage, err
 		FROM ai_usage_events
 		WHERE created_at >= `+pacificDayStart+` AND status <> 'rate_limited'`).
 		Scan(&u.ChatRequestsToday, &u.ChatTokensToday, &u.EmbedRequestsToday)
-	return u, err
+	return u, wrapErr("AIQuotaUsageToday: query row", err)
 }
 
 // RecentAIErrors lists the most recent failed Gemini calls across features.
@@ -125,14 +125,14 @@ func (s *Store) RecentAIErrors(ctx context.Context, limit int) ([]domain.AIError
 		ORDER BY created_at DESC
 		LIMIT $1`, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("RecentAIErrors: select from ai_usage_events", err)
 	}
 	defer rows.Close()
 	out := []domain.AIErrorEntry{}
 	for rows.Next() {
 		var e domain.AIErrorEntry
 		if err := rows.Scan(&e.Feature, &e.Model, &e.Status, &e.ErrorMessage, &e.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("RecentAIErrors: read row", err)
 		}
 		out = append(out, e)
 	}
@@ -149,11 +149,11 @@ func (s *Store) GetAIQuota(ctx context.Context) (domain.AIQuota, error) {
 		return defaultAIQuota, nil
 	}
 	if err != nil {
-		return defaultAIQuota, err
+		return defaultAIQuota, wrapErr("GetAIQuota: select from platform_settings", err)
 	}
 	q := defaultAIQuota
 	if err := json.Unmarshal(raw, &q); err != nil {
-		return defaultAIQuota, err
+		return defaultAIQuota, wrapErr("GetAIQuota: decode json", err)
 	}
 	return q, nil
 }
@@ -162,7 +162,7 @@ func (s *Store) SetAIQuota(ctx context.Context, q domain.AIQuota) error {
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO platform_settings (key, value) VALUES ('ai_quota', $1)
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, jsonb(q))
-	return err
+	return wrapErr("SetAIQuota: insert into platform_settings", err)
 }
 
 // EmbeddingStatsFor reports backfill progress against the given (current)
@@ -181,7 +181,7 @@ func (s *Store) EmbeddingStatsFor(ctx context.Context, model string) (domain.Emb
 // vector on its next sweeps.
 func (s *Store) ClearAllEmbeddings(ctx context.Context) (int64, error) {
 	tag, err := s.Pool.Exec(ctx, `UPDATE places SET embedding = NULL, embedding_model = NULL WHERE embedding IS NOT NULL`)
-	return tag.RowsAffected(), err
+	return tag.RowsAffected(), wrapErr("ClearAllEmbeddings: update places", err)
 }
 
 // DefaultGuideWebSearch is the Local Guide web search setting until an
@@ -198,11 +198,11 @@ func (s *Store) GetGuideWebSearch(ctx context.Context) (domain.GuideWebSearchSet
 		return DefaultGuideWebSearch, nil
 	}
 	if err != nil {
-		return DefaultGuideWebSearch, err
+		return DefaultGuideWebSearch, wrapErr("GetGuideWebSearch: select from platform_settings", err)
 	}
 	v := DefaultGuideWebSearch
 	if err := json.Unmarshal(raw, &v); err != nil {
-		return DefaultGuideWebSearch, err
+		return DefaultGuideWebSearch, wrapErr("GetGuideWebSearch: decode json", err)
 	}
 	return v, nil
 }
@@ -211,5 +211,5 @@ func (s *Store) SetGuideWebSearch(ctx context.Context, v domain.GuideWebSearchSe
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO platform_settings (key, value) VALUES ('guide_web_search', $1)
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, jsonb(v))
-	return err
+	return wrapErr("SetGuideWebSearch: insert into platform_settings", err)
 }

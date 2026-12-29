@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Film, ImagePlus, Loader2, Star, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 
-import { resolveMediaUrl, uploadMedia, validateFile, type Media, type MediaRole } from '@spotto/shared';
+import { resolveMediaUrl, uploadMedia, validateFile, type Media, type MediaRole, errorMessage } from '@spotto/shared';
 import { api } from '../lib/api';
 
 export default function VendorPhotos({ vendorId }: { vendorId: string }) {
@@ -41,7 +41,7 @@ export default function VendorPhotos({ vendorId }: { vendorId: string }) {
       await uploadMedia(api, file, { ownerType: 'vendor', ownerId: vendorId, role });
       qc.invalidateQueries({ queryKey: ['vendor-media'] });
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Upload failed — try again.');
+      setError(errorMessage(e, 'Upload failed — try again.'));
     } finally {
       setBusy(null);
     }
@@ -49,7 +49,9 @@ export default function VendorPhotos({ vendorId }: { vendorId: string }) {
 
   const remove = useMutation({
     mutationFn: (id: string) => api.del(`/media/${id}`),
+    onMutate: () => setError(null),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['vendor-media'] }),
+    onError: (e) => setError(errorMessage(e, 'Couldn’t remove the photo. Please try again.')),
   });
 
   return (

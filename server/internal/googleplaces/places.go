@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/spotto/server/internal/upstream"
 )
 
 const defaultBaseURL = "https://places.googleapis.com"
@@ -80,7 +82,7 @@ func (c *Client) search(ctx context.Context, query string, pageSize int, mask st
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/v1/places:searchText", bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("googleplaces: search: build request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Goog-Api-Key", c.APIKey)
@@ -92,7 +94,7 @@ func (c *Client) search(ctx context.Context, query string, pageSize int, mask st
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(res.Body, 2048))
-		return nil, fmt.Errorf("googleplaces: search: HTTP %d: %s", res.StatusCode, strings.TrimSpace(string(msg)))
+		return nil, fmt.Errorf("googleplaces: search: HTTP %d: %s", res.StatusCode, upstream.Message(msg))
 	}
 	var out struct {
 		Places []struct {
@@ -165,19 +167,22 @@ func (c *Client) Photo(ctx context.Context, photoName string, maxWidth int) ([]b
 	u := fmt.Sprintf("%s/v1/%s/media?maxWidthPx=%d&key=%s", c.BaseURL, photoName, maxWidth, url.QueryEscape(c.APIKey))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return nil, "", err
+		// The address holds the API key, so it stays out of the error.
+		return nil, "", fmt.Errorf("googleplaces: photo %s: build request failed", photoName)
 	}
 	res, err := c.HTTP.Do(req) // follows Google's redirect to the image
 	if err != nil {
-		return nil, "", fmt.Errorf("googleplaces: photo: %w", err)
+		// http.Client errors quote the full address, key included.
+		return nil, "", fmt.Errorf("googleplaces: photo %s: %w", photoName, upstream.ScrubURL(err))
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, "", fmt.Errorf("googleplaces: photo: HTTP %d", res.StatusCode)
+		msg, _ := io.ReadAll(io.LimitReader(res.Body, 2048))
+		return nil, "", fmt.Errorf("googleplaces: photo %s: HTTP %d: %s", photoName, res.StatusCode, upstream.Message(msg))
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, 5<<20))
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("googleplaces: photo %s: read body: %w", photoName, err)
 	}
 	return data, res.Header.Get("Content-Type"), nil
 }

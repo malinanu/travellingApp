@@ -41,7 +41,7 @@ func (s *Store) UpsertAudioVariant(ctx context.Context, v domain.AudioVariant) (
 		&v.ID, &v.ContentID, &v.Language, &v.Depth, &v.AudioURL, &v.AudioSeconds, &v.ReadLaterText, &v.IsAIVoice,
 		&v.Status, &v.ReviewedBy, &v.ReviewedAt, &v.CreatedAt,
 	)
-	return v, err
+	return v, wrapErr("UpsertAudioVariant: insert into content_audio_variants", err)
 }
 
 // ListAudioVariants returns audio variants for a content item. When approvedOnly
@@ -56,7 +56,7 @@ func (s *Store) ListAudioVariants(ctx context.Context, contentID string, approve
 	q += ` ORDER BY language ASC, CASE depth WHEN 'quick' THEN 1 WHEN 'standard' THEN 2 ELSE 3 END ASC`
 	rows, err := s.Pool.Query(ctx, q, contentID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListAudioVariants: query", err)
 	}
 	defer rows.Close()
 	out := []domain.AudioVariant{}
@@ -66,7 +66,7 @@ func (s *Store) ListAudioVariants(ctx context.Context, contentID string, approve
 			&v.ID, &v.ContentID, &v.Language, &v.Depth, &v.AudioURL, &v.AudioSeconds, &v.ReadLaterText, &v.IsAIVoice,
 			&v.Status, &v.ReviewedBy, &v.ReviewedAt, &v.CreatedAt,
 		); err != nil {
-			return nil, err
+			return nil, wrapErr("ListAudioVariants: read row", err)
 		}
 		out = append(out, v)
 	}
@@ -89,5 +89,5 @@ func (s *Store) ReviewAudioVariant(ctx context.Context, contentID, variantID, re
 	if errors.Is(err, pgx.ErrNoRows) {
 		return v, ErrNotFound
 	}
-	return v, err
+	return v, wrapErr("ReviewAudioVariant: update content_audio_variants", err)
 }

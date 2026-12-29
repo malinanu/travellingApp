@@ -20,6 +20,7 @@ import '../models/inspiration.dart';
 import 'inspiration_repository.dart';
 import 'repositories.dart';
 import '../../core_engine/todays_plan.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 /// At most this many of today's plan matches are watched while travelling,
 /// so with saved places the phone stays within iOS's 20 regions.
@@ -104,7 +105,7 @@ class NearbyAlertsNotifier extends Notifier<NearbyAlertsState> {
       await _ensurePlugin();
       await NativeGeofenceManager.instance.removeAllGeofences();
     } catch (e) {
-      debugPrint('nearby alerts: remove regions failed: $e');
+      logFailure('nearby alerts: remove regions', e);
     }
   }
 
@@ -145,7 +146,7 @@ class NearbyAlertsNotifier extends Notifier<NearbyAlertsState> {
         }
       }
     } catch (e) {
-      debugPrint('nearby alerts: sync failed: $e');
+      logFailure('nearby alerts: sync', e);
     }
     if (!ref.mounted) return;
     state = NearbyAlertsState(
@@ -177,7 +178,7 @@ class NearbyAlertsNotifier extends Notifier<NearbyAlertsState> {
       // Offline: watch the saved places alone; a failed fetch is retried
       // on the next sync.
       if (ref.mounted) ref.invalidate(audioGuidesFeedProvider);
-      debugPrint('nearby alerts: audio guides unavailable: $e');
+      debugPrint('nearby alerts: audio guides unavailable: ${describeError(e)}');
       return const [];
     }
   }

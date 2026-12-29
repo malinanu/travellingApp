@@ -70,7 +70,7 @@ func scanPendingVisits(rows pgx.Rows) ([]domain.PendingVisitFeedback, error) {
 		var tagsRaw []byte
 		if err := rows.Scan(&p.VisitKind, &p.VisitRef, &p.VisitTime, &p.PlaceID, &p.VendorID, &p.Name, &tagsRaw,
 			&p.DealClaimID, &p.DealLabel); err != nil {
-			return nil, err
+			return nil, wrapErr("scanPendingVisits: read row", err)
 		}
 		p.Tags = []string{}
 		var tags []any
@@ -95,7 +95,7 @@ func (s *Store) PendingVisitFeedback(ctx context.Context, userID string, now tim
 	rows, err := s.Pool.Query(ctx, visitFeedbackVisitsSQL+` ORDER BY v.visit_time DESC LIMIT $5`,
 		userID, now, domain.VisitFeedbackDelay.Seconds(), domain.VisitFeedbackWindow.Seconds(), limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PendingVisitFeedback: query", err)
 	}
 	return scanPendingVisits(rows)
 }
@@ -106,7 +106,7 @@ func (s *Store) pendingVisit(ctx context.Context, userID, kind, ref string, now 
 	rows, err := s.Pool.Query(ctx, visitFeedbackVisitsSQL+` AND v.kind = $5 AND v.ref = $6`,
 		userID, now, domain.VisitFeedbackDelay.Seconds(), domain.VisitFeedbackWindow.Seconds(), kind, ref)
 	if err != nil {
-		return domain.PendingVisitFeedback{}, err
+		return domain.PendingVisitFeedback{}, wrapErr("pendingVisit: query", err)
 	}
 	list, err := scanPendingVisits(rows)
 	if err != nil {
@@ -124,7 +124,7 @@ func (s *Store) visitFeedbackDone(ctx context.Context, userID, kind, ref string)
 	var done bool
 	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM post_visit_feedback
 		WHERE user_id=$1 AND visit_kind=$2 AND visit_ref=$3)`, userID, kind, ref).Scan(&done)
-	return done, err
+	return done, wrapErr("visitFeedbackDone: select", err)
 }
 
 // SaveVisitFeedback stores fb (an answer, or a dismissal when fb.Dismissed)
@@ -174,7 +174,7 @@ func (s *Store) SaveVisitFeedback(ctx context.Context, fb domain.VisitFeedback, 
 		fb.ID, fb.UserID, fb.PlaceID, fb.VendorID, fb.ModeID, fb.VisitKind, fb.VisitRef,
 		fb.VisitTime, fb.VibeAnswer, fb.WouldReturn, fb.Rating, fb.Dismissed, fb.AnsweredAt, now)
 	if err != nil {
-		return fb, err
+		return fb, wrapErr("SaveVisitFeedback: insert into post_visit_feedback", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return fb, ErrFeedbackDone
@@ -202,7 +202,7 @@ func (s *Store) VendorVibeFeedback(ctx context.Context, vendorID string) (domain
 		GROUP BY GROUPING SETS ((), (mode_id))
 		ORDER BY GROUPING(mode_id) DESC, mode_id`, vendorID)
 	if err != nil {
-		return domain.VibeFeedbackSummary{}, nil, err
+		return domain.VibeFeedbackSummary{}, nil, wrapErr("VendorVibeFeedback: select from post_visit_feedback", err)
 	}
 	defer rows.Close()
 	var total domain.VibeFeedbackSummary
@@ -213,7 +213,7 @@ func (s *Store) VendorVibeFeedback(ctx context.Context, vendorID string) (domain
 		var grouping int
 		if err := rows.Scan(&sm.ModeID, &sm.Answers, &sm.Quieter, &sm.AsExpected, &sm.Livelier,
 			&sm.WouldReturnYes, &sm.WouldReturnNo, &sm.Ratings, &ratingSum, &sm.Dismissed, &grouping); err != nil {
-			return total, nil, err
+			return total, nil, wrapErr("VendorVibeFeedback: read row", err)
 		}
 		sm.FinishVibeSummary(ratingSum)
 		if grouping == 1 {
@@ -240,7 +240,7 @@ func (s *Store) RecentVisitFeedback(ctx context.Context, vendorID string, limit 
 		ORDER BY created_at DESC
 		LIMIT $2`, vendorID, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("RecentVisitFeedback: select from post_visit_feedback", err)
 	}
 	defer rows.Close()
 	out := []domain.VisitFeedback{}
@@ -248,7 +248,7 @@ func (s *Store) RecentVisitFeedback(ctx context.Context, vendorID string, limit 
 		var f domain.VisitFeedback
 		if err := rows.Scan(&f.ID, &f.PlaceID, &f.VendorID, &f.ModeID, &f.VisitKind, &f.VisitRef, &f.VisitTime,
 			&f.VibeAnswer, &f.WouldReturn, &f.Rating, &f.Dismissed, &f.AnsweredAt, &f.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("RecentVisitFeedback: read row", err)
 		}
 		out = append(out, f)
 	}
@@ -274,7 +274,7 @@ func (s *Store) GuestRatings(ctx context.Context, placeIDs []string) (map[string
 		) r
 		GROUP BY place_id`, placeIDs)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("GuestRatings: select", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -282,7 +282,7 @@ func (s *Store) GuestRatings(ctx context.Context, placeIDs []string) (map[string
 		var sum float64
 		var n int
 		if err := rows.Scan(&id, &sum, &n); err != nil {
-			return nil, err
+			return nil, wrapErr("GuestRatings: read row", err)
 		}
 		out[id] = domain.NewGuestRating(sum, n)
 	}
@@ -337,14 +337,14 @@ func (s *Store) DuePostVisitPushes(ctx context.Context, now time.Time, delay, ma
 		ORDER BY v.visit_time
 		LIMIT $4`, now, delay.Seconds(), maxLate.Seconds(), limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("DuePostVisitPushes: query visits", err)
 	}
 	defer rows.Close()
 	var out []DuePostVisitPush
 	for rows.Next() {
 		var d DuePostVisitPush
 		if err := rows.Scan(&d.UserID, &d.VisitKind, &d.VisitRef, &d.PlaceID, &d.Name); err != nil {
-			return nil, err
+			return nil, wrapErr("DuePostVisitPushes: read row", err)
 		}
 		out = append(out, d)
 	}
@@ -356,12 +356,12 @@ func (s *Store) DuePostVisitPushes(ctx context.Context, now time.Time, delay, ma
 func (s *Store) MarkPostVisitPush(ctx context.Context, userID, kind, ref string, now time.Time) (bool, error) {
 	tag, err := s.Pool.Exec(ctx, `INSERT INTO post_visit_pushes (user_id, visit_kind, visit_ref, sent_at)
 		VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, userID, kind, ref, now)
-	return err == nil && tag.RowsAffected() == 1, err
+	return err == nil && tag.RowsAffected() == 1, wrapErr("MarkPostVisitPush: insert into post_visit_pushes", err)
 }
 
 // PrunePostVisitPushes deletes push records sent before cutoff (by then
 // the visit is past the card's 14-day window).
 func (s *Store) PrunePostVisitPushes(ctx context.Context, cutoff time.Time) (int64, error) {
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM post_visit_pushes WHERE sent_at < $1`, cutoff)
-	return tag.RowsAffected(), err
+	return tag.RowsAffected(), wrapErr("PrunePostVisitPushes: delete from post_visit_pushes", err)
 }

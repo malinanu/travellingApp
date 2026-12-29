@@ -77,9 +77,10 @@ func (s *Server) requireAppFlag(flag string) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !s.appConfig(r.Context()).FlagOn(flag) {
 				writeJSON(w, http.StatusServiceUnavailable, map[string]string{
-					"error": "This feature is switched off for now. Please try again later.",
-					"code":  "feature_off",
-					"flag":  flag,
+					"error":     "This feature is switched off for now. Please try again later.",
+					"code":      "feature_off",
+					"requestId": w.Header().Get(requestIDHeader),
+					"flag":      flag,
 				})
 				return
 			}

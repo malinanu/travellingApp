@@ -10,6 +10,8 @@ import (
 	netmail "net/mail"
 	"strings"
 	"time"
+
+	"github.com/spotto/server/internal/observability"
 )
 
 type Config struct {
@@ -98,7 +100,7 @@ func (m *Mailer) Prepare(msg Message) (Message, error) {
 // retrying won't fix are wrapped as PermanentError.
 func (m *Mailer) SendMessage(ctx context.Context, msg Message) (string, error) {
 	if _, ok := m.sender.(logSender); ok {
-		log.Printf("mail: (no provider) would send to=%q subject=%q", sanitizeHeader(msg.To), sanitizeHeader(msg.Subject))
+		log.Printf("mail: (no provider) would send to=%s subject=%q", observability.MaskEmail(sanitizeHeader(msg.To)), sanitizeHeader(msg.Subject))
 		return "", ErrNotConfigured
 	}
 	msg, err := m.Prepare(msg)
@@ -107,7 +109,8 @@ func (m *Mailer) SendMessage(ctx context.Context, msg Message) (string, error) {
 	}
 	id, err := m.sender.Send(ctx, msg)
 	if err != nil {
-		log.Printf("mail: %s send to=%q failed: %v", m.sender.Name(), msg.To, err)
+		log.Printf("mail: %s send failed (to=%s message_id=%s permanent=%t): %v",
+			m.sender.Name(), observability.MaskEmail(msg.To), msg.MessageID, IsPermanent(err), err)
 	}
 	return id, err
 }

@@ -25,7 +25,7 @@ export default function Error({
   const staleDeploy = isChunkLoadError(error);
 
   useEffect(() => {
-    console.error('Vendor portal error:', error);
+    console.error(`vendor: page crashed (${error.name}${error.digest ? ` digest=${error.digest}` : ''})`, error);
     // A stale-deploy chunk error is expected after a deploy, not a bug.
     if (!staleDeploy) {
       reportError(error);

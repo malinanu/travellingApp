@@ -10,6 +10,7 @@ package main
 
 import (
 	"context"
+	"github.com/spotto/server/internal/observability"
 	"log"
 	"os"
 	"os/signal"
@@ -26,6 +27,9 @@ import (
 )
 
 func main() {
+	// Mask secrets and contact details in every log line, and stamp lines
+	// with UTC microsecond times (internal/observability/redact.go).
+	observability.InstallLogRedaction(os.Stderr)
 	cfg := config.Load()
 	config.MustPassProductionCheck(cfg, config.BinaryWorker)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -33,19 +37,19 @@ func main() {
 
 	store, err := postgres.ConnectWithTimeouts(ctx, cfg.DatabaseURL, postgres.WorkerTimeouts())
 	if err != nil {
-		log.Fatalf("database: %v", err)
+		log.Fatalf("startup: can't connect to the database (check DATABASE_URL): %v", err)
 	}
 	defer store.Close()
 	// Safe alongside the API's own migrate at boot (one advisory lock), and
 	// it means the worker never starts against a schema without River's
 	// tables, whichever process starts first.
 	if err := store.Migrate(ctx); err != nil {
-		log.Fatalf("migrate: %v", err)
+		log.Fatalf("startup: database migration failed: %v", err)
 	}
 
 	cats, err := store.GetVendorCategories(ctx)
 	if err != nil {
-		log.Fatalf("failed to load vendor categories: %v", err)
+		log.Fatalf("startup: load vendor categories: %v", err)
 	}
 	domain.InitVendorCategories(cats)
 	if segs, err := store.GetVendorSegments(ctx); err != nil {
@@ -58,10 +62,10 @@ func main() {
 	go srv.KeepTaxonomyListsFresh(ctx) // admin-edited interests and vibe tags (taxonomy_lists.go)
 	jobs, err := srv.NewWorkerClient()
 	if err != nil {
-		log.Fatalf("river: %v", err)
+		log.Fatalf("startup: create River job client: %v", err)
 	}
 	if err := jobs.Start(ctx); err != nil {
-		log.Fatalf("river start: %v", err)
+		log.Fatalf("startup: start River job workers: %v", err)
 	}
 	go srv.WatchJobSettings(ctx, jobs) // admin pause/interval changes, no redeploy
 

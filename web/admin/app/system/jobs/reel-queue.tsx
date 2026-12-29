@@ -12,7 +12,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { RotateCcw, XCircle } from 'lucide-react';
 
-import { useConfirm } from '@spotto/shared';
+import { useConfirm, errorMessage } from '@spotto/shared';
 import { api } from '../../../lib/api';
 
 type ReelItem = {
@@ -78,7 +78,7 @@ function DailyLimitField({ d, onSaved }: { d: DailyLimit; onSaved: () => void })
   const save = useMutation({
     mutationFn: (limit: number | null) => api.put('/admin/system/reels/daily-limit', { limit }),
     onSuccess: () => { setText(null); setErr(''); onSaved(); },
-    onError: (e) => setErr(e instanceof Error ? e.message : 'Could not save'),
+    onError: (e) => setErr(errorMessage(e, 'Could not save. Please try again.')),
   });
   const commit = () => {
     if (text === null) return;
@@ -128,7 +128,7 @@ export default function ReelQueueSection({ canManage }: { canManage: boolean }) 
   const act = useMutation({
     mutationFn: ({ url, action }: { url: string; action: 'retry' | 'fail' }) => api.post(`/admin/system/reels/${action}`, { url }),
     onSuccess: () => { setError(''); refresh(); },
-    onError: (e) => setError(e instanceof Error ? e.message : 'That didn’t work. Try again.'),
+    onError: (e) => setError(errorMessage(e, 'That didn’t work. Try again.')),
   });
   const count = (s: string) => data?.counts.find((c) => c.status === s)?.count ?? 0;
   const c = data?.cookies;

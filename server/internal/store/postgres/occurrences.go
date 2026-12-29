@@ -19,14 +19,14 @@ func scanOccurrence(row pgx.Row) (domain.ServiceOccurrence, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return o, ErrNotFound
 	}
-	return o, err
+	return o, wrapErr("scanOccurrence: read row", err)
 }
 
 func (s *Store) CreateOccurrence(ctx context.Context, o domain.ServiceOccurrence) error {
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO service_occurrences (id, service_id, start_at, end_at, capacity, status)
 		VALUES ($1,$2,$3,$4,$5,'scheduled')`, o.ID, o.ServiceID, o.StartAt, o.EndAt, o.Capacity)
-	return err
+	return wrapErr("CreateOccurrence: insert into service_occurrences", err)
 }
 
 func (s *Store) OccurrenceByID(ctx context.Context, id string) (domain.ServiceOccurrence, error) {
@@ -51,7 +51,7 @@ func (s *Store) OccurrencesWithRemaining(ctx context.Context, svc domain.Bookabl
 		ORDER BY o.start_at
 		LIMIT $6`, svc.ID, from, svc.Capacity, string(capacityUnit(svc.CapacityUnit)), includeCancelled, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("OccurrencesWithRemaining: select from service_occurrences", err)
 	}
 	defer rows.Close()
 	out := []domain.ServiceOccurrence{}
@@ -59,7 +59,7 @@ func (s *Store) OccurrencesWithRemaining(ctx context.Context, svc domain.Bookabl
 		var o domain.ServiceOccurrence
 		var remaining int
 		if err := rows.Scan(&o.ID, &o.ServiceID, &o.StartAt, &o.EndAt, &o.Capacity, &o.Status, &o.CreatedAt, &remaining); err != nil {
-			return nil, err
+			return nil, wrapErr("OccurrencesWithRemaining: read row", err)
 		}
 		if remaining < 0 {
 			remaining = 0
@@ -81,7 +81,7 @@ func (s *Store) UpdateOccurrence(ctx context.Context, o domain.ServiceOccurrence
 			SELECT 1 FROM bookings WHERE occurrence_id=$1 AND status IN ('confirmed','awaiting_payment')))`,
 		o.ID, o.StartAt, o.EndAt, o.Capacity)
 	if err != nil {
-		return err
+		return wrapErr("UpdateOccurrence: update service_occurrences", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrOccurrenceLocked
@@ -99,7 +99,7 @@ var ErrOccurrenceLocked = errors.New("occurrence can't be changed")
 func (s *Store) CancelOccurrence(ctx context.Context, id string) ([]domain.Booking, error) {
 	tag, err := s.Pool.Exec(ctx, `UPDATE service_occurrences SET status='cancelled' WHERE id=$1 AND status='scheduled'`, id)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("CancelOccurrence: update service_occurrences", err)
 	}
 	if tag.RowsAffected() == 0 {
 		if _, err := s.OccurrenceByID(ctx, id); err != nil {
@@ -173,7 +173,7 @@ func (s *Store) ExperienceListings(ctx context.Context, f ExperienceFilter) ([]E
 		ORDER BY sv.updated_at DESC
 		LIMIT $3`, types, f.Category, limit, minLat, maxLat, minLng, maxLng)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ExperienceListings: query", err)
 	}
 	defer rows.Close()
 	out := []ExperienceListing{}
@@ -187,7 +187,7 @@ func (s *Store) ExperienceListings(ctx context.Context, f ExperienceFilter) ([]E
 			&svc.PriceMinor, &svc.Currency, &svc.PricingMode, &svc.FreeCancelHours, &svc.LateCancelRefundPct,
 			&svc.Scheduling, &svc.BlackoutDates, &meetingPoint,
 			&l.VendorID, &l.VendorName, &l.VendorKind, &l.Category, &l.PlaceID, &l.Lat, &l.Lng, &l.Town); err != nil {
-			return nil, err
+			return nil, wrapErr("ExperienceListings: read row", err)
 		}
 		if len(availability) > 0 {
 			var doc domain.ServiceAvailabilityDoc
@@ -207,7 +207,7 @@ func (s *Store) ExperienceListings(ctx context.Context, f ExperienceFilter) ([]E
 		out = append(out, l)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, wrapErr("ExperienceListings: read rows", err)
 	}
 	for i := range out {
 		if out[i].Service.Scheduling != domain.SchedulingOccurrences {

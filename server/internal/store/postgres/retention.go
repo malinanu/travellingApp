@@ -79,7 +79,7 @@ func (s *Store) PruneBefore(ctx context.Context, table string, cutoff time.Time,
 		}
 		tag, err := s.Pool.Exec(ctx, q, cutoff, batch)
 		if err != nil {
-			return total, err
+			return total, wrapErr("PruneBefore: exec", err)
 		}
 		total += tag.RowsAffected()
 		if tag.RowsAffected() < int64(batch) {
@@ -159,7 +159,7 @@ func (s *Store) rollupDays(ctx context.Context, cutoffDay time.Time, maxDays int
 			FROM `+spec.table+`
 			WHERE created_at < ($1::date)::timestamp AT TIME ZONE '`+spec.zone+`'`, cutoff).Scan(&day)
 		if err != nil {
-			return res, err
+			return res, wrapErr("rollupDays: query row", err)
 		}
 		if day == nil {
 			return res, nil
@@ -175,13 +175,13 @@ func (s *Store) rollupDays(ctx context.Context, cutoffDay time.Time, maxDays int
 	err := s.Pool.QueryRow(ctx, `
 		SELECT EXISTS (SELECT 1 FROM `+spec.table+`
 		WHERE created_at < ($1::date)::timestamp AT TIME ZONE '`+spec.zone+`')`, cutoff).Scan(&res.More)
-	return res, err
+	return res, wrapErr("rollupDays: query row", err)
 }
 
 func (s *Store) rollupOneDay(ctx context.Context, spec rollupSpec, day time.Time) (int64, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("rollupOneDay: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	var start, end time.Time
@@ -189,14 +189,14 @@ func (s *Store) rollupOneDay(ctx context.Context, spec rollupSpec, day time.Time
 	if err := tx.QueryRow(ctx, `
 		SELECT ($1::date)::timestamp AT TIME ZONE '`+spec.zone+`',
 		       ($1::date + 1)::timestamp AT TIME ZONE '`+spec.zone+`'`, d).Scan(&start, &end); err != nil {
-		return 0, err
+		return 0, wrapErr("rollupOneDay: query row", err)
 	}
 	if _, err := tx.Exec(ctx, spec.rollup, d, start, end); err != nil {
-		return 0, err
+		return 0, wrapErr("rollupOneDay: exec", err)
 	}
 	tag, err := tx.Exec(ctx, `DELETE FROM `+spec.table+` WHERE created_at >= $1 AND created_at < $2`, start, end)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("rollupOneDay: exec", err)
 	}
 	return tag.RowsAffected(), tx.Commit(ctx)
 }
@@ -226,21 +226,21 @@ func (s *Store) RecordRetentionRun(ctx context.Context, policy string, at time.T
 		    last_deleted = EXCLUDED.last_deleted,
 		    total_deleted = data_retention_runs.total_deleted + EXCLUDED.last_deleted,
 		    last_error = EXCLUDED.last_error`, policy, at, deleted, msg)
-	return err
+	return wrapErr("RecordRetentionRun: insert into data_retention_runs", err)
 }
 
 // RetentionRuns returns the last pass of every policy, by policy.
 func (s *Store) RetentionRuns(ctx context.Context) (map[string]RetentionRun, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT policy, last_run_at, last_deleted, total_deleted, last_error FROM data_retention_runs`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("RetentionRuns: select from data_retention_runs", err)
 	}
 	defer rows.Close()
 	out := map[string]RetentionRun{}
 	for rows.Next() {
 		var r RetentionRun
 		if err := rows.Scan(&r.Policy, &r.LastRunAt, &r.LastDeleted, &r.TotalDeleted, &r.LastError); err != nil {
-			return nil, err
+			return nil, wrapErr("RetentionRuns: read row", err)
 		}
 		out[r.Policy] = r
 	}
@@ -256,7 +256,7 @@ func (s *Store) TableRowEstimates(ctx context.Context, tables []string) (map[str
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE n.nspname = current_schema() AND c.relkind = 'r' AND c.relname = ANY($1) AND c.reltuples >= 0`, tables)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("TableRowEstimates: select from pg_class", err)
 	}
 	defer rows.Close()
 	out := map[string]int64{}
@@ -264,7 +264,7 @@ func (s *Store) TableRowEstimates(ctx context.Context, tables []string) (map[str
 		var name string
 		var n int64
 		if err := rows.Scan(&name, &n); err != nil {
-			return nil, err
+			return nil, wrapErr("TableRowEstimates: read row", err)
 		}
 		out[name] = n
 	}
@@ -326,7 +326,7 @@ func (s *Store) ReferencedMediaKeys(ctx context.Context) (map[string]struct{}, e
 		       OR (c.data_type = 'ARRAY' AND c.udt_name IN ('_text', '_varchar')))
 		ORDER BY 1, 2`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ReferencedMediaKeys: select from information_schema.columns", err)
 	}
 	type col struct{ table, column string }
 	var cols []col
@@ -334,13 +334,13 @@ func (s *Store) ReferencedMediaKeys(ctx context.Context) (map[string]struct{}, e
 		var c col
 		if err := rows.Scan(&c.table, &c.column); err != nil {
 			rows.Close()
-			return nil, err
+			return nil, wrapErr("ReferencedMediaKeys: read row", err)
 		}
 		cols = append(cols, c)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, wrapErr("ReferencedMediaKeys: read rows", err)
 	}
 
 	keys := map[string]struct{}{}
@@ -373,17 +373,17 @@ func (s *Store) ReferencedMediaKeys(ctx context.Context) (map[string]struct{}, e
 func (s *Store) collectKeys(ctx context.Context, q string, args []any, into map[string]struct{}) error {
 	rows, err := s.Pool.Query(ctx, q, args...)
 	if err != nil {
-		return err
+		return wrapErr("collectKeys: query", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var k string
 		if err := rows.Scan(&k); err != nil {
-			return err
+			return wrapErr("collectKeys: read row", err)
 		}
 		into[strings.TrimPrefix(k, "/")] = struct{}{}
 	}
-	return rows.Err()
+	return wrapErr("collectKeys: read rows", rows.Err())
 }
 
 // R2PrefixCount is one top-level folder's share of a report.
@@ -427,11 +427,11 @@ func (s *Store) SaveR2OrphanReport(ctx context.Context, r R2OrphanReport) (int64
 	}
 	byPrefix, err := json.Marshal(r.ByPrefix)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("SaveR2OrphanReport: encode json", err)
 	}
 	sample, err := json.Marshal(r.Sample)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("SaveR2OrphanReport: encode json", err)
 	}
 	var id int64
 	err = s.Pool.QueryRow(ctx, `
@@ -440,7 +440,7 @@ func (s *Store) SaveR2OrphanReport(ctx context.Context, r R2OrphanReport) (int64
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
 		r.StartedAt, r.Status, r.Error, r.Objects, r.Bytes, r.Referenced, r.TooNew,
 		r.Orphans, r.OrphanBytes, byPrefix, sample).Scan(&id)
-	return id, err
+	return id, wrapErr("SaveR2OrphanReport: insert into r2_orphan_reports", err)
 }
 
 // LatestR2OrphanReport returns the newest report, or nil when there's none.
@@ -457,13 +457,13 @@ func (s *Store) LatestR2OrphanReport(ctx context.Context) (*R2OrphanReport, erro
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("LatestR2OrphanReport: select from r2_orphan_reports", err)
 	}
 	if err := json.Unmarshal(byPrefix, &r.ByPrefix); err != nil {
-		return nil, err
+		return nil, wrapErr("LatestR2OrphanReport: decode json", err)
 	}
 	if err := json.Unmarshal(sample, &r.Sample); err != nil {
-		return nil, err
+		return nil, wrapErr("LatestR2OrphanReport: decode json", err)
 	}
 	return &r, nil
 }

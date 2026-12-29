@@ -8,6 +8,7 @@ import { InlineErrorBanner } from './route-status';
 import { useMe } from './shell';
 import { api } from '../lib/api';
 import MessagingHealth from './messaging-health';
+import { errorMessage } from '@spotto/shared';
 
 type Draft = Record<string, { route: MessagingRoute; template: string; templateLang: string }>;
 
@@ -158,7 +159,7 @@ export default function MessagingChannelsPanel() {
         </p>
 
         <div className="flex items-center justify-end gap-3 mt-4">
-          {save.isError && <span className="text-sm font-medium text-rose-400 mr-auto">{(save.error as Error).message}</span>}
+          {save.isError && <span className="text-sm font-medium text-rose-400 mr-auto">{errorMessage(save.error)}</span>}
           {save.isSuccess && !changed && <span className="text-sm font-medium text-emerald-400 mr-auto">Saved.</span>}
           {canEdit ? (
             <button type="submit" disabled={!changed || hasErrors || save.isPending}

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -23,7 +24,11 @@ import (
 
 func (s *Server) promotionSettings(ctx context.Context) domain.PromotionSettings {
 	cfg, err := s.Store.GetVendorPackages(ctx)
-	if err != nil || cfg.Promotions == (domain.PromotionSettings{}) {
+	if err != nil {
+		log.Printf("promotions: load package settings failed, using default promotion settings: %v", err)
+		return domain.DefaultPromotionSettings()
+	}
+	if cfg.Promotions == (domain.PromotionSettings{}) {
 		return domain.DefaultPromotionSettings()
 	}
 	return cfg.Promotions
@@ -57,11 +62,11 @@ func (s *Server) vendorPromotionsSummary(ctx context.Context, v domain.Vendor) (
 	set := s.promotionSettings(ctx)
 	used, err := s.Store.PromotionCreditsUsedSince(ctx, v.ID, colomboMonthStart(time.Now()))
 	if err != nil {
-		return promotionsSummary{}, err
+		return promotionsSummary{}, fmt.Errorf("count promotion credits used by vendor %s: %w", v.ID, err)
 	}
 	until, err := s.Store.BoostedUntil(ctx, v.ID)
 	if err != nil {
-		return promotionsSummary{}, err
+		return promotionsSummary{}, fmt.Errorf("load boost end for vendor %s: %w", v.ID, err)
 	}
 	return promotionsSummary{
 		IncludedPerMonth:          ent.IncludedPromotionsPerMonth,
@@ -140,7 +145,7 @@ func (s *Server) handleVendorBoost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.SetBoostPurchase(ctx, b.ID, info.PurchaseID); err != nil {
-		log.Printf("promotions: link boost %s to purchase %s: %v", b.ID, info.PurchaseID, err)
+		log.Printf("promotions: link boost to purchase failed, payment may not start the boost (boost_id=%s purchase_id=%s vendor_id=%s): %v", b.ID, info.PurchaseID, v.ID, err)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"boost": b, "checkout": info})
 }
@@ -197,7 +202,7 @@ func writePromotionErr(w http.ResponseWriter, err error) {
 func (s *Server) expireVendorBoosts(ctx context.Context, now time.Time) {
 	ids, err := s.Store.EndExpiredBoosts(ctx, now)
 	if err != nil {
-		log.Printf("promotions: end expired boosts: %v", err)
+		log.Printf("promotions: end expired boosts failed: %v", err)
 		return
 	}
 	for _, id := range ids {

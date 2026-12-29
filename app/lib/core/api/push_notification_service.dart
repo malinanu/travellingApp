@@ -54,7 +54,7 @@ class PushNotificationService {
         _deviceToken = token;
         unawaited(_registerToken(api, token));
       }, onError: (Object e) {
-        developer.log('[PushNotifications] Token refresh error: $e');
+        developer.log('[PushNotifications] Token refresh error: ${describeError(e)}');
       });
       _deviceToken = await messaging.getToken().timeout(_stepTimeout);
 
@@ -63,7 +63,8 @@ class PushNotificationService {
       }
 
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-        developer.log('[PushNotificationReceived] ${message.notification?.title} — ${message.notification?.body}');
+        // The title and body can be personal (a support reply), so only the type is logged.
+        developer.log('[PushNotifications] received in foreground: type=${message.data['type'] ?? '-'}');
         onForeground?.call(message.data);
       });
       if (onOpen != null) {
@@ -73,12 +74,12 @@ class PushNotificationService {
       }
 
       if (kDebugMode) {
-        developer.log('[PushNotifications] Device push token initialized: $_deviceToken');
+        developer.log('[PushNotifications] device push token ready (value not logged)');
       }
     } catch (e, st) {
       // Allow a later retry (e.g. after the user grants permission).
       _initialized = false;
-      developer.log('[PushNotifications] Push unavailable, continuing without it: $e',
+      developer.log('[PushNotifications] Push unavailable, continuing without it: ${describeError(e)}',
           stackTrace: st);
     }
   }
@@ -92,7 +93,7 @@ class PushNotificationService {
         'platform': pushPlatformName(defaultTargetPlatform),
       });
     } catch (e) {
-      developer.log('[PushNotifications] Failed to register token: $e');
+      developer.log('[PushNotifications] Failed to register token: ${describeError(e)}');
     }
   }
 
@@ -103,7 +104,7 @@ class PushNotificationService {
   void handleIncomingPayload(Map<String, dynamic> payload) {
     final title = payload['title'] as String? ?? '$kBrandName Alert';
     final body = payload['body'] as String? ?? '';
-    developer.log('[PushNotificationReceived] $title — $body');
+    developer.log('[PushNotifications] payload received: title ${title.length} chars, body ${body.length} chars');
   }
 }
 

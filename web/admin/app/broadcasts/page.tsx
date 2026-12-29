@@ -13,7 +13,7 @@ import { useEffect, useState } from 'react';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
-import { StackTable } from '@spotto/shared';
+import { StackTable, errorMessage } from '@spotto/shared';
 
 type Kind = 'travellers' | 'vendors' | 'newsletter';
 type Status = 'draft' | 'scheduled' | 'sending' | 'sent' | 'stopped' | 'cancelled';
@@ -118,7 +118,7 @@ function fmt(ts?: string) {
 }
 
 function errText(e: unknown) {
-  return e instanceof Error ? e.message : 'Something went wrong. Try again.';
+  return errorMessage(e, 'Something went wrong. Try again.');
 }
 
 export default function BroadcastsPage() {

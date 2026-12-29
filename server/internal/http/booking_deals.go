@@ -84,7 +84,7 @@ func normalizeOfferWindow(w http.ResponseWriter, o *domain.Offer) bool {
 		s, ok1 := domain.ParseClock(o.DailyStart)
 		e, ok2 := domain.ParseClock(o.DailyEnd)
 		if !ok1 || !ok2 {
-			writeErr(w, http.StatusBadRequest, "daily hours need a start and an end time (HH:MM)")
+			writeErr(w, http.StatusBadRequest, "Daily hours need a start and an end time, like 09:00 and 17:30.")
 			return false
 		}
 		if s == e {
@@ -100,11 +100,11 @@ func normalizeOfferWindow(w http.ResponseWriter, o *domain.Offer) bool {
 		o.LimitPer = domain.LimitPerTotal
 	case domain.LimitPerDay:
 	default:
-		writeErr(w, http.StatusBadRequest, "limitPer must be total or day")
+		writeErr(w, http.StatusBadRequest, "The limit must be per total or per day.")
 		return false
 	}
 	if o.Limit < 0 {
-		writeErr(w, http.StatusBadRequest, "limit can't be negative")
+		writeErr(w, http.StatusBadRequest, "The limit can't be negative.")
 		return false
 	}
 	return true
@@ -130,8 +130,12 @@ func (s *Server) normalizeOfferService(w http.ResponseWriter, r *http.Request, v
 		return true
 	}
 	svc, err := s.Store.BookableServiceByID(r.Context(), *o.ServiceID)
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		writeInternalErr(w, fmt.Errorf("deal service check vendor=%s: load service %s: %w", vendorID, *o.ServiceID, err), "deal service check")
+		return false
+	}
 	if err != nil || svc.VendorID != vendorID {
-		writeErr(w, http.StatusBadRequest, "pick one of your own bookable services for this deal")
+		writeErr(w, http.StatusBadRequest, "Please pick one of your own bookable services for this deal.")
 		return false
 	}
 	return true
@@ -141,6 +145,9 @@ func (s *Server) normalizeOfferService(w http.ResponseWriter, r *http.Request, v
 // returning the offer or a message for the traveller.
 func (s *Server) bookingOfferFor(ctx context.Context, offerID string, svc domain.BookableService, startAt time.Time) (domain.Offer, string) {
 	o, err := s.Store.OfferByID(ctx, offerID)
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		log.Printf("booking deals: load offer %s for service %s: %v", offerID, svc.ID, err)
+	}
 	if err != nil || o.VendorID != svc.VendorID || !offerUnlocksWithBooking(o) || *o.ServiceID != svc.ID {
 		return o, "This deal can't be unlocked with this booking."
 	}
@@ -226,6 +233,9 @@ func (s *Server) issueBookingDealClaim(ctx context.Context, b domain.Booking) (d
 func (s *Server) bookingDealFor(ctx context.Context, b domain.Booking, link postgres.BookingOffer) *bookingDeal {
 	o, err := s.Store.OfferByID(ctx, link.OfferID)
 	if err != nil {
+		if !errors.Is(err, postgres.ErrNotFound) {
+			log.Printf("booking deals: load offer %s for booking %s: %v", link.OfferID, b.ID, err)
+		}
 		return nil
 	}
 	d := &bookingDeal{OfferID: o.ID, Title: o.Title, Value: o.Value, Terms: o.Terms}
@@ -246,7 +256,7 @@ func (s *Server) attachBookingDeals(ctx context.Context, list []bookingWithCheck
 	}
 	links, err := s.Store.BookingOffersByBookings(ctx, ids)
 	if err != nil {
-		log.Printf("booking deals: links: %v", err)
+		log.Printf("booking deals: load links for %d bookings: %v", len(ids), err)
 		return
 	}
 	for i := range list {
@@ -260,6 +270,9 @@ func (s *Server) attachBookingDeals(ctx context.Context, list []bookingWithCheck
 func (s *Server) bookingDealOf(ctx context.Context, b domain.Booking) *bookingDeal {
 	link, err := s.Store.BookingOfferByBooking(ctx, b.ID)
 	if err != nil {
+		if !errors.Is(err, postgres.ErrNotFound) {
+			log.Printf("booking deals: load link for booking %s: %v", b.ID, err)
+		}
 		return nil
 	}
 	return s.bookingDealFor(ctx, b, link)

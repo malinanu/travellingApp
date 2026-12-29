@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/spotto/server/internal/domain"
 )
@@ -20,7 +21,7 @@ func (s *Store) GetVendorCategories(ctx context.Context) ([]domain.VendorCategor
 	`
 	rows, err := s.Pool.Query(ctx, q)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("GetVendorCategories: query", err)
 	}
 	defer rows.Close()
 
@@ -32,7 +33,7 @@ func (s *Store) GetVendorCategories(ctx context.Context) ([]domain.VendorCategor
 		var active bool
 		if err := rows.Scan(&c.ID, &c.Label, &c.Segment, &c.Icon, &c.RelevantVibeDimensions, &bookingType, &allowed,
 			&c.ReviewDimensions, &c.Sort, &active, &c.SegmentLabel, &c.SegmentSort, &c.SegmentHidden); err != nil {
-			return nil, err
+			return nil, wrapErr("GetVendorCategories: read row", err)
 		}
 		c.Inactive = !active
 		if c.ReviewDimensions == nil {
@@ -47,7 +48,7 @@ func (s *Store) GetVendorCategories(ctx context.Context) ([]domain.VendorCategor
 		categories = append(categories, c)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, wrapErr("GetVendorCategories: read rows", err)
 	}
 	return categories, nil
 }
@@ -70,7 +71,7 @@ func (s *Store) CreateVendorCategory(ctx context.Context, c domain.VendorCategor
 	}
 	_, err := s.Pool.Exec(ctx, q, c.ID, c.Label, string(c.Segment), c.Icon, c.RelevantVibeDimensions, bt, allowedTypesArg(c),
 		review, c.Sort, !c.Inactive)
-	return err
+	return wrapErr("CreateVendorCategory: exec", err)
 }
 
 // EnsureVendorCategories inserts any of cats that don't exist yet and leaves
@@ -100,7 +101,7 @@ func (s *Store) EnsureVendorCategories(ctx context.Context, cats []domain.Vendor
 		tag, err := s.Pool.Exec(ctx, q, c.ID, c.Label, string(c.Segment), c.Icon, c.RelevantVibeDimensions, bt, allowedTypesArg(c),
 			review, domain.DefaultReviewDimensions)
 		if err != nil {
-			return added, err
+			return added, wrapErr("EnsureVendorCategories: exec", err)
 		}
 		added += int(tag.RowsAffected())
 	}
@@ -123,7 +124,7 @@ func (s *Store) UpdateVendorCategoryRecord(ctx context.Context, c domain.VendorC
 	cmd, err := s.Pool.Exec(ctx, q, c.ID, c.Label, string(c.Segment), c.Icon, c.RelevantVibeDimensions, bt, allowedTypesArg(c),
 		textArray(c.ReviewDimensions), c.Sort, !c.Inactive)
 	if err != nil {
-		return err
+		return wrapErr("UpdateVendorCategoryRecord: exec", err)
 	}
 	if cmd.RowsAffected() == 0 {
 		return ErrNotFound
@@ -136,7 +137,7 @@ func (s *Store) DeleteVendorCategory(ctx context.Context, id string) error {
 	const q = `DELETE FROM vendor_categories WHERE id = $1`
 	cmd, err := s.Pool.Exec(ctx, q, id)
 	if err != nil {
-		return err
+		return wrapErr("DeleteVendorCategory: exec", err)
 	}
 	if cmd.RowsAffected() == 0 {
 		return ErrNotFound
@@ -154,7 +155,7 @@ func (s *Store) DropImportedVendorNameSuffix(ctx context.Context) (int, error) {
 		FROM places p
 		WHERE p.vendor_id = v.id AND p.name <> '' AND v.name = p.name || ' Vendor'`)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("DropImportedVendorNameSuffix: update vendors", err)
 	}
 	return int(tag.RowsAffected()), nil
 }
@@ -175,7 +176,7 @@ func (s *Store) RecategorizeUncategorizedVendors(ctx context.Context) (int, erro
 		WHERE v.category IN ('uncategorized', 'general', '')
 		ORDER BY v.id, p.id`)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("RecategorizeUncategorizedVendors: select from vendors", err)
 	}
 	type pending struct {
 		vendorID, oldCategory, placeID string
@@ -186,13 +187,13 @@ func (s *Store) RecategorizeUncategorizedVendors(ctx context.Context) (int, erro
 		var p pending
 		if err := rows.Scan(&p.vendorID, &p.oldCategory, &p.placeID, &p.data); err != nil {
 			rows.Close()
-			return 0, err
+			return 0, wrapErr("RecategorizeUncategorizedVendors: read row", err)
 		}
 		todo = append(todo, p)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return 0, err
+		return 0, wrapErr("RecategorizeUncategorizedVendors: read rows", err)
 	}
 
 	fixed := 0
@@ -212,11 +213,11 @@ func (s *Store) RecategorizeUncategorizedVendors(ctx context.Context) (int, erro
 		data["color"] = domain.PinColorForSegment(cat.Segment)
 		b, err := json.Marshal(data)
 		if err != nil {
-			return fixed, err
+			return fixed, wrapErr("RecategorizeUncategorizedVendors: encode json", err)
 		}
 		tx, err := s.Pool.Begin(ctx)
 		if err != nil {
-			return fixed, err
+			return fixed, wrapErr("RecategorizeUncategorizedVendors: begin transaction", err)
 		}
 		tag, err := tx.Exec(ctx, `UPDATE vendors SET category=$2 WHERE id=$1 AND category=$3`, p.vendorID, cat.ID, p.oldCategory)
 		if err == nil && tag.RowsAffected() == 1 {
@@ -224,10 +225,10 @@ func (s *Store) RecategorizeUncategorizedVendors(ctx context.Context) (int, erro
 		}
 		if err != nil {
 			tx.Rollback(ctx)
-			return fixed, err
+			return fixed, wrapErr(fmt.Sprintf("RecategorizeUncategorizedVendors: update vendor %s / place %s", p.vendorID, p.placeID), err)
 		}
 		if err := tx.Commit(ctx); err != nil {
-			return fixed, err
+			return fixed, wrapErr("RecategorizeUncategorizedVendors: commit", err)
 		}
 		if tag.RowsAffected() == 1 {
 			fixed++
@@ -246,14 +247,14 @@ type Point struct {
 func collectPoints(ctx context.Context, s *Store, sql string, args ...any) ([]Point, error) {
 	rows, err := s.Pool.Query(ctx, sql, args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("collectPoints: query", err)
 	}
 	defer rows.Close()
 	var out []Point
 	for rows.Next() {
 		var p Point
 		if err := rows.Scan(&p.Lat, &p.Lng, &p.Weight); err != nil {
-			return nil, err
+			return nil, wrapErr("collectPoints: read row", err)
 		}
 		out = append(out, p)
 	}

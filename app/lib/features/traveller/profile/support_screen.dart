@@ -156,7 +156,8 @@ class _NewSupportTicketScreenState extends ConsumerState<NewSupportTicketScreen>
       String? mediaId;
       try {
         mediaId = await _uploadScreenshot();
-      } catch (_) {
+      } catch (e, st) {
+        logFailure('support: upload screenshot', e, stack: st);
         _snack("Couldn't upload the screenshot. Remove it or try again.");
         return;
       }

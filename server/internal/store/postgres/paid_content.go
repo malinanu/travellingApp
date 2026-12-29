@@ -13,7 +13,7 @@ func (s *Store) ContentUnlocked(ctx context.Context, userID, contentID string) (
 	var ok bool
 	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM content_unlocks WHERE user_id=$1 AND content_id=$2)`,
 		userID, contentID).Scan(&ok)
-	return ok, err
+	return ok, wrapErr("ContentUnlocked: select", err)
 }
 
 // UnlockedContentIDs returns which of ids the user has bought.
@@ -24,13 +24,13 @@ func (s *Store) UnlockedContentIDs(ctx context.Context, userID string, ids []str
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT content_id FROM content_unlocks WHERE user_id=$1 AND content_id = ANY($2)`, userID, ids)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("UnlockedContentIDs: select from content_unlocks", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, err
+			return nil, wrapErr("UnlockedContentIDs: read row", err)
 		}
 		out[id] = true
 	}
@@ -44,7 +44,7 @@ func (s *Store) UnlockedContent(ctx context.Context, userID string) ([]domain.Co
 		JOIN content_unlocks u ON u.content_id = c.id AND u.user_id = $1
 		WHERE c.status = 'published' ORDER BY u.created_at DESC LIMIT 200`, userID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("UnlockedContent: query", err)
 	}
 	defer rows.Close()
 	out := []domain.ContentItem{}
@@ -65,7 +65,7 @@ func (s *Store) SetContentPricing(ctx context.Context, id string, priceMinor int
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("SetContentPricing: update content_items", err)
 }
 
 // ContentSearch is a parsed search: the words to match and, when the query
@@ -124,7 +124,7 @@ func (s *Store) SearchContent(ctx context.Context, q ContentSearch) ([]domain.Co
 		ORDER BY (c.type = ANY($`+typeArg+`)) DESC, `+titleRank+` DESC, `+dist+` ASC, c.plays DESC, c.published_at DESC
 		LIMIT $`+itoa(len(args)), args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("SearchContent: query", err)
 	}
 	defer rows.Close()
 	out := []domain.ContentItem{}
@@ -172,14 +172,14 @@ func (s *Store) SearchPlaceIDs(ctx context.Context, terms []string, limit, candi
 	rows, err := s.Pool.Query(ctx, `SELECT c.id FROM (SELECT p.id, p.name FROM places p WHERE `+placeVisibleWhere+` AND `+strings.Join(conds, ` AND `)+capped+`) c
 		ORDER BY similarity(lower(c.name), $`+itoa(len(args)-1)+`) DESC, c.id LIMIT $`+itoa(len(args)), args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("SearchPlaceIDs: query", err)
 	}
 	defer rows.Close()
 	out := []string{}
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, err
+			return nil, wrapErr("SearchPlaceIDs: read row", err)
 		}
 		out = append(out, id)
 	}
@@ -201,19 +201,19 @@ func (s *Store) PlacesByIDs(ctx context.Context, ids []string) ([]domain.Place, 
 	rows, err := s.Pool.Query(ctx,
 		`SELECT p.id, p.name, p.vendor_id, p.data FROM places p WHERE p.id = ANY($1) AND `+placeVisibleWhere, ids)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PlacesByIDs: query", err)
 	}
 	defer rows.Close()
 	byID := make(map[string]domain.Place, len(ids))
 	for rows.Next() {
 		var p domain.Place
 		if err := rows.Scan(&p.ID, &p.Name, &p.VendorID, &p.Data); err != nil {
-			return nil, err
+			return nil, wrapErr("PlacesByIDs: read row", err)
 		}
 		byID[p.ID] = p
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, wrapErr("PlacesByIDs: read rows", err)
 	}
 	out := make([]domain.Place, 0, len(byID))
 	for _, id := range ids {

@@ -17,12 +17,13 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	status := r.URL.Query().Get("status")
 	if status != "" && !domain.AccountStatus(status).Valid() {
-		writeErr(w, http.StatusBadRequest, "status must be active, suspended or banned")
+		writeErr(w, http.StatusBadRequest, "The status must be active, suspended or banned.")
 		return
 	}
 	users, err := s.Store.SearchUsersByStatus(r.Context(), q, status, 50)
 	if err != nil {
-		log.Printf("admin users search q=%q: %v", q, err)
+		// The query can be a name or an email, so it isn't logged.
+		log.Printf("admin users search status=%q query_len=%d: %v", status, len(q), err)
 		writeErr(w, http.StatusInternalServerError, "Couldn't search users. Please try again.")
 		return
 	}
@@ -101,12 +102,12 @@ func (s *Server) handleAdminRevokeUserSessions(w http.ResponseWriter, r *http.Re
 	}
 	reason := sanitizeText(req.Reason, 500)
 	if reason == "" {
-		writeErr(w, http.StatusBadRequest, "reason required")
+		writeErr(w, http.StatusBadRequest, "Add a short reason.")
 		return
 	}
 	ended, err := s.Store.RevokeAllUserSessions(r.Context(), id)
 	if errors.Is(err, postgres.ErrNotFound) {
-		writeErr(w, http.StatusNotFound, "user not found")
+		writeErr(w, http.StatusNotFound, "That user couldn't be found.")
 		return
 	}
 	if err != nil {

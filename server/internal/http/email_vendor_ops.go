@@ -279,7 +279,7 @@ func (s *Server) emailVendorOwnerIf(ctx context.Context, vendorID string, want f
 	owner, err := s.Store.VendorOwner(ctx, vendorID)
 	if err != nil {
 		if !errors.Is(err, postgres.ErrNotFound) {
-			log.Printf("email: owner of vendor=%s: %v", vendorID, err)
+			log.Printf("email: load owner of vendor=%s for %s: %v", vendorID, e.Key, err)
 		}
 		return
 	}
@@ -299,7 +299,7 @@ func (s *Server) emailVendorStatusChange(ctx context.Context, vendorID string, p
 	}
 	v, err := s.Store.VendorByID(ctx, vendorID)
 	if err != nil {
-		log.Printf("email: vendor %s for status email: %v", vendorID, err)
+		log.Printf("email: status change email, load vendor=%s (%s -> %s): %v", vendorID, prev, next, err)
 		return
 	}
 	if e, ok := vendorStatusEmail(v, prev, next, reason, s.VendorAppURL); ok {
@@ -320,7 +320,7 @@ func (s *Server) emailOfferTakenDown(ctx context.Context, o domain.Offer, reason
 func (s *Server) emailVendorApplication(ctx context.Context, vendorID string, owner domain.User) {
 	v, err := s.Store.VendorByID(ctx, vendorID)
 	if err != nil {
-		log.Printf("email: new vendor %s: %v", vendorID, err)
+		log.Printf("email: application received email, load vendor=%s: %v", vendorID, err)
 		return
 	}
 	name := v.Name

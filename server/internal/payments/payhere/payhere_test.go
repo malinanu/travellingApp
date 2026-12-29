@@ -2,6 +2,7 @@ package payhere
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -42,11 +43,11 @@ func TestCheckoutAndNotifySignatures(t *testing.T) {
 	if _, err := notify("2", strings.ToLower(good)); err != nil {
 		t.Error("signature comparison should ignore case")
 	}
-	if _, err := notify("2", md5Upper("forged")); err != payments.ErrBadSignature {
+	if _, err := notify("2", md5Upper("forged")); !errors.Is(err, payments.ErrBadSignature) {
 		t.Errorf("forged signature: want ErrBadSignature, got %v", err)
 	}
 	// Changing the status without re-signing must fail.
-	if _, err := notify("-2", good); err != payments.ErrBadSignature {
+	if _, err := notify("-2", good); !errors.Is(err, payments.ErrBadSignature) {
 		t.Errorf("tampered status: want ErrBadSignature, got %v", err)
 	}
 }

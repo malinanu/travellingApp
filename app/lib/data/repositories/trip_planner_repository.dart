@@ -21,6 +21,7 @@ import '../models/trip_plan_models.dart';
 import 'match_profile_repository.dart';
 import 'repositories.dart';
 import 'trips_sync.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 /// What a trip day's plan is asked for. Plain values only, so equal
 /// questions share one request.
@@ -106,7 +107,7 @@ Future<void> cacheDayPlan(LocalStore store, String key, Object? body, {DateTime?
   try {
     await store.setJson(StoreKeys.tripDayPlans, all);
   } catch (e) {
-    debugPrint('day plan cache write failed: $e');
+    logFailure('day plan cache write', e);
   }
 }
 
@@ -238,7 +239,7 @@ Future<void> sendTripFeedback(
   try {
     await ref.read(tripsApiProvider).feedback(id, placeId: placeId, action: action, slot: slot, date: date);
   } catch (e) {
-    debugPrint('trip feedback not sent: $e');
+    debugPrint('trip feedback not sent: ${describeError(e)}');
   }
 }
 

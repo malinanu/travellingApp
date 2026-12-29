@@ -16,7 +16,7 @@ func (s *Store) UpcomingPublishedEventCount(ctx context.Context, vendorID, exclu
 		WHERE vendor_id = $1 AND status = 'published' AND id <> $2
 		  AND (recurrence_rule <> '' OR COALESCE(ends_at, starts_at) >= $3)`,
 		vendorID, excludeID, now).Scan(&n)
-	return n, err
+	return n, wrapErr("UpcomingPublishedEventCount: select from events", err)
 }
 
 // VendorMediaCount counts a vendor's confirmed media in one role (e.g.
@@ -27,5 +27,5 @@ func (s *Store) VendorMediaCount(ctx context.Context, vendorID, role string) (in
 		SELECT count(*) FROM media
 		WHERE owner_type = 'vendor' AND owner_id = $1 AND role = $2 AND status = 'ready'`,
 		vendorID, role).Scan(&n)
-	return n, err
+	return n, wrapErr("VendorMediaCount: select from media", err)
 }

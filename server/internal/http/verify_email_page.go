@@ -38,7 +38,7 @@ func (s *Server) handleVerifyEmailPage(w http.ResponseWriter, r *http.Request) {
 	h.Set("Referrer-Policy", "no-referrer") // keep the token out of Referer headers
 	w.WriteHeader(status)
 	if err := verifyPageTmpl.Execute(w, data); err != nil {
-		log.Printf("verify email page render: %v", err)
+		log.Printf("verify email page: render template (status=%d): %v", status, err)
 	}
 }
 

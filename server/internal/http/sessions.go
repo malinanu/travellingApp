@@ -18,6 +18,10 @@ import (
 // refreshing at the same moment send the same token.
 const refreshReuseGrace = time.Minute
 
+// msgSessionEnded answers every refresh that can't go on. It doesn't say
+// whether the token was unknown, reused, revoked or expired.
+const msgSessionEnded = "Your session has ended. Please sign in again."
+
 // sessionClient is which client a sign-in came from, from the
 // X-Spotto-Client header the app and both web apps send. Anything else
 // (older app builds included) counts as the app.
@@ -91,7 +95,7 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.RefreshToken == "" {
-		writeErr(w, http.StatusBadRequest, "refreshToken required")
+		writeErr(w, http.StatusBadRequest, "The refresh token is missing. Please sign in again.")
 		return
 	}
 	ctx := r.Context()
@@ -102,17 +106,19 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		log.Printf("refresh: session lookup: %v", err)
-		writeErr(w, http.StatusInternalServerError, "Couldn't refresh your session. Please try again.")
+		writeInternalErr(w, err, "refresh: look up session by refresh token")
 		return
 	}
 	if sess.RevokedAt != nil || time.Now().After(sess.ExpiresAt) {
-		writeErr(w, http.StatusUnauthorized, "session ended, please sign in again")
+		writeErr(w, http.StatusUnauthorized, msgSessionEnded)
 		return
 	}
 	u, err := s.Store.UserByID(ctx, sess.UserID)
 	if err != nil {
-		writeErr(w, http.StatusUnauthorized, "session ended, please sign in again")
+		if !errors.Is(err, postgres.ErrNotFound) {
+			log.Printf("refresh: load user session=%s user=%s: %v", sess.ID, sess.UserID, err)
+		}
+		writeErr(w, http.StatusUnauthorized, msgSessionEnded)
 		return
 	}
 	// Suspending revokes sessions already, so this only catches a session
@@ -123,23 +129,22 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 	}
 	newRefresh, newHash, err := auth.NewRefreshToken()
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "Couldn't refresh your session. Please try again.")
+		writeInternalErr(w, err, "refresh: new refresh token session="+sess.ID)
 		return
 	}
 	ok, err := s.Store.RotateSession(ctx, sess.ID, hash, newHash, time.Now().Add(auth.SessionIdleLimit(sess.Client)))
 	if err != nil {
-		log.Printf("refresh: rotate session=%s: %v", sess.ID, err)
-		writeErr(w, http.StatusInternalServerError, "Couldn't refresh your session. Please try again.")
+		writeInternalErr(w, err, "refresh: rotate session="+sess.ID)
 		return
 	}
 	if !ok {
 		// Another request rotated (or ended) it between the lookup and now.
-		writeErr(w, http.StatusUnauthorized, "refresh token already used")
+		writeErr(w, http.StatusUnauthorized, msgSessionEnded)
 		return
 	}
 	access, err := s.Tokens.IssueForSession(u, sess.ID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "Couldn't refresh your session. Please try again.")
+		writeInternalErr(w, err, "refresh: issue access token session="+sess.ID)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"token": access, "refreshToken": newRefresh})
@@ -151,6 +156,9 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 // so that session is ended.
 func (s *Server) rejectReplacedRefresh(w http.ResponseWriter, r *http.Request, hash string) {
 	sess, err := s.Store.SessionByPreviousHash(r.Context(), hash)
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		log.Printf("refresh: look up replaced refresh token: %v", err)
+	}
 	if err == nil && sess.RevokedAt == nil && (sess.RotatedAt == nil || time.Since(*sess.RotatedAt) > refreshReuseGrace) {
 		if err := s.Store.RevokeSession(r.Context(), sess.ID); err != nil {
 			log.Printf("refresh: revoke replayed session=%s: %v", sess.ID, err)
@@ -158,7 +166,7 @@ func (s *Server) rejectReplacedRefresh(w http.ResponseWriter, r *http.Request, h
 			log.Printf("refresh: old refresh token replayed, ended session=%s user=%s", sess.ID, sess.UserID)
 		}
 	}
-	writeErr(w, http.StatusUnauthorized, "refresh token already used")
+	writeErr(w, http.StatusUnauthorized, msgSessionEnded)
 }
 
 // handleLogout ends the session a refresh token belongs to. Always succeeds,
@@ -170,6 +178,9 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.RefreshToken != "" {
 		sess, err := s.Store.SessionByRefreshHash(r.Context(), auth.HashRefreshToken(req.RefreshToken))
+		if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+			log.Printf("logout: look up session by refresh token: %v", err)
+		}
 		if err == nil {
 			if err := s.Store.RevokeSession(r.Context(), sess.ID); err != nil {
 				log.Printf("logout: revoke session=%s: %v", sess.ID, err)
@@ -185,7 +196,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSessionUpgrade(w http.ResponseWriter, r *http.Request) {
 	c := auth.FromContext(r.Context())
 	if c.SessionID != "" {
-		writeErr(w, http.StatusConflict, "this sign-in already has a session")
+		writeErr(w, http.StatusConflict, "This sign-in already has a session, so there's nothing to upgrade.")
 		return
 	}
 	u, err := s.Store.UserByID(r.Context(), c.Subject)
@@ -195,7 +206,6 @@ func (s *Server) handleSessionUpgrade(w http.ResponseWriter, r *http.Request) {
 	}
 	access, refresh, err := s.startSession(r, u)
 	if err != nil {
-		log.Printf("session upgrade user=%s: %v", u.ID, err)
 		s.writeSessionStartErr(w, err, "Couldn't start a session. Please try again.")
 		return
 	}
@@ -247,7 +257,7 @@ func (s *Server) handleDeleteMySession(w http.ResponseWriter, r *http.Request) {
 	c := auth.FromContext(r.Context())
 	id := chi.URLParam(r, "id")
 	if id == "" {
-		writeErr(w, http.StatusBadRequest, "session id required")
+		writeErr(w, http.StatusBadRequest, "Choose which session to sign out.")
 		return
 	}
 	if err := s.Store.RevokeUserSession(r.Context(), c.Subject, id); err != nil {
