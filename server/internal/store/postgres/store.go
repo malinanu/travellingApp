@@ -2279,7 +2279,18 @@ func (s *Store) NearestPlaces(ctx context.Context, queryEmbedding []float64, lat
 		return nil, err
 	}
 	if len(out) == 0 {
-		return s.Places(ctx)
+		// No spot has a vector yet, or none is inside the distance: fall
+		// back to the nearest spots (with their embeddings, so callers can
+		// still rank by meaning), never to every spot. Loading them all
+		// here would grow with the catalogue on every search.
+		q := PlacesNearQuery{Limit: limit, WithEmbedding: true}
+		if lat != 0 || lng != 0 {
+			q.HasLoc, q.Lat, q.Lng = true, lat, lng
+			if maxDistKm != nil && *maxDistKm > 0 {
+				q.MaxKm = *maxDistKm
+			}
+		}
+		return s.PlacesNear(ctx, q)
 	}
 	return out, nil
 }

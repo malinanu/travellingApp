@@ -403,15 +403,40 @@ func (r *RedisStore) IncrWithWindow(ctx context.Context, key string, window time
 	if err != nil {
 		return 0, err
 	}
-	if v.num == 1 && window > 0 {
-		secs := int64(math.Ceil(window.Seconds()))
-		if secs < 1 {
-			secs = 1
+	if window <= 0 {
+		return v.num, nil
+	}
+	secs := int64(math.Ceil(window.Seconds()))
+	if secs < 1 {
+		secs = 1
+	}
+	ttl := strconv.FormatInt(secs, 10)
+	if v.num == 1 {
+		// INCR and EXPIRE are two calls, so a dropped connection between
+		// them would leave a counter that never expires, and a rate limit
+		// on it would lock that user or IP out for good. Drop the counter
+		// instead, so the next call starts a fresh window, and report the
+		// error so the caller uses its in-memory fallback this once.
+		if _, err := r.exec(ctx, "EXPIRE", pk, ttl); err != nil {
+			_, _ = r.exec(ctx, "DEL", pk)
+			return 0, err
 		}
-		_, _ = r.exec(ctx, "EXPIRE", pk, strconv.FormatInt(secs, 10))
+		return 1, nil
+	}
+	if v.num%counterTTLCheckEvery == 0 {
+		// Repair a counter that still lost its expiry (the DEL above
+		// failed too, or an older build wrote it): TTL -1 means none.
+		if t, err := r.exec(ctx, "TTL", pk); err == nil && t.num == -1 {
+			_, _ = r.exec(ctx, "EXPIRE", pk, ttl)
+		}
 	}
 	return v.num, nil
 }
+
+// counterTTLCheckEvery is how often (every Nth count) IncrWithWindow checks
+// that a counter still has an expiry. A locked-out caller keeps counting,
+// so a counter without one is repaired within this many calls.
+const counterTTLCheckEvery = 16
 
 func (c *redisConn) close() { _ = c.netConn.Close() }
 
