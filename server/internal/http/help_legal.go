@@ -311,19 +311,35 @@ func (s *Server) handleAcceptLegal(w http.ResponseWriter, r *http.Request) {
 }
 
 // recordSignupAcceptance saves the agree box at registration: the client
-// sends the version it showed. Anything other than the version that is
-// published now is ignored, so the user is simply asked again later.
-func (s *Server) recordSignupAcceptance(ctx context.Context, u domain.User, version int) {
-	docType := domain.LegalDocForRole(u.Role)
-	if docType == "" || version <= 0 {
+// sends the Terms version it showed and the Privacy Policy version the
+// user read to the end. A version other than the one published now is
+// ignored, so the user is simply asked again later (Terms) or the read is
+// not recorded (privacy).
+func (s *Server) recordSignupAcceptance(ctx context.Context, u domain.User, termsVersion, privacyVersion int) {
+	if docType := domain.LegalDocForRole(u.Role); docType != "" {
+		s.recordSignupLegal(ctx, u, docType, termsVersion)
+	}
+	if u.Role == domain.RoleTraveller || u.Role == domain.RoleVendor {
+		s.recordSignupLegal(ctx, u, domain.LegalPrivacy, privacyVersion)
+	}
+}
+
+func (s *Server) recordSignupLegal(ctx context.Context, u domain.User, docType string, version int) {
+	if version <= 0 {
 		return
 	}
 	cur, err := s.Store.PublishedLegal(ctx, docType)
-	if err != nil || cur.Version != version {
+	if err != nil {
+		if !errors.Is(err, postgres.ErrNotFound) {
+			log.Printf("register: load published %s to record it at sign-up user=%s (not recorded): %v", docType, u.ID, err)
+		}
+		return
+	}
+	if cur.Version != version {
 		return
 	}
 	if err := s.Store.AcceptLegal(ctx, u.ID, docType, version, "signup"); err != nil {
-		log.Printf("register: record %s v%d acceptance for %s: %v", docType, version, u.ID, err)
+		log.Printf("register: record %s v%d at sign-up user=%s: %v", docType, version, u.ID, err)
 	}
 }
 
