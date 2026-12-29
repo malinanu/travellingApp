@@ -215,7 +215,7 @@ When we transfer personal information abroad, we protect it as the law where you
 - the transfer safeguards that Sri Lanka's Data Protection Authority sets under section 26 of the Personal Data Protection Act, once published;
 - for Japan, the information in section 12.6 about the countries involved and the measures taken.
 
-You can ask us for a copy of the safeguards we rely on (section 13).
+You can ask us for a copy of the safeguards we rely on (section 14).
 
 ## 8. How long we keep it
 
