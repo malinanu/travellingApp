@@ -53,6 +53,15 @@ function totp(secret, at = Date.now()) {
   return String(n % 1e6).padStart(6, '0');
 }
 
+// stayLocal cuts the page off from every host but its panel and the API.
+// The map pages pull tiles, fonts and sprites from the public tile server,
+// and those requests can keep the network busy past the 30-second wait for
+// it to go quiet, so a slow tile server would fail the check.
+async function stayLocal(page, base) {
+  const own = new URL(base).origin;
+  await page.route((url) => url.origin !== own && url.origin !== apiOrigin, (route) => route.abort());
+}
+
 // watch records, per page, every API call that answered 5xx and every
 // error the page threw.
 function watch(page, app) {
@@ -99,6 +108,7 @@ async function adminFlow(browser) {
   const base = env('ADMIN_URL');
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   lastPage = page;
+  await stayLocal(page, base);
   const state = watch(page, 'admin');
   step = 'admin sign-in';
   state.current = '/login';
@@ -142,6 +152,7 @@ async function vendorFlow(browser) {
   const base = env('VENDOR_URL');
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   lastPage = page;
+  await stayLocal(page, base);
   const state = watch(page, 'vendor');
   step = 'vendor sign-in';
   state.current = '/login';
