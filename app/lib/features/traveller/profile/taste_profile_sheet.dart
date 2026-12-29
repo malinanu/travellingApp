@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/api/api_client.dart';
+import '../../../core/brand.g.dart';
 import '../../../core/location/dwell.dart';
 import '../../../core/theme/palette.dart';
 import '../../../data/repositories/nearby_alerts_repository.dart';
@@ -123,7 +124,7 @@ class _TasteSheetState extends ConsumerState<_TasteSheet> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Start over?'),
-        content: const Text('This clears what Spotto has learned about your taste. Your saved interests stay.'),
+        content: const Text('This clears what $kBrandName has learned about your taste. Your saved interests stay.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Clear')),
@@ -171,7 +172,7 @@ class _TasteSheetState extends ConsumerState<_TasteSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('What Spotto has learned', style: text.titleLarge),
+            Text('What $kBrandName has learned', style: text.titleLarge),
             const SizedBox(height: 4),
             Text(
               'From your interests and the places you open, save, visit and rate. Only how long you stayed at a saved place leaves your phone, never where you went.',

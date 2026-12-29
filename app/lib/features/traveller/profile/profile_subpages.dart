@@ -966,7 +966,7 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
             ),
             if (_taste!.on) ...[
               const Divider(height: 1),
-              profRow(context, Icons.psychology_alt_outlined, 'What Spotto has learned', onTap: _openTaste),
+              profRow(context, Icons.psychology_alt_outlined, 'What $kBrandName has learned', onTap: _openTaste),
             ],
           ],
           const Divider(height: 1),
