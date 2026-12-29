@@ -1,5 +1,5 @@
 'use client';
-import { BRAND_NAME, downloadAuthed } from '@spotto/shared';
+import { ApiError, BRAND_NAME, downloadAuthed } from '@spotto/shared';
 
 // Reports — weekly traffic, a 6-week trend against the category median,
 // busiest hours and "What people look for" (top searches near you and busy
@@ -150,7 +150,7 @@ export default function ReportsPage() {
               try {
                 await downloadAuthed(api, `/vendor/deal-report?month=${m}&format=csv`, `deals-report-${m}.csv`);
               } catch (e) {
-                setDealReportError(String(e).includes('402')
+                setDealReportError(e instanceof ApiError && e.status === 402
                   ? 'The monthly deals report comes with a paid plan or your free period for deals.'
                   : 'Couldn’t download the deals report. Try again.');
               }

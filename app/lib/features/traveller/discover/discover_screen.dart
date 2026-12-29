@@ -46,6 +46,7 @@ import '../group/group_ws_provider.dart';
 import 'categories_sheet.dart';
 import 'quest_sheet.dart';
 import '../place_detail/business_drawer.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 enum _LocationMode { idle, following, heading }
 
@@ -331,7 +332,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
           );
           if (!mounted) return;
           if (err != null) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to update location: $err')));
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Couldn't update the location. $err")));
           } else {
             final target = LatLng(lat, lng);
             setState(() {
@@ -497,7 +498,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
           );
     } catch (e) {
       // The list's spots still show; the next settle tries again.
-      debugPrint('discover: map tiles failed: $e');
+      logFailure('discover: map tiles', e);
     }
   }
 

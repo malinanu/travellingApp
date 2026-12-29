@@ -23,11 +23,11 @@ func (s *Store) RankingSettings(ctx context.Context) (matching.RankingConfig, er
 		return matching.RankingDefaults(), nil
 	}
 	if err != nil {
-		return matching.RankingDefaults(), err
+		return matching.RankingDefaults(), wrapErr("RankingSettings: select from platform_settings", err)
 	}
 	cfg := matching.RankingDefaults()
 	if err := json.Unmarshal(raw, &cfg); err != nil || cfg.Validate() != nil {
-		return matching.RankingDefaults(), err
+		return matching.RankingDefaults(), wrapErr("RankingSettings: decode json", err)
 	}
 	return cfg, nil
 }
@@ -37,5 +37,5 @@ func (s *Store) SetRankingSettings(ctx context.Context, cfg matching.RankingConf
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO platform_settings (key, value) VALUES ($1, $2)
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, matching.RankingSettingsKey, jsonb(cfg))
-	return err
+	return wrapErr("SetRankingSettings: insert into platform_settings", err)
 }

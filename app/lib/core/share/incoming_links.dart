@@ -18,6 +18,7 @@ import '../location/nearby_alerts.dart';
 import '../plan/plan_reminder.dart';
 import '../../core_engine/post_visit_prompt.dart';
 import '../../core_engine/todays_plan.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 class IncomingLinks {
   IncomingLinks._();
@@ -37,10 +38,10 @@ class IncomingLinks {
     }
 
     ReceiveSharingIntent.instance.getInitialMedia().then(handle).catchError((Object e) {
-      debugPrint('shared link (launch) failed: $e');
+      logFailure('shared link (launch)', e);
     });
     ReceiveSharingIntent.instance.getMediaStream().listen(handle, onError: (Object e) {
-      debugPrint('shared link failed: $e');
+      logFailure('shared link', e);
     });
   }
 
@@ -52,7 +53,7 @@ class IncomingLinks {
       final launch = await nearbyLaunchPayload();
       if (launch != null) _openNearby(container, launch);
     } catch (e) {
-      debugPrint('nearby alerts setup failed: $e');
+      logFailure('nearby alerts setup', e);
     }
   }
 
@@ -88,7 +89,7 @@ class IncomingLinks {
             return;
           }
         } catch (e) {
-          debugPrint('nearby alert: open place $placeId failed: $e');
+          debugPrint('nearby alert: open place $placeId failed: ${describeError(e)}');
         }
       }
       container.read(routerProvider).push('/t/inspiration?tab=saved');

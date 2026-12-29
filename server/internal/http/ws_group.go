@@ -48,23 +48,23 @@ func (s *Server) handleGroupWS(w http.ResponseWriter, r *http.Request) {
 	userID := auth.FromContext(r.Context()).Subject
 	groupID := r.URL.Query().Get("groupId")
 	if groupID == "" {
-		writeErr(w, http.StatusBadRequest, "missing groupId")
+		writeErr(w, http.StatusBadRequest, "Choose a group to join.")
 		return
 	}
 	ok, err := s.Store.IsGroupParticipant(r.Context(), groupID, userID)
 	if err != nil {
-		log.Printf("group ws membership %s/%s: %v", groupID, userID, err)
-		writeErr(w, http.StatusInternalServerError, "couldn't check group membership")
+		writeInternalErr(w, err, "group ws: check membership group="+groupID+" user="+userID)
 		return
 	}
 	if !ok {
-		writeErr(w, http.StatusForbidden, "you're not in this group")
+		writeErr(w, http.StatusForbidden, "You're not in this group. Ask its owner for the group code to join.")
 		return
 	}
 
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
-		log.Println("websocket upgrade error:", err)
+		// Upgrade has already answered the client with an HTTP error.
+		log.Printf("group ws: websocket upgrade failed (group_id=%s user_id=%s): %v", groupID, userID, err)
 		return
 	}
 
@@ -86,7 +86,7 @@ func (s *Server) handleGroupWS(w http.ResponseWriter, r *http.Request) {
 		_, message, err := conn.ReadMessage()
 		if err != nil {
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure, websocket.CloseNormalClosure) {
-				log.Printf("group ws %s/%s: %v", groupID, userID, err)
+				log.Printf("group ws: socket closed unexpectedly (group_id=%s user_id=%s): %v", groupID, userID, err)
 			}
 			return
 		}
@@ -98,7 +98,10 @@ func (s *Server) handleGroupWS(w http.ResponseWriter, r *http.Request) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			still, err := s.Store.IsGroupParticipant(ctx, groupID, userID)
 			cancel()
-			if err == nil && !still {
+			if err != nil {
+				// Keep the socket; the next check tries again.
+				log.Printf("group ws: membership re-check failed (group_id=%s user_id=%s): %v", groupID, userID, err)
+			} else if !still {
 				return
 			}
 		}

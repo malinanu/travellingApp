@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/spotto/server/internal/mail"
+	"github.com/spotto/server/internal/observability"
 	"github.com/spotto/server/internal/store/postgres"
 )
 
@@ -37,29 +38,31 @@ func (s *Server) handleResendWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxResendWebhookBody))
 	if err != nil {
-		writeErr(w, http.StatusRequestEntityTooLarge, "body too large")
+		log.Printf("resend webhook: read body from %s: %v", clientIP(r), err)
+		writeErr(w, http.StatusRequestEntityTooLarge, "The webhook body is too large or couldn't be read.")
 		return
 	}
 	if err := mail.VerifyWebhook(s.ResendWebhookSecret, r.Header, body, time.Now()); err != nil {
 		log.Printf("resend webhook: rejected from %s: %v", clientIP(r), err)
-		writeErr(w, http.StatusUnauthorized, "invalid signature")
+		writeErr(w, http.StatusUnauthorized, "The webhook signature is missing or doesn't match.")
 		return
 	}
 	ev, err := mail.ParseWebhookEvent(body)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid event")
+		log.Printf("resend webhook: unreadable event (%d bytes): %v", len(body), err)
+		writeErr(w, http.StatusBadRequest, "The webhook event couldn't be read.")
 		return
 	}
 	ctx := r.Context()
 	if status, ok := resendEventStatus[ev.Type]; ok && ev.Data.EmailID != "" {
 		found, err := s.Store.ApplyEmailEvent(ctx, ev.Data.EmailID, status, ev.Detail(), ev.CreatedAt)
 		if err != nil {
-			log.Printf("resend webhook: apply %s %s: %v", ev.Type, ev.Data.EmailID, err)
-			writeErr(w, http.StatusInternalServerError, "could not record event")
+			log.Printf("resend webhook: record %s for provider_email_id=%s: %v", ev.Type, ev.Data.EmailID, err)
+			writeErr(w, http.StatusInternalServerError, "We couldn't record this event. Please retry.")
 			return
 		}
 		if !found {
-			log.Printf("resend webhook: %s for unknown email %s", ev.Type, ev.Data.EmailID)
+			log.Printf("resend webhook: %s for provider_email_id=%s, which isn't in the email log", ev.Type, ev.Data.EmailID)
 		}
 	}
 	reason := ""
@@ -72,11 +75,11 @@ func (s *Server) handleResendWebhook(w http.ResponseWriter, r *http.Request) {
 	if reason != "" {
 		for _, to := range ev.Data.To {
 			if err := s.Store.AddEmailSuppression(ctx, to, reason, "resend_webhook", ev.Detail(), ""); err != nil {
-				log.Printf("resend webhook: suppress %q: %v", to, err)
-				writeErr(w, http.StatusInternalServerError, "could not record suppression")
+				log.Printf("resend webhook: add %s to suppression list (reason=%s): %v", observability.MaskEmail(to), reason, err)
+				writeErr(w, http.StatusInternalServerError, "We couldn't record this suppression. Please retry.")
 				return
 			}
-			log.Printf("email: suppressed %q (%s)", to, reason)
+			log.Printf("email: suppressed %s (reason=%s)", observability.MaskEmail(to), reason)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

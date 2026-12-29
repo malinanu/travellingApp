@@ -57,7 +57,7 @@ import { api } from '../lib/api';
 import { InlineErrorBanner } from './route-status';
 import { hasAdminPerm, useMe } from './shell';
 import PackageLimitTile from './package-limit-tile';
-import { FieldError, fieldErrorId, formatCurrency, sixMonthDeal, useRequiredFields } from '@spotto/shared';
+import { FieldError, fieldErrorId, formatCurrency, sixMonthDeal, useRequiredFields, errorMessage } from '@spotto/shared';
 
 const FEATURE_ICONS: Record<string, LucideIcon> = {
   MapPin,
@@ -153,7 +153,7 @@ export default function PackageBuilder() {
       setTimeout(() => setStatusMessage(null), 5000);
     },
     onError: (err: any) => {
-      setStatusMessage({ text: err?.message || 'Failed to publish packages.', type: 'error' });
+      setStatusMessage({ text: errorMessage(err, 'Failed to publish packages.'), type: 'error' });
       setTimeout(() => setStatusMessage(null), 6000);
     },
   });
@@ -1226,7 +1226,9 @@ export default function PackageBuilder() {
                                 if (featureId) {
                                   moveFeature(featureId, source, pkg.slug, feat.id);
                                 }
-                              } catch {}
+                              } catch {
+                                /* not a drag from this builder: ignore it */
+                              }
                             }}
                             className={`p-2.5 rounded-lg border border-line bg-surface hover:border-accent/40 cursor-grab active:cursor-grabbing transition-all group ${
                               isDragging ? 'opacity-40 scale-95' : 'hover:shadow-sm'

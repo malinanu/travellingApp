@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/local_store.dart';
 import '../catalog/sri_lanka_areas.dart';
 import 'repositories.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 const kDestinationsFreshFor = Duration(hours: 6);
 const kDestinationsPath = '/api/v1/destinations';
@@ -112,7 +113,7 @@ class DestinationsNotifier extends Notifier<List<SriLankaArea>> {
         await store.setString(StoreKeys.destinationsEtag, newEtag);
       }
     } catch (e) {
-      debugPrint('destinationsProvider refresh failed: $e');
+      logFailure('destinationsProvider refresh', e);
     }
   }
 }

@@ -14,12 +14,14 @@
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"time"
 
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/eroc"
+	"github.com/spotto/server/internal/observability"
 )
 
 const brCertSchedulerInterval = 2 * time.Minute
@@ -64,7 +66,7 @@ func (s *Server) runBRCertOCRSweep(ctx context.Context) {
 		if err != nil {
 			failed++
 			log.Printf("br-cert scheduler: OCR vendor %s: %v", v.ID, err)
-			if err := s.Store.SetVendorBRCertOCRError(ctx, v.ID, err.Error()); err != nil {
+			if err := s.Store.SetVendorBRCertOCRError(ctx, v.ID, observability.Redact(err.Error())); err != nil {
 				log.Printf("br-cert scheduler: record OCR error for vendor %s: %v", v.ID, err)
 			}
 			continue
@@ -87,7 +89,7 @@ func (s *Server) runBRCertOCRSweep(ctx context.Context) {
 func (s *Server) ocrVendorBRCert(ctx context.Context, vendorID string) (string, error) {
 	list, err := s.Store.MediaByOwner(ctx, "vendor", vendorID)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("list media: %w", err)
 	}
 	var doc *domain.Media
 	for i := range list {
@@ -101,12 +103,12 @@ func (s *Server) ocrVendorBRCert(ctx context.Context, vendorID string) (string, 
 	}
 	body, _, err := s.Media.Get(ctx, doc.ObjectKey)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("fetch certificate file media=%s: %w", doc.ID, err)
 	}
 	defer body.Close()
 	data, err := io.ReadAll(body)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("read certificate file media=%s: %w", doc.ID, err)
 	}
 	return s.aiExtractCertNumber(ctx, data, doc.ContentType)
 }
@@ -137,13 +139,13 @@ func (s *Server) runBRCertVerifySweep(ctx context.Context) {
 			attempts := v.BRCertAttempts + 1
 			if attempts >= brCertMaxVerifyAttempts {
 				reviewing++
-				if err := s.Store.SetVendorBRCertVerifyResult(ctx, v.ID, domain.BRCertVerifyManualReview, "", err.Error()); err != nil {
+				if err := s.Store.SetVendorBRCertVerifyResult(ctx, v.ID, domain.BRCertVerifyManualReview, "", observability.Redact(err.Error())); err != nil {
 					log.Printf("br-cert scheduler: save manual-review result for vendor %s: %v", v.ID, err)
 				}
 				continue
 			}
 			retrying++
-			if err := s.Store.SetVendorBRCertVerifyAttempt(ctx, v.ID, attempts, err.Error()); err != nil {
+			if err := s.Store.SetVendorBRCertVerifyAttempt(ctx, v.ID, attempts, observability.Redact(err.Error())); err != nil {
 				log.Printf("br-cert scheduler: save verify attempt for vendor %s: %v", v.ID, err)
 			}
 		default:

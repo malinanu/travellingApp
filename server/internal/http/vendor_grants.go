@@ -3,6 +3,7 @@
 import (
 	"crypto/rand"
 	"crypto/subtle"
+	"errors"
 	"net/http"
 	"time"
 
@@ -17,6 +18,10 @@ import (
 // fixed and independent of the owner's chosen access duration, so a
 // 15-minute grant doesn't silently burn down unread in an inbox.
 const profilePinTTL = 10 * time.Minute
+
+// msgWrongGrantPin answers every PIN that can't be redeemed, without saying
+// whether it was wrong, expired, revoked or someone else's.
+const msgWrongGrantPin = "That PIN is wrong or has expired. Ask the owner for a new one."
 
 func newProfilePin() string {
 	b := make([]byte, 6)
@@ -47,7 +52,7 @@ func (s *Server) handleCreateVendorProfileGrant(w http.ResponseWriter, r *http.R
 		return
 	}
 	if req.DurationMins != 15 && req.DurationMins != 30 && req.DurationMins != 60 {
-		writeErr(w, http.StatusBadRequest, "durationMins must be 15, 30, or 60")
+		writeErr(w, http.StatusBadRequest, "Choose how long the access lasts: 15, 30 or 60 minutes.")
 		return
 	}
 	members, err := s.Store.VendorTeamMembers(r.Context(), v.ID)
@@ -63,7 +68,7 @@ func (s *Server) handleCreateVendorProfileGrant(w http.ResponseWriter, r *http.R
 		}
 	}
 	if grantee == nil || grantee.VendorRole != domain.VendorRoleManager {
-		writeErr(w, http.StatusBadRequest, "granteeId must be a manager on this vendor account")
+		writeErr(w, http.StatusBadRequest, "Choose a manager on your team to give access to.")
 		return
 	}
 
@@ -111,15 +116,20 @@ func (s *Server) handleRedeemVendorProfileGrant(w http.ResponseWriter, r *http.R
 		return
 	}
 	g, err := s.Store.VendorProfileGrantByID(r.Context(), chi.URLParam(r, "id"))
-	if err != nil {
+	if errors.Is(err, postgres.ErrNotFound) {
+		// Same answer as a wrong PIN, so guessing ids tells nothing.
 		s.grantPinLimit.recordFailure(limitKey)
-		storeErr(w, err)
+		writeErr(w, http.StatusForbidden, msgWrongGrantPin)
+		return
+	}
+	if err != nil {
+		writeInternalErr(w, err, "redeem profile grant: load grant")
 		return
 	}
 	if g.GranteeID != c.Subject || g.RevokedAt != nil || g.RedeemedAt != nil || time.Now().After(g.PinExpiresAt) ||
 		subtle.ConstantTimeCompare([]byte(sha256Hex(req.Pin)), []byte(g.PinHash)) != 1 {
 		s.grantPinLimit.recordFailure(limitKey)
-		writeErr(w, http.StatusForbidden, "invalid or expired PIN")
+		writeErr(w, http.StatusForbidden, msgWrongGrantPin)
 		return
 	}
 	s.grantPinLimit.reset(limitKey)
@@ -144,7 +154,7 @@ func (s *Server) handleMyVendorProfileGrant(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	g, err := s.Store.LatestVendorProfileGrantForUser(r.Context(), v.ID, c.Subject)
-	if err == postgres.ErrNotFound {
+	if errors.Is(err, postgres.ErrNotFound) {
 		writeJSON(w, http.StatusOK, nil)
 		return
 	}

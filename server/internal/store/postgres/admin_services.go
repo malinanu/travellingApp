@@ -140,20 +140,20 @@ func (s *Store) ListAdminServices(ctx context.Context, f AdminServiceFilter) (Ad
 		FROM bookable_services sv JOIN vendors v ON v.id = sv.vendor_id
 		WHERE `+where+` GROUP BY st`, args...)
 	if err != nil {
-		return page, err
+		return page, wrapErr("ListAdminServices: query", err)
 	}
 	for cRows.Next() {
 		var st string
 		var n int
 		if err := cRows.Scan(&st, &n); err != nil {
 			cRows.Close()
-			return page, err
+			return page, wrapErr("ListAdminServices: read row", err)
 		}
 		page.Counts[st] = n
 	}
 	cRows.Close()
 	if err := cRows.Err(); err != nil {
-		return page, err
+		return page, wrapErr("ListAdminServices: read rows", err)
 	}
 
 	switch f.Status {
@@ -165,7 +165,7 @@ func (s *Store) ListAdminServices(ctx context.Context, f AdminServiceFilter) (Ad
 		where += " AND sv.archived_at IS NULL"
 	}
 	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM bookable_services sv JOIN vendors v ON v.id = sv.vendor_id WHERE `+where, args...).Scan(&page.Total); err != nil {
-		return page, err
+		return page, wrapErr("ListAdminServices: query row", err)
 	}
 
 	limit := f.Limit
@@ -190,7 +190,7 @@ func (s *Store) ListAdminServices(ctx context.Context, f AdminServiceFilter) (Ad
 		ORDER BY sv.updated_at DESC, sv.id
 		LIMIT $`+fmt.Sprint(len(args)-1)+` OFFSET $`+fmt.Sprint(len(args)), args...)
 	if err != nil {
-		return page, err
+		return page, wrapErr("ListAdminServices: query", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -217,14 +217,14 @@ type serviceRowScanner struct {
 }
 
 func (r serviceRowScanner) Scan(dest ...any) error {
-	return r.rows.Scan(append(dest, r.extra...)...)
+	return wrapErr("Scan: read row", r.rows.Scan(append(dest, r.extra...)...))
 }
 
 // AdminServiceBookingCounts counts a service's bookings by status.
 func (s *Store) AdminServiceBookingCounts(ctx context.Context, serviceID string) (map[string]int, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT status, count(*) FROM bookings WHERE service_id=$1 GROUP BY status`, serviceID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("AdminServiceBookingCounts: select from bookings", err)
 	}
 	defer rows.Close()
 	out := map[string]int{}
@@ -232,7 +232,7 @@ func (s *Store) AdminServiceBookingCounts(ctx context.Context, serviceID string)
 		var st string
 		var n int
 		if err := rows.Scan(&st, &n); err != nil {
-			return nil, err
+			return nil, wrapErr("AdminServiceBookingCounts: read row", err)
 		}
 		out[st] = n
 	}
@@ -279,14 +279,14 @@ func (s *Store) OpenReportsForVendorPlace(ctx context.Context, vendorID string, 
 		WHERE r.status = 'open'
 		ORDER BY r.created_at DESC LIMIT $2`, vendorID, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("OpenReportsForVendorPlace: select from content_reports", err)
 	}
 	defer rows.Close()
 	out := []AdminPlaceReport{}
 	for rows.Next() {
 		var r AdminPlaceReport
 		if err := rows.Scan(&r.ID, &r.Reason, &r.Details, &r.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("OpenReportsForVendorPlace: read row", err)
 		}
 		out = append(out, r)
 	}
@@ -314,7 +314,7 @@ func (s *Store) TakeDownService(ctx context.Context, id, reason, by string, allD
 				active_before_takedown=active, active=false, updated_at=now()
 			WHERE id=$1 AND taken_down_at IS NULL AND archived_at IS NULL`, id, reason, by)
 		if err != nil {
-			return err
+			return wrapErr("TakeDownService: update bookable_services", err)
 		}
 		if tag.RowsAffected() == 0 {
 			if _, err := scanBookableService(tx.QueryRow(ctx, `SELECT `+serviceCols+` FROM bookable_services WHERE id=$1`, id)); err != nil {
@@ -328,7 +328,7 @@ func (s *Store) TakeDownService(ctx context.Context, id, reason, by string, allD
 			  AND ($2 OR NOT EXISTS (SELECT 1 FROM bookings b WHERE b.occurrence_id=o.id
 				AND (b.status='confirmed' OR (b.status='awaiting_payment' AND b.hold_expires_at > now()))))`, id, allDates)
 		if err != nil {
-			return err
+			return wrapErr("TakeDownService: update service_occurrences", err)
 		}
 		out.OccurrencesCancelled = int(tag.RowsAffected())
 		out.Service, err = scanBookableService(tx.QueryRow(ctx, `SELECT `+serviceCols+` FROM bookable_services WHERE id=$1`, id))
@@ -346,7 +346,7 @@ func (s *Store) ReinstateService(ctx context.Context, id string) (domain.Bookabl
 			taken_down_at=NULL, takedown_reason='', taken_down_by='', active_before_takedown=NULL, updated_at=now()
 		WHERE id=$1 AND taken_down_at IS NOT NULL`, id)
 	if err != nil {
-		return domain.BookableService{}, err
+		return domain.BookableService{}, wrapErr("ReinstateService: update bookable_services", err)
 	}
 	svc, err := s.BookableServiceByID(ctx, id)
 	if err != nil {
@@ -366,5 +366,5 @@ func (s *Store) ServiceTakenDownBy(ctx context.Context, id string) (string, erro
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrNotFound
 	}
-	return by, err
+	return by, wrapErr("ServiceTakenDownBy: select from bookable_services", err)
 }

@@ -26,11 +26,11 @@ func (s *Store) DealsSettings(ctx context.Context) (domain.DealsSettings, error)
 		return domain.DealsSettingsDefaults(), nil
 	}
 	if err != nil {
-		return domain.DealsSettingsDefaults(), err
+		return domain.DealsSettingsDefaults(), wrapErr("DealsSettings: select from platform_settings", err)
 	}
 	cfg := domain.DealsSettingsDefaults()
 	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return domain.DealsSettingsDefaults(), err
+		return domain.DealsSettingsDefaults(), wrapErr("DealsSettings: decode json", err)
 	}
 	if err := cfg.Validate(); err != nil {
 		return domain.DealsSettingsDefaults(), err
@@ -43,7 +43,7 @@ func (s *Store) SetDealsSettings(ctx context.Context, cfg domain.DealsSettings) 
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO platform_settings (key, value) VALUES ($1, $2)
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, domain.DealsSettingsKey, jsonb(cfg))
-	return err
+	return wrapErr("SetDealsSettings: insert into platform_settings", err)
 }
 
 // FreePeriodState returns a vendor's stored free period (empty when it has
@@ -55,7 +55,7 @@ func (s *Store) FreePeriodState(ctx context.Context, vendorID string) (domain.Fr
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.FreePeriodState{}, nil
 	}
-	return st, err
+	return st, wrapErr("FreePeriodState: select from vendor_free_periods", err)
 }
 
 // MarkFirstDeal records that the vendor's first deal went out at `at`,
@@ -65,7 +65,7 @@ func (s *Store) MarkFirstDeal(ctx context.Context, vendorID string, at time.Time
 		INSERT INTO vendor_free_periods (vendor_id, first_deal_at) VALUES ($1, $2)
 		ON CONFLICT (vendor_id) DO UPDATE SET first_deal_at = $2, updated_at = now()
 		WHERE vendor_free_periods.first_deal_at IS NULL`, vendorID, at)
-	return err
+	return wrapErr("MarkFirstDeal: insert into vendor_free_periods", err)
 }
 
 // EndFreePeriod stores that the vendor's free period ended at `at` for
@@ -77,7 +77,7 @@ func (s *Store) EndFreePeriod(ctx context.Context, vendorID string, at time.Time
 		ON CONFLICT (vendor_id) DO UPDATE SET ended_at = $2, end_reason = $3, updated_at = now()
 		WHERE vendor_free_periods.ended_at IS NULL`, vendorID, at, reason)
 	if err != nil {
-		return false, err
+		return false, wrapErr("EndFreePeriod: insert into vendor_free_periods", err)
 	}
 	return tag.RowsAffected() == 1, nil
 }
@@ -88,7 +88,7 @@ func (s *Store) MarkFreePeriodEndNotified(ctx context.Context, vendorID string, 
 	tag, err := s.Pool.Exec(ctx, `UPDATE vendor_free_periods SET ended_notified_at = $2, updated_at = now()
 		WHERE vendor_id = $1 AND ended_at IS NOT NULL AND ended_notified_at IS NULL`, vendorID, at)
 	if err != nil {
-		return false, err
+		return false, wrapErr("MarkFreePeriodEndNotified: update vendor_free_periods", err)
 	}
 	return tag.RowsAffected() == 1, nil
 }
@@ -102,12 +102,12 @@ func (s *Store) MarkFreePeriodWarned(ctx context.Context, vendorID, kind, month 
 		q = `UPDATE vendor_free_periods SET warned_month = $2, updated_at = now()
 			WHERE vendor_id = $1 AND ended_at IS NULL AND warned_month <> $2`
 		tag, err := s.Pool.Exec(ctx, q, vendorID, month)
-		return err == nil && tag.RowsAffected() == 1, err
+		return err == nil && tag.RowsAffected() == 1, wrapErr("MarkFreePeriodWarned: exec", err)
 	default:
 		q = `UPDATE vendor_free_periods SET warned_days_at = $2, updated_at = now()
 			WHERE vendor_id = $1 AND ended_at IS NULL AND warned_days_at IS NULL`
 		tag, err := s.Pool.Exec(ctx, q, vendorID, at)
-		return err == nil && tag.RowsAffected() == 1, err
+		return err == nil && tag.RowsAffected() == 1, wrapErr("MarkFreePeriodWarned: exec", err)
 	}
 }
 
@@ -118,7 +118,7 @@ func (s *Store) StaffScannedVisits(ctx context.Context, vendorID string, from, t
 	var n int
 	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM deal_scans
 		WHERE vendor_id = $1 AND result = 'valid' AND created_at >= $2 AND created_at < $3`, vendorID, from, to).Scan(&n)
-	return n, err
+	return n, wrapErr("StaffScannedVisits: select from deal_scans", err)
 }
 
 // liveSubscriptionSQL is true for a paid plan that is still running at $1
@@ -136,7 +136,7 @@ func (s *Store) HasLiveSubscription(ctx context.Context, vendorID string, now ti
 	var ok bool
 	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM vendor_subscriptions vs
 		WHERE vs.vendor_id = $3 AND `+liveSubscriptionSQL+`)`, now, domain.BillingGracePeriod.Seconds(), vendorID).Scan(&ok)
-	return ok, err
+	return ok, wrapErr("HasLiveSubscription: query row", err)
 }
 
 // DealsAccessRow is one vendor's inputs to domain.EvalDealsAccess.
@@ -158,7 +158,7 @@ func (s *Store) DealsAccessRows(ctx context.Context, ids []string, monthStart, n
 		FROM vendors v LEFT JOIN vendor_free_periods fp ON fp.vendor_id = v.id
 		WHERE $4::text[] IS NULL OR v.id = ANY($4)`, now, domain.BillingGracePeriod.Seconds(), monthStart, ids)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("DealsAccessRows: query", err)
 	}
 	defer rows.Close()
 	out := map[string]DealsAccessRow{}
@@ -166,7 +166,7 @@ func (s *Store) DealsAccessRows(ctx context.Context, ids []string, monthStart, n
 		var r DealsAccessRow
 		if err := rows.Scan(&r.VendorID, &r.State.FirstDealAt, &r.State.EndedAt, &r.State.EndReason,
 			&r.ScannedThisMonth, &r.Subscribed); err != nil {
-			return nil, err
+			return nil, wrapErr("DealsAccessRows: read row", err)
 		}
 		out[r.VendorID] = r
 	}
@@ -185,14 +185,14 @@ func (s *Store) FreePeriodSweepIDs(ctx context.Context) ([]string, error) {
 				AND o.status IN ('live', 'scheduled', 'ending') AND o.ends_at IS NULL))
 		ORDER BY fp.vendor_id`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("FreePeriodSweepIDs: select from vendor_free_periods", err)
 	}
 	defer rows.Close()
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, err
+			return nil, wrapErr("FreePeriodSweepIDs: read row", err)
 		}
 		ids = append(ids, id)
 	}
@@ -206,7 +206,7 @@ func (s *Store) EndOpenEndedOffers(ctx context.Context, vendorID string, until t
 	tag, err := s.Pool.Exec(ctx, `UPDATE offers SET ends_at = $2, updated_at = now()
 		WHERE vendor_id = $1 AND status IN ('live', 'scheduled', 'ending') AND ends_at IS NULL`, vendorID, until)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("EndOpenEndedOffers: update offers", err)
 	}
 	return int(tag.RowsAffected()), nil
 }

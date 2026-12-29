@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"sort"
@@ -57,12 +58,16 @@ func (s *Server) handleExperiences(w http.ResponseWriter, r *http.Request) {
 // services that is scheduled by dated occurrences.
 func (s *Server) vendorServiceForOccurrences(w http.ResponseWriter, r *http.Request, v domain.Vendor, serviceID string) (domain.BookableService, bool) {
 	svc, err := s.Store.BookableServiceByID(r.Context(), serviceID)
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		writeInternalErr(w, err, "load service "+serviceID+" for vendor "+v.ID)
+		return svc, false
+	}
 	if err != nil || svc.VendorID != v.ID || svc.ArchivedAt != nil {
-		writeErr(w, http.StatusNotFound, "service not found")
+		writeErr(w, http.StatusNotFound, "That service couldn't be found.")
 		return svc, false
 	}
 	if svc.Scheduling != domain.SchedulingOccurrences {
-		writeErr(w, http.StatusBadRequest, "this service is booked by weekly times, not dates")
+		writeErr(w, http.StatusBadRequest, "This service is booked by weekly times, not by dates.")
 		return svc, false
 	}
 	return svc, true
@@ -98,25 +103,25 @@ func (req occurrenceRequest) parse(svc domain.BookableService) (domain.ServiceOc
 	var o domain.ServiceOccurrence
 	start, err := time.Parse(time.RFC3339, req.StartAt)
 	if err != nil {
-		return o, "valid startAt required"
+		return o, "Please give a valid start date and time."
 	}
 	end := start.Add(time.Duration(svc.DurationMins) * time.Minute)
 	if req.EndAt != "" {
 		if end, err = time.Parse(time.RFC3339, req.EndAt); err != nil {
-			return o, "endAt must be a valid time"
+			return o, "Please give a valid end date and time."
 		}
 	}
 	if !end.After(start) {
-		return o, "endAt must be after startAt"
+		return o, "The end time must be after the start time."
 	}
 	if end.Sub(start) > 31*24*time.Hour {
-		return o, "an occurrence can last at most 31 days"
+		return o, "A date can last at most 31 days."
 	}
 	if !start.After(time.Now()) {
-		return o, "pick a date in the future"
+		return o, "Please pick a date in the future."
 	}
 	if req.Capacity != nil && *req.Capacity < 1 {
-		return o, "capacity must be at least 1"
+		return o, "Capacity must be at least 1."
 	}
 	o.StartAt, o.EndAt, o.Capacity = start, end, req.Capacity
 	return o, ""
@@ -153,12 +158,20 @@ func (s *Server) handleCreateOccurrence(w http.ResponseWriter, r *http.Request) 
 func (s *Server) vendorOccurrence(w http.ResponseWriter, r *http.Request, v domain.Vendor) (domain.ServiceOccurrence, domain.BookableService, bool) {
 	o, err := s.Store.OccurrenceByID(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "date not found")
+		if errors.Is(err, postgres.ErrNotFound) {
+			writeErr(w, http.StatusNotFound, "That date couldn't be found.")
+		} else {
+			writeInternalErr(w, err, "load service date "+chi.URLParam(r, "id"))
+		}
 		return o, domain.BookableService{}, false
 	}
 	svc, err := s.Store.BookableServiceByID(r.Context(), o.ServiceID)
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		writeInternalErr(w, err, "load service "+o.ServiceID+" for date "+o.ID)
+		return o, svc, false
+	}
 	if err != nil || svc.VendorID != v.ID {
-		writeErr(w, http.StatusNotFound, "date not found")
+		writeErr(w, http.StatusNotFound, "That date couldn't be found.")
 		return o, svc, false
 	}
 	return o, svc, true
@@ -213,7 +226,7 @@ func (s *Server) handleCancelOccurrence(w http.ResponseWriter, r *http.Request) 
 	cancelled, failed := 0, 0
 	for _, b := range bookings {
 		if _, err := s.cancelBooking(r.Context(), b, cancelByVendor, "vendor:"+v.ID); err != nil {
-			log.Printf("cancel occurrence %s: booking %s: %v", o.ID, b.ID, err)
+			log.Printf("cancel occurrence: cancel booking=%s on occurrence=%s vendor=%s: %v", b.ID, o.ID, v.ID, err)
 			failed++
 		} else {
 			cancelled++

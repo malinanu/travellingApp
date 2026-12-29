@@ -13,8 +13,9 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
+
+	"github.com/spotto/server/internal/upstream"
 )
 
 const defaultBaseURL = "https://www.googleapis.com"
@@ -125,7 +126,7 @@ func apiErrorText(body []byte) string {
 		} `json:"error"`
 	}
 	if json.Unmarshal(body, &e) != nil || e.Error.Message == "" {
-		return strings.Join(strings.Fields(string(body)), " ")
+		return upstream.Message(body)
 	}
 	for _, d := range e.Error.Details {
 		if d.Reason != "" {

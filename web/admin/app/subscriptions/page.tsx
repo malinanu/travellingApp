@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Gift } from 'lucide-react';
 import { useState } from 'react';
 
-import { formatCurrency, StackTable } from '@spotto/shared';
+import { formatCurrency, StackTable, errorMessage } from '@spotto/shared';
 import type { AdminKPIs, PackagesConfig, Subscription } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
@@ -198,7 +198,7 @@ export default function SubscriptionsPage() {
                 className="mt-1 w-full rounded-xl border border-line bg-transparent px-3 py-2 text-[13.5px] text-ink outline-none focus:border-accent"
               />
             </label>
-            {grant.isError && <p className="mt-2 text-[12.5px] font-semibold text-rose-600">{(grant.error as Error).message}</p>}
+            {grant.isError && <p className="mt-2 text-[12.5px] font-semibold text-rose-600">{errorMessage(grant.error)}</p>}
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"

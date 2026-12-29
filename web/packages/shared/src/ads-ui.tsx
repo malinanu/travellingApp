@@ -12,7 +12,7 @@ import {
   type AdCampaign, type AdCampaignDetail, type AdCreative, type AdCTA, type AdPlacement, type AdPricing,
   type AdStatus, type AdVenueCandidate, type Offer,
 } from './types';
-import { safeMediaSrc } from './api';
+import { safeMediaSrc, errorMessage, UserError } from './api';
 import { uploadMedia, validateFile, shrinkImage, localObjectUrl } from './upload';
 import { formatMinor } from './ui';
 
@@ -169,7 +169,7 @@ export function AdCampaignForm({ api, base, campaign, canBrand, offers, regions,
         : await api.post<AdCampaign>(base, body);
       onSaved(saved);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save.');
+      setError(errorMessage(e, 'Could not save.'));
     } finally {
       setBusy(false);
     }
@@ -337,10 +337,10 @@ export function AdCreativeUploader({ api, base, campaign, onAdded }: {
       let durationS = 0;
       if (isVideo) {
         const problem = validateFile(file, 'video');
-        if (problem) throw new Error(problem);
-        if (file.size > 20 << 20) throw new Error('Videos can be at most 20 MB.');
+        if (problem) throw new UserError(problem);
+        if (file.size > 20 << 20) throw new UserError('Videos can be at most 20 MB.');
         const { poster, duration } = await grabVideoFrame(file);
-        if (duration > 15.5) throw new Error('Videos can be at most 15 seconds.');
+        if (duration > 15.5) throw new UserError('Videos can be at most 15 seconds.');
         durationS = Math.max(1, Math.round(duration));
         const v = await uploadMedia(api, file, { ownerType: 'ad', ownerId: campaign.id, role: 'ad_video' });
         const p = await uploadMedia(api, poster, { ownerType: 'ad', ownerId: campaign.id, role: 'ad_poster' });
@@ -349,7 +349,7 @@ export function AdCreativeUploader({ api, base, campaign, onAdded }: {
       } else {
         const img = await shrinkImage(file, 1600);
         const problem = validateFile(img, 'image');
-        if (problem) throw new Error(problem);
+        if (problem) throw new UserError(problem);
         mediaId = (await uploadMedia(api, img, { ownerType: 'ad', ownerId: campaign.id, role: 'ad_image' })).id;
       }
       await api.post(`${base}/${campaign.id}/creatives`, { mediaId, posterMediaId, headline, body, cta, durationS });
@@ -358,7 +358,7 @@ export function AdCreativeUploader({ api, base, campaign, onAdded }: {
       setBody('');
       onAdded();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Upload failed.');
+      setError(errorMessage(e, 'Upload failed.'));
     } finally {
       setBusy(false);
     }
@@ -401,11 +401,11 @@ function grabVideoFrame(file: File): Promise<{ poster: File; duration: number }>
       canvas.getContext('2d')?.drawImage(v, 0, 0);
       canvas.toBlob((blob) => {
         URL.revokeObjectURL(url);
-        if (!blob) return reject(new Error("Couldn't read the video."));
+        if (!blob) return reject(new UserError("Couldn't read the video."));
         resolve({ poster: new File([blob], 'cover.jpg', { type: 'image/jpeg' }), duration: v.duration });
       }, 'image/jpeg', 0.85);
     };
-    v.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Couldn't read the video.")); };
+    v.onerror = () => { URL.revokeObjectURL(url); reject(new UserError("Couldn't read the video.")); };
   }));
 }
 
@@ -435,7 +435,7 @@ export function AdVenuePicker({ api, base, searchPath, campaign, onSaved }: {
       await api.put(`${base}/${campaign.id}/venues`, { venues: venues.map((v) => ({ vendorId: v.vendorId, offerNote: v.offerNote })) });
       onSaved();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save.');
+      setError(errorMessage(e, 'Could not save.'));
     } finally {
       setBusy(false);
     }

@@ -20,6 +20,7 @@ import (
 	"github.com/spotto/server/internal/placedetails"
 	"github.com/spotto/server/internal/recommend"
 	"github.com/spotto/server/internal/store/postgres"
+	"github.com/spotto/server/internal/upstream"
 	"github.com/spotto/server/internal/brand"
 )
 
@@ -46,10 +47,20 @@ func normalizePlaceCategory(m map[string]any) {
 // plus the place's real current vibe aggregate â€” so the app never needs a
 // hardcoded vibe seed even on a place's first load, before anyone in this
 // session has checked in.
+// logLookupErr logs a best-effort lookup that failed for a reason other
+// than "there's nothing there"; the response goes on without that part.
+func logLookupErr(what string, err error) {
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		log.Printf("%s failed, response sent without it: %v", what, err)
+	}
+}
+
 func (s *Server) placeJSON(ctx context.Context, p domain.Place) map[string]any {
 	var vibe *domain.VibeAggregate
 	if v, err := s.Store.VibeAggregate(ctx, p.ID); err == nil {
 		vibe = &v
+	} else {
+		logLookupErr("place: load vibe aggregate (place_id="+p.ID+")", err)
 	}
 	return s.placeJSONWithVibe(p, vibe)
 }
@@ -207,6 +218,8 @@ func (s *Server) placesPipeline(w http.ResponseWriter, r *http.Request, places [
 			if u, err := s.Store.UserByID(r.Context(), c.Subject); err == nil {
 				travelStyles = u.TravelStyle
 				interests = u.Interests
+			} else {
+				logLookupErr("places: load traveller's styles for sorting (user_id="+c.Subject+")", err)
 			}
 		}
 		if sParam := r.URL.Query().Get("styles"); sParam != "" {
@@ -273,19 +286,21 @@ func (s *Server) placesPipeline(w http.ResponseWriter, r *http.Request, places [
 func (s *Server) handleSearchPlaces(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	if q == "" {
-		writeErr(w, http.StatusBadRequest, "query 'q' is required")
+		writeErr(w, http.StatusBadRequest, "Type something to search for.")
 		return
 	}
 
 	if s.GeminiAPIKey == "" {
-		writeErr(w, http.StatusServiceUnavailable, "semantic search is not configured")
+		writeErr(w, http.StatusServiceUnavailable, "Smart search isn't available right now. Try the regular search instead.")
 		return
 	}
 
 	emb, err := s.aiEmbed(r.Context(), aiFeatureSearchEmbed, []string{q})
 	if err != nil || len(emb) == 0 {
-		log.Printf("search places: embed query: %v", err)
-		writeErr(w, http.StatusBadGateway, "semantic search is temporarily unavailable")
+		if err == nil {
+			err = errors.New("embedding service returned no vector")
+		}
+		writeUpstreamErr(w, http.StatusBadGateway, err, "search places: embed query", "Smart search isn't working right now. Please try again in a moment, or use the regular search.")
 		return
 	}
 
@@ -301,6 +316,8 @@ func (s *Server) handleSearchPlaces(w http.ResponseWriter, r *http.Request) {
 		if u, err := s.Store.UserByID(r.Context(), c.Subject); err == nil {
 			travelStyles = u.TravelStyle
 			interests = u.Interests
+		} else {
+			logLookupErr("search places: load traveller's styles for sorting (user_id="+c.Subject+")", err)
 		}
 	}
 	if sParam := r.URL.Query().Get("styles"); sParam != "" {
@@ -361,6 +378,8 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 		if target, terr := s.Store.MergedPlaceTarget(r.Context(), id); terr == nil {
 			p, err = s.Store.PlaceByID(r.Context(), target)
 			mergedFrom = id
+		} else {
+			logLookupErr("place: look up merged place (place_id="+id+")", terr)
 		}
 	}
 	if err != nil {
@@ -376,14 +395,20 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 	// list" reasoning as enrichWithPlaceDetails below.
 	if mine, err := s.Store.MyLatestVibeCheckin(r.Context(), p.ID, auth.FromContext(r.Context()).Subject); err == nil {
 		m["myVibe"] = mine
+	} else {
+		logLookupErr("place: load my vibe check-in (place_id="+p.ID+")", err)
 	}
 	if subs, err := s.Store.PlaceSubRatings(r.Context(), p.ID); err == nil && len(subs) > 0 {
 		m["subRatings"] = subs
+	} else {
+		logLookupErr("place: load sub-ratings (place_id="+p.ID+")", err)
 	}
 	if g, err := s.Store.GuestRatings(r.Context(), []string{p.ID}); err == nil {
 		if gr, ok := g[p.ID]; ok {
 			m["guestRating"] = gr
 		}
+	} else {
+		logLookupErr("place: load guest rating (place_id="+p.ID+")", err)
 	}
 	// A vendor's complete modes (vendor_modes.go), with activeNow in Sri
 	// Lanka time. Places without a vendor, or vendors who haven't set
@@ -392,6 +417,8 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 	if p.VendorID != nil {
 		if modes, err := s.placeModesJSON(r.Context(), *p.VendorID, time.Now()); err == nil {
 			m["vendorModes"] = modes
+		} else {
+			logLookupErr("place: load vendor modes (place_id="+p.ID+")", err)
 		}
 	}
 	// Only the single-place fetch enriches with live Places details, not
@@ -422,7 +449,7 @@ func (s *Server) enrichWithPlaceDetails(ctx context.Context, m map[string]any) {
 
 	details, err := s.getOrFetchPlaceDetails(ctx, sourceID)
 	if err != nil {
-		log.Printf("placedetails: fetch for %s: %v", sourceID, err)
+		log.Printf("placedetails: fetch failed, place shown without live details (google_place_id=%s): %v", sourceID, err)
 		return
 	}
 
@@ -464,12 +491,15 @@ func (s *Server) getOrFetchPlaceDetails(ctx context.Context, googlePlaceID strin
 		if err := json.Unmarshal(raw, &cached); err == nil {
 			s.PlaceDetailsCache.Set(googlePlaceID, &cached)
 			return &cached, nil
+		} else {
+			log.Printf("placedetails: persisted cache for %s can't be read, fetching fresh: %v", googlePlaceID, err)
 		}
 	}
 
 	fresh, err := placedetails.Fetch(ctx, s.GooglePlacesAPIKey, googlePlaceID)
 	if err != nil {
-		return nil, err
+		// ScrubURL: a Places request can carry the API key in its URL.
+		return nil, fmt.Errorf("fetch google place details: %w", upstream.ScrubURL(err))
 	}
 	s.PlaceDetailsCache.Set(googlePlaceID, fresh)
 	if raw, err := json.Marshal(fresh); err != nil {
@@ -510,7 +540,7 @@ func (s *Server) handleOfferView(w http.ResponseWriter, r *http.Request) {
 	// for the vendor's weekly numbers. Best effort: the count above already
 	// succeeded, so a failure here shouldn't fail the request.
 	if err := s.Store.RecordOfferView(r.Context(), offerID, auth.FromContext(r.Context()).Subject); err != nil {
-		log.Printf("offer view event %s: %v", offerID, err)
+		log.Printf("offer view: record view event failed (offer_id=%s): %v", offerID, err)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -549,7 +579,7 @@ func (s *Server) handleVibeCheckin(w http.ResponseWriter, r *http.Request) {
 	// wasn't part of this particular tap (see VibeCheckInsNotifier.rate());
 	// 1-5 are the real ratings.
 	if req.Productive < 0 || req.Productive > 5 || req.Loud < 0 || req.Loud > 5 || req.Crowded < 0 || req.Crowded > 5 {
-		writeErr(w, http.StatusBadRequest, "ratings must be between 0 and 5")
+		writeErr(w, http.StatusBadRequest, "Each vibe rating must be from 0 to 5.")
 		return
 	}
 	place, err := s.Store.PlaceByID(r.Context(), placeID)
@@ -561,19 +591,21 @@ func (s *Server) handleVibeCheckin(w http.ResponseWriter, r *http.Request) {
 		Lat float64 `json:"lat"`
 		Lng float64 `json:"lng"`
 	}
-	json.Unmarshal(place.Data, &loc)
+	if err := json.Unmarshal(place.Data, &loc); err != nil && len(place.Data) > 0 {
+		log.Printf("vibe check-in: place data can't be read, distance check skipped (place_id=%s): %v", placeID, err)
+	}
 	if s.IsProduction && (loc.Lat != 0 || loc.Lng != 0) && geo.HaversineKm(req.Lat, req.Lng, loc.Lat, loc.Lng)*1000 > vibeCheckinGeofenceMeters {
-		writeErr(w, http.StatusForbidden, "you're too far from this place to rate its vibe")
+		writeErr(w, http.StatusForbidden, "You're too far from this place to rate its vibe. Try again when you're there.")
 		return
 	}
 	vibeCheckin, err := s.Store.UpsertVibeCheckin(r.Context(), placeID, c.Subject, req.Productive, req.Loud, req.Crowded, vibeCheckinCooldown)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "vibe check-in: save place="+placeID)
 		return
 	}
 	vibe, err := s.Store.VibeAggregate(r.Context(), placeID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "vibe check-in: load aggregate place="+placeID)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -597,7 +629,9 @@ func (s *Server) handlePlaceReviews(w http.ResponseWriter, r *http.Request) {
 	for i, rv := range reviews {
 		ids[i] = rv.ID
 	}
-	if photos, err := s.Store.ReviewPhotos(r.Context(), ids); err == nil {
+	photos, err := s.Store.ReviewPhotos(r.Context(), ids)
+	logLookupErr("place reviews: load review photos", err)
+	if err == nil {
 		for i := range reviews {
 			list := photos[reviews[i].ID]
 			for j := range list {
@@ -640,12 +674,12 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Rating < 1 || req.Rating > 5 {
-		writeErr(w, http.StatusBadRequest, "rating must be between 1 and 5")
+		writeErr(w, http.StatusBadRequest, "Choose a rating from 1 to 5 stars.")
 		return
 	}
 	var cleanSub map[string]int
 	if len(req.SubRatings) > 10 {
-		writeErr(w, http.StatusBadRequest, "too many subRatings dimensions")
+		writeErr(w, http.StatusBadRequest, "Too many extra ratings (10 at most).")
 		return
 	}
 	if len(req.SubRatings) > 0 {
@@ -653,7 +687,7 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 		for k, val := range req.SubRatings {
 			key := strings.ToLower(strings.TrimSpace(k))
 			if len(key) == 0 || len(key) > 32 || !isSafeSubRatingKey(key) || val < 1 || val > 5 {
-				writeErr(w, http.StatusBadRequest, "invalid subRatings entry")
+				writeErr(w, http.StatusBadRequest, "One of the extra ratings isn't valid. Each one needs a 1 to 5 star rating.")
 				return
 			}
 			cleanSub[key] = val
@@ -679,18 +713,20 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:   time.Now(),
 	}
 	if err := s.Store.UpsertReview(r.Context(), review); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "save review place="+placeID)
 		return
 	}
 	if place.VendorID != nil {
 		if err := s.TriggerReviewNotification(context.WithoutCancel(r.Context()), *place.VendorID, "A guest", req.Rating); err != nil {
-			log.Printf("review notification vendor=%s: %v", *place.VendorID, err)
+			log.Printf("review: vendor notification failed (vendor_id=%s place_id=%s): %v", *place.VendorID, placeID, err)
 		}
 	}
 	// On edit, ON CONFLICT kept the original row's id â€” return the real
 	// stored id so the client attaches photos to the right review.
 	if id, err := s.Store.ReviewIDForTravellerPlace(r.Context(), c.Subject, placeID); err == nil {
 		review.ID = id
+	} else {
+		logLookupErr("review: load stored review id (place_id="+placeID+")", err)
 	}
 	if place.VendorID != nil { // email_lifecycle_send.go: once per review, edits send nothing
 		s.emailVendorNewReview(context.WithoutCancel(r.Context()), *place.VendorID, review.ID, req.Rating, req.Text)
@@ -707,18 +743,18 @@ func (s *Server) handleCheckin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.PlaceID == "" {
-		writeErr(w, http.StatusBadRequest, "placeId required")
+		writeErr(w, http.StatusBadRequest, "Say which place you're checking in to.")
 		return
 	}
 	if err := s.Store.AddCheckin(r.Context(), req.PlaceID, c.Subject); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "check-in: save place="+req.PlaceID)
 		return
 	}
 	// The updated quest comes back with the check-in, and this is where a
 	// completion gets recorded the moment the goal is reached.
 	quest, _, err := s.questStatus(r.Context(), c.Subject)
 	if err != nil {
-		log.Printf("check-in quest status traveller=%s: %v", c.Subject, err)
+		log.Printf("check-in: load quest status failed, check-in saved without quest (user_id=%s): %v", c.Subject, err)
 		writeJSON(w, http.StatusCreated, map[string]any{"status": "ok"})
 		return
 	}
@@ -729,8 +765,7 @@ func (s *Server) handleGetQuest(w http.ResponseWriter, r *http.Request) {
 	c := auth.FromContext(r.Context())
 	quest, _, err := s.questStatus(r.Context(), c.Subject)
 	if err != nil {
-		log.Printf("get quest traveller=%s: %v", c.Subject, err)
-		writeErr(w, http.StatusInternalServerError, "Couldn't load today's quest. Please try again.")
+		writeInternalErr(w, err, "get quest user="+c.Subject)
 		return
 	}
 	writeJSON(w, http.StatusOK, quest)
@@ -820,7 +855,7 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.PlaceID == "" {
-		writeErr(w, http.StatusBadRequest, "placeId required")
+		writeErr(w, http.StatusBadRequest, "Say which place the deal is at.")
 		return
 	}
 
@@ -846,7 +881,9 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 	// id; offerLabel/offerValue keep working exactly as before this field
 	// existed either way.
 	if req.OfferID != "" {
-		if o, err := s.Store.OfferByID(r.Context(), req.OfferID); err == nil &&
+		o, err := s.Store.OfferByID(r.Context(), req.OfferID)
+		logLookupErr("claim: load offer (offer_id="+req.OfferID+")", err)
+		if err == nil &&
 			place.VendorID != nil && o.VendorID == *place.VendorID {
 			// A known offer has to be on now: a scheduled deal can't be
 			// claimed early, nor an ended one late.
@@ -884,7 +921,7 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 		case err == nil && created:
 			if place.VendorID != nil {
 				if err := s.TriggerClaimNotification(context.WithoutCancel(r.Context()), *place.VendorID, "A guest", req.OfferLabel); err != nil {
-					log.Printf("claim notification vendor=%s: %v", *place.VendorID, err)
+					log.Printf("claim: vendor notification failed (vendor_id=%s place_id=%s): %v", *place.VendorID, place.ID, err)
 				}
 			}
 			got.PlaceName = place.Name
@@ -895,16 +932,16 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 			return
 		case errors.Is(err, postgres.ErrClaimRedeemed):
 			if claim.OfferID != nil {
-				writeErr(w, http.StatusBadRequest, "you have already used this deal")
+				writeErr(w, http.StatusBadRequest, "You've already used this deal.")
 			} else {
-				writeErr(w, http.StatusBadRequest, "you have already redeemed an offer at this spot")
+				writeErr(w, http.StatusBadRequest, "You've already redeemed an offer at this spot.")
 			}
 			return
 		case errors.Is(err, postgres.ErrOfferLimitReached):
 			if claim.PeriodStart != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "today's coupons for this deal are all taken", "code": "coupons_gone"})
+				writeErrCode(w, http.StatusBadRequest, "coupons_gone", "Today's coupons for this deal are all taken. Try again tomorrow.")
 			} else {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "this offer has reached its claim limit", "code": "coupons_gone"})
+				writeErrCode(w, http.StatusBadRequest, "coupons_gone", "This deal has reached its claim limit.")
 			}
 			return
 		case !postgres.IsUniqueViolation(err):
@@ -912,7 +949,7 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeErr(w, http.StatusInternalServerError, "could not allocate code")
+	writeInternalErr(w, errors.New("5 claim code collisions in a row"), "claim: allocate coupon code place="+place.ID)
 }
 
 func (s *Server) handleMyClaims(w http.ResponseWriter, r *http.Request) {
@@ -964,8 +1001,12 @@ func couponFor(c domain.Claim, now time.Time) travellerCoupon {
 func (s *Server) handleMyClaim(w http.ResponseWriter, r *http.Request) {
 	c := auth.FromContext(r.Context())
 	clm, err := s.Store.ClaimByID(r.Context(), chi.URLParam(r, "id"))
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		writeInternalErr(w, err, "load my coupon "+chi.URLParam(r, "id"))
+		return
+	}
 	if err != nil || clm.TravellerID != c.Subject {
-		writeErr(w, http.StatusNotFound, "coupon not found")
+		writeErr(w, http.StatusNotFound, "That coupon couldn't be found.")
 		return
 	}
 	writeJSON(w, http.StatusOK, couponFor(clm, time.Now()))
@@ -975,12 +1016,12 @@ func (s *Server) handleClaimStatus(w http.ResponseWriter, r *http.Request) {
 	code := chi.URLParam(r, "code")
 	code = strings.ToUpper(strings.TrimSpace(code))
 	if code == "" {
-		writeErr(w, http.StatusBadRequest, "code required")
+		writeErr(w, http.StatusBadRequest, "Enter the coupon code.")
 		return
 	}
 	claim, err := s.Store.ClaimByCode(r.Context(), code)
 	if errors.Is(err, postgres.ErrNotFound) {
-		writeErr(w, http.StatusNotFound, "claim not found")
+		writeErr(w, http.StatusNotFound, "That coupon code wasn't found. Check it and try again.")
 		return
 	}
 	if err != nil {
@@ -1033,7 +1074,7 @@ func (s *Server) handleGetGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	users, err := s.Store.UsersByIDs(r.Context(), g.MemberIDs)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "group: load members owner="+g.OwnerID)
 		return
 	}
 	// Anyone can list anyone in their group, so a member's email and live
@@ -1042,7 +1083,7 @@ func (s *Server) handleGetGroup(w http.ResponseWriter, r *http.Request) {
 	// the nearby list already showed them.
 	mutual, err := s.Store.GroupMutualMembers(r.Context(), c.Subject, g.MemberIDs)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "group: load mutual members owner="+g.OwnerID)
 		return
 	}
 	members := make([]groupMember, 0, len(users))
@@ -1077,7 +1118,7 @@ func (s *Server) handlePutGroup(w http.ResponseWriter, r *http.Request) {
 		if !taken {
 			var err error
 			if taken, err = s.Store.GroupCodeTaken(r.Context(), g.Code, g.OwnerID); err != nil {
-				writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+				writeInternalErr(w, err, "group: check code taken owner="+g.OwnerID)
 				return
 			}
 		}
@@ -1091,7 +1132,7 @@ func (s *Server) handlePutGroup(w http.ResponseWriter, r *http.Request) {
 		// Another group took the same code between the check and the
 		// write — try once more with a new one.
 		if !postgres.IsUniqueViolation(err) || attempt > 0 {
-			writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+			writeInternalErr(w, err, "group: save owner="+g.OwnerID)
 			return
 		}
 		g.Code = ""
@@ -1131,7 +1172,7 @@ func (s *Server) handleUpdateMyLocation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !u.ShareLocation {
-		writeErr(w, http.StatusForbidden, "enable location sharing first (PUT /me/privacy)")
+		writeErrCode(w, http.StatusForbidden, "location_sharing_off", "Turn on location sharing in your privacy settings first.")
 		return
 	}
 	var req struct {
@@ -1142,11 +1183,11 @@ func (s *Server) handleUpdateMyLocation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if req.Lat < -90 || req.Lat > 90 || req.Lng < -180 || req.Lng > 180 {
-		writeErr(w, http.StatusBadRequest, "lat/lng out of range")
+		writeErr(w, http.StatusBadRequest, "The location is out of range (lat -90 to 90, lng -180 to 180).")
 		return
 	}
 	if err := s.Store.UpdateUserLocation(r.Context(), u.ID, req.Lat, req.Lng); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "update my location user="+u.ID)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -1163,7 +1204,7 @@ func (s *Server) handleNearbyTravellers(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !u.ShareLocation || u.Lat == nil || u.Lng == nil {
-		writeErr(w, http.StatusForbidden, "enable location sharing and report your position first")
+		writeErrCode(w, http.StatusForbidden, "location_sharing_off", "Turn on location sharing and share your position first to see who's nearby.")
 		return
 	}
 	radiusKm := 5.0
@@ -1177,7 +1218,7 @@ func (s *Server) handleNearbyTravellers(w http.ResponseWriter, r *http.Request) 
 	}
 	nearby, err := s.Store.NearbyTravellers(r.Context(), u.ID, *u.Lat, *u.Lng, radiusKm)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "nearby travellers user="+u.ID)
 		return
 	}
 	writeJSON(w, http.StatusOK, nearby)

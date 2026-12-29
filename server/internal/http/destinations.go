@@ -17,6 +17,8 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -115,8 +117,10 @@ func cachedDestinations(ctx context.Context, c cache.Store, load func(context.Co
 		return nil, err
 	}
 	if c != nil {
-		if raw, err := json.Marshal(list); err == nil {
-			_ = c.Set(ctx, key, raw, cache.TTLWithJitter(destinationsCacheTTL, 0.15))
+		if raw, err := json.Marshal(list); err != nil {
+			log.Printf("destinations cache: encode list: %v (not cached)", err)
+		} else if err := c.Set(ctx, key, raw, cache.TTLWithJitter(destinationsCacheTTL, 0.15)); err != nil {
+			log.Printf("destinations cache: save key=%s: %v", key, err)
 		}
 	}
 	return list, nil
@@ -130,7 +134,9 @@ func (s *Server) activeDestinations(ctx context.Context) ([]domain.Destination, 
 
 func (s *Server) invalidateDestinationsCache(ctx context.Context) {
 	if s.Cache != nil {
-		_ = s.Cache.Del(ctx, destinationsCacheKey())
+		if err := s.Cache.Del(ctx, destinationsCacheKey()); err != nil {
+			log.Printf("destinations cache: clear: %v (old list may show until it expires)", err)
+		}
 	}
 }
 
@@ -153,14 +159,14 @@ type tripIdeasResponse struct {
 func validateTripIdeasRequest(req tripideas.Request, known func(string) bool) string {
 	switch {
 	case req.Days < 1 || req.Days > tripideas.MaxDays:
-		return "days must be between 1 and 90."
+		return fmt.Sprintf("Days must be between 1 and %d.", tripideas.MaxDays)
 	case req.Month < 0 || req.Month > 12:
-		return "month must be between 1 and 12 (or left out)."
+		return "Month must be between 1 and 12 (or left out)."
 	case len(req.Interests) > 30:
 		return "Pick at most 30 interests."
 	}
 	if id := strings.TrimSpace(req.StartDestinationID); id != "" && !known(strings.ToLower(id)) {
-		return "Unknown startDestinationId."
+		return "We don't know that starting place. Pick one from the list."
 	}
 	return ""
 }

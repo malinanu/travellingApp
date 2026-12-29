@@ -28,7 +28,7 @@ import (
 func (s *Store) QueueTranscript(ctx context.Context, contentID, audioPath string) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("QueueTranscript: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `
@@ -36,14 +36,14 @@ func (s *Store) QueueTranscript(ctx context.Context, contentID, audioPath string
 		ON CONFLICT (content_id) DO UPDATE SET audio_path=EXCLUDED.audio_path, status='queued',
 			attempts=0, error='', lease_until=NULL, language='', duration_sec=0, segments='[]',
 			text='', edited=false, created_at=now(), updated_at=now()`, contentID, audioPath); err != nil {
-		return err
+		return wrapErr("QueueTranscript: insert into content_transcripts", err)
 	}
 	if s.Jobs != nil {
 		if _, err := s.Jobs.InsertTx(ctx, tx, bgjobs.Transcript{ContentID: contentID, AudioPath: audioPath}, nil); err != nil {
 			return fmt.Errorf("queue transcript job: %w", err)
 		}
 	}
-	return tx.Commit(ctx)
+	return wrapErr("QueueTranscript: commit", tx.Commit(ctx))
 }
 
 // WaitingTranscripts lists the transcripts still queued or being worked on
@@ -55,21 +55,21 @@ func (s *Store) WaitingTranscripts(ctx context.Context, before time.Time, maxAtt
 		UPDATE content_transcripts SET status='failed', lease_until=NULL, updated_at=now(),
 			error='Transcription stopped while working on this recording too many times.'
 		WHERE status IN ('queued','working') AND attempts >= $1 AND updated_at < $2`, maxAttempts, before); err != nil {
-		return nil, err
+		return nil, wrapErr("WaitingTranscripts: update content_transcripts", err)
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT content_id, audio_path FROM content_transcripts
 		WHERE status IN ('queued','working') AND updated_at < $1
 		ORDER BY created_at LIMIT $2`, before, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("WaitingTranscripts: select from content_transcripts", err)
 	}
 	defer rows.Close()
 	var out []bgjobs.Transcript
 	for rows.Next() {
 		var t bgjobs.Transcript
 		if err := rows.Scan(&t.ContentID, &t.AudioPath); err != nil {
-			return nil, err
+			return nil, wrapErr("WaitingTranscripts: read row", err)
 		}
 		out = append(out, t)
 	}
@@ -78,7 +78,7 @@ func (s *Store) WaitingTranscripts(ctx context.Context, before time.Time, maxAtt
 
 func (s *Store) DeleteTranscript(ctx context.Context, contentID string) error {
 	_, err := s.Pool.Exec(ctx, `DELETE FROM content_transcripts WHERE content_id=$1`, contentID)
-	return err
+	return wrapErr("DeleteTranscript: delete from content_transcripts", err)
 }
 
 // Transcript is a post's transcript, or nil when it has none.
@@ -93,7 +93,7 @@ func (s *Store) Transcript(ctx context.Context, contentID string) (*domain.Conte
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("Transcript: select from content_transcripts", err)
 	}
 	_ = json.Unmarshal(segments, &t.Segments)
 	if t.Segments == nil {
@@ -111,7 +111,7 @@ func (s *Store) StartTranscript(ctx context.Context, contentID, audioPath string
 		UPDATE content_transcripts SET status='working', attempts=attempts+1, lease_until=NULL, updated_at=now()
 		WHERE content_id=$1 AND audio_path=$2 AND status IN ('queued','working')`, contentID, audioPath)
 	if err != nil {
-		return false, err
+		return false, wrapErr("StartTranscript: update content_transcripts", err)
 	}
 	return tag.RowsAffected() > 0, nil
 }
@@ -127,7 +127,7 @@ func (s *Store) CompleteTranscript(ctx context.Context, contentID, audioPath, la
 		WHERE content_id=$1 AND audio_path=$2 AND status='working'`,
 		contentID, audioPath, language, durationSec, raw, joinSegments(segments))
 	if err != nil {
-		return false, err
+		return false, wrapErr("CompleteTranscript: update content_transcripts", err)
 	}
 	return tag.RowsAffected() > 0, nil
 }
@@ -143,7 +143,7 @@ func (s *Store) FailTranscript(ctx context.Context, contentID, audioPath, messag
 		WHERE content_id=$1 AND audio_path=$2 AND status='working'`,
 		contentID, audioPath, final, message)
 	if err != nil {
-		return false, err
+		return false, wrapErr("FailTranscript: update content_transcripts", err)
 	}
 	return tag.RowsAffected() > 0, nil
 }
@@ -168,7 +168,7 @@ func (s *Store) EditTranscript(ctx context.Context, contentID string, texts []st
 	if _, err := s.Pool.Exec(ctx, `
 		UPDATE content_transcripts SET segments=$2, text=$3, edited=true, updated_at=now()
 		WHERE content_id=$1 AND status='done'`, contentID, raw, joinSegments(t.Segments)); err != nil {
-		return nil, err
+		return nil, wrapErr("EditTranscript: update content_transcripts", err)
 	}
 	return s.Transcript(ctx, contentID)
 }

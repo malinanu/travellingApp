@@ -3,7 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -73,15 +73,15 @@ func buildTripAnalytics(ctx context.Context, src tripAnalyticsSource) (adminTrip
 	var err error
 	out.TripsCreated7d, out.TripsCreated30d, out.ActiveTripsToday, err = src.tripCounts(ctx)
 	if err != nil {
-		return tripAnalyticsErr(err)
+		return tripAnalyticsErr(fmt.Errorf("trip analytics: counts: %w", err))
 	}
 	dests, err := src.topDestinations(ctx, tripTopDestinationsLimit)
 	if err != nil {
-		return tripAnalyticsErr(err)
+		return tripAnalyticsErr(fmt.Errorf("trip analytics: top destinations: %w", err))
 	}
 	slots, err := src.slotFeedback(ctx)
 	if err != nil {
-		return tripAnalyticsErr(err)
+		return tripAnalyticsErr(fmt.Errorf("trip analytics: slot feedback: %w", err))
 	}
 	if dests != nil {
 		out.TopDestinations = dests
@@ -172,7 +172,6 @@ func (s *Server) handleAdminTripAnalytics(w http.ResponseWriter, r *http.Request
 	}
 	out, err := buildTripAnalytics(r.Context(), pgTripAnalytics{pool: s.Store.Pool})
 	if err != nil {
-		log.Printf("admin trip analytics: %v", err)
 		storeErr(w, err)
 		return
 	}

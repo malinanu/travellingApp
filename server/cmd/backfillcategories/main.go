@@ -19,7 +19,7 @@ func main() {
 
 	store, err := postgres.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("database: %v", err)
+		log.Fatalf("startup: can't connect to the database (check DATABASE_URL): %v", err)
 	}
 	defer store.Close()
 
@@ -40,11 +40,15 @@ func main() {
 		places = append(places, p)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		log.Fatalf("read places: %v", err)
+	}
 
 	updated := 0
 	for _, p := range places {
 		var data map[string]any
 		if err := json.Unmarshal(p.Data, &data); err != nil || data == nil {
+			log.Printf("skip place %s: its data isn't a JSON object: %v", p.ID, err)
 			continue
 		}
 		id, _ := data["categoryId"].(string)
@@ -60,7 +64,10 @@ func main() {
 		}
 		data["color"] = domain.PinColorForSegment(cat.Segment)
 
-		b, _ := json.Marshal(data)
+		b, err := json.Marshal(data)
+		if err != nil {
+			log.Fatalf("encode place %s: %v", p.ID, err)
+		}
 		if _, err := store.Pool.Exec(ctx, `UPDATE places SET data = $1 WHERE id = $2`, b, p.ID); err != nil {
 			log.Fatalf("update place %s: %v", p.ID, err)
 		}

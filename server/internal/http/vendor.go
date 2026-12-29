@@ -18,6 +18,7 @@ import (
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/holidays"
 	"github.com/spotto/server/internal/store/postgres"
+	"github.com/spotto/server/internal/upstream"
 	"github.com/spotto/server/internal/brand"
 )
 
@@ -33,7 +34,11 @@ func (s *Server) handleVendorBusiness(w http.ResponseWriter, r *http.Request) {
 	if place, err := s.Store.PlaceByVendorID(r.Context(), v.ID); err == nil {
 		if vibe, err := s.Store.VibeAggregate(r.Context(), place.ID); err == nil {
 			v.Vibe = &vibe
+		} else {
+			logLookupErr("vendor business: load vibe (vendor_id="+v.ID+" place_id="+place.ID+")", err)
 		}
+	} else {
+		logLookupErr("vendor business: load place (vendor_id="+v.ID+")", err)
 	}
 	writeJSON(w, http.StatusOK, v)
 }
@@ -51,11 +56,16 @@ func (s *Server) requireBusinessProfileAccess(w http.ResponseWriter, r *http.Req
 		return true
 	}
 	if c.VendorRole == domain.VendorRoleManager {
-		if active, err := s.Store.ActiveVendorProfileGrant(r.Context(), v.ID, c.Subject); err == nil && active {
+		active, err := s.Store.ActiveVendorProfileGrant(r.Context(), v.ID, c.Subject)
+		if err == nil && active {
 			return true
 		}
+		if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+			writeInternalErr(w, err, "profile access: check grant vendor="+v.ID+" user="+c.Subject)
+			return false
+		}
 	}
-	writeJSON(w, http.StatusForbidden, map[string]string{"error": "profile_access_locked"})
+	writeErrCode(w, http.StatusForbidden, "profile_access_locked", "Ask the account owner for profile access to make this change.")
 	return false
 }
 
@@ -73,11 +83,11 @@ func (s *Server) handleUpdateVendorBusiness(w http.ResponseWriter, r *http.Reque
 	}
 	profile, err := sanitizeVendorProfileWrite(raw, v.Profile)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "profile must be a JSON object")
+		writeErr(w, http.StatusBadRequest, "The business profile must be a JSON object.")
 		return
 	}
 	if err := s.Store.UpdateVendorProfile(r.Context(), v.ID, profile); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "save vendor profile vendor="+v.ID)
 		return
 	}
 	v.Profile = profile
@@ -105,11 +115,11 @@ func (s *Server) handleUpdateVendorIdentity(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if req.Name == "" || req.Town == "" {
-		writeErr(w, http.StatusBadRequest, "name and town are required")
+		writeErr(w, http.StatusBadRequest, "Enter your business name and town.")
 		return
 	}
 	if err := s.Store.UpdateVendorIdentity(r.Context(), v.ID, req.Name, req.Town, req.Lat, req.Lng); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "save vendor name and town vendor="+v.ID)
 		return
 	}
 	v.Name, v.Town, v.Lat, v.Lng = req.Name, req.Town, req.Lat, req.Lng
@@ -137,11 +147,11 @@ func (s *Server) handleUpdateVendorBRCertNumber(w http.ResponseWriter, r *http.R
 	}
 	certNo := strings.ToUpper(strings.TrimSpace(req.CertNumber))
 	if len(certNo) > 20 {
-		writeErr(w, http.StatusBadRequest, "certificate number is too long")
+		writeErr(w, http.StatusBadRequest, "The certificate number is too long (20 characters at most).")
 		return
 	}
 	if err := s.Store.SetVendorBRCertNumber(r.Context(), v.ID, certNo); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "save BR certificate number vendor="+v.ID)
 		return
 	}
 	v.BRCertNumber, v.BRCertCompanyName, v.BRCertMessage, v.BRCertAttempts = certNo, "", "", 0
@@ -172,15 +182,15 @@ func (s *Server) handleUpdateVendorCategory(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if req.Category == "" {
-		writeErr(w, http.StatusBadRequest, "category is required")
+		writeErr(w, http.StatusBadRequest, "Choose a category for your business.")
 		return
 	}
 	if !domain.ValidCategoryID(req.Category) {
-		writeErr(w, http.StatusBadRequest, "unknown category")
+		writeErr(w, http.StatusBadRequest, "That category isn't one of the options. Please pick one from the list.")
 		return
 	}
 	if err := s.Store.UpdateVendorCategory(r.Context(), v.ID, req.Category); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "save vendor category vendor="+v.ID)
 		return
 	}
 	v.Category = req.Category
@@ -207,11 +217,13 @@ func (s *Server) handleUpcomingVendorHolidays(w http.ResponseWriter, r *http.Req
 	}
 	all, err := holidays.Upcoming(r.Context(), s.GoogleCalendarAPIKey, v.Country, holidayNoticeDays)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeUpstreamErr(w, http.StatusInternalServerError, upstream.ScrubURL(err), "load upcoming holidays vendor="+v.ID+" country="+v.Country, "Couldn't load upcoming holidays right now. Please try again in a moment.")
 		return
 	}
 	var profile vendorProfileDoc
-	_ = json.Unmarshal(orEmpty(v.Profile), &profile)
+	if err := json.Unmarshal(orEmpty(v.Profile), &profile); err != nil {
+		log.Printf("upcoming holidays: stored profile can't be read, showing no decisions (vendor_id=%s): %v", v.ID, err)
+	}
 	decided := make(map[string]bool, len(profile.HolidayOverrides))
 	for _, ov := range profile.HolidayOverrides {
 		decided[ov.Date] = true
@@ -245,17 +257,24 @@ func (s *Server) handleVendorHolidayDecision(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if _, err := time.Parse("2006-01-02", req.Date); err != nil {
-		writeErr(w, http.StatusBadRequest, "date must be YYYY-MM-DD")
+		writeErr(w, http.StatusBadRequest, "The date must be a date like 2027-02-14.")
 		return
 	}
 
 	var data map[string]any
-	_ = json.Unmarshal(orEmpty(v.Profile), &data)
+	if err := json.Unmarshal(orEmpty(v.Profile), &data); err != nil {
+		// Saving on top of a profile we can't read would wipe it.
+		writeInternalErr(w, err, "holiday override: read stored profile vendor="+v.ID)
+		return
+	}
 	if data == nil {
 		data = map[string]any{}
 	}
 	var profile vendorProfileDoc
-	_ = json.Unmarshal(orEmpty(v.Profile), &profile)
+	if err := json.Unmarshal(orEmpty(v.Profile), &profile); err != nil {
+		// Partly filled is fine here: only the overrides are used.
+		log.Printf("holiday override: stored profile only partly readable (vendor_id=%s): %v", v.ID, err)
+	}
 
 	overrides := make([]holidayOverrideDoc, 0, len(profile.HolidayOverrides)+1)
 	for _, ov := range profile.HolidayOverrides {
@@ -268,11 +287,11 @@ func (s *Server) handleVendorHolidayDecision(w http.ResponseWriter, r *http.Requ
 
 	updated, err := json.Marshal(data)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "encode vendor profile with holiday override vendor="+v.ID)
 		return
 	}
 	if err := s.Store.UpdateVendorProfile(r.Context(), v.ID, updated); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "save holiday override vendor="+v.ID)
 		return
 	}
 	v.Profile = updated
@@ -305,7 +324,7 @@ func (s *Server) handleUpdateVendorMenu(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err := s.Store.UpdateVendorMenu(r.Context(), v.ID, menu); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "save vendor menu vendor="+v.ID)
 		return
 	}
 	v.Menu = menu
@@ -343,11 +362,11 @@ func (s *Server) handleCreateOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if o.Title == "" {
-		writeErr(w, http.StatusBadRequest, "title required")
+		writeErr(w, http.StatusBadRequest, "Give the offer a title.")
 		return
 	}
 	if o.StartsAt != nil && o.EndsAt != nil && !o.EndsAt.After(*o.StartsAt) {
-		writeErr(w, http.StatusBadRequest, "endsAt must be after startsAt")
+		writeErr(w, http.StatusBadRequest, "The offer's end time must be after its start time.")
 		return
 	}
 	o.ID = newID("off")
@@ -362,7 +381,7 @@ func (s *Server) handleCreateOffer(w http.ResponseWriter, r *http.Request) {
 		o.Status = domain.OfferDraft
 	}
 	if !validOfferStatus(o.Status) {
-		writeErr(w, http.StatusBadRequest, "unknown offer status")
+		writeErr(w, http.StatusBadRequest, "That offer status isn't valid. Use draft, scheduled, live, ending or ended.")
 		return
 	}
 	if o.StartsAt != nil && o.StartsAt.After(time.Now()) && o.Status == domain.OfferLive {
@@ -375,7 +394,7 @@ func (s *Server) handleCreateOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.UpsertOffer(r.Context(), o); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "save offer "+o.ID+" vendor="+v.ID)
 		return
 	}
 	s.noteDealPublished(r.Context(), v.ID, o.Status)
@@ -390,7 +409,7 @@ func (s *Server) handleUpdateOffer(w http.ResponseWriter, r *http.Request) {
 	}
 	existing, err := s.Store.OfferByID(r.Context(), chi.URLParam(r, "id"))
 	if err != nil || existing.VendorID != v.ID {
-		writeErr(w, http.StatusNotFound, "offer not found")
+		writeErr(w, http.StatusNotFound, "That offer couldn't be found.")
 		return
 	}
 	var o domain.Offer
@@ -398,7 +417,7 @@ func (s *Server) handleUpdateOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if o.StartsAt != nil && o.EndsAt != nil && !o.EndsAt.After(*o.StartsAt) {
-		writeErr(w, http.StatusBadRequest, "endsAt must be after startsAt")
+		writeErr(w, http.StatusBadRequest, "The offer's end time must be after its start time.")
 		return
 	}
 	o.ID = existing.ID
@@ -413,7 +432,7 @@ func (s *Server) handleUpdateOffer(w http.ResponseWriter, r *http.Request) {
 		o.Status = existing.Status
 	}
 	if !validOfferStatus(o.Status) {
-		writeErr(w, http.StatusBadRequest, "unknown offer status")
+		writeErr(w, http.StatusBadRequest, "That offer status isn't valid. Use draft, scheduled, live, ending or ended.")
 		return
 	}
 	if o.StartsAt != nil && o.StartsAt.After(time.Now()) && o.Status == domain.OfferLive {
@@ -426,7 +445,7 @@ func (s *Server) handleUpdateOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.UpsertOffer(r.Context(), o); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "save offer "+o.ID+" vendor="+v.ID)
 		return
 	}
 	s.noteDealPublished(r.Context(), v.ID, o.Status)
@@ -457,11 +476,11 @@ func (s *Server) offerWithinLimit(w http.ResponseWriter, r *http.Request, v doma
 	}
 	n, err := s.Store.CommittedOfferCount(r.Context(), v.ID, excludeID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "count committed offers vendor="+v.ID)
 		return false
 	}
 	if n >= ent.ActiveOffersLimit {
-		writeErr(w, http.StatusPaymentRequired, "active offers limit reached for your plan; upgrade to publish more offers")
+		writeErr(w, http.StatusPaymentRequired, fmt.Sprintf("Your plan allows %d active offers and you've reached it. Pause one, or upgrade on the Subscription page to publish more.", ent.ActiveOffersLimit))
 		return false
 	}
 	return true
@@ -488,12 +507,12 @@ func (s *Server) handleOfferStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validOfferStatus(req.Status) {
-		writeErr(w, http.StatusBadRequest, "unknown offer status")
+		writeErr(w, http.StatusBadRequest, "That offer status isn't valid. Use draft, scheduled, live, ending or ended.")
 		return
 	}
 	existing, err := s.Store.OfferByID(r.Context(), chi.URLParam(r, "id"))
 	if err != nil || existing.VendorID != v.ID {
-		writeErr(w, http.StatusNotFound, "offer not found")
+		writeErr(w, http.StatusNotFound, "That offer couldn't be found.")
 		return
 	}
 	if !s.dealPublishAllowed(w, r, v, req.Status, &existing, nil, false) {
@@ -534,7 +553,7 @@ func (s *Server) handleOfferClaims(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	offer, err := s.Store.OfferByID(r.Context(), id)
 	if err != nil || offer.VendorID != v.ID {
-		writeErr(w, http.StatusNotFound, "offer not found")
+		writeErr(w, http.StatusNotFound, "That offer couldn't be found.")
 		return
 	}
 	claims, err := s.Store.ClaimsByOfferID(r.Context(), id)
@@ -555,7 +574,7 @@ func (s *Server) handleOfferClaims(w http.ResponseWriter, r *http.Request) {
 // undo it from the caller's perspective.
 func (s *Server) syncVendorPlaceBestEffort(ctx context.Context, v domain.Vendor) {
 	if err := s.syncVendorPlace(ctx, v); err != nil {
-		log.Printf("syncVendorPlace vendor=%s: %v", v.ID, err)
+		log.Printf("vendor place: sync to the map failed, will catch up on the next change or backfill (vendor_id=%s): %v", v.ID, err)
 	}
 }
 
@@ -565,7 +584,7 @@ func (s *Server) syncVendorPlaceBestEffort(ctx context.Context, v domain.Vendor)
 func (s *Server) resyncVendorPlaceByID(ctx context.Context, vendorID string) {
 	v, err := s.Store.VendorByID(ctx, vendorID)
 	if err != nil {
-		log.Printf("syncVendorPlace vendor=%s: load: %v", vendorID, err)
+		log.Printf("vendor place: load vendor for map sync failed (vendor_id=%s): %v", vendorID, err)
 		return
 	}
 	s.syncVendorPlaceBestEffort(ctx, v)
@@ -901,7 +920,7 @@ func (s *Server) syncVendorPlace(ctx context.Context, v domain.Vendor) error {
 func (s *Server) syncVendorPlaceOnce(ctx context.Context, v domain.Vendor) error {
 	offers, err := s.Store.OffersByVendor(ctx, v.ID)
 	if err != nil {
-		return err
+		return fmt.Errorf("load offers: %w", err)
 	}
 	headline := pickHeadlineOffer(offers)
 
@@ -909,12 +928,14 @@ func (s *Server) syncVendorPlaceOnce(ctx context.Context, v domain.Vendor) error
 	if errors.Is(err, postgres.ErrNotFound) {
 		place = domain.Place{ID: newID("plc"), VendorID: &v.ID, Data: json.RawMessage(`{}`)}
 	} else if err != nil {
-		return err
+		return fmt.Errorf("load vendor place: %w", err)
 	}
 	place.Name = v.Name
 
 	var data map[string]any
-	_ = json.Unmarshal(orEmpty(place.Data), &data)
+	if err := json.Unmarshal(orEmpty(place.Data), &data); err != nil {
+		log.Printf("vendor place: stored place data can't be read, rebuilding it (vendor_id=%s place_id=%s): %v", v.ID, place.ID, err)
+	}
 	if data == nil {
 		data = map[string]any{}
 	}
@@ -992,7 +1013,7 @@ func (s *Server) syncVendorPlaceOnce(ctx context.Context, v domain.Vendor) error
 	// place sponsored for its days and puts it first among sponsored places.
 	boostedUntil, err := s.Store.BoostedUntil(ctx, v.ID)
 	if err != nil {
-		log.Printf("sync vendor place: boost for %s: %v", v.ID, err)
+		log.Printf("vendor place: load boost failed, syncing as not boosted (vendor_id=%s): %v", v.ID, err)
 		boostedUntil = nil
 	}
 	boosted := boostedUntil != nil
@@ -1006,7 +1027,9 @@ func (s *Server) syncVendorPlaceOnce(ctx context.Context, v domain.Vendor) error
 	}
 
 	var profile vendorProfileDoc
-	_ = json.Unmarshal(orEmpty(v.Profile), &profile)
+	if err := json.Unmarshal(orEmpty(v.Profile), &profile); err != nil {
+		log.Printf("vendor place: vendor profile can't be read, place synced without profile details (vendor_id=%s): %v", v.ID, err)
+	}
 
 	if profile.Wifi != nil && profile.Wifi.Enabled {
 		data["wifi"] = map[string]any{
@@ -1065,7 +1088,9 @@ func (s *Server) syncVendorPlaceOnce(ctx context.Context, v domain.Vendor) error
 	data["contact"] = contact
 
 	var menuDoc vendorMenuDoc
-	_ = json.Unmarshal(orEmpty(v.Menu), &menuDoc)
+	if err := json.Unmarshal(orEmpty(v.Menu), &menuDoc); err != nil {
+		log.Printf("vendor place: vendor menu can't be read, place synced without a menu (vendor_id=%s): %v", v.ID, err)
+	}
 	data["menu"] = effectiveMenuSections(menuDoc, time.Now())
 
 	// Mirror the vendor's uploaded media into the traveller listing: a cover
@@ -1109,9 +1134,12 @@ func (s *Server) syncVendorPlaceOnce(ctx context.Context, v domain.Vendor) error
 
 	place.Data, err = json.Marshal(data)
 	if err != nil {
-		return err
+		return fmt.Errorf("encode place data: %w", err)
 	}
-	return s.Store.UpsertPlace(ctx, place)
+	if err := s.Store.UpsertPlace(ctx, place); err != nil {
+		return fmt.Errorf("save place %s: %w", place.ID, err)
+	}
+	return nil
 }
 
 // pickHeadlineOffer picks the single offer synced into Place.Data.deal â€”
@@ -1179,7 +1207,7 @@ func (s *Server) handleValidate(w http.ResponseWriter, r *http.Request) {
 	}
 	code := strings.ToUpper(strings.TrimSpace(req.Code))
 	if code == "" {
-		writeErr(w, http.StatusBadRequest, "code required")
+		writeErr(w, http.StatusBadRequest, "Enter the code to redeem.")
 		return
 	}
 	// BOOK-XXXX vs SPOTTO-XXXX namespaces make the code type unambiguous â€”
@@ -1245,7 +1273,7 @@ func (s *Server) handleVendorNotificationsRead(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if err := s.Store.MarkVendorNotificationsRead(r.Context(), v.ID); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "mark vendor notifications read vendor="+v.ID)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -1279,7 +1307,7 @@ func (s *Server) handleVendorTeam(w http.ResponseWriter, r *http.Request) {
 	}
 	users, err := s.Store.VendorTeamMembers(r.Context(), v.ID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "load vendor team vendor="+v.ID)
 		return
 	}
 	members := make([]teamMember, 0, len(users))
@@ -1288,7 +1316,7 @@ func (s *Server) handleVendorTeam(w http.ResponseWriter, r *http.Request) {
 	}
 	invites, err := s.Store.VendorInvites(r.Context(), v.ID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "load vendor invites vendor="+v.ID)
 		return
 	}
 	// Only the owner sees invite codes: a code is all it takes to join, so a
@@ -1344,7 +1372,7 @@ func (s *Server) handleCreateVendorInvite(w http.ResponseWriter, r *http.Request
 		role = domain.VendorRoleStaff
 	}
 	if role != domain.VendorRoleStaff && role != domain.VendorRoleManager {
-		writeErr(w, http.StatusBadRequest, "role must be staff or manager")
+		writeErr(w, http.StatusBadRequest, "Choose staff or manager as the role.")
 		return
 	}
 	inv := domain.VendorInvite{
@@ -1361,11 +1389,11 @@ func (s *Server) handleCreateVendorInvite(w http.ResponseWriter, r *http.Request
 	if err := s.Store.CreateVendorInviteWithinSeats(r.Context(), inv, ent.TeamSeats); err != nil {
 		if errors.Is(err, postgres.ErrSeatLimit) {
 			writeErr(w, http.StatusPaymentRequired, fmt.Sprintf(
-				"your plan includes %d team seat%s and they're all taken (pending invites count); remove someone, revoke an invite or upgrade",
+				"Your plan includes %d team seat%s and they're all taken (pending invites count). Remove someone, cancel an invite or upgrade your plan.",
 				ent.TeamSeats, plural(ent.TeamSeats)))
 			return
 		}
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "create team invite vendor="+v.ID)
 		return
 	}
 	if inv.Email != "" {
@@ -1467,7 +1495,7 @@ func (s *Server) handleCreateSponsorship(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if strings.TrimSpace(req.RewardDescription) == "" {
-		writeErr(w, http.StatusBadRequest, "rewardDescription is required")
+		writeErr(w, http.StatusBadRequest, "Describe the reward first.")
 		return
 	}
 	isActive := true
@@ -1489,6 +1517,8 @@ func (s *Server) handleCreateSponsorship(w http.ResponseWriter, r *http.Request)
 	}
 	if created, err := s.Store.GetVendorSponsorship(r.Context(), spons.ID); err == nil {
 		spons = created
+	} else {
+		logLookupErr("sponsorship: reload created reward (id="+spons.ID+")", err)
 	}
 	writeJSON(w, http.StatusCreated, spons)
 }
@@ -1500,7 +1530,7 @@ func (s *Server) handleUpdateSponsorship(w http.ResponseWriter, r *http.Request)
 	}
 	id := chi.URLParam(r, "id")
 	if id == "" {
-		writeErr(w, http.StatusBadRequest, "id is required")
+		writeErr(w, http.StatusBadRequest, "Choose which reward this is about.")
 		return
 	}
 	var req struct {
@@ -1513,7 +1543,7 @@ func (s *Server) handleUpdateSponsorship(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if strings.TrimSpace(req.RewardDescription) == "" {
-		writeErr(w, http.StatusBadRequest, "rewardDescription is required")
+		writeErr(w, http.StatusBadRequest, "Describe the reward first.")
 		return
 	}
 	spons := domain.VendorSponsorship{
@@ -1530,6 +1560,8 @@ func (s *Server) handleUpdateSponsorship(w http.ResponseWriter, r *http.Request)
 	}
 	if updated, err := s.Store.GetVendorSponsorship(r.Context(), id); err == nil {
 		spons = updated
+	} else {
+		logLookupErr("sponsorship: reload updated reward (id="+id+")", err)
 	}
 	writeJSON(w, http.StatusOK, spons)
 }
@@ -1541,7 +1573,7 @@ func (s *Server) handleDeleteSponsorship(w http.ResponseWriter, r *http.Request)
 	}
 	id := chi.URLParam(r, "id")
 	if id == "" {
-		writeErr(w, http.StatusBadRequest, "id is required")
+		writeErr(w, http.StatusBadRequest, "Choose which reward this is about.")
 		return
 	}
 	if err := s.Store.DeleteVendorSponsorship(r.Context(), id, v.ID); err != nil {
@@ -1571,7 +1603,7 @@ func (s *Server) handlePutSponsorship(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(req.RewardDescription) == "" {
-		writeErr(w, http.StatusBadRequest, "rewardDescription is required")
+		writeErr(w, http.StatusBadRequest, "Describe the reward first.")
 		return
 	}
 	spons := domain.VendorSponsorship{
@@ -1588,6 +1620,8 @@ func (s *Server) handlePutSponsorship(w http.ResponseWriter, r *http.Request) {
 	}
 	if updated, err := s.Store.GetVendorSponsorship(r.Context(), spons.ID); err == nil {
 		spons = updated
+	} else {
+		logLookupErr("sponsorship: reload saved reward (id="+spons.ID+")", err)
 	}
 	writeJSON(w, http.StatusOK, spons)
 }
@@ -1619,7 +1653,7 @@ func (s *Server) handleQuestValidate(w http.ResponseWriter, r *http.Request, v d
 	// saves the completion if it hadn't been yet).
 	quest, schedule, err := s.questStatus(r.Context(), travellerID)
 	if err != nil {
-		log.Printf("quest validate vendor=%s traveller=%s: %v", v.ID, travellerID, err)
+		log.Printf("quest validate: load quest status failed, answering unknown (vendor_id=%s user_id=%s): %v", v.ID, travellerID, err)
 		writeJSON(w, http.StatusOK, map[string]any{"result": "unknown"})
 		return
 	}
@@ -1658,7 +1692,7 @@ func (s *Server) handleQuestValidate(w http.ResponseWriter, r *http.Request, v d
 	err = s.Store.CreateQuestClaim(r.Context(), claim)
 	if err != nil {
 		// If duplicate claim
-		if strings.Contains(err.Error(), "duplicate key value violates unique constraint") || 
+		if postgres.IsUniqueViolation(err) || strings.Contains(err.Error(), "duplicate key value violates unique constraint") ||
 		   strings.Contains(err.Error(), "quest_claims_traveller_id_date_key") {
 			writeJSON(w, http.StatusOK, map[string]any{
 				"result": "already_redeemed",
@@ -1700,8 +1734,7 @@ func (s *Server) handleVendorQuestCompletions(w http.ResponseWriter, r *http.Req
 		VendorID: v.ID, Since: since, Limit: 200,
 	})
 	if err != nil {
-		log.Printf("vendor quest completions vendor=%s: %v", v.ID, err)
-		writeErr(w, http.StatusInternalServerError, "Couldn't load quest completions. Please try again.")
+		writeInternalErr(w, err, "vendor quest completions vendor="+v.ID)
 		return
 	}
 	for i := range list {

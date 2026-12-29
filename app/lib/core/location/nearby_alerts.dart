@@ -15,6 +15,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:native_geofence/native_geofence.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 /// SharedPreferences keys shared with the foreground app.
 const kNearbyEnabledKey = 'spotto_nearby_enabled';
@@ -257,7 +258,7 @@ Future<void> onNearbyGeofence(GeofenceCallbackParams params) async {
     }
     await prefs.setString(kNearbyHistoryKey, jsonEncode(history.toJson()));
   } catch (e, st) {
-    debugPrint('nearby alert failed: $e\n$st');
+    logFailure('nearby alert', e, stack: st);
   }
 }
 

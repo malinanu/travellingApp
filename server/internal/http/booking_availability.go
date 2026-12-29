@@ -31,12 +31,12 @@ func checkVendorOpen(profile vendorProfileDoc, at time.Time) error {
 		if name == "" {
 			name = "a public holiday"
 		}
-		return &bookingAvailabilityError{"vendor is closed that day — " + name}
+		return &bookingAvailabilityError{"The business is closed that day (" + name + "). Please pick another day."}
 	}
 	if _, ok := hoursEntry(profile, at); !ok {
-		return &bookingAvailabilityError{"vendor is closed that day"}
+		return &bookingAvailabilityError{"The business is closed that day. Please pick another day."}
 	}
-	return &bookingAvailabilityError{"outside business hours"}
+	return &bookingAvailabilityError{"That time is outside the business's opening hours. Please pick another time."}
 }
 
 // checkServiceAvailability validates a session/table booking's start/end
@@ -52,7 +52,7 @@ func checkServiceAvailability(availability *domain.ServiceAvailabilityDoc, start
 	startAt, endAt = inSriLanka(startAt), inSriLanka(endAt)
 	windows := (*availability)[weekdayKey(startAt)]
 	if len(windows) == 0 {
-		return &bookingAvailabilityError{"not available that day"}
+		return &bookingAvailabilityError{"This service isn't available that day. Please pick another day."}
 	}
 	startStr, endStr := startAt.Format("15:04"), endAt.Format("15:04")
 	for _, win := range windows {
@@ -60,5 +60,5 @@ func checkServiceAvailability(availability *domain.ServiceAvailabilityDoc, start
 			return nil
 		}
 	}
-	return &bookingAvailabilityError{"outside this service's available hours"}
+	return &bookingAvailabilityError{"That time is outside this service's available hours. Please pick another time."}
 }

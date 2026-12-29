@@ -247,7 +247,7 @@ func (s *Server) documentEmailLink(label string, issue func() (postgres.Document
 	d, err := issue()
 	if err != nil {
 		if !errors.Is(err, errNoDocument) {
-			log.Printf("documents: issue for email: %v", err)
+			log.Printf("documents: issue for email (%s): %v (email goes without the link)", label, err)
 		}
 		return mail.Button{}
 	}
@@ -306,22 +306,23 @@ func (s *Server) handleDocumentDownload(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !ok {
-		writeErr(w, http.StatusForbidden, "invalid or expired link")
+		writeErr(w, http.StatusForbidden, "This download link isn't valid. Please open the document again from the "+brand.Name+" app or the vendor portal.")
 		return
 	}
 	d, err := s.Store.DocumentByID(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, postgres.ErrNotFound) {
-			writeErr(w, http.StatusNotFound, "The requested item could not be found.")
+			writeErr(w, http.StatusNotFound, "We couldn't find that document.")
 		} else {
-			storeErr(w, err)
+			storeErr(w, fmt.Errorf("document download id=%s: %w", id, err))
 		}
 		return
 	}
 	b, err := s.documentPDF(r.Context(), d)
 	if err != nil {
-		log.Printf("documents: render %s: %v", d.ID, err)
-		writeErr(w, http.StatusInternalServerError, "The document couldn't be prepared. Please try again.")
+		const msg = "The document couldn't be prepared. Please try again."
+		logAPIError(w, 1, http.StatusInternalServerError, "document download", fmt.Errorf("render %s: %w", d.ID, err), msg)
+		writeErrBody(w, http.StatusInternalServerError, errorCodeForStatus(http.StatusInternalServerError), msg)
 		return
 	}
 	w.Header().Set("Content-Type", "application/pdf")
@@ -379,8 +380,12 @@ func (s *Server) handleMyBookingReceipt(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleMyPurchaseReceipt(w http.ResponseWriter, r *http.Request) {
 	c := auth.FromContext(r.Context())
 	p, err := s.Store.PurchaseByID(r.Context(), chi.URLParam(r, "id"))
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		writeInternalErr(w, fmt.Errorf("purchase receipt: load purchase id=%s: %w", chi.URLParam(r, "id"), err), "purchase receipt")
+		return
+	}
 	if err != nil || p.UserID != c.Subject {
-		writeErr(w, http.StatusNotFound, "The requested item could not be found.")
+		writeErr(w, http.StatusNotFound, "We couldn't find that purchase.")
 		return
 	}
 	s.writeIssued(w, r, "This purchase has no receipt yet: it hasn't been paid.", func() (postgres.Document, error) {

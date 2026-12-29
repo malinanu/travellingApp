@@ -325,7 +325,7 @@ func (s *Server) scheduledTaskByName(w http.ResponseWriter, name string) (schedu
 			return t, true
 		}
 	}
-	writeErr(w, http.StatusNotFound, "no such scheduled task")
+	writeErr(w, http.StatusNotFound, "That scheduled task couldn't be found.")
 	return scheduledTask{}, false
 }
 
@@ -344,8 +344,7 @@ func (s *Server) handleAdminPauseTask(paused bool) http.HandlerFunc {
 			return
 		}
 		if err := s.Store.SetJobPaused(r.Context(), t.name, paused, adminSubject(r)); err != nil {
-			log.Printf("admin jobs: pause %s=%v: %v", t.name, paused, err)
-			storeErr(w, err)
+			writeInternalErr(w, err, fmt.Sprintf("set paused=%v for scheduled task %s", paused, t.name))
 			return
 		}
 		action := "jobs.resume_task"
@@ -360,15 +359,15 @@ func (s *Server) handleAdminPauseTask(paused bool) http.HandlerFunc {
 // validateTaskInterval checks an admin's interval against the task.
 func validateTaskInterval(t scheduledTask, secs int) error {
 	if t.schedule != nil {
-		return errors.New("this task runs on a calendar schedule; only pause and resume apply")
+		return errors.New("This task runs on a calendar schedule, so it can only be paused or resumed.")
 	}
 	if _, ok := taskInterval(t.name, t.every); !ok {
-		return fmt.Errorf("this task is turned off with JOB_INTERVAL_%s", strings.ToUpper(t.name))
+		return errors.New("This task is switched off in the server settings, so its interval can't be changed here.") // JOB_INTERVAL_<NAME>=off
 	}
 	b := taskBounds(t)
 	d := time.Duration(secs) * time.Second
 	if secs <= 0 || d < b.min || d > b.max {
-		return fmt.Errorf("interval must be between %s and %s", b.min, b.max)
+		return fmt.Errorf("The interval must be between %s and %s.", b.min, b.max)
 	}
 	return nil
 }
@@ -384,7 +383,7 @@ func (s *Server) handleAdminSetTaskInterval(w http.ResponseWriter, r *http.Reque
 		EverySecs int `json:"everySecs"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid body")
+		writeErr(w, http.StatusBadRequest, "Send the interval as {\"everySecs\": number}.")
 		return
 	}
 	if err := validateTaskInterval(t, body.EverySecs); err != nil {
@@ -394,11 +393,12 @@ func (s *Server) handleAdminSetTaskInterval(w http.ResponseWriter, r *http.Reque
 	prev, _ := taskInterval(t.name, t.every)
 	if cur, err := s.Store.JobSettings(r.Context()); err == nil {
 		prev, _ = effectiveEvery(t, settingFor(cur, t.name))
+	} else {
+		log.Printf("admin jobs: load settings for the audit log's old interval of %s: %v", t.name, err)
 	}
 	secs := body.EverySecs
 	if err := s.Store.SetJobInterval(r.Context(), t.name, &secs, adminSubject(r)); err != nil {
-		log.Printf("admin jobs: set interval %s=%ds: %v", t.name, secs, err)
-		storeErr(w, err)
+		writeInternalErr(w, err, fmt.Sprintf("set interval %ds for scheduled task %s", secs, t.name))
 		return
 	}
 	s.logAdminAction(r.Context(), "jobs.set_interval", "scheduled_task", t.name,
@@ -414,8 +414,7 @@ func (s *Server) handleAdminClearTaskInterval(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if err := s.Store.SetJobInterval(r.Context(), t.name, nil, adminSubject(r)); err != nil {
-		log.Printf("admin jobs: clear interval %s: %v", t.name, err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "clear interval for scheduled task "+t.name)
 		return
 	}
 	s.logAdminAction(r.Context(), "jobs.clear_interval", "scheduled_task", t.name, nil)

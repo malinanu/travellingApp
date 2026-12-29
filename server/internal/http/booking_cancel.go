@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/spotto/server/internal/domain"
@@ -29,7 +30,7 @@ func (s *Server) cancelBooking(ctx context.Context, b domain.Booking, by, actor 
 	}
 	cancelled, refund, err := s.Store.CancelBookingWithRefund(ctx, req)
 	if err != nil {
-		return postgres.Refund{}, err
+		return postgres.Refund{}, fmt.Errorf("cancel booking %s by=%s: %w", b.ID, by, err)
 	}
 	// No refund (nothing paid, or outside the refund window) is a zero
 	// Refund: AmountMinor 0. The cancellation email below covers the

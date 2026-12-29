@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"fmt"
+	"log"
 	"net/http"
 	"runtime"
 	"sort"
@@ -159,6 +160,8 @@ func (s *Server) renderMetrics(ctx context.Context) string {
 			for _, k := range keys {
 				p.sample("spotto_jobs", `state="`+promLabel(k)+`"`, float64(states[k]))
 			}
+		} else {
+			log.Printf("metrics: job queue depth left out of /metrics: %v", err)
 		}
 	}
 	return p.b.String()
@@ -173,7 +176,7 @@ func (s *Server) jobQueueDepth(ctx context.Context) (map[string]int64, error) {
 	rows, err := s.Store.Pool.Query(ctx, `SELECT state::text, count(*) FROM river_job
 		WHERE state IN ('available', 'scheduled', 'retryable', 'running') GROUP BY state`)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("count river jobs: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {

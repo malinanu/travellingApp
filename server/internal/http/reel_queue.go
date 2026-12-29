@@ -91,7 +91,7 @@ func (s *Server) inspirationDailyLimit(ctx context.Context) int {
 	}
 	n, ok, err := s.Store.InspirationDailyLimitOverride(ctx)
 	if err != nil {
-		log.Printf("inspiration: read daily limit setting: %v", err)
+		log.Printf("inspiration: read daily limit setting failed, using the default %d: %v", def, err)
 		return def
 	}
 	if !ok || n < 1 {
@@ -122,7 +122,7 @@ func (s *Server) reelDailyLimitView(ctx context.Context) (reelDailyLimitView, er
 	v := reelDailyLimitView{Default: s.InspirationDailyLimit, Max: inspirationDailyLimitMax()}
 	n, ok, err := s.Store.InspirationDailyLimitOverride(ctx)
 	if err != nil {
-		return v, err
+		return v, fmt.Errorf("load inspiration daily limit override: %w", err)
 	}
 	v.Overridden = ok && n >= 1
 	v.Limit = s.inspirationDailyLimit(ctx)
@@ -143,41 +143,38 @@ func (s *Server) handleAdminReelQueue(w http.ResponseWriter, r *http.Request) {
 		status = domain.ExtractionFailed
 	}
 	if !reelQueueStatuses[status] {
-		writeErr(w, http.StatusBadRequest, "status must be pending, processing, failed, partial or done")
+		writeErr(w, http.StatusBadRequest, "Pick a status: pending, processing, failed, partial or done.")
 		return
 	}
 	limit := reelQueueDefaultLimit
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 {
-			writeErr(w, http.StatusBadRequest, "limit must be a positive number")
+			writeErr(w, http.StatusBadRequest, "The limit must be a whole number of 1 or more.")
 			return
 		}
 		limit = min(n, reelQueueMaxLimit)
 	}
 	counts, err := s.Store.ReelQueueCounts(ctx)
 	if err != nil {
-		log.Printf("admin reels: counts: %v", err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "admin reels: load queue counts")
 		return
 	}
 	items, err := s.Store.ReelQueue(ctx, status, limit)
 	if err != nil {
-		log.Printf("admin reels: list: %v", err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "admin reels: list queue status="+status)
 		return
 	}
 	daily, err := s.reelDailyLimitView(ctx)
 	if err != nil {
-		log.Printf("admin reels: daily limit: %v", err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "admin reels: load daily limit")
 		return
 	}
 	var cookies *postgres.ReelCookieHealth
 	if h, err := s.Store.ReelCookieHealth(ctx, reelCookiePlatform); err == nil {
 		cookies = &h
 	} else if !errors.Is(err, postgres.ErrNotFound) {
-		log.Printf("admin reels: cookie health: %v", err)
+		log.Printf("admin reels: load cookie health failed, page shown without it: %v", err)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status": status, "counts": counts, "items": items,
@@ -194,7 +191,7 @@ func readReelURL(w http.ResponseWriter, r *http.Request) (string, bool) {
 	}
 	req.URL = strings.TrimSpace(req.URL)
 	if req.URL == "" {
-		writeErr(w, http.StatusBadRequest, "url is required")
+		writeErr(w, http.StatusBadRequest, "Enter the link's URL.")
 		return "", false
 	}
 	return req.URL, true
@@ -209,14 +206,13 @@ func (s *Server) handleAdminReelRetry(w http.ResponseWriter, r *http.Request) {
 	from, err := s.Store.AdminRetryExtraction(r.Context(), url)
 	switch {
 	case errors.Is(err, postgres.ErrNotFound):
-		writeErr(w, http.StatusNotFound, "no such link")
+		writeErr(w, http.StatusNotFound, "That link isn't in the queue.")
 		return
 	case errors.Is(err, postgres.ErrWrongState):
-		writeErr(w, http.StatusConflict, "this link is being read right now; try again when it finishes")
+		writeErr(w, http.StatusConflict, "This link is being read right now. Try again when it finishes.")
 		return
 	case err != nil:
-		log.Printf("admin reels: retry %s: %v", url, err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "admin reels: retry link "+url)
 		return
 	}
 	s.logAdminAction(r.Context(), "reels.retry", "link_extraction", url, map[string]any{"from": from})
@@ -233,14 +229,13 @@ func (s *Server) handleAdminReelFail(w http.ResponseWriter, r *http.Request) {
 	e, err := s.Store.AdminFailExtraction(r.Context(), url, msgReelStoppedByAdmin, "Marked failed by an admin.")
 	switch {
 	case errors.Is(err, postgres.ErrNotFound):
-		writeErr(w, http.StatusNotFound, "no such link")
+		writeErr(w, http.StatusNotFound, "That link isn't in the queue.")
 		return
 	case errors.Is(err, postgres.ErrWrongState):
-		writeErr(w, http.StatusConflict, "only a queued or running link can be marked failed")
+		writeErr(w, http.StatusConflict, "Only a queued or running link can be marked failed.")
 		return
 	case err != nil:
-		log.Printf("admin reels: fail %s: %v", url, err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "admin reels: mark link failed "+url)
 		return
 	}
 	s.logAdminAction(r.Context(), "reels.fail", "link_extraction", url, nil)
@@ -263,13 +258,15 @@ func (s *Server) handleAdminReelDailyLimit(w http.ResponseWriter, r *http.Reques
 	}
 	max := inspirationDailyLimitMax()
 	if n < 0 || n > max {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("limit must be between 1 and %d (0 or empty for the default)", max))
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("The daily limit must be between 1 and %d, or 0 (or empty) for the default.", max))
 		return
 	}
-	before, _ := s.reelDailyLimitView(r.Context())
+	before, berr := s.reelDailyLimitView(r.Context())
+	if berr != nil {
+		log.Printf("admin reels: load daily limit before change failed, audit log shows no old value: %v", berr)
+	}
 	if err := s.Store.SetInspirationDailyLimitOverride(r.Context(), n); err != nil {
-		log.Printf("admin reels: set daily limit: %v", err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "admin reels: save daily limit")
 		return
 	}
 	after, err := s.reelDailyLimitView(r.Context())
@@ -307,7 +304,7 @@ func (s *Server) runReelCookieCheck(ctx context.Context) error {
 			cancel()
 			probe = &reelProbe{err: err}
 			if err != nil {
-				log.Printf("reel cookie check: probe: %v", err)
+				log.Printf("reel cookie check: test link failed: %v", err)
 			}
 		}
 	}

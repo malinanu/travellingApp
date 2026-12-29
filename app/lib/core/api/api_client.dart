@@ -12,7 +12,11 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show TargetPlatform, debugPrint, defaultTargetPlatform, kReleaseMode, visibleForTesting;
 
 import '../storage/local_store.dart';
+import '../utils/analytics_service.dart';
+import 'api_error.dart';
 import 'package:spotto/core/brand.g.dart';
+
+export 'api_error.dart' show ApiErrorDetails, ErrorMessages, Failure, FailureKind, describeError, logFailure, userMessage;
 
 const apiBaseUrl = String.fromEnvironment('API_URL', defaultValue: 'https://spottoapi.threelogiq.com');
 
@@ -80,7 +84,8 @@ class ApiClient {
         _clientHeaders['X-Spotto-Device'] = deviceName;
       }
     } catch (e) {
-      debugPrint('Device info detection failed: $e');
+      // The generic platform label stays in the header; nothing else changes.
+      debugPrint('api: device name lookup failed: ${describeError(e)}');
     }
   }
 
@@ -134,12 +139,30 @@ class ApiClient {
           }
           // Couldn't reach the server to refresh: keep the session and let
           // this request fail like any other network error.
-          if (result == _Refresh.failed) return handler.next(e);
+          if (result == _Refresh.failed) {
+            _logRequestFailure(e);
+            return handler.next(e);
+          }
         }
         if (e.response?.statusCode == 401) onUnauthorized?.call();
+        _logRequestFailure(e);
         handler.next(e);
       },
     ));
+  }
+
+  /// One developer line per failed request (method, path without query,
+  /// status, server code, request id), and a non-fatal Crashlytics report
+  /// when the server itself failed (5xx), so every server error a person
+  /// hits can be matched to the server log by its request id. Callers log
+  /// what they were doing with [logFailure], which doesn't report 5xx again.
+  static void _logRequestFailure(DioException e) {
+    final failure = Failure.from(e);
+    if (failure.kind == FailureKind.cancelled) return;
+    debugPrint('api: request failed: ${failure.describe()}');
+    if (failure.kind == FailureKind.server) {
+      AnalyticsService.instance.logCrash(failure, e.stackTrace, context: 'api: server error');
+    }
   }
 
   Future<_Refresh> _refreshSession(String? sentToken) {
@@ -160,11 +183,15 @@ class ApiClient {
     } on DioException catch (e) {
       final status = e.response?.statusCode;
       // 403: the account was suspended or banned; sign out like a dead token.
-      if (status == 401 || status == 400 || status == 403) return _Refresh.rejected;
-      debugPrint('ApiClient: session refresh failed (${status ?? e.type}): ${e.message}');
+      if (status == 401 || status == 400 || status == 403) {
+        debugPrint('api: session refresh rejected, signing out: ${describeError(e)}');
+        return _Refresh.rejected;
+      }
+      debugPrint('api: session refresh failed, keeping the session: ${describeError(e)}');
       return _Refresh.failed;
-    } catch (e) {
-      debugPrint('ApiClient: unexpected refresh response: $e');
+    } catch (e, st) {
+      // A 200 without the token fields: a server/app mismatch, not the network.
+      logFailure('api: session refresh (unexpected response)', e, stack: st);
       return _Refresh.failed;
     }
   }
@@ -177,8 +204,9 @@ class ApiClient {
       final res = await dio.post('/auth/session/upgrade');
       final data = res.data as Map;
       await store.setToken(data['token'] as String, refreshToken: data['refreshToken'] as String?);
-    } catch (e) {
-      debugPrint('ApiClient: legacy session upgrade failed: $e');
+    } catch (e, st) {
+      // Harmless: the old token keeps working until it expires.
+      logFailure('api: legacy session upgrade', e, stack: st);
     }
   }
 
@@ -187,30 +215,21 @@ class ApiClient {
   void logout() {
     final refresh = store.getRefreshToken();
     if (refresh == null) return;
-    _refreshDio.post('/auth/logout', data: {'refreshToken': refresh}).ignore();
+    _refreshDio.post('/auth/logout', data: {'refreshToken': refresh}).then<void>(
+          (_) {},
+          onError: (Object e) =>
+              debugPrint('api: server sign-out failed (signed out on this device anyway): ${describeError(e)}'),
+        );
   }
 
-  /// Extracts the server's {"error": "..."} message, or a generic fallback.
+  /// The sentence to show for a failure: the server's own text for a
+  /// 4xx, otherwise a plain message for being offline, a timeout, a server
+  /// error and so on. Never Dio text, URLs or exception names. Same as
+  /// [userMessage], plus a log line when the failure didn't come from a
+  /// request (those are already logged above with their request id), so a
+  /// bad cast or parse error behind a screen's message is still traceable.
   static String errorMessage(Object e) {
-    if (e is DioException) {
-      final data = e.response?.data;
-      if (data is Map && data['error'] is String) return data['error'] as String;
-      if (e.type == DioExceptionType.connectionTimeout ||
-          e.type == DioExceptionType.connectionError) {
-        return 'Cannot connect to the server. Please check your internet connection and try again.';
-      }
-      // A response came back but wasn't the {"error": "..."} shape (e.g. a
-      // plain-text 4xx/5xx body, or a proxy/500 page) — the user only ever
-      // sees the generic fallback below, so at least log the real status/
-      // body here rather than leaving this undiagnosable from the outside.
-      debugPrint('ApiClient: unshaped error response ${e.response?.statusCode}: ${e.response?.data}');
-    } else {
-      // Not even a DioException — a bug in client-side code (bad cast,
-      // null field, etc.) rather than a network/server problem. Same idea:
-      // the user sees "Something went wrong," but this makes it traceable
-      // in the Flutter logs instead of a dead end.
-      debugPrint('ApiClient: non-network error: $e');
-    }
-    return 'Something went wrong. Please try again.';
+    if (e is! DioException) logFailure('screen action (not a request)', e, report: false);
+    return userMessage(e);
   }
 }

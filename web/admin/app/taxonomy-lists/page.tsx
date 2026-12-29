@@ -11,7 +11,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Icons from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { FieldError, fieldErrorId, requiredRule, useRequiredFields } from '@spotto/shared';
+import { FieldError, fieldErrorId, requiredRule, useRequiredFields, errorMessage } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
@@ -69,7 +69,7 @@ export default function TaxonomyListsPage() {
 
   const onSaved = (p: Payload) => { setActionError(null); qc.setQueryData(QUERY_KEY, p); };
   const onError = (e: unknown) => {
-    setActionError((e as Error)?.message || 'Something went wrong. Try again.');
+    setActionError(errorMessage(e, 'Something went wrong. Try again.'));
     qc.invalidateQueries({ queryKey: QUERY_KEY });
   };
 
@@ -288,7 +288,7 @@ function ItemModal({
         >
           {mutation.isError && (
             <div className="bg-red-500/10 text-red-500 p-3 rounded text-sm font-semibold">
-              Couldn&apos;t save: {(mutation.error as Error)?.message || 'try again.'}
+              Couldn&apos;t save: {errorMessage(mutation.error, 'try again.')}
             </div>
           )}
 

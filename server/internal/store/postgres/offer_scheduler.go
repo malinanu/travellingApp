@@ -41,20 +41,20 @@ func (s *Store) ReconcileOfferSchedules(ctx context.Context, now time.Time, limi
 		  AND ends_at <= $1
 		RETURNING vendor_id`, now)
 	if err != nil {
-		return out, err
+		return out, wrapErr("ReconcileOfferSchedules: update offers", err)
 	}
 	for expRows.Next() {
 		var vid string
 		if err := expRows.Scan(&vid); err != nil {
 			expRows.Close()
-			return out, err
+			return out, wrapErr("ReconcileOfferSchedules: read row", err)
 		}
 		out.Expired++
 		seenVendors[vid] = struct{}{}
 	}
 	expRows.Close()
 	if err := expRows.Err(); err != nil {
-		return out, err
+		return out, wrapErr("ReconcileOfferSchedules: read rows", err)
 	}
 
 	dueRows, err := s.Pool.Query(ctx, `
@@ -66,7 +66,7 @@ func (s *Store) ReconcileOfferSchedules(ctx context.Context, now time.Time, limi
 		  AND (ends_at IS NULL OR ends_at > $1)
 		ORDER BY starts_at, id`, now)
 	if err != nil {
-		return out, err
+		return out, wrapErr("ReconcileOfferSchedules: select from offers", err)
 	}
 	type due struct{ id, vendorID string }
 	var dues []due
@@ -74,13 +74,13 @@ func (s *Store) ReconcileOfferSchedules(ctx context.Context, now time.Time, limi
 		var d due
 		if err := dueRows.Scan(&d.id, &d.vendorID); err != nil {
 			dueRows.Close()
-			return out, err
+			return out, wrapErr("ReconcileOfferSchedules: read row", err)
 		}
 		dues = append(dues, d)
 	}
 	dueRows.Close()
 	if err := dueRows.Err(); err != nil {
-		return out, err
+		return out, wrapErr("ReconcileOfferSchedules: read rows", err)
 	}
 
 	limits := map[string]int{}
@@ -99,7 +99,7 @@ func (s *Store) ReconcileOfferSchedules(ctx context.Context, now time.Time, limi
 					SELECT count(*) FROM offers
 					WHERE vendor_id = $1 AND status IN ('live', 'ending') AND taken_down_at IS NULL`,
 					d.vendorID).Scan(&live); err != nil {
-					return out, err
+					return out, wrapErr("ReconcileOfferSchedules: select from offers", err)
 				}
 				if live >= limit {
 					out.Skipped++
@@ -111,7 +111,7 @@ func (s *Store) ReconcileOfferSchedules(ctx context.Context, now time.Time, limi
 			UPDATE offers SET status = 'live', updated_at = now()
 			WHERE id = $1 AND status = 'scheduled'`, d.id)
 		if err != nil {
-			return out, err
+			return out, wrapErr("ReconcileOfferSchedules: update offers", err)
 		}
 		if tag.RowsAffected() == 1 {
 			out.Activated++

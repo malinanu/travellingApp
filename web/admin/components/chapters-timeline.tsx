@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 
-import { resolveMediaUrl, type ContentChapter, type ContentTranscript } from '@spotto/shared';
+import { resolveMediaUrl, type ContentChapter, type ContentTranscript, errorMessage } from '@spotto/shared';
 import { lineAt } from './content-fields';
 import { formatDuration, languageName, parseDuration } from './content-meta';
 
@@ -197,7 +197,7 @@ export function ChaptersTimeline({
       const url = await onUploadPhoto(file);
       onChapters(latest.current.map((c) => (c.startSec === start ? { ...c, imageUrl: url } : c)));
     } catch (e) {
-      setPhotoError({ start, text: e instanceof Error ? e.message : 'Upload failed' });
+      setPhotoError({ start, text: errorMessage(e, 'Upload failed. Please try again.') });
     } finally {
       setUploadingFor(null);
     }

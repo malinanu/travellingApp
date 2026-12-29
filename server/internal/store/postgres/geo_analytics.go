@@ -68,14 +68,14 @@ func (s *Store) TravellerPresence(ctx context.Context, f GeoFilter) ([]PresenceC
 		GROUP BY 1, 2, 3`,
 		dateOf(f.Since), dateOf(f.PrevSince), dateOf(f.Until.Add(24*time.Hour)), f.Country, f.Style)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("TravellerPresence: query", err)
 	}
 	defer rows.Close()
 	var out []PresenceCell
 	for rows.Next() {
 		var c PresenceCell
 		if err := rows.Scan(&c.Lat, &c.Lng, &c.UserID, &c.Cur, &c.Prev); err != nil {
-			return nil, err
+			return nil, wrapErr("TravellerPresence: read row", err)
 		}
 		out = append(out, c)
 	}
@@ -128,14 +128,14 @@ func (s *Store) PlaceActivity(ctx context.Context, f GeoFilter) ([]GeoCount, err
 		GROUP BY 1, 2, 3`,
 		f.Since, f.PrevSince, f.Until, f.Category, f.Country, f.Style)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PlaceActivity: query", err)
 	}
 	defer rows.Close()
 	var out []GeoCount
 	for rows.Next() {
 		var c GeoCount
 		if err := rows.Scan(&c.Lat, &c.Lng, &c.Kind, &c.Cur, &c.Prev); err != nil {
-			return nil, err
+			return nil, wrapErr("PlaceActivity: read row", err)
 		}
 		out = append(out, c)
 	}
@@ -159,14 +159,14 @@ func (s *Store) BusinessSignups(ctx context.Context, f GeoFilter) ([]GeoCount, e
 		GROUP BY 1, 2`,
 		f.Since, f.PrevSince, f.Until, f.Category, f.Status, f.IncludeImported)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("BusinessSignups: query", err)
 	}
 	defer rows.Close()
 	var out []GeoCount
 	for rows.Next() {
 		var c GeoCount
 		if err := rows.Scan(&c.Lat, &c.Lng, &c.Cur, &c.Prev); err != nil {
-			return nil, err
+			return nil, wrapErr("BusinessSignups: read row", err)
 		}
 		out = append(out, c)
 	}
@@ -212,14 +212,14 @@ func (s *Store) WantedPlaces(ctx context.Context, f GeoFilter) ([]WantedPlace, e
 		ORDER BY 8 DESC, 10 DESC`,
 		f.Since, f.PrevSince, f.Until, f.Country, f.Style)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("WantedPlaces: query", err)
 	}
 	defer rows.Close()
 	var out []WantedPlace
 	for rows.Next() {
 		var w WantedPlace
 		if err := rows.Scan(&w.ID, &w.Name, &w.City, &w.Kind, &w.Lat, &w.Lng, &w.MapsURL, &w.Savers, &w.Previous, &w.LastSaved); err != nil {
-			return nil, err
+			return nil, wrapErr("WantedPlaces: read row", err)
 		}
 		out = append(out, w)
 	}
@@ -247,7 +247,7 @@ func (s *Store) UpcomingTripStops(ctx context.Context, f GeoFilter, from, to tim
 			AND jsonb_typeof(t.days) = 'array' AND `+travellerFilter(3),
 		dateOf(to), dateOf(from), f.Country, f.Style)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("UpcomingTripStops: query", err)
 	}
 	type stop struct {
 		PlaceID string `json:"placeId"`
@@ -268,7 +268,7 @@ func (s *Store) UpcomingTripStops(ctx context.Context, f GeoFilter, from, to tim
 		var raw []byte
 		if err := rows.Scan(&start, &raw); err != nil {
 			rows.Close()
-			return nil, err
+			return nil, wrapErr("UpcomingTripStops: read row", err)
 		}
 		startDay, err := time.Parse("2006-01-02", start)
 		if err != nil {
@@ -301,7 +301,7 @@ func (s *Store) UpcomingTripStops(ctx context.Context, f GeoFilter, from, to tim
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, wrapErr("UpcomingTripStops: read rows", err)
 	}
 	locs := map[string][2]float64{}
 	if len(placeIDs) > 0 {
@@ -313,14 +313,14 @@ func (s *Store) UpcomingTripStops(ctx context.Context, f GeoFilter, from, to tim
 			SELECT id, (data->>'lat')::float8, (data->>'lng')::float8 FROM places
 			WHERE id = ANY($1) AND jsonb_typeof(data->'lat') = 'number' AND jsonb_typeof(data->'lng') = 'number'`, ids)
 		if err != nil {
-			return nil, err
+			return nil, wrapErr("UpcomingTripStops: select from places", err)
 		}
 		for prow.Next() {
 			var id string
 			var lat, lng float64
 			if err := prow.Scan(&id, &lat, &lng); err != nil {
 				prow.Close()
-				return nil, err
+				return nil, wrapErr("UpcomingTripStops: read row", err)
 			}
 			locs[id] = [2]float64{lat, lng}
 		}
@@ -368,19 +368,19 @@ func (s *Store) GeoFilters(ctx context.Context) (GeoFilterOptions, error) {
 	} {
 		rows, err := s.Pool.Query(ctx, q.sql)
 		if err != nil {
-			return out, err
+			return out, wrapErr("GeoFilters: query", err)
 		}
 		for rows.Next() {
 			var c GeoFilterCount
 			if err := rows.Scan(&c.Value, &c.Count); err != nil {
 				rows.Close()
-				return out, err
+				return out, wrapErr("GeoFilters: read row", err)
 			}
 			*q.dst = append(*q.dst, c)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return out, err
+			return out, wrapErr("GeoFilters: read rows", err)
 		}
 	}
 	return out, nil

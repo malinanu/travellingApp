@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -79,11 +80,11 @@ func modeHours(profile json.RawMessage) map[string]vendormodes.DayHours {
 func (s *Server) vendorModesPayload(ctx context.Context, v domain.Vendor) (vendorModesPayload, error) {
 	modes, err := s.Store.VendorModes(ctx, v.ID)
 	if err != nil {
-		return vendorModesPayload{}, err
+		return vendorModesPayload{}, fmt.Errorf("load modes for vendor %s: %w", v.ID, err)
 	}
 	submitted, err := s.Store.VendorModesSubmittedAt(ctx, v.ID)
 	if err != nil {
-		return vendorModesPayload{}, err
+		return vendorModesPayload{}, fmt.Errorf("load modes submit time for vendor %s: %w", v.ID, err)
 	}
 	now := time.Now()
 	hours := modeHours(v.Profile)
@@ -112,7 +113,7 @@ func writeModeErr(w http.ResponseWriter, err error) {
 		return
 	}
 	if errors.Is(err, postgres.ErrModeOrderMismatch) {
-		writeErr(w, http.StatusConflict, err.Error())
+		writeErr(w, http.StatusConflict, "Your modes changed since you opened this page. Reload and try again.")
 		return
 	}
 	storeErr(w, err)
@@ -382,7 +383,7 @@ func (s *Server) handleAdminPutVendorModes(w http.ResponseWriter, r *http.Reques
 func (s *Server) placeModesJSON(ctx context.Context, vendorID string, now time.Time) ([]vendorModeView, error) {
 	modes, err := s.Store.VendorModes(ctx, vendorID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("load modes for vendor %s: %w", vendorID, err)
 	}
 	out := []vendorModeView{}
 	for _, m := range modes {

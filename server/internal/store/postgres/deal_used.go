@@ -61,14 +61,14 @@ func (s *Store) PendingDealChecks(ctx context.Context, userID string, now time.T
 		LIMIT $7`,
 		userID, now, domain.VisitFeedbackWindow.Seconds(), ask.Delay.Seconds(), ask.MaxWait.Seconds(), feedbackCard, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PendingDealChecks: select from claims", err)
 	}
 	defer rows.Close()
 	out := []domain.PendingDealCheck{}
 	for rows.Next() {
 		var p domain.PendingDealCheck
 		if err := rows.Scan(&p.ClaimID, &p.PlaceID, &p.Name, &p.DealLabel, &p.ClaimedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("PendingDealChecks: read row", err)
 		}
 		out = append(out, p)
 	}
@@ -110,7 +110,7 @@ func (s *Store) ScannedVisits(ctx context.Context, vendorID string, from, to tim
 	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM claims
 		WHERE vendor_id = $1 AND status = 'redeemed' AND redeemed_at >= $2 AND redeemed_at < $3`,
 		vendorID, from, to).Scan(&n)
-	return n, err
+	return n, wrapErr("ScannedVisits: select from claims", err)
 }
 
 // DealUsedCounts counts vendorID's coupons claimed in [from, to) whose
@@ -121,7 +121,7 @@ func (s *Store) DealUsedCounts(ctx context.Context, vendorID string, from, to ti
 			count(*) FILTER (WHERE confirmed_by_customer = false)
 		FROM claims WHERE vendor_id = $1 AND claimed_at >= $2 AND claimed_at < $3`,
 		vendorID, from, to).Scan(&c.UsedYes, &c.UsedNo)
-	return c, err
+	return c, wrapErr("DealUsedCounts: select from claims", err)
 }
 
 // VisitDealClaimID is the coupon a post-visit card's visit came with: the
@@ -137,7 +137,7 @@ func (s *Store) VisitDealClaimID(ctx context.Context, visitKind, visitRef string
 		if errors.Is(err, pgx.ErrNoRows) || id == nil {
 			return "", nil
 		}
-		return *id, err
+		return *id, wrapErr("VisitDealClaimID: select from booking_offers", err)
 	}
 	return "", nil
 }

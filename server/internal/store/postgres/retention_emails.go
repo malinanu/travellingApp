@@ -55,14 +55,14 @@ func (s *Store) WinbackCandidates(ctx context.Context, quietSince time.Time, lim
 		ORDER BY q.last_active DESC
 		LIMIT $2`, quietSince, limit, EmailMarketing)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("WinbackCandidates: query quiet", err)
 	}
 	defer rows.Close()
 	var out []WinbackCandidate
 	for rows.Next() {
 		var c WinbackCandidate
 		if err := rows.Scan(&c.UserID, &c.Email, &c.Name, &c.LastActiveAt); err != nil {
-			return nil, err
+			return nil, wrapErr("WinbackCandidates: read row", err)
 		}
 		out = append(out, c)
 	}
@@ -78,7 +78,7 @@ func (s *Store) ClaimWinback(ctx context.Context, userID string, lastActive time
 		ON CONFLICT (user_id) DO UPDATE SET last_active_at = EXCLUDED.last_active_at, sent_at = now()
 		WHERE traveller_winback_sends.last_active_at < EXCLUDED.last_active_at`, userID, lastActive)
 	if err != nil {
-		return false, err
+		return false, wrapErr("ClaimWinback: insert into traveller_winback_sends", err)
 	}
 	return tag.RowsAffected() == 1, nil
 }
@@ -87,7 +87,7 @@ func (s *Store) ClaimWinback(ctx context.Context, userID string, lastActive time
 // next pass tries again.
 func (s *Store) ReleaseWinback(ctx context.Context, userID string) error {
 	_, err := s.Pool.Exec(ctx, `DELETE FROM traveller_winback_sends WHERE user_id = $1`, userID)
-	return err
+	return wrapErr("ReleaseWinback: delete from traveller_winback_sends", err)
 }
 
 // WinbacksSentSince counts "We miss you" emails claimed since t, for the
@@ -95,7 +95,7 @@ func (s *Store) ReleaseWinback(ctx context.Context, userID string) error {
 func (s *Store) WinbacksSentSince(ctx context.Context, t time.Time) (int, error) {
 	var n int
 	err := s.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM traveller_winback_sends WHERE sent_at >= $1`, t).Scan(&n)
-	return n, err
+	return n, wrapErr("WinbacksSentSince: select from traveller_winback_sends", err)
 }
 
 // ---- monthly vendor statement ----
@@ -162,7 +162,7 @@ func (s *Store) VendorMonthStatement(ctx context.Context, vendorID string, from,
 		FROM bookings WHERE vendor_id = $1 AND start_at >= $2 AND start_at < $3`, vendorID, from, to).
 		Scan(&m.Bookings, &m.CheckedIn, &m.NoShows, &m.Cancelled, &m.Guests)
 	if err != nil {
-		return m, err
+		return m, wrapErr("VendorMonthStatement: select from bookings", err)
 	}
 	err = s.Pool.QueryRow(ctx, `
 		SELECT COUNT(*), COALESCE(SUM(b.amount_minor), 0), COALESCE(SUM(b.commission_minor), 0), COALESCE(MAX(l.currency), '')
@@ -170,14 +170,14 @@ func (s *Store) VendorMonthStatement(ctx context.Context, vendorID string, from,
 		WHERE l.vendor_id = $1 AND l.kind = $4 AND l.created_at >= $2 AND l.created_at < $3`,
 		vendorID, from, to, LedgerBookingNet).Scan(&m.PaidBookings, &m.GrossMinor, &m.CommissionMinor, new(string))
 	if err != nil {
-		return m, err
+		return m, wrapErr("VendorMonthStatement: select from ledger_entries", err)
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT kind, currency, COUNT(*), COALESCE(SUM(amount_minor), 0)
 		FROM ledger_entries WHERE vendor_id = $1 AND created_at >= $2 AND created_at < $3
 		GROUP BY kind, currency`, vendorID, from, to)
 	if err != nil {
-		return m, err
+		return m, wrapErr("VendorMonthStatement: select from ledger_entries", err)
 	}
 	for rows.Next() {
 		var kind, cur string
@@ -185,7 +185,7 @@ func (s *Store) VendorMonthStatement(ctx context.Context, vendorID string, from,
 		var sum int64
 		if err := rows.Scan(&kind, &cur, &n, &sum); err != nil {
 			rows.Close()
-			return m, err
+			return m, wrapErr("VendorMonthStatement: read row", err)
 		}
 		if cur != "" {
 			m.Currency = cur
@@ -205,34 +205,34 @@ func (s *Store) VendorMonthStatement(ctx context.Context, vendorID string, from,
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return m, err
+		return m, wrapErr("VendorMonthStatement: read rows", err)
 	}
 	prow, err := s.Pool.Query(ctx, `
 		SELECT id, paid_at, amount_minor, bank_reference FROM payouts
 		WHERE vendor_id = $1 AND status = 'paid' AND paid_at >= $2 AND paid_at < $3
 		ORDER BY paid_at`, vendorID, from, to)
 	if err != nil {
-		return m, err
+		return m, wrapErr("VendorMonthStatement: select from payouts", err)
 	}
 	for prow.Next() {
 		var p StatementPayout
 		if err := prow.Scan(&p.ID, &p.PaidAt, &p.AmountMinor, &p.BankReference); err != nil {
 			prow.Close()
-			return m, err
+			return m, wrapErr("VendorMonthStatement: read row", err)
 		}
 		m.Payouts = append(m.Payouts, p)
 		m.PaidOutMinor += p.AmountMinor
 	}
 	prow.Close()
 	if err := prow.Err(); err != nil {
-		return m, err
+		return m, wrapErr("VendorMonthStatement: read rows", err)
 	}
 	err = s.Pool.QueryRow(ctx, `
 		SELECT COALESCE(SUM(l.amount_minor), 0)
 		FROM ledger_entries l LEFT JOIN payouts p ON p.id = l.payout_id
 		WHERE l.vendor_id = $1 AND l.created_at < $2
 		  AND (p.id IS NULL OR p.status <> 'paid' OR p.paid_at IS NULL OR p.paid_at >= $2)`, vendorID, to).Scan(&m.BalanceMinor)
-	return m, err
+	return m, wrapErr("VendorMonthStatement: select from ledger_entries", err)
 }
 
 // ClaimVendorStatement records that the vendor's statement for month
@@ -241,7 +241,7 @@ func (s *Store) ClaimVendorStatement(ctx context.Context, vendorID string, month
 	tag, err := s.Pool.Exec(ctx, `INSERT INTO vendor_statement_sends (vendor_id, month)
 		VALUES ($1, $2::date) ON CONFLICT DO NOTHING`, vendorID, month.Format("2006-01-02"))
 	if err != nil {
-		return false, err
+		return false, wrapErr("ClaimVendorStatement: insert into vendor_statement_sends", err)
 	}
 	return tag.RowsAffected() == 1, nil
 }
@@ -251,7 +251,7 @@ func (s *Store) ClaimVendorStatement(ctx context.Context, vendorID string, month
 func (s *Store) ReleaseVendorStatement(ctx context.Context, vendorID string, month time.Time) error {
 	_, err := s.Pool.Exec(ctx, `DELETE FROM vendor_statement_sends WHERE vendor_id = $1 AND month = $2::date`,
 		vendorID, month.Format("2006-01-02"))
-	return err
+	return wrapErr("ReleaseVendorStatement: delete from vendor_statement_sends", err)
 }
 
 // ---- growth tips broadcasts ----
@@ -286,7 +286,7 @@ func scanTipBroadcast(row pgx.Row) (TipBroadcast, error) {
 	var b TipBroadcast
 	err := row.Scan(&b.ID, &b.Subject, &b.Body, &b.ButtonLabel, &b.ButtonURL, &b.Status, &b.Recipients, &b.Error,
 		&b.CreatedBy, &b.CreatedAt, &b.StartedAt, &b.FinishedAt)
-	return b, err
+	return b, wrapErr("scanTipBroadcast: read row", err)
 }
 
 // CreateTipBroadcast queues a broadcast for the worker.
@@ -307,7 +307,7 @@ func (s *Store) TipBroadcasts(ctx context.Context, limit int) ([]TipBroadcast, e
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT `+tipBroadcastCols+` FROM vendor_tip_broadcasts ORDER BY created_at DESC LIMIT $1`, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("TipBroadcasts: query", err)
 	}
 	defer rows.Close()
 	out := []TipBroadcast{}
@@ -350,7 +350,7 @@ func (s *Store) FinishTipBroadcast(ctx context.Context, id string, recipients in
 	}
 	_, err := s.Pool.Exec(ctx, `UPDATE vendor_tip_broadcasts SET status = $2, recipients = $3, error = $4, finished_at = now() WHERE id = $1`,
 		id, status, recipients, errText)
-	return err
+	return wrapErr("FinishTipBroadcast: update vendor_tip_broadcasts", err)
 }
 
 // TipRecipient is the owner of an approved business who wants growth tips.
@@ -370,7 +370,7 @@ func (s *Store) GrowthTipRecipients(ctx context.Context) ([]TipRecipient, error)
 		WHERE v.status = $1
 		ORDER BY v.id, u.created_at ASC`, string(domain.VendorApproved))
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("GrowthTipRecipients: select from vendors", err)
 	}
 	defer rows.Close()
 	var out []TipRecipient
@@ -378,7 +378,7 @@ func (s *Store) GrowthTipRecipients(ctx context.Context) ([]TipRecipient, error)
 		var r TipRecipient
 		var on bool
 		if err := rows.Scan(&r.VendorID, &r.VendorName, &r.UserID, &r.Email, &on); err != nil {
-			return nil, err
+			return nil, wrapErr("GrowthTipRecipients: read row", err)
 		}
 		if on && r.Email != "" {
 			out = append(out, r)

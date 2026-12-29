@@ -32,7 +32,7 @@ func scanPushCampaign(row pgx.Row) (domain.PushCampaign, error) {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return c, ErrNotFound
 		}
-		return c, err
+		return c, wrapErr("scanPushCampaign: read row", err)
 	}
 	_ = json.Unmarshal(aud, &c.Audience)
 	return c, nil
@@ -44,7 +44,7 @@ func (s *Store) CreatePushCampaign(ctx context.Context, c domain.PushCampaign) e
 		INSERT INTO push_campaigns (id, title, body, route, audience, status, scheduled_at, created_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''))`,
 		c.ID, c.Title, c.Body, c.Route, jsonb(c.Audience), c.Status, c.ScheduledAt, c.CreatedBy)
-	return err
+	return wrapErr("CreatePushCampaign: insert into push_campaigns", err)
 }
 
 // UpdatePushCampaignDraft rewrites a draft's text and audience. Only
@@ -55,7 +55,7 @@ func (s *Store) UpdatePushCampaignDraft(ctx context.Context, c domain.PushCampai
 		WHERE id=$1 AND status='draft'`,
 		c.ID, c.Title, c.Body, c.Route, jsonb(c.Audience))
 	if err != nil {
-		return err
+		return wrapErr("UpdatePushCampaignDraft: update push_campaigns", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return s.pushCampaignMissingOr(ctx, c.ID)
@@ -67,7 +67,7 @@ func (s *Store) UpdatePushCampaignDraft(ctx context.Context, c domain.PushCampai
 func (s *Store) pushCampaignMissingOr(ctx context.Context, id string) error {
 	var exists bool
 	if err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM push_campaigns WHERE id=$1)`, id).Scan(&exists); err != nil {
-		return err
+		return wrapErr("pushCampaignMissingOr: select", err)
 	}
 	if !exists {
 		return ErrNotFound
@@ -92,7 +92,7 @@ func (s *Store) PushCampaigns(ctx context.Context, limit int) ([]domain.PushCamp
 		LEFT JOIN users u ON u.id = c.created_by
 		ORDER BY c.created_at DESC LIMIT $1`, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PushCampaigns: query", err)
 	}
 	defer rows.Close()
 	out := []domain.PushCampaign{}
@@ -112,7 +112,7 @@ func (s *Store) SchedulePushCampaign(ctx context.Context, id string, sendAt time
 		UPDATE push_campaigns SET status='scheduled', scheduled_at=$2, updated_at=now()
 		WHERE id=$1 AND status='draft'`, id, sendAt)
 	if err != nil {
-		return err
+		return wrapErr("SchedulePushCampaign: update push_campaigns", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return s.pushCampaignMissingOr(ctx, id)
@@ -133,7 +133,7 @@ func (s *Store) CancelPushCampaign(ctx context.Context, id string) (string, erro
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", s.pushCampaignMissingOr(ctx, id)
 	}
-	return status, err
+	return status, wrapErr("CancelPushCampaign: update push_campaigns", err)
 }
 
 // ClaimPushCampaign marks a draft as sending, for "send now". Only one
@@ -143,7 +143,7 @@ func (s *Store) ClaimPushCampaign(ctx context.Context, id string) (domain.PushCa
 		UPDATE push_campaigns SET status='sending', started_at=now(), updated_at=now()
 		WHERE id=$1 AND status='draft'`, id)
 	if err != nil {
-		return domain.PushCampaign{}, err
+		return domain.PushCampaign{}, wrapErr("ClaimPushCampaign: update push_campaigns", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return domain.PushCampaign{}, s.pushCampaignMissingOr(ctx, id)
@@ -165,14 +165,14 @@ func (s *Store) ClaimDuePushCampaigns(ctx context.Context, now time.Time) ([]str
 			LIMIT 10)
 		RETURNING id`, now)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ClaimDuePushCampaigns: update push_campaigns", err)
 	}
 	defer rows.Close()
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, err
+			return nil, wrapErr("ClaimDuePushCampaigns: read row", err)
 		}
 		ids = append(ids, id)
 	}
@@ -190,7 +190,7 @@ func (s *Store) FailStalePushCampaigns(ctx context.Context, olderThan time.Durat
 		WHERE status='sending' AND started_at < now() - make_interval(secs => $1)`,
 		olderThan.Seconds())
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("FailStalePushCampaigns: update push_campaigns", err)
 	}
 	return tag.RowsAffected(), nil
 }
@@ -202,7 +202,7 @@ func (s *Store) UpdatePushCampaignProgress(ctx context.Context, c domain.PushCam
 		       removed_tokens=$6, updated_at=now()
 		WHERE id=$1`,
 		c.ID, c.Recipients, c.Devices, c.SentCount, c.FailedCount, c.RemovedTokens)
-	return err
+	return wrapErr("UpdatePushCampaignProgress: update push_campaigns", err)
 }
 
 // FinishPushCampaign records the end of a send.
@@ -212,7 +212,7 @@ func (s *Store) FinishPushCampaign(ctx context.Context, c domain.PushCampaign) e
 		       failed_count=$6, removed_tokens=$7, error=$8, finished_at=now(), updated_at=now()
 		WHERE id=$1`,
 		c.ID, c.Status, c.Recipients, c.Devices, c.SentCount, c.FailedCount, c.RemovedTokens, c.Error)
-	return err
+	return wrapErr("FinishPushCampaign: update push_campaigns", err)
 }
 
 // pushAudienceWhere builds the user/device filter for an audience.
@@ -242,7 +242,7 @@ func (s *Store) PushAudienceSize(ctx context.Context, a domain.PushAudience) (us
 		SELECT COUNT(DISTINCT u.id), COUNT(*)
 		FROM user_push_tokens t JOIN users u ON u.id = t.user_id
 		WHERE `+where, args...).Scan(&users, &devices)
-	return users, devices, err
+	return users, devices, wrapErr("PushAudienceSize: query row", err)
 }
 
 // PushAudienceTargets lists every device an audience reaches.
@@ -253,14 +253,14 @@ func (s *Store) PushAudienceTargets(ctx context.Context, a domain.PushAudience) 
 		FROM user_push_tokens t JOIN users u ON u.id = t.user_id
 		WHERE `+where+` ORDER BY u.id`, args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PushAudienceTargets: query", err)
 	}
 	defer rows.Close()
 	var out []domain.PushTarget
 	for rows.Next() {
 		var t domain.PushTarget
 		if err := rows.Scan(&t.UserID, &t.Token, &t.DeviceID, &t.Platform); err != nil {
-			return nil, err
+			return nil, wrapErr("PushAudienceTargets: read row", err)
 		}
 		out = append(out, t)
 	}
@@ -275,7 +275,7 @@ func (s *Store) DeletePushTokensByValue(ctx context.Context, tokens []string) (i
 	}
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM user_push_tokens WHERE device_token = ANY($1)`, tokens)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("DeletePushTokensByValue: delete from user_push_tokens", err)
 	}
 	return tag.RowsAffected(), nil
 }

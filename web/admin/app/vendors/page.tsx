@@ -23,7 +23,7 @@ import {
   type MediaRole, type Offer, type Review, type User, type Vendor, type VendorLoginHandoverResult, type VendorProfile,
   type VendorStatus, type VibeAggregate, type VibeFeedbackResponse, useConfirm, useCategoryTaxonomy,
   type DealsAccessStatus, type VendorDealsAccess,
-  StackTable,
+  StackTable, errorMessage,
 } from '@spotto/shared';
 import { BookingsTable } from '../../components/bookings-table';
 import { FIELD_VERIFY_PERM, FieldCheckPill, FieldVerificationTab, useFieldCheck } from '../../components/field-verification';
@@ -1053,7 +1053,7 @@ function ChangeLogin({ vendorId, member }: { vendorId: string; member: User }) {
           {save.isPending ? 'Saving…' : 'Hand over login'}
         </button>
       </div>
-      {save.isError && <p className="text-[11.5px] font-semibold" style={{ color: '#e11d48' }}>{(save.error as Error).message}</p>}
+      {save.isError && <p className="text-[11.5px] font-semibold" style={{ color: '#e11d48' }}>{errorMessage(save.error)}</p>}
     </form>
   );
 }
@@ -1258,7 +1258,7 @@ function EditForm({ vendor, onDone, onSaved }: { vendor: Vendor; onDone: () => v
       </p>
       {save.isError && (
         <p className="text-[13px] font-bold text-danger mt-2">
-          Save failed: {(save.error as Error)?.message || 'try again.'}
+          Save failed: {errorMessage(save.error, 'try again.')}
         </p>
       )}
       <div className="flex justify-end gap-2 mt-4">
@@ -1403,7 +1403,7 @@ function DeleteVendorModal({ vendor, canTakedown, onCancel, onTakedown }: {
             style={{ background: 'var(--bg)', border: '1px solid var(--line)' }} />
           <FieldError id={fieldErrorId('deleteConfirm')} message={errors.deleteConfirm} />
         </label>
-        {del.isError && <p className="text-[13px] font-bold mt-2" style={{ color: '#e11d48' }}>{(del.error as Error).message}</p>}
+        {del.isError && <p className="text-[13px] font-bold mt-2" style={{ color: '#e11d48' }}>{errorMessage(del.error)}</p>}
         <div className="flex justify-end gap-2 mt-4">
           <button type="button" className="btn !py-2" onClick={onCancel}>Cancel</button>
           <button type="submit" className="btn btn-danger !py-2 flex items-center gap-2" disabled={del.isPending}>
@@ -1477,7 +1477,7 @@ function VendorMediaPanel({ vendor }: { vendor: Vendor }) {
       await uploadMedia(api, file, { ownerType: 'vendor', ownerId: vendorId, role });
       invalidate();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Upload failed.');
+      setError(errorMessage(e, 'Upload failed.'));
     } finally {
       setBusy(null);
     }

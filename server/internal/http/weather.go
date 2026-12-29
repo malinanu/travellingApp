@@ -3,11 +3,13 @@
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/spotto/server/internal/upstream"
 	"github.com/spotto/server/internal/weather"
 )
 
@@ -17,13 +19,14 @@ func (s *Server) handleWeather(w http.ResponseWriter, r *http.Request) {
 	lat, latErr := strconv.ParseFloat(r.URL.Query().Get("lat"), 64)
 	lng, lngErr := strconv.ParseFloat(r.URL.Query().Get("lng"), 64)
 	if latErr != nil || lngErr != nil {
-		writeErr(w, http.StatusBadRequest, "lat and lng query params are required")
+		writeErr(w, http.StatusBadRequest, "Send the location as lat and lng numbers.")
 		return
 	}
 
 	snap, _, err := s.getOrFetchWeather(r.Context(), lat, lng)
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, "weather unavailable")
+		// getOrFetchWeather already logged the provider's error.
+		writeErr(w, http.StatusBadGateway, "The weather isn't available right now. Please try again in a few minutes.")
 		return
 	}
 	writeJSON(w, http.StatusOK, snap)
@@ -71,13 +74,17 @@ func (s *Server) getOrFetchWeather(ctx context.Context, lat, lng float64) (snap 
 		if err := json.Unmarshal(raw, &cached); err == nil {
 			s.WeatherCache.Set(key, &cached)
 			return &cached, true, nil
+		} else {
+			log.Printf("weather: persisted cache for cell=%s can't be read, fetching fresh: %v", key, err)
 		}
 	}
 
 	fresh, err := weather.Fetch(ctx, s.TomorrowIOAPIKey, lat, lng)
 	if err != nil {
+		// ScrubURL: the provider's request URL carries the API key.
+		err = upstream.ScrubURL(err)
 		log.Printf("weather: fetch failed for cell=%s: %v", key, err)
-		return nil, false, err
+		return nil, false, fmt.Errorf("fetch weather for cell %s: %w", key, err)
 	}
 	s.WeatherCache.Set(key, fresh)
 	if raw, err := json.Marshal(fresh); err != nil {

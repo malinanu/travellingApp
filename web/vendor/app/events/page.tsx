@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Eye, EyeOff, Plus, Repeat, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 
-import { BRAND_NAME, useConfirm } from '@spotto/shared';
+import { BRAND_NAME, useConfirm, errorMessage, UserError } from '@spotto/shared';
 import { LoadError } from '../../components/load-error';
 import Shell from '../../components/shell';
 import { api } from '../../lib/api';
@@ -126,8 +126,8 @@ function VendorEvents() {
 
   const saveMut = useMutation({
     mutationFn: async () => {
-      if (!title.trim()) throw new Error('Title is required');
-      if (!startsAt) throw new Error('Start date and time are required');
+      if (!title.trim()) throw new UserError('Title is required');
+      if (!startsAt) throw new UserError('Start date and time are required');
       const payload = {
         title: title.trim(),
         description: description.trim(),
@@ -149,7 +149,7 @@ function VendorEvents() {
       qc.invalidateQueries({ queryKey: ['vendor-events'] });
       setModalOpen(false);
     },
-    onError: (e: unknown) => setErr(e instanceof Error ? e.message : 'Failed to save event'),
+    onError: (e: unknown) => setErr(errorMessage(e, 'Couldn’t save the event. Please try again.')),
   });
 
   const toggleStatusMut = useMutation({
@@ -157,14 +157,14 @@ function VendorEvents() {
       api.put(`/vendor/events/${ev.id}`, eventBody(ev, ev.status === 'published' ? 'draft' : 'published')),
     onMutate: () => setListErr(''),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['vendor-events'] }),
-    onError: (e: unknown) => setListErr(e instanceof Error ? e.message : 'Failed to update event'),
+    onError: (e: unknown) => setListErr(errorMessage(e, 'Couldn’t update the event. Please try again.')),
   });
 
   const deleteMut = useMutation({
     mutationFn: (id: string) => api.del(`/vendor/events/${id}`),
     onMutate: () => setListErr(''),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['vendor-events'] }),
-    onError: (e: unknown) => setListErr(e instanceof Error ? e.message : 'Failed to delete event'),
+    onError: (e: unknown) => setListErr(errorMessage(e, 'Couldn’t delete the event. Please try again.')),
   });
 
   const askDelete = async (ev: VendorEvent) => {

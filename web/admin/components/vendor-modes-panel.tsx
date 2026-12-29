@@ -10,7 +10,6 @@ import { Edit3, Moon, Plus, Save, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 import {
-  ApiError,
   MODE_DAYS,
   MODE_LIMITS,
   budgetTierForSpend,
@@ -26,7 +25,7 @@ import {
   type ModeDay,
   type VendorModeInput,
   type VendorModesPayload,
-  type VendorPlaceFacts,
+  type VendorPlaceFacts, errorMessage,
 } from '@spotto/shared';
 import { api } from '../lib/api';
 
@@ -86,7 +85,7 @@ export function VendorModesPanel({ vendorId, canEdit }: { vendorId: string; canE
       setEditing(null);
       setErr('');
     },
-    onError: (e) => setErr(e instanceof ApiError || e instanceof Error ? e.message : 'Save failed.'),
+    onError: (e) => setErr(errorMessage(e, 'Save failed.')),
   });
 
   if (isError) return <p className="px-4 py-8 text-center text-[13px] font-semibold text-rose-600">Couldn&apos;t load modes.</p>;

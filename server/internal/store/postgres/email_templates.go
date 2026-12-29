@@ -42,7 +42,7 @@ func scanEmailTemplateVersion(row pgx.Row) (EmailTemplateVersion, error) {
 	var v EmailTemplateVersion
 	var raw []byte
 	if err := row.Scan(&v.Key, &v.Version, &raw, &v.Action, &v.RestoredFrom, &v.Note, &v.CreatedBy, &v.CreatedByEmail, &v.CreatedAt); err != nil {
-		return v, err
+		return v, wrapErr("scanEmailTemplateVersion: read row", err)
 	}
 	v.Blocks = map[string]string{}
 	if len(raw) > 0 {
@@ -61,7 +61,7 @@ func (s *Store) EmailTemplateHeads(ctx context.Context) (map[string]EmailTemplat
 		FROM email_template_versions
 		ORDER BY email_key, version DESC`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("EmailTemplateHeads: query", err)
 	}
 	defer rows.Close()
 	out := map[string]EmailTemplateVersion{}
@@ -87,7 +87,7 @@ func (s *Store) EmailTemplateVersions(ctx context.Context, key string, limit int
 		ORDER BY version DESC
 		LIMIT $2`, key, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("EmailTemplateVersions: query", err)
 	}
 	defer rows.Close()
 	out := []EmailTemplateVersion{}
@@ -128,7 +128,7 @@ func (s *Store) AddEmailTemplateVersion(ctx context.Context, v EmailTemplateVers
 	}
 	raw, err := json.Marshal(v.Blocks)
 	if err != nil {
-		return v, err
+		return v, wrapErr("AddEmailTemplateVersion: encode json", err)
 	}
 	var createdBy *string
 	if v.CreatedBy != "" {
@@ -136,17 +136,17 @@ func (s *Store) AddEmailTemplateVersion(ctx context.Context, v EmailTemplateVers
 	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return v, err
+		return v, wrapErr("AddEmailTemplateVersion: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	// Serialise saves of one key: two saves from the same base can't both
 	// pass the check below.
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('email_template:' || $1))`, v.Key); err != nil {
-		return v, err
+		return v, wrapErr("AddEmailTemplateVersion: select", err)
 	}
 	var current int
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(version), 0) FROM email_template_versions WHERE email_key = $1`, v.Key).Scan(&current); err != nil {
-		return v, err
+		return v, wrapErr("AddEmailTemplateVersion: select from email_template_versions", err)
 	}
 	if current != base {
 		return v, ErrEmailTemplateConflict

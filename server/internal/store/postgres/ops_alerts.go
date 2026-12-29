@@ -12,7 +12,7 @@ import (
 func (s *Store) OpsAlertSettings(ctx context.Context) (map[string]bool, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT alert_key, enabled FROM ops_alert_settings`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("OpsAlertSettings: select from ops_alert_settings", err)
 	}
 	defer rows.Close()
 	out := map[string]bool{}
@@ -20,7 +20,7 @@ func (s *Store) OpsAlertSettings(ctx context.Context) (map[string]bool, error) {
 		var k string
 		var on bool
 		if err := rows.Scan(&k, &on); err != nil {
-			return nil, err
+			return nil, wrapErr("OpsAlertSettings: read row", err)
 		}
 		out[k] = on
 	}
@@ -34,7 +34,7 @@ func (s *Store) SetOpsAlertSetting(ctx context.Context, key string, enabled bool
 		VALUES ($1, $2, $3, now())
 		ON CONFLICT (alert_key) DO UPDATE SET enabled = EXCLUDED.enabled,
 			updated_by = EXCLUDED.updated_by, updated_at = now()`, key, enabled, by)
-	return err
+	return wrapErr("SetOpsAlertSetting: insert into ops_alert_settings", err)
 }
 
 // OpsAlertState is what the alerts task last saw and sent for one alert.
@@ -55,14 +55,14 @@ func (s *Store) OpsAlertStates(ctx context.Context) (map[string]OpsAlertState, e
 		SELECT alert_key, active, items, detail, since, last_sent_at, last_error, updated_at
 		FROM ops_alert_state`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("OpsAlertStates: select from ops_alert_state", err)
 	}
 	defer rows.Close()
 	out := map[string]OpsAlertState{}
 	for rows.Next() {
 		var st OpsAlertState
 		if err := rows.Scan(&st.Key, &st.Active, &st.Items, &st.Detail, &st.Since, &st.LastSentAt, &st.LastError, &st.UpdatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("OpsAlertStates: read row", err)
 		}
 		out[st.Key] = st
 	}
@@ -88,7 +88,7 @@ func (s *Store) SaveOpsAlertState(ctx context.Context, st OpsAlertState) error {
 			detail = EXCLUDED.detail, since = EXCLUDED.since, last_sent_at = EXCLUDED.last_sent_at,
 			last_error = EXCLUDED.last_error, updated_at = now()`,
 		st.Key, st.Active, items, st.Detail, st.Since, st.LastSentAt, st.LastError)
-	return err
+	return wrapErr("SaveOpsAlertState: insert into ops_alert_state", err)
 }
 
 // OpsAlertReadings are the counts the alerts task checks that no other
@@ -119,5 +119,5 @@ func (s *Store) OpsAlertReadings(ctx context.Context, webhookSince, phoneSince t
 			(SELECT COALESCE(max(created_at), 'epoch') FROM outbox_events WHERE status = 'failed')`,
 		webhookSince, phoneSince,
 	).Scan(&r.WebhookRejections, &r.SMSFailed, &r.WhatsAppFailed, &r.OutboxFailed, &r.OutboxLatest)
-	return r, err
+	return r, wrapErr("OpsAlertReadings: select", err)
 }

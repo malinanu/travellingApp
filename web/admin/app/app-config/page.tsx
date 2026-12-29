@@ -8,7 +8,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, Headphones, LifeBuoy, MessageCircle, Mic, Power, Smartphone, ToggleLeft } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { BRAND_NAME } from '@spotto/shared';
+import { BRAND_NAME, errorMessage } from '@spotto/shared';
 
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
@@ -297,7 +297,7 @@ function AppConfigEditor() {
               <ul className="list-disc pl-5 space-y-0.5">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
             </div>
           )}
-          {save.isError && <p className="text-[12px] font-semibold" style={{ color: RED }}>{(save.error as Error).message}</p>}
+          {save.isError && <p className="text-[12px] font-semibold" style={{ color: RED }}>{errorMessage(save.error)}</p>}
           {saved && !dirty && <p className="text-[12px] font-semibold flex items-center gap-1.5" style={{ color: GREEN }}><CheckCircle2 size={13} /> Saved. Phones pick it up within about a minute.</p>}
           <div className="flex justify-end gap-2">
             {(dirty || confirming) && (

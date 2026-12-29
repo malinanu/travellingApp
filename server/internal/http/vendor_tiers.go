@@ -11,6 +11,8 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
+	"log"
 	"net/http"
 	"strings"
 
@@ -63,7 +65,7 @@ func (s *Server) tierInCatalogue(w http.ResponseWriter, ctx context.Context, slu
 	}
 	p, ok := cfg.Package(strings.TrimSpace(slug))
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "unknown tier")
+		writeErr(w, http.StatusBadRequest, "That package doesn't exist. Reload the page and pick one from the list.")
 		return domain.VendorPackage{}, false
 	}
 	return p, true
@@ -78,6 +80,8 @@ func (s *Server) setTiers(ctx context.Context, ids []string, tier domain.VendorP
 		ch.ActorID = c.Subject
 		if u, err := s.Store.UserByID(ctx, c.Subject); err == nil {
 			ch.ActorEmail, ch.ActorName = u.Email, u.Name
+		} else {
+			log.Printf("vendor tiers: load acting admin failed, history shows id only (user_id=%s): %v", c.Subject, err)
 		}
 	}
 	res, err := s.Store.SetVendorTiers(ctx, ch)
@@ -117,7 +121,7 @@ func (s *Server) handleAdminSetVendorTier(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if len(res.Missing) > 0 {
-		writeErr(w, http.StatusNotFound, "not found")
+		writeErr(w, http.StatusNotFound, "That vendor couldn't be found.")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"id": id, "tier": tier.Slug, "changed": len(res.Changed) > 0})
@@ -143,11 +147,11 @@ func (s *Server) handleAdminBulkVendorTier(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	if len(ids) == 0 {
-		writeErr(w, http.StatusBadRequest, "choose at least one vendor")
+		writeErr(w, http.StatusBadRequest, "Choose at least one vendor.")
 		return
 	}
 	if len(ids) > domain.MaxBulkTierMove {
-		writeErr(w, http.StatusBadRequest, "move at most 500 vendors at a time")
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("You can move up to %d vendors at a time.", domain.MaxBulkTierMove))
 		return
 	}
 	tier, ok := s.tierInCatalogue(w, r.Context(), req.Tier)

@@ -115,7 +115,7 @@ final helpArticlesProvider = FutureProvider.autoDispose<List<HelpArticle>?>((ref
         );
     return HelpArticle.parseList(res.data);
   } catch (e) {
-    debugPrint('helpArticlesProvider: $e');
+    debugPrint('helpArticlesProvider: ${describeError(e)}');
     return null;
   }
 });
@@ -128,10 +128,10 @@ final legalDocProvider = FutureProvider.autoDispose.family<LegalDoc?, String>((r
     final res = await ref.read(apiProvider).dio.get('/legal/$type');
     return LegalDoc.tryParse(res.data);
   } on DioException catch (e) {
-    if (e.response?.statusCode != 404) debugPrint('legalDocProvider($type): $e');
+    if (e.response?.statusCode != 404) debugPrint('legalDocProvider($type): ${describeError(e)}');
     return null;
   } catch (e) {
-    debugPrint('legalDocProvider($type): $e');
+    debugPrint('legalDocProvider($type): ${describeError(e)}');
     return null;
   }
 });

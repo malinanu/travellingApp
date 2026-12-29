@@ -99,7 +99,7 @@ func (s *Store) RecordWebhookLog(ctx context.Context, e WebhookLogEntry) (int64,
 		clip(e.Detail, 500), e.HTTPStatus, clip(e.OrderRef, 100), clip(e.SubscriptionRef, 100), clip(e.EventKey, 200),
 		clip(e.ContentType, 100), hj, clip(e.Payload, 70<<10), e.PayloadTruncated, e.ReplayEnc, clip(e.RemoteIP, 64),
 		e.ReplayOf, clip(e.ReplayedBy, 64)).Scan(&id)
-	return id, err
+	return id, wrapErr("RecordWebhookLog: insert into payment_webhook_log", err)
 }
 
 const webhookLogCols = `l.id, l.endpoint, l.gateway, l.path, l.signature, l.outcome, l.detail, l.http_status,
@@ -132,7 +132,7 @@ func scanWebhookLog(row pgx.Row, withPayload bool) (WebhookLogEntry, error) {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return e, ErrNotFound
 		}
-		return e, err
+		return e, wrapErr("scanWebhookLog: read row", err)
 	}
 	if len(hj) > 0 {
 		_ = json.Unmarshal(hj, &e.Headers)
@@ -182,7 +182,7 @@ func (s *Store) WebhookLogs(ctx context.Context, f WebhookLogFilter) ([]WebhookL
 	rows, err := s.Pool.Query(ctx, `SELECT `+webhookLogCols+webhookLogFrom+`WHERE `+strings.Join(where, " AND ")+
 		fmt.Sprintf(` ORDER BY l.received_at DESC, l.id DESC LIMIT $%d`, len(args)), args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("WebhookLogs: query", err)
 	}
 	defer rows.Close()
 	list := []WebhookLogEntry{}
@@ -205,7 +205,7 @@ func (s *Store) WebhookLogByID(ctx context.Context, id int64) (WebhookLogEntry, 
 func (s *Store) WebhookReplays(ctx context.Context, id int64) ([]WebhookLogEntry, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT `+webhookLogCols+webhookLogFrom+`WHERE l.replay_of = $1 ORDER BY l.id DESC LIMIT 50`, id)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("WebhookReplays: query", err)
 	}
 	defer rows.Close()
 	list := []WebhookLogEntry{}
@@ -230,7 +230,7 @@ func (s *Store) ClaimWebhookReplay(ctx context.Context, id int64, staleAfter tim
 		  AND (replay_started_at IS NULL OR replay_started_at < now() - make_interval(secs => $2))`,
 		id, staleAfter.Seconds())
 	if err != nil {
-		return WebhookLogEntry{}, err
+		return WebhookLogEntry{}, wrapErr("ClaimWebhookReplay: update payment_webhook_log", err)
 	}
 	if tag.RowsAffected() == 0 {
 		if _, err := s.WebhookLogByID(ctx, id); err != nil {
@@ -250,7 +250,7 @@ func (s *Store) FinishWebhookReplay(ctx context.Context, id int64, outcome strin
 			resolved_at = CASE WHEN $3 THEN now() ELSE resolved_at END,
 			replay_enc = CASE WHEN $3 THEN '' ELSE replay_enc END
 		WHERE id = $1`, id, clip(outcome, 32), resolved)
-	return err
+	return wrapErr("FinishWebhookReplay: update payment_webhook_log", err)
 }
 
 // WebhookLogCount is how many notifications of one kind came in.
@@ -265,14 +265,14 @@ func (s *Store) WebhookLogCounts(ctx context.Context, since time.Time) ([]Webhoo
 	rows, err := s.Pool.Query(ctx, `SELECT gateway, outcome, count(*) FROM payment_webhook_log
 		WHERE received_at >= $1 AND replay_of IS NULL GROUP BY 1,2 ORDER BY 3 DESC`, since)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("WebhookLogCounts: select from payment_webhook_log", err)
 	}
 	defer rows.Close()
 	out := []WebhookLogCount{}
 	for rows.Next() {
 		var c WebhookLogCount
 		if err := rows.Scan(&c.Gateway, &c.Outcome, &c.Count); err != nil {
-			return nil, err
+			return nil, wrapErr("WebhookLogCounts: read row", err)
 		}
 		out = append(out, c)
 	}
@@ -283,7 +283,7 @@ func (s *Store) WebhookLogCounts(ctx context.Context, since time.Time) ([]Webhoo
 func (s *Store) PruneWebhookLog(ctx context.Context, cutoff time.Time) (int64, error) {
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM payment_webhook_log WHERE received_at < $1`, cutoff)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("PruneWebhookLog: delete from payment_webhook_log", err)
 	}
 	return tag.RowsAffected(), nil
 }

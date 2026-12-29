@@ -20,6 +20,7 @@ import 'package:timezone/timezone.dart' as tz;
 import '../../core_engine/todays_plan.dart';
 import '../../data/repositories/repositories.dart';
 import '../l10n/l10n_provider.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 const kPlanReminderOffKey = 'spotto_plan_reminder_off';
 const kPlanReminderPayload = 'todays_plan';
@@ -111,7 +112,7 @@ class PlanReminderNotifier extends Notifier<bool> {
       }
     } catch (e) {
       // Notifications not set up (tests, or permission refused): no reminder.
-      debugPrint('plan reminder: $e');
+      debugPrint('plan reminder: ${describeError(e)}');
     }
   }
 }

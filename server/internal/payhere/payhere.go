@@ -23,6 +23,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/spotto/server/internal/upstream"
 )
 
 // Config holds merchant credentials. MerchantID/MerchantSecret sign checkout
@@ -246,18 +248,20 @@ func (c *Client) accessToken(ctx context.Context) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL()+"/merchant/v1/oauth/token",
 		strings.NewReader(url.Values{"grant_type": {"client_credentials"}}.Encode()))
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("payhere oauth: build request: %w", err)
 	}
 	req.SetBasicAuth(c.cfg.AppID, c.cfg.AppSecret)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	res, err := c.httpClient.Do(req)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("payhere oauth: request: %w", err)
 	}
 	defer res.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("payhere oauth: %s", res.Status)
+		// A 401 here means PayHere refused the Business App id/secret
+		// (wrong pair, or sandbox vs live mismatch).
+		return "", fmt.Errorf("payhere oauth: HTTP %d: %s", res.StatusCode, upstream.Message(body))
 	}
 	var out struct {
 		AccessToken string `json:"access_token"`
@@ -275,22 +279,22 @@ func (c *Client) accessToken(ctx context.Context) (string, error) {
 // CancelSubscription stops future renewals of a recurring payment.
 func (c *Client) CancelSubscription(ctx context.Context, subscriptionID string) error {
 	if !c.CanManageSubscriptions() {
-		return errors.New("payhere: PAYHERE_APP_ID/PAYHERE_APP_SECRET not set")
+		return errors.New("payhere: cancel subscription: Business App credentials not configured (PAYHERE_APP_ID/PAYHERE_APP_SECRET)")
 	}
 	token, err := c.accessToken(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("payhere cancel subscription %s: %w", subscriptionID, err)
 	}
 	b, _ := json.Marshal(map[string]string{"subscription_id": subscriptionID})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL()+"/merchant/v1/subscription/cancel", strings.NewReader(string(b)))
 	if err != nil {
-		return err
+		return fmt.Errorf("payhere cancel subscription %s: build request: %w", subscriptionID, err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := c.httpClient.Do(req)
 	if err != nil {
-		return err
+		return fmt.Errorf("payhere cancel subscription %s: request: %w", subscriptionID, err)
 	}
 	defer res.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
@@ -298,9 +302,11 @@ func (c *Client) CancelSubscription(ctx context.Context, subscriptionID string) 
 		Status int    `json:"status"`
 		Msg    string `json:"msg"`
 	}
-	_ = json.Unmarshal(body, &out)
+	if err := json.Unmarshal(body, &out); err != nil && res.StatusCode == http.StatusOK {
+		return fmt.Errorf("payhere cancel subscription %s: unreadable response: %w", subscriptionID, err)
+	}
 	if res.StatusCode != http.StatusOK || out.Status != 1 {
-		return fmt.Errorf("payhere cancel subscription %s: %s %s", subscriptionID, res.Status, out.Msg)
+		return fmt.Errorf("payhere cancel subscription %s: HTTP %d, status %d: %s", subscriptionID, res.StatusCode, out.Status, upstream.Message(body))
 	}
 	return nil
 }
@@ -314,6 +320,29 @@ var ErrChargeFailed = errors.New("payhere: charge failed")
 // signed notify to notify_url settles it; don't mark the booking paid or
 // failed from the API response alone. The returned ChargeResult is filled in.
 var ErrChargePending = errors.New("payhere: charge pending")
+
+// missingChargeFields names the required ChargeRequest fields that are
+// empty, for an error a developer can act on (never their values: the
+// customer token is a saved-card credential).
+func missingChargeFields(req ChargeRequest) string {
+	var m []string
+	if req.OrderID == "" {
+		m = append(m, "order id")
+	}
+	if req.Items == "" {
+		m = append(m, "items")
+	}
+	if req.Currency == "" {
+		m = append(m, "currency")
+	}
+	if req.AmountCents <= 0 {
+		m = append(m, "a positive amount")
+	}
+	if req.CustomerToken == "" {
+		m = append(m, "customer token")
+	}
+	return strings.Join(m, ", ")
+}
 
 // ChargeItem is an optional line item in a Charging API request.
 type ChargeItem struct {
@@ -359,14 +388,14 @@ type ChargeResult struct {
 // PayHere's Charging API (POST /merchant/v1/payment/charge).
 func (c *Client) Charge(ctx context.Context, req ChargeRequest) (ChargeResult, error) {
 	if !c.CanCharge() {
-		return ChargeResult{}, errors.New("payhere: PAYHERE_APP_ID/PAYHERE_APP_SECRET not set")
+		return ChargeResult{}, errors.New("payhere: charge: Business App credentials not configured (PAYHERE_APP_ID/PAYHERE_APP_SECRET)")
 	}
-	if req.OrderID == "" || req.Items == "" || req.Currency == "" || req.AmountCents <= 0 || req.CustomerToken == "" {
-		return ChargeResult{}, errors.New("payhere: missing required charge fields")
+	if missing := missingChargeFields(req); missing != "" {
+		return ChargeResult{}, fmt.Errorf("payhere: charge order %s: missing %s", req.OrderID, missing)
 	}
 	token, err := c.accessToken(ctx)
 	if err != nil {
-		return ChargeResult{}, err
+		return ChargeResult{}, fmt.Errorf("payhere charge %s: %w", req.OrderID, err)
 	}
 	payload := struct {
 		Type          string       `json:"type"`
@@ -393,17 +422,17 @@ func (c *Client) Charge(ctx context.Context, req ChargeRequest) (ChargeResult, e
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {
-		return ChargeResult{}, err
+		return ChargeResult{}, fmt.Errorf("payhere charge %s: encode request: %w", req.OrderID, err)
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL()+"/merchant/v1/payment/charge", strings.NewReader(string(b)))
 	if err != nil {
-		return ChargeResult{}, err
+		return ChargeResult{}, fmt.Errorf("payhere charge %s: build request: %w", req.OrderID, err)
 	}
 	httpReq.Header.Set("Authorization", "Bearer "+token)
 	httpReq.Header.Set("Content-Type", "application/json")
 	res, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return ChargeResult{}, err
+		return ChargeResult{}, fmt.Errorf("payhere charge %s: request: %w", req.OrderID, err)
 	}
 	defer res.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
@@ -425,10 +454,10 @@ func (c *Client) Charge(ctx context.Context, req ChargeRequest) (ChargeResult, e
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
-		return ChargeResult{}, fmt.Errorf("payhere charge %s: %s: %w", req.OrderID, res.Status, err)
+		return ChargeResult{}, fmt.Errorf("payhere charge %s: HTTP %d, unreadable response (%s): %w", req.OrderID, res.StatusCode, upstream.Message(body), err)
 	}
 	if res.StatusCode != http.StatusOK || out.Status != 1 {
-		return ChargeResult{}, fmt.Errorf("%w: order %s: %s %s", ErrChargeFailed, req.OrderID, res.Status, out.Msg)
+		return ChargeResult{}, fmt.Errorf("%w: order %s: HTTP %d, status %d: %s", ErrChargeFailed, req.OrderID, res.StatusCode, out.Status, upstream.Message([]byte(out.Msg)))
 	}
 	result := ChargeResult{
 		Status:        out.Status,

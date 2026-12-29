@@ -20,7 +20,8 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { TeamResponse, TwoFactorSetupResponse, User, VendorBilling } from '@spotto/shared';
 import {
-  FieldError, codeRule, emailRule, fieldErrorId, minLengthRule, resolveMediaUrl, uploadMedia, useAutoSave, useRequiredFields, validateFile, BRAND_NAME } from '@spotto/shared';
+  FieldError, codeRule, emailRule, fieldErrorId, minLengthRule, resolveMediaUrl, uploadMedia, useAutoSave, useRequiredFields, validateFile, BRAND_NAME, errorMessage,
+} from '@spotto/shared';
 import Shell, { useBusiness, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { useDebounced } from '../../lib/use-debounced';
@@ -101,7 +102,7 @@ export default function AccountPage() {
       await uploadMedia(api, file, { ownerType: 'user', ownerId: me.id, role: 'avatar' });
       await qc.invalidateQueries({ queryKey: ['me'] });
     } catch (err) {
-      setAvatarError(err instanceof Error ? err.message : 'Upload failed');
+      setAvatarError(errorMessage(err, 'Upload failed. Please try again.'));
     } finally {
       setAvatarBusy(false);
       if (avatarInput.current) avatarInput.current.value = '';
@@ -125,7 +126,7 @@ export default function AccountPage() {
       setSaved(true);
       setTimeout(() => setSaved(false), 1800);
     },
-    onError: (e) => setContactError(e instanceof Error ? e.message : 'Could not save changes'),
+    onError: (e) => setContactError(errorMessage(e, 'Could not save your changes. Please try again.')),
   });
 
   const changeEmail = useMutation({
@@ -140,7 +141,7 @@ export default function AccountPage() {
       setEmailPassword('');
       setEmailError(null);
     },
-    onError: (e) => setEmailError(e instanceof Error ? e.message : 'Could not change email'),
+    onError: (e) => setEmailError(errorMessage(e, 'Could not change your email. Please try again.')),
   });
 
   // Auto-save: debounced while typing, plus an immediate flush() wired to
@@ -347,7 +348,7 @@ function PasswordSection() {
       setSuccess(true);
       setTimeout(() => setSuccess(false), 2500);
     },
-    onError: (e) => setError(e instanceof Error ? e.message : 'Could not change password'),
+    onError: (e) => setError(errorMessage(e, 'Could not change your password. Please try again.')),
   });
 
   if (!open) {
@@ -449,7 +450,7 @@ function PhoneVerification({ me, typed, saved }: { me?: User; typed: string; sav
       setCode('');
       setError(null);
     },
-    onError: (e) => setError(e instanceof Error ? e.message : 'Could not send the code'),
+    onError: (e) => setError(errorMessage(e, 'Could not send the code. Please try again.')),
   });
   const confirm = useMutation({
     mutationFn: () => api.post<User>('/me/phone/verify/confirm', { code }),
@@ -458,7 +459,7 @@ function PhoneVerification({ me, typed, saved }: { me?: User; typed: string; sav
       setCode('');
       qc.invalidateQueries({ queryKey: ['me'] });
     },
-    onError: (e) => setError(e instanceof Error ? e.message : 'Invalid code'),
+    onError: (e) => setError(errorMessage(e, 'That code is wrong or has expired.')),
   });
 
   const showVerify = !!me?.phone && saved;
@@ -568,7 +569,7 @@ function TwoFactorSection({ enabled }: { enabled: boolean }) {
       setCode('');
       qc.invalidateQueries({ queryKey: ['me'] });
     },
-    onError: (e) => setError(e instanceof Error ? e.message : 'Invalid code'),
+    onError: (e) => setError(errorMessage(e, 'That code is wrong or has expired.')),
   });
   const disable = useMutation({
     mutationFn: () => api.post<{ token: string }>('/auth/2fa/disable', { code: disableCode }),
@@ -577,7 +578,7 @@ function TwoFactorSection({ enabled }: { enabled: boolean }) {
       setDisableCode('');
       qc.invalidateQueries({ queryKey: ['me'] });
     },
-    onError: (e) => setError(e instanceof Error ? e.message : 'Invalid code'),
+    onError: (e) => setError(errorMessage(e, 'That code is wrong or has expired.')),
   });
 
   return (
@@ -977,7 +978,7 @@ function TeamSection({ isOwner }: { isOwner: boolean }) {
               )}
               {createInvite.isError && !newInviteLink ? (
                 <p role="alert" className="text-[12px] font-bold text-coral mt-2">
-                  {createInvite.error instanceof Error ? createInvite.error.message : 'Could not create the invite. Please try again.'}
+                  {errorMessage(createInvite.error, 'Could not create the invite. Please try again.')}
                 </p>
               ) : null}
               <p className="text-[11px] text-muted font-semibold mt-2">

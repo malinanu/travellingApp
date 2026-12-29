@@ -42,7 +42,7 @@ func (s *Store) AdminPlaces(ctx context.Context, f AdminPlaceFilter) ([]domain.A
 
 	var total int
 	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM places p WHERE `+cond, f.Query).Scan(&total); err != nil {
-		return nil, 0, err
+		return nil, 0, wrapErr("AdminPlaces: query row", err)
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT `+adminPlaceCols+`
@@ -52,7 +52,7 @@ func (s *Store) AdminPlaces(ctx context.Context, f AdminPlaceFilter) ([]domain.A
 		ORDER BY lower(p.name), p.id
 		LIMIT $2 OFFSET $3`, f.Query, f.Limit, f.Offset)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, wrapErr("AdminPlaces: query", err)
 	}
 	defer rows.Close()
 	out := []domain.AdminPlace{}
@@ -76,7 +76,7 @@ func scanAdminPlace(row pgx.Row) (domain.AdminPlace, error) {
 	err := row.Scan(&p.ID, &p.Name, &p.VendorID, &p.VendorStatus, &data,
 		&p.HiddenAt, &p.HiddenReason, &p.MergedInto, &p.MergedAt, &p.AdminUpdatedAt, &p.Reviews)
 	if err != nil {
-		return p, err
+		return p, wrapErr("scanAdminPlace: read row", err)
 	}
 	p.Data = json.RawMessage(data)
 	var d struct {
@@ -123,7 +123,7 @@ func (s *Store) AdminPlaceByID(ctx context.Context, id string) (domain.AdminPlac
 func (s *Store) PatchPlaceData(ctx context.Context, id string, name *string, patch map[string]any) error {
 	raw, err := json.Marshal(patch)
 	if err != nil {
-		return err
+		return wrapErr("PatchPlaceData: encode json", err)
 	}
 	tag, err := s.Pool.Exec(ctx, `
 		UPDATE places SET
@@ -133,7 +133,7 @@ func (s *Store) PatchPlaceData(ctx context.Context, id string, name *string, pat
 			admin_updated_at = now()
 		WHERE id = $1`, id, name, raw)
 	if err != nil {
-		return err
+		return wrapErr("PatchPlaceData: update places", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -168,7 +168,7 @@ func (s *Store) PlaceHasBusinessOwner(ctx context.Context, vendorID string) (boo
 	var ok bool
 	err := s.Pool.QueryRow(ctx, `
 		SELECT EXISTS (SELECT 1 FROM users WHERE vendor_id = $1 AND email NOT LIKE 'import\_%@spotto.dev')`, vendorID).Scan(&ok)
-	return ok, err
+	return ok, wrapErr("PlaceHasBusinessOwner: select", err)
 }
 
 // PlaceMergeResult counts what moved to the surviving place.
@@ -198,14 +198,14 @@ func (s *Store) MergePlaces(ctx context.Context, fromID, intoID string) (PlaceMe
 	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return res, err
+		return res, wrapErr("MergePlaces: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 
 	// Lock both rows in id order so two opposite merges can't deadlock.
 	rows, err := tx.Query(ctx, `SELECT id, merged_into FROM places WHERE id = ANY($1) ORDER BY id FOR UPDATE`, []string{fromID, intoID})
 	if err != nil {
-		return res, err
+		return res, wrapErr("MergePlaces: select from places", err)
 	}
 	found := map[string]*string{}
 	for rows.Next() {
@@ -213,13 +213,13 @@ func (s *Store) MergePlaces(ctx context.Context, fromID, intoID string) (PlaceMe
 		var merged *string
 		if err := rows.Scan(&id, &merged); err != nil {
 			rows.Close()
-			return res, err
+			return res, wrapErr("MergePlaces: read row", err)
 		}
 		found[id] = merged
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return res, err
+		return res, wrapErr("MergePlaces: read rows", err)
 	}
 	fm, okFrom := found[fromID]
 	im, okInto := found[intoID]
@@ -263,7 +263,7 @@ func (s *Store) MergePlaces(ctx context.Context, fromID, intoID string) (PlaceMe
 		}
 	}
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM reviews WHERE place_id = $1`, fromID).Scan(&res.ReviewsKept); err != nil {
-		return res, err
+		return res, wrapErr("MergePlaces: select from reviews", err)
 	}
 	return res, tx.Commit(ctx)
 }
@@ -279,7 +279,7 @@ func (s *Store) MergedPlaceTarget(ctx context.Context, id string) (string, error
 			return "", ErrNotFound
 		}
 		if err != nil {
-			return "", err
+			return "", wrapErr("MergedPlaceTarget: select from places", err)
 		}
 		if next == nil {
 			if cur == id {

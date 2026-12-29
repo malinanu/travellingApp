@@ -10,6 +10,9 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/spotto/server/internal/observability"
+	"github.com/spotto/server/internal/upstream"
 )
 
 // Default model ids, overridable via GEMINI_CHAT_MODEL / GEMINI_EMBED_MODEL
@@ -113,10 +116,11 @@ func upstreamError(kind string, res *http.Response) error {
 	} else if m := messageRe.FindStringSubmatch(body); m != nil {
 		detail = m[1]
 	} else {
-		detail = body
+		detail = upstream.Message(b)
 	}
-	if len(detail) > 300 {
-		detail = detail[:300] + "…"
+	detail = observability.Redact(detail)
+	if r := []rune(detail); len(r) > 300 {
+		detail = string(r[:300]) + "…"
 	}
 
 	if res.StatusCode == http.StatusTooManyRequests {
@@ -153,7 +157,7 @@ func post(ctx context.Context, url string, body []byte, setAuth func(*http.Reque
 	for attempt := 0; ; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("build request: %w", err)
 		}
 		req.Header.Set("Content-Type", "application/json")
 		setAuth(req)

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"math/rand/v2"
 	"net"
@@ -208,7 +209,13 @@ type redisConn struct {
 func NewRedisStore(redisURL string) (*RedisStore, error) {
 	parsed, err := url.Parse(redisURL)
 	if err != nil {
-		return nil, fmt.Errorf("cache: invalid REDIS_URL: %w", err)
+		// url.Parse's error quotes the whole address, password included,
+		// so only its reason is kept.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			return nil, fmt.Errorf("cache: REDIS_URL is not a valid URL (value hidden): %v", ue.Err)
+		}
+		return nil, errors.New("cache: REDIS_URL is not a valid URL (value hidden)")
 	}
 	if parsed.Scheme != "redis" && parsed.Scheme != "rediss" {
 		return nil, fmt.Errorf("cache: unsupported REDIS_URL scheme %q", parsed.Scheme)
@@ -245,7 +252,7 @@ func NewRedisStore(redisURL string) (*RedisStore, error) {
 	defer cancel()
 	c, err := rs.borrow(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("cache: connect to redis at %s: %w", host, err)
 	}
 	if _, err := c.do(ctx, "PING"); err != nil {
 		c.close()
@@ -278,7 +285,7 @@ func (r *RedisStore) dial(ctx context.Context) (*redisConn, error) {
 		nc, err = d.DialContext(ctx, "tcp", r.addr)
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("cache: dial redis %s (tls=%t): %w", r.addr, r.useTLS, err)
 	}
 	c := &redisConn{netConn: nc, r: bufio.NewReader(nc)}
 	if r.password != "" {
@@ -328,10 +335,12 @@ func (r *RedisStore) release(c *redisConn) {
 	c.close()
 }
 
+// exec runs one command. Errors name the command only, never its
+// arguments: keys can hold phone or email keys and values cached data.
 func (r *RedisStore) exec(ctx context.Context, args ...string) (respVal, error) {
 	c, err := r.borrow(ctx)
 	if err != nil {
-		return respVal{}, err
+		return respVal{}, fmt.Errorf("cache: redis %s: %w", args[0], err)
 	}
 	v, err := c.do(ctx, args...)
 	if err != nil {
@@ -339,12 +348,12 @@ func (r *RedisStore) exec(ctx context.Context, args ...string) (respVal, error) 
 		// Retry once on a fresh connection in case an idle socket was closed by Redis.
 		c2, err2 := r.dial(ctx)
 		if err2 != nil {
-			return respVal{}, err
+			return respVal{}, fmt.Errorf("cache: redis %s: %w (reconnect also failed: %v)", args[0], err, err2)
 		}
 		v, err = c2.do(ctx, args...)
 		if err != nil {
 			c2.close()
-			return respVal{}, err
+			return respVal{}, fmt.Errorf("cache: redis %s (after reconnect): %w", args[0], err)
 		}
 		r.release(c2)
 		return v, nil
@@ -408,7 +417,10 @@ func (r *RedisStore) IncrWithWindow(ctx context.Context, key string, window time
 		if secs < 1 {
 			secs = 1
 		}
-		_, _ = r.exec(ctx, "EXPIRE", pk, strconv.FormatInt(secs, 10))
+		if _, err := r.exec(ctx, "EXPIRE", pk, strconv.FormatInt(secs, 10)); err != nil {
+			// Without an expiry the counter never resets, so make it visible.
+			log.Printf("cache: set %ds expiry on a new counter failed (counter may not reset): %v", secs, err)
+		}
 	}
 	return v.num, nil
 }

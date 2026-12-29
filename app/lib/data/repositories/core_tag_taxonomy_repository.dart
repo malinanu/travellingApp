@@ -20,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/storage/local_store.dart';
 import '../catalog/tag_taxonomy.dart';
 import 'repositories.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 const kCoreTagsFreshFor = Duration(hours: 1);
 const kCoreTagsPath = '/api/v1/taxonomy/tags';
@@ -86,7 +87,7 @@ class CoreTagTaxonomyNotifier extends Notifier<String> {
         await store.setString(StoreKeys.coreTagsEtag, newEtag);
       }
     } catch (e) {
-      debugPrint('coreTagTaxonomyProvider refresh failed: $e');
+      logFailure('coreTagTaxonomyProvider refresh', e);
     }
   }
 }

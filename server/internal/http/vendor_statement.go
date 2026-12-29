@@ -64,7 +64,7 @@ func (s *Server) RunVendorStatements(ctx context.Context, now time.Time) {
 	}
 	vendors, err := s.Store.Vendors(ctx, string(domain.VendorApproved))
 	if err != nil {
-		log.Printf("monthly statement: list approved vendors: %v", err)
+		log.Printf("monthly statement: list approved vendors failed: %v", err)
 		return
 	}
 	linkDays := auto.timing(emailVendorMonthlyStatement, timingLinkDays)
@@ -82,7 +82,7 @@ func (s *Server) sendVendorStatement(ctx context.Context, v domain.Vendor, month
 		return
 	}
 	if err != nil {
-		log.Printf("monthly statement: owner vendor=%s: %v", v.ID, err)
+		log.Printf("monthly statement: load owner failed (vendor_id=%s): %v", v.ID, err)
 		return
 	}
 	if owner.Email == "" || !owner.NotifyPayouts {
@@ -91,7 +91,7 @@ func (s *Server) sendVendorStatement(ctx context.Context, v domain.Vendor, month
 	claimed, err := s.Store.ClaimVendorStatement(ctx, v.ID, month)
 	if err != nil || !claimed {
 		if err != nil {
-			log.Printf("monthly statement: claim vendor=%s: %v", v.ID, err)
+			log.Printf("monthly statement: claim month failed (vendor_id=%s month=%s): %v", v.ID, month.Format("2006-01"), err)
 		}
 		return
 	}
@@ -107,9 +107,9 @@ func (s *Server) sendVendorStatement(ctx context.Context, v domain.Vendor, month
 			IdempotencyKey: emailVendorMonthlyStatement + ":" + v.ID + ":" + month.Format("2006-01")})
 	}
 	if err != nil {
-		log.Printf("monthly statement: vendor=%s: %v", v.ID, err)
+		log.Printf("monthly statement: statement not sent, will retry (vendor_id=%s month=%s): %v", v.ID, month.Format("2006-01"), err)
 		if rerr := s.Store.ReleaseVendorStatement(ctx, v.ID, month); rerr != nil {
-			log.Printf("monthly statement: release vendor=%s: %v", v.ID, rerr)
+			log.Printf("monthly statement: release month failed, it won't be retried (vendor_id=%s month=%s): %v", v.ID, month.Format("2006-01"), rerr)
 		}
 	}
 }
@@ -313,7 +313,7 @@ func (s *Server) handleVendorMonthlyStatement(w http.ResponseWriter, r *http.Req
 	if m := r.URL.Query().Get("month"); m != "" {
 		t, err := parseStatementMonth(m)
 		if err != nil || t.After(now) || t.Year() < 2020 {
-			writeErr(w, http.StatusBadRequest, "month must be a past or the current month, as YYYY-MM")
+			writeErr(w, http.StatusBadRequest, "Choose this month or an earlier one (as YYYY-MM).")
 			return
 		}
 		month = t

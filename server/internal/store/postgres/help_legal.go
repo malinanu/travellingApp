@@ -30,7 +30,7 @@ func scanHelpArticle(row pgx.Row) (domain.HelpArticle, error) {
 		return a, ErrNotFound
 	}
 	if err != nil {
-		return a, err
+		return a, wrapErr("scanHelpArticle: read row", err)
 	}
 	_ = json.Unmarshal(tr, &a.Translations)
 	if a.Translations == nil {
@@ -46,7 +46,7 @@ func (s *Store) HelpArticles(ctx context.Context, audience string, activeOnly bo
 		WHERE ($1 = '' OR audience = $1) AND (NOT $2 OR active)
 		ORDER BY audience, sort_order, created_at, id`, audience, activeOnly)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("HelpArticles: query", err)
 	}
 	defer rows.Close()
 	out := []domain.HelpArticle{}
@@ -91,7 +91,7 @@ func (s *Store) UpdateHelpArticle(ctx context.Context, a domain.HelpArticle) (do
 func (s *Store) DeleteHelpArticle(ctx context.Context, id string) error {
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM help_articles WHERE id = $1`, id)
 	if err != nil {
-		return err
+		return wrapErr("DeleteHelpArticle: delete from help_articles", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -115,7 +115,7 @@ func scanLegalDoc(row pgx.Row) (domain.LegalDocument, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return d, ErrNotFound
 	}
-	return d, err
+	return d, wrapErr("scanLegalDoc: read row", err)
 }
 
 // LegalVersions lists every version of a document, newest first (the draft,
@@ -123,7 +123,7 @@ func scanLegalDoc(row pgx.Row) (domain.LegalDocument, error) {
 func (s *Store) LegalVersions(ctx context.Context, docType string) ([]domain.LegalDocument, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT `+legalDocCols+` FROM legal_documents WHERE doc_type = $1 ORDER BY version DESC`, docType)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("LegalVersions: query", err)
 	}
 	defer rows.Close()
 	out := []domain.LegalDocument{}
@@ -169,7 +169,7 @@ func (s *Store) SaveLegalDraft(ctx context.Context, id, docType, title, body, ch
 func (s *Store) DeleteLegalDraft(ctx context.Context, docType string) error {
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM legal_documents WHERE doc_type = $1 AND published_at IS NULL`, docType)
 	if err != nil {
-		return err
+		return wrapErr("DeleteLegalDraft: delete from legal_documents", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNoLegalDraft
@@ -216,7 +216,7 @@ func (s *Store) AcceptedLegalVersion(ctx context.Context, userID, docType string
 		return 0, time.Time{}, ErrNotFound
 	}
 	if err != nil || v == nil {
-		return 0, time.Time{}, err
+		return 0, time.Time{}, wrapErr("AcceptedLegalVersion: query row", err)
 	}
 	if at == nil {
 		return *v, time.Time{}, nil
@@ -234,18 +234,18 @@ func (s *Store) AcceptLegal(ctx context.Context, userID, docType string, version
 	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("AcceptLegal: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	tag, err := tx.Exec(ctx, `UPDATE users SET `+vcol+` = $2, `+acol+` = now()
 		WHERE id = $1 AND (`+vcol+` IS NULL OR `+vcol+` < $2)`, userID, version)
 	if err != nil {
-		return err
+		return wrapErr("AcceptLegal: exec", err)
 	}
 	if tag.RowsAffected() == 0 {
 		var exists bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)`, userID).Scan(&exists); err != nil {
-			return err
+			return wrapErr("AcceptLegal: select", err)
 		}
 		if !exists {
 			return ErrNotFound
@@ -253,9 +253,9 @@ func (s *Store) AcceptLegal(ctx context.Context, userID, docType string, version
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO legal_acceptances (user_id, doc_type, version, source)
 		VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, userID, docType, version, source); err != nil {
-		return err
+		return wrapErr("AcceptLegal: insert into legal_acceptances", err)
 	}
-	return tx.Commit(ctx)
+	return wrapErr("AcceptLegal: commit", tx.Commit(ctx))
 }
 
 // LegalAcceptanceCounts returns how many accounts of the role that must
@@ -272,5 +272,5 @@ func (s *Store) LegalAcceptanceCounts(ctx context.Context, docType string, versi
 	}
 	err = s.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE `+vcol+` >= $2), count(*) FROM users WHERE role = $1`,
 		role, version).Scan(&accepted, &total)
-	return accepted, total, err
+	return accepted, total, wrapErr("LegalAcceptanceCounts: query row", err)
 }

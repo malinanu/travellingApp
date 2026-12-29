@@ -3,8 +3,10 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -26,7 +28,7 @@ func (s *Server) moderationTarget(w http.ResponseWriter, r *http.Request) (domai
 	id := chi.URLParam(r, "id")
 	u, err := s.Store.UserByID(r.Context(), id)
 	if errors.Is(err, postgres.ErrNotFound) {
-		writeErr(w, http.StatusNotFound, "user not found")
+		writeErr(w, http.StatusNotFound, "That user couldn't be found.")
 		return u, false
 	}
 	if err != nil {
@@ -68,7 +70,7 @@ func (s *Server) handleAdminSuspendUser(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if req.Days < 1 || req.Days > maxSuspendDays {
-		writeErr(w, http.StatusBadRequest, "Suspend for 1 to 365 days. For longer, ban the account.")
+		writeErr(w, http.StatusBadRequest, "Suspend for 1 to "+strconv.Itoa(maxSuspendDays)+" days. For longer, ban the account.")
 		return
 	}
 	u, ok := s.moderationTarget(w, r)
@@ -77,8 +79,7 @@ func (s *Server) handleAdminSuspendUser(w http.ResponseWriter, r *http.Request) 
 	}
 	until := time.Now().Add(time.Duration(req.Days) * 24 * time.Hour).UTC()
 	if err := s.Store.SetUserAccountStatus(r.Context(), u.ID, domain.AccountSuspended, &until, reason, s.actingAdminID(r.Context())); err != nil {
-		log.Printf("admin suspend user=%s: %v", u.ID, err)
-		storeErr(w, err)
+		storeErr(w, fmt.Errorf("admin suspend user=%s: %w", u.ID, err))
 		return
 	}
 	s.logAdminAction(r.Context(), "user.suspend", "user", u.ID, map[string]any{
@@ -108,8 +109,7 @@ func (s *Server) handleAdminBanUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.SetUserAccountStatus(r.Context(), u.ID, domain.AccountBanned, nil, reason, s.actingAdminID(r.Context())); err != nil {
-		log.Printf("admin ban user=%s: %v", u.ID, err)
-		storeErr(w, err)
+		storeErr(w, fmt.Errorf("admin ban user=%s: %w", u.ID, err))
 		return
 	}
 	meta := map[string]any{"email": u.Email, "reason": reason, "hideContent": req.HideContent}
@@ -155,8 +155,7 @@ func (s *Server) handleAdminReinstateUser(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := s.Store.SetUserAccountStatus(r.Context(), u.ID, domain.AccountActive, nil, "", s.actingAdminID(r.Context())); err != nil {
-		log.Printf("admin reinstate user=%s: %v", u.ID, err)
-		storeErr(w, err)
+		storeErr(w, fmt.Errorf("admin reinstate user=%s: %w", u.ID, err))
 		return
 	}
 	meta := map[string]any{"email": u.Email, "reason": reason, "previousStatus": before.Status}
@@ -230,7 +229,7 @@ func (s *Server) sendAccountStatusEmail(ctx context.Context, u domain.User, stat
 	}
 	e := accountStatusMail(liveEmailCopy, status, until)
 	body := renderEmail(e)
-	_ = s.queueEmail(ctx, outEmail{Key: emailAccountStatus, To: u.Email, ToUserID: u.ID, Subject: subject, HTML: body})
+	_ = s.queueEmail(ctx, outEmail{Key: emailAccountStatus, To: u.Email, ToUserID: u.ID, Subject: subject, HTML: body}) // logs its own failure
 }
 
 // accountStatusMail is the account suspended, closed or active-again email.

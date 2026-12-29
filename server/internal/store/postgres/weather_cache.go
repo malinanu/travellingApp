@@ -23,7 +23,7 @@ func (s *Store) GetWeatherCache(ctx context.Context, cellKey string) (json.RawMe
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, false, wrapErr("GetWeatherCache: select from weather_cache", err)
 	}
 	if time.Now().After(expiresAt) {
 		return nil, false, nil
@@ -37,7 +37,7 @@ func (s *Store) SetWeatherCache(ctx context.Context, cellKey string, snapshot js
 		INSERT INTO weather_cache (cell_key, snapshot, expires_at) VALUES ($1,$2,$3)
 		ON CONFLICT (cell_key) DO UPDATE SET snapshot=EXCLUDED.snapshot, expires_at=EXCLUDED.expires_at`,
 		cellKey, snapshot, expiresAt)
-	return err
+	return wrapErr("SetWeatherCache: insert into weather_cache", err)
 }
 
 // CellCoord is a representative lat/lng for one coarse (~55km, 0.5°)
@@ -61,14 +61,14 @@ func (s *Store) DistinctVendorCells(ctx context.Context) ([]CellCoord, error) {
 		FROM vendors
 		WHERE lat != 0 OR lng != 0`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("DistinctVendorCells: select from vendors", err)
 	}
 	defer rows.Close()
 	var out []CellCoord
 	for rows.Next() {
 		var c CellCoord
 		if err := rows.Scan(&c.Lat, &c.Lng); err != nil {
-			return nil, err
+			return nil, wrapErr("DistinctVendorCells: read row", err)
 		}
 		out = append(out, c)
 	}

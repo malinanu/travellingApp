@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -48,11 +49,11 @@ func (s *Server) registerAdminCategorySegmentRoutes(r chi.Router) {
 func (s *Server) loadCategoryMeta(ctx context.Context) (categoryMeta, error) {
 	segs, err := s.Store.GetVendorSegments(ctx)
 	if err != nil {
-		return categoryMeta{}, err
+		return categoryMeta{}, fmt.Errorf("category meta: load segments: %w", err)
 	}
 	dims, err := s.Store.GetReviewDimensions(ctx)
 	if err != nil {
-		return categoryMeta{}, err
+		return categoryMeta{}, fmt.Errorf("category meta: load review dimensions: %w", err)
 	}
 	return categoryMeta{Segments: segs, ReviewDimensions: dims, VibeDimensions: domain.VibeDimensions, PinTones: domain.PinTones}, nil
 }
@@ -101,11 +102,11 @@ func checkCategoryTaxonomy(c *domain.VendorCategory, segs []domain.VendorSegment
 		}
 	}
 	if !known {
-		return "unknown segment"
+		return "Please pick a segment from the list."
 	}
 	vibe, ok := cleanIDList(c.RelevantVibeDimensions, domain.ValidVibeDimension)
 	if !ok {
-		return "unknown vibe dimension"
+		return "One of the vibe dimensions isn't one we know. Please pick them from the list."
 	}
 	c.RelevantVibeDimensions = vibe
 	if c.ReviewDimensions != nil {
@@ -119,15 +120,15 @@ func checkCategoryTaxonomy(c *domain.VendorCategory, segs []domain.VendorSegment
 		}
 		review, ok := cleanIDList(c.ReviewDimensions, dimOK)
 		if !ok {
-			return "unknown review dimension"
+			return "One of the review questions isn't one we know. Please pick them from the list."
 		}
 		if len(review) > maxCategoryReviewDimensions {
-			return "too many review dimensions"
+			return fmt.Sprintf("A category can have at most %d review questions.", maxCategoryReviewDimensions)
 		}
 		c.ReviewDimensions = review
 	}
 	if c.Sort < -9999 || c.Sort > 9999 {
-		return "sort must be between -9999 and 9999"
+		return "The sort order must be between -9999 and 9999."
 	}
 	return ""
 }
@@ -188,13 +189,13 @@ func segmentFromRequest(req segmentRequest, existing *domain.VendorSegmentInfo) 
 	}
 	switch {
 	case !segmentIDPattern.MatchString(string(sg.ID)):
-		return sg, "id must be 2-40 lowercase letters, digits or underscores, starting with a letter"
+		return sg, "The ID must be 2 to 40 lowercase letters, digits or underscores, starting with a letter."
 	case sg.Label == "" || len(sg.Label) > 60:
-		return sg, "label is required (up to 60 characters)"
+		return sg, "Please give a label of up to 60 characters."
 	case !domain.ValidPinTone(sg.PinTone):
-		return sg, "unknown pinTone"
+		return sg, "Please pick a pin colour from the list."
 	case sg.Sort < -9999 || sg.Sort > 9999:
-		return sg, "sort must be between -9999 and 9999"
+		return sg, "The sort order must be between -9999 and 9999."
 	}
 	return sg, ""
 }
@@ -211,7 +212,7 @@ func (s *Server) handleAdminCreateCategorySegment(w http.ResponseWriter, r *http
 	}
 	if err := s.Store.CreateVendorSegment(r.Context(), sg); err != nil {
 		if postgres.IsUniqueViolation(err) {
-			writeErr(w, http.StatusConflict, "a segment with this id already exists")
+			writeErr(w, http.StatusConflict, "A segment with this ID already exists.")
 			return
 		}
 		storeErr(w, err)
@@ -242,7 +243,7 @@ func (s *Server) handleAdminUpdateCategorySegment(w http.ResponseWriter, r *http
 		}
 	}
 	if existing == nil {
-		writeErr(w, http.StatusNotFound, "The requested item could not be found.")
+		writeErr(w, http.StatusNotFound, "That segment couldn't be found.")
 		return
 	}
 	sg, msg := segmentFromRequest(req, existing)

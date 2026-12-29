@@ -49,7 +49,7 @@ func scanAdCampaign(row pgx.Row) (domain.AdCampaign, error) {
 func (s *Store) CreateAdCampaign(ctx context.Context, c domain.AdCampaign) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("CreateAdCampaign: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `
@@ -60,14 +60,14 @@ func (s *Store) CreateAdCampaign(ctx context.Context, c domain.AdCampaign) error
 		c.ID, c.AdvertiserVendorID, c.Name, c.Objective, c.OfferID, c.Status, c.StartsAt, c.EndsAt,
 		c.Placements, c.Keywords, c.CategoryIDs, c.RegionIDs, c.TotalImpressions, c.DailyImpressionCap, c.AdultsOnly,
 		c.Currency, c.CreatedBy); err != nil {
-		return err
+		return wrapErr("CreateAdCampaign: insert into ad_campaigns", err)
 	}
 	if c.Objective != domain.AdObjectiveBrand {
 		if _, err := tx.Exec(ctx, `INSERT INTO ad_campaign_venues (campaign_id, vendor_id) VALUES ($1,$2)`, c.ID, c.AdvertiserVendorID); err != nil {
-			return err
+			return wrapErr("CreateAdCampaign: insert into ad_campaign_venues", err)
 		}
 	}
-	return tx.Commit(ctx)
+	return wrapErr("CreateAdCampaign: commit", tx.Commit(ctx))
 }
 
 // UpdateAdCampaignDraft rewrites an editable campaign's settings. A
@@ -81,7 +81,7 @@ func (s *Store) UpdateAdCampaignDraft(ctx context.Context, c domain.AdCampaign) 
 		c.ID, c.Name, c.OfferID, c.StartsAt, c.EndsAt, c.Placements, c.Keywords,
 		c.CategoryIDs, c.RegionIDs, c.TotalImpressions, c.DailyImpressionCap, c.AdultsOnly)
 	if err != nil {
-		return err
+		return wrapErr("UpdateAdCampaignDraft: update ad_campaigns", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrAdState
@@ -111,7 +111,7 @@ func (s *Store) ListAdCampaigns(ctx context.Context, vendorID string, statuses [
 		WHERE ($1 = '' OR c.advertiser_vendor_id = $1) AND (cardinality($2::text[]) = 0 OR c.status = ANY($2))
 		ORDER BY c.created_at DESC LIMIT 500`, vendorID, statuses)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListAdCampaigns: query", err)
 	}
 	defer rows.Close()
 	out := []domain.AdCampaign{}
@@ -129,7 +129,7 @@ func (s *Store) ListAdCampaigns(ctx context.Context, vendorID string, statuses [
 func (s *Store) DeleteAdCampaignDraft(ctx context.Context, id string) error {
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM ad_campaigns WHERE id=$1 AND status IN ('draft', 'rejected')`, id)
 	if err != nil {
-		return err
+		return wrapErr("DeleteAdCampaignDraft: delete from ad_campaigns", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrAdState
@@ -142,7 +142,7 @@ func (s *Store) DeleteAdCampaignDraft(ctx context.Context, id string) error {
 func (s *Store) SetAdCampaignStatus(ctx context.Context, id string, from []string, to string) error {
 	tag, err := s.Pool.Exec(ctx, `UPDATE ad_campaigns SET status=$3, updated_at=now() WHERE id=$1 AND status = ANY($2)`, id, from, to)
 	if err != nil {
-		return err
+		return wrapErr("SetAdCampaignStatus: update ad_campaigns", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrAdState
@@ -155,7 +155,7 @@ func (s *Store) SubmitAdCampaign(ctx context.Context, id string, priceMinor int6
 	tag, err := s.Pool.Exec(ctx, `UPDATE ad_campaigns SET status='pending_review', price_minor=$2, updated_at=now()
 		WHERE id=$1 AND status='draft'`, id, priceMinor)
 	if err != nil {
-		return err
+		return wrapErr("SubmitAdCampaign: update ad_campaigns", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrAdState
@@ -180,7 +180,7 @@ func (s *Store) ApproveAdCampaign(ctx context.Context, id, reviewer, invoiceRef 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrAdState
 	}
-	return status, err
+	return status, wrapErr("ApproveAdCampaign: update ad_campaigns", err)
 }
 
 // RejectAdCampaign sends a campaign under review back with a reason.
@@ -188,7 +188,7 @@ func (s *Store) RejectAdCampaign(ctx context.Context, id, reviewer, reason strin
 	tag, err := s.Pool.Exec(ctx, `UPDATE ad_campaigns SET status='rejected', reject_reason=$3, reviewed_by=$2, reviewed_at=now(), updated_at=now()
 		WHERE id=$1 AND status='pending_review'`, id, reviewer, reason)
 	if err != nil {
-		return err
+		return wrapErr("RejectAdCampaign: update ad_campaigns", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrAdState
@@ -202,14 +202,14 @@ func (s *Store) AdCreatives(ctx context.Context, campaignID string) ([]domain.Ad
 	rows, err := s.Pool.Query(ctx, `SELECT id, campaign_id, kind, media_url, poster_url, headline, body, cta, duration_s, sort, created_at
 		FROM ad_creatives WHERE campaign_id=$1 ORDER BY sort, created_at`, campaignID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("AdCreatives: select from ad_creatives", err)
 	}
 	defer rows.Close()
 	out := []domain.AdCreative{}
 	for rows.Next() {
 		var cr domain.AdCreative
 		if err := rows.Scan(&cr.ID, &cr.CampaignID, &cr.Kind, &cr.MediaURL, &cr.PosterURL, &cr.Headline, &cr.Body, &cr.CTA, &cr.DurationS, &cr.Sort, &cr.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("AdCreatives: read row", err)
 		}
 		out = append(out, cr)
 	}
@@ -225,7 +225,7 @@ func (s *Store) AddAdCreative(ctx context.Context, cr domain.AdCreative) error {
 		  AND (SELECT count(*) FROM ad_creatives WHERE campaign_id=$2) < 5`,
 		cr.ID, cr.CampaignID, cr.Kind, cr.MediaURL, cr.PosterURL, cr.Headline, cr.Body, cr.CTA, cr.DurationS)
 	if err != nil {
-		return err
+		return wrapErr("AddAdCreative: insert into ad_creatives", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrAdState
@@ -237,7 +237,7 @@ func (s *Store) DeleteAdCreative(ctx context.Context, campaignID, creativeID str
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM ad_creatives cr USING ad_campaigns c
 		WHERE cr.id=$2 AND cr.campaign_id=$1 AND c.id=cr.campaign_id AND c.status IN ('draft', 'rejected')`, campaignID, creativeID)
 	if err != nil {
-		return err
+		return wrapErr("DeleteAdCreative: delete from ad_creatives", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrAdState
@@ -276,7 +276,7 @@ func (s *Store) adVenuesFor(ctx context.Context, campaignIDs []string, includeOp
 		  AND ($2 OR (cv.opted_out_at IS NULL AND v.status = 'approved' AND p.id IS NOT NULL))
 		ORDER BY cv.added_at, v.name`, campaignIDs, includeOptedOut)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("adVenuesFor: select from ad_campaign_venues", err)
 	}
 	defer rows.Close()
 	out := map[string][]domain.AdVenue{}
@@ -284,7 +284,7 @@ func (s *Store) adVenuesFor(ctx context.Context, campaignIDs []string, includeOp
 		var cid string
 		var av domain.AdVenue
 		if err := rows.Scan(&cid, &av.VendorID, &av.Name, &av.Town, &av.OfferNote, &av.OptedOutAt, &av.PlaceID, &av.Lat, &av.Lng, &av.Deal, &av.OpenNow); err != nil {
-			return nil, err
+			return nil, wrapErr("adVenuesFor: read row", err)
 		}
 		out[cid] = append(out[cid], av)
 	}
@@ -303,7 +303,7 @@ type AdVenueInput struct {
 func (s *Store) SetAdCampaignVenues(ctx context.Context, campaignID string, venues []AdVenueInput) ([]string, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("SetAdCampaignVenues: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	var status, objective string
@@ -311,7 +311,7 @@ func (s *Store) SetAdCampaignVenues(ctx context.Context, campaignID string, venu
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
-		return nil, err
+		return nil, wrapErr("SetAdCampaignVenues: select from ad_campaigns", err)
 	}
 	if objective != domain.AdObjectiveBrand || (status != domain.AdDraft && status != domain.AdRejected) {
 		return nil, ErrAdState
@@ -322,7 +322,7 @@ func (s *Store) SetAdCampaignVenues(ctx context.Context, campaignID string, venu
 		ids[i], notes[i] = v.VendorID, v.OfferNote
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM ad_campaign_venues WHERE campaign_id=$1 AND NOT (vendor_id = ANY($2))`, campaignID, ids); err != nil {
-		return nil, err
+		return nil, wrapErr("SetAdCampaignVenues: delete from ad_campaign_venues", err)
 	}
 	rows, err := tx.Query(ctx, `
 		INSERT INTO ad_campaign_venues (campaign_id, vendor_id, offer_note)
@@ -331,7 +331,7 @@ func (s *Store) SetAdCampaignVenues(ctx context.Context, campaignID string, venu
 		ON CONFLICT (campaign_id, vendor_id) DO UPDATE SET offer_note = EXCLUDED.offer_note
 		RETURNING vendor_id, (xmax = 0)`, campaignID, ids, notes)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("SetAdCampaignVenues: insert into ad_campaign_venues", err)
 	}
 	var added []string
 	for rows.Next() {
@@ -339,7 +339,7 @@ func (s *Store) SetAdCampaignVenues(ctx context.Context, campaignID string, venu
 		var inserted bool
 		if err := rows.Scan(&vid, &inserted); err != nil {
 			rows.Close()
-			return nil, err
+			return nil, wrapErr("SetAdCampaignVenues: read row", err)
 		}
 		if inserted {
 			added = append(added, vid)
@@ -347,7 +347,7 @@ func (s *Store) SetAdCampaignVenues(ctx context.Context, campaignID string, venu
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, wrapErr("SetAdCampaignVenues: read rows", err)
 	}
 	return added, tx.Commit(ctx)
 }
@@ -361,7 +361,7 @@ func (s *Store) AdCampaignsFeaturingVendor(ctx context.Context, vendorID string)
 		WHERE cv.vendor_id = $1 AND c.status NOT IN ('rejected')
 		ORDER BY c.starts_at DESC LIMIT 100`, vendorID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("AdCampaignsFeaturingVendor: query", err)
 	}
 	defer rows.Close()
 	out := []domain.AdCampaign{}
@@ -374,7 +374,7 @@ func (s *Store) AdCampaignsFeaturingVendor(ctx context.Context, vendorID string)
 			&c.TotalImpressions, &c.DailyImpressionCap, &c.ImpressionsServed, &c.Clicks, &c.AdultsOnly,
 			&c.PriceMinor, &c.Currency, &c.PaidAt, &c.PaymentRef, &c.ReviewedBy, &c.ReviewedAt, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt,
 			&optedOut, &note); err != nil {
-			return nil, err
+			return nil, wrapErr("AdCampaignsFeaturingVendor: read row", err)
 		}
 		c.Venues = []domain.AdVenue{{VendorID: vendorID, OptedOutAt: optedOut, OfferNote: note}}
 		c.Creatives = []domain.AdCreative{}
@@ -389,7 +389,7 @@ func (s *Store) SetAdVenueOptOut(ctx context.Context, campaignID, vendorID strin
 		WHERE campaign_id=$1 AND vendor_id=$2
 		  AND EXISTS (SELECT 1 FROM ad_campaigns c WHERE c.id=$1 AND c.objective='brand')`, campaignID, vendorID, optOut)
 	if err != nil {
-		return err
+		return wrapErr("SetAdVenueOptOut: update ad_campaign_venues", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -414,14 +414,14 @@ func (s *Store) SearchAdVenueCandidates(ctx context.Context, q string) ([]AdVenu
 		WHERE v.status = 'approved' AND (v.name ILIKE '%' || $1 || '%' OR v.town ILIKE '%' || $1 || '%')
 		ORDER BY v.name LIMIT 20`, q)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("SearchAdVenueCandidates: select from vendors", err)
 	}
 	defer rows.Close()
 	out := []AdVenueCandidate{}
 	for rows.Next() {
 		var c AdVenueCandidate
 		if err := rows.Scan(&c.VendorID, &c.Name, &c.Town, &c.Category); err != nil {
-			return nil, err
+			return nil, wrapErr("SearchAdVenueCandidates: read row", err)
 		}
 		out = append(out, c)
 	}
@@ -462,7 +462,7 @@ func (s *Store) ServableAdCampaigns(ctx context.Context, placement, userID strin
 		  AND EXISTS (SELECT 1 FROM ad_creatives cr WHERE cr.campaign_id = c.id)
 		LIMIT 200`, placement, userID, now, day, AdFrequencyCap, adult)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ServableAdCampaigns: query", err)
 	}
 	var out []AdCandidate
 	var ids []string
@@ -475,7 +475,7 @@ func (s *Store) ServableAdCampaigns(ctx context.Context, placement, userID strin
 			&c.PriceMinor, &c.Currency, &c.PaidAt, &c.PaymentRef, &c.ReviewedBy, &c.ReviewedAt, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt,
 			&cand.ImpressionsToday); err != nil {
 			rows.Close()
-			return nil, err
+			return nil, wrapErr("ServableAdCampaigns: read row", err)
 		}
 		cand.Campaign = c
 		out = append(out, cand)
@@ -483,7 +483,7 @@ func (s *Store) ServableAdCampaigns(ctx context.Context, placement, userID strin
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil || len(out) == 0 {
-		return nil, err
+		return nil, wrapErr("ServableAdCampaigns: read rows", err)
 	}
 	venues, err := s.adVenuesFor(ctx, ids, false)
 	if err != nil {
@@ -492,20 +492,20 @@ func (s *Store) ServableAdCampaigns(ctx context.Context, placement, userID strin
 	crRows, err := s.Pool.Query(ctx, `SELECT id, campaign_id, kind, media_url, poster_url, headline, body, cta, duration_s, sort, created_at
 		FROM ad_creatives WHERE campaign_id = ANY($1) ORDER BY sort`, ids)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ServableAdCampaigns: select from ad_creatives", err)
 	}
 	creatives := map[string][]domain.AdCreative{}
 	for crRows.Next() {
 		var cr domain.AdCreative
 		if err := crRows.Scan(&cr.ID, &cr.CampaignID, &cr.Kind, &cr.MediaURL, &cr.PosterURL, &cr.Headline, &cr.Body, &cr.CTA, &cr.DurationS, &cr.Sort, &cr.CreatedAt); err != nil {
 			crRows.Close()
-			return nil, err
+			return nil, wrapErr("ServableAdCampaigns: read row", err)
 		}
 		creatives[cr.CampaignID] = append(creatives[cr.CampaignID], cr)
 	}
 	crRows.Close()
 	if err := crRows.Err(); err != nil {
-		return nil, err
+		return nil, wrapErr("ServableAdCampaigns: read rows", err)
 	}
 	kept := out[:0]
 	for _, cand := range out {
@@ -529,7 +529,7 @@ func (s *Store) RecordAdServes(ctx context.Context, userID string, campaignIDs [
 		SELECT $1, x, $3, 1, now() FROM unnest($2::text[]) AS x
 		ON CONFLICT (user_id, campaign_id, day) DO UPDATE SET served = ad_serves.served + 1, last_served_at = now()`,
 		userID, campaignIDs, day)
-	return err
+	return wrapErr("RecordAdServes: insert into ad_serves", err)
 }
 
 // AdEvent is one interaction the app reports.
@@ -662,7 +662,7 @@ func (s *Store) RecordAdEvents(ctx context.Context, userID string, events []AdEv
 	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("RecordAdEvents: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	br := tx.SendBatch(ctx, &batch)
@@ -671,17 +671,17 @@ func (s *Store) RecordAdEvents(ctx context.Context, userID string, events []AdEv
 		var cnt int
 		if err := br.QueryRow().Scan(&cnt); err != nil {
 			_ = br.Close()
-			return 0, err
+			return 0, wrapErr("RecordAdEvents: query row", err)
 		}
 		if cnt > 0 {
 			accepted++
 		}
 	}
 	if err := br.Close(); err != nil {
-		return 0, err
+		return 0, wrapErr("RecordAdEvents: close batch", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return 0, err
+		return 0, wrapErr("RecordAdEvents: commit", err)
 	}
 	return accepted, nil
 }
@@ -691,13 +691,13 @@ func (s *Store) HideAdCampaign(ctx context.Context, userID, campaignID string, d
 	tag, err := s.Pool.Exec(ctx, `INSERT INTO ad_hides (user_id, campaign_id)
 		SELECT $1, $2 WHERE EXISTS (SELECT 1 FROM ad_campaigns WHERE id=$2) ON CONFLICT DO NOTHING`, userID, campaignID)
 	if err != nil {
-		return err
+		return wrapErr("HideAdCampaign: insert into ad_hides", err)
 	}
 	if tag.RowsAffected() == 1 {
 		_, err = s.Pool.Exec(ctx, `INSERT INTO ad_daily (campaign_id, day, hides) VALUES ($1, $2, 1)
 			ON CONFLICT (campaign_id, day) DO UPDATE SET hides = ad_daily.hides + 1`, campaignID, day)
 	}
-	return err
+	return wrapErr("HideAdCampaign: count hide in ad_daily", err)
 }
 
 // AdDailySeries returns a campaign's counters per day, oldest first.
@@ -705,14 +705,14 @@ func (s *Store) AdDailySeries(ctx context.Context, campaignID string) ([]domain.
 	rows, err := s.Pool.Query(ctx, `SELECT to_char(day, 'YYYY-MM-DD'), impressions, clicks, video_views, hides
 		FROM ad_daily WHERE campaign_id=$1 ORDER BY day`, campaignID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("AdDailySeries: select from ad_daily", err)
 	}
 	defer rows.Close()
 	out := []domain.AdDay{}
 	for rows.Next() {
 		var d domain.AdDay
 		if err := rows.Scan(&d.Day, &d.Impressions, &d.Clicks, &d.VideoViews, &d.Hides); err != nil {
-			return nil, err
+			return nil, wrapErr("AdDailySeries: read row", err)
 		}
 		out = append(out, d)
 	}
@@ -731,14 +731,14 @@ func (s *Store) AdVenueClickTotals(ctx context.Context, campaignID string) ([]Ad
 		FROM ad_venue_clicks vc LEFT JOIN vendors v ON v.id = vc.vendor_id
 		WHERE vc.campaign_id=$1 GROUP BY vc.vendor_id, v.name ORDER BY 3 DESC`, campaignID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("AdVenueClickTotals: select from ad_venue_clicks", err)
 	}
 	defer rows.Close()
 	out := []AdVenueClickTotal{}
 	for rows.Next() {
 		var t AdVenueClickTotal
 		if err := rows.Scan(&t.VendorID, &t.Name, &t.Clicks); err != nil {
-			return nil, err
+			return nil, wrapErr("AdVenueClickTotals: read row", err)
 		}
 		out = append(out, t)
 	}
@@ -759,17 +759,17 @@ func (s *Store) ReconcileAdSchedules(ctx context.Context, now time.Time, today t
 	tag, err := s.Pool.Exec(ctx, `UPDATE ad_campaigns SET status='ended', updated_at=now()
 		WHERE status IN ('live', 'paused', 'scheduled') AND (ends_at <= $1 OR impressions_served >= total_impressions)`, now)
 	if err != nil {
-		return out, err
+		return out, wrapErr("ReconcileAdSchedules: update ad_campaigns", err)
 	}
 	out.Ended = int(tag.RowsAffected())
 	tag, err = s.Pool.Exec(ctx, `UPDATE ad_campaigns SET status='live', updated_at=now()
 		WHERE status='scheduled' AND paid_at IS NOT NULL AND starts_at <= $1 AND ends_at > $1`, now)
 	if err != nil {
-		return out, err
+		return out, wrapErr("ReconcileAdSchedules: update ad_campaigns", err)
 	}
 	out.Started = int(tag.RowsAffected())
 	_, err = s.Pool.Exec(ctx, `DELETE FROM ad_serves WHERE day < $1`, today.AddDate(0, 0, -1))
-	return out, err
+	return out, wrapErr("ReconcileAdSchedules: delete from ad_serves", err)
 }
 
 // ---- pricing ----
@@ -781,7 +781,7 @@ func (s *Store) GetAdPricing(ctx context.Context) (domain.AdPricing, error) {
 		return domain.DefaultAdPricing(), nil
 	}
 	if err != nil {
-		return domain.DefaultAdPricing(), err
+		return domain.DefaultAdPricing(), wrapErr("GetAdPricing: select from platform_settings", err)
 	}
 	var p domain.AdPricing
 	if json.Unmarshal([]byte(val), &p) != nil || p.CPMMinor == nil {
@@ -793,11 +793,11 @@ func (s *Store) GetAdPricing(ctx context.Context) (domain.AdPricing, error) {
 func (s *Store) SaveAdPricing(ctx context.Context, p domain.AdPricing) error {
 	b, err := json.Marshal(p)
 	if err != nil {
-		return err
+		return wrapErr("SaveAdPricing: encode json", err)
 	}
 	_, err = s.Pool.Exec(ctx, `INSERT INTO platform_settings (key, value) VALUES ('ad_pricing', $1)
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, string(b))
-	return err
+	return wrapErr("SaveAdPricing: insert into platform_settings", err)
 }
 
 // ---- age ----
@@ -805,7 +805,7 @@ func (s *Store) SaveAdPricing(ctx context.Context, p domain.AdPricing) error {
 // SetUserAdultConfirmed records (or clears) a user's 18+ confirmation.
 func (s *Store) SetUserAdultConfirmed(ctx context.Context, userID string, confirmed bool) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE users SET adult_confirmed_at = CASE WHEN $2 THEN COALESCE(adult_confirmed_at, now()) ELSE NULL END WHERE id=$1`, userID, confirmed)
-	return err
+	return wrapErr("SetUserAdultConfirmed: update users", err)
 }
 
 func (s *Store) UserAdultConfirmed(ctx context.Context, userID string) (bool, error) {
@@ -814,5 +814,5 @@ func (s *Store) UserAdultConfirmed(ctx context.Context, userID string) (bool, er
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
-	return ok, err
+	return ok, wrapErr("UserAdultConfirmed: select from users", err)
 }

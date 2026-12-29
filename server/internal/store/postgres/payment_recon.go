@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"log"
 	"strings"
 	"time"
 
@@ -64,7 +65,7 @@ func scanReconFlag(row pgx.Row) (ReconFlag, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return f, ErrNotFound
 	}
-	return f, err
+	return f, wrapErr("scanReconFlag: read row", err)
 }
 
 // UpsertReconFlag opens a flag, or, when the same subject already has an
@@ -82,7 +83,7 @@ func (s *Store) UpsertReconFlag(ctx context.Context, f ReconFlag) (created bool,
 		RETURNING (xmax = 0)`,
 		newStoreID("rcf"), f.SubjectKind, f.SubjectID, f.Problem, f.Gateway, f.VendorID, f.SubjectLabel, f.LocalStatus,
 		f.GatewayStatus, f.GatewayPaymentID, f.AmountMinor, f.Currency, f.Detail, f.Action, f.StuckSince).Scan(&created)
-	return created, err
+	return created, wrapErr("UpsertReconFlag: insert into payment_recon_flags", err)
 }
 
 // RecordReconFix records a fix the reconciliation made itself, as a flag
@@ -95,7 +96,7 @@ func (s *Store) RecordReconFix(ctx context.Context, f ReconFlag, resolution stri
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15, now(), 'system', $16)`,
 		newStoreID("rcf"), f.SubjectKind, f.SubjectID, f.Problem, f.Gateway, f.VendorID, f.SubjectLabel, f.LocalStatus,
 		f.GatewayStatus, f.GatewayPaymentID, f.AmountMinor, f.Currency, f.Detail, f.Action, f.StuckSince, resolution)
-	return err
+	return wrapErr("RecordReconFix: insert into payment_recon_flags", err)
 }
 
 // ReconFlags lists every open flag and those resolved since resolvedSince,
@@ -108,7 +109,7 @@ func (s *Store) ReconFlags(ctx context.Context, resolvedSince time.Time, limit i
 		WHERE f.resolved_at IS NULL OR f.resolved_at >= $1
 		ORDER BY (f.resolved_at IS NULL) DESC, COALESCE(f.resolved_at, f.last_seen_at) DESC LIMIT $2`, resolvedSince, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ReconFlags: query", err)
 	}
 	defer rows.Close()
 	out := []ReconFlag{}
@@ -132,7 +133,7 @@ func (s *Store) ResolveReconFlag(ctx context.Context, id, by, resolution string)
 	tag, err := s.Pool.Exec(ctx, `UPDATE payment_recon_flags SET resolved_at = now(), resolved_by = $2, resolution = $3
 		WHERE id = $1 AND resolved_at IS NULL`, id, by, resolution)
 	if err != nil {
-		return err
+		return wrapErr("ResolveReconFlag: update payment_recon_flags", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -146,7 +147,7 @@ func (s *Store) ResolveOpenReconFlags(ctx context.Context, kind, subjectID, prob
 	tag, err := s.Pool.Exec(ctx, `UPDATE payment_recon_flags SET resolved_at = now(), resolved_by = 'system', resolution = $4
 		WHERE subject_kind = $1 AND subject_id = $2 AND problem = $3 AND resolved_at IS NULL`, kind, subjectID, problem, resolution)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("ResolveOpenReconFlags: update payment_recon_flags", err)
 	}
 	return tag.RowsAffected(), nil
 }
@@ -167,7 +168,7 @@ func (s *Store) ClearSettledReconFlags(ctx context.Context) (int64, error) {
 				AND vs.status IN ('active','past_due') AND vs.current_period_end <= f.stuck_since))
 		)`)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("ClearSettledReconFlags: update payment_recon_flags", err)
 	}
 	return tag.RowsAffected(), nil
 }
@@ -176,7 +177,7 @@ func (s *Store) ClearSettledReconFlags(ctx context.Context) (int64, error) {
 func (s *Store) PruneReconFlags(ctx context.Context, before time.Time) (int64, error) {
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM payment_recon_flags WHERE resolved_at IS NOT NULL AND resolved_at < $1`, before)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("PruneReconFlags: delete from payment_recon_flags", err)
 	}
 	return tag.RowsAffected(), nil
 }
@@ -198,7 +199,7 @@ func (s *Store) ReconBookingPayments(ctx context.Context, olderThan, notBefore t
 		WHERE p.status = 'created' AND p.created_at <= $1 AND p.created_at > $2
 		ORDER BY p.created_at LIMIT $3`, olderThan, notBefore, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ReconBookingPayments: query", err)
 	}
 	defer rows.Close()
 	out := []ReconBookingPayment{}
@@ -209,7 +210,7 @@ func (s *Store) ReconBookingPayments(ctx context.Context, olderThan, notBefore t
 			&r.Currency, &r.Status, &r.CheckoutURL, &fields, &r.CheckoutMethod, &r.GatewayCheckoutRef,
 			&r.BookingAmountMinor, &r.BookingCurrency, &r.FxRateMicros, &r.CreatedAt, &r.UpdatedAt,
 			&r.BookingCode, &r.BookingStatus, &r.VendorID); err != nil {
-			return nil, err
+			return nil, wrapErr("ReconBookingPayments: read row", err)
 		}
 		out = append(out, r)
 	}
@@ -223,7 +224,7 @@ func (s *Store) ReconPurchases(ctx context.Context, olderThan, notBefore time.Ti
 		WHERE status = 'created' AND created_at <= $1 AND created_at > $2
 		ORDER BY created_at LIMIT $3`, olderThan, notBefore, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ReconPurchases: query", err)
 	}
 	defer rows.Close()
 	out := []Purchase{}
@@ -247,7 +248,7 @@ func (s *Store) ReconBillingOrders(ctx context.Context, olderThan, notBefore tim
 		WHERE status = 'pending' AND created_at <= $1 AND created_at > $2
 		ORDER BY created_at LIMIT $3`, olderThan, notBefore, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ReconBillingOrders: select from payment_orders", err)
 	}
 	defer rows.Close()
 	out := []domain.PaymentOrder{}
@@ -255,7 +256,7 @@ func (s *Store) ReconBillingOrders(ctx context.Context, olderThan, notBefore tim
 		var o domain.PaymentOrder
 		if err := rows.Scan(&o.OrderID, &o.Kind, &o.VendorID, &o.UserID, &o.PackageSlug, &o.Interval,
 			&o.AmountCents, &o.Currency, &o.Status, &o.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("ReconBillingOrders: read row", err)
 		}
 		out = append(out, o)
 	}
@@ -291,7 +292,7 @@ func (s *Store) ReconLateRenewals(ctx context.Context, lateBefore, notBefore tim
 			AND vs.current_period_end <= $1 AND vs.current_period_end > $2
 		ORDER BY vs.current_period_end LIMIT $3`, lateBefore, notBefore, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ReconLateRenewals: select from vendor_subscriptions", err)
 	}
 	defer rows.Close()
 	out := []LateRenewal{}
@@ -299,7 +300,7 @@ func (s *Store) ReconLateRenewals(ctx context.Context, lateBefore, notBefore tim
 		var r LateRenewal
 		if err := rows.Scan(&r.VendorID, &r.VendorName, &r.PackageSlug, &r.Interval, &r.Status, &r.PeriodEnd,
 			&r.SubscriptionID, &r.OrderID); err != nil {
-			return nil, err
+			return nil, wrapErr("ReconLateRenewals: read row", err)
 		}
 		out = append(out, r)
 	}
@@ -312,7 +313,7 @@ func (s *Store) BillingPaymentRecorded(ctx context.Context, providerPaymentID st
 	var ok bool
 	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM payment_transactions
 		WHERE provider = 'payhere' AND provider_payment_id = $1)`, providerPaymentID).Scan(&ok)
-	return ok, err
+	return ok, wrapErr("BillingPaymentRecorded: select", err)
 }
 
 // VendorHasNewerPaidOrder reports whether the vendor paid for a plan
@@ -323,7 +324,7 @@ func (s *Store) VendorHasNewerPaidOrder(ctx context.Context, vendorID, orderID s
 		SELECT 1 FROM payment_orders o, payment_orders this
 		WHERE this.order_id = $2 AND o.vendor_id = $1 AND o.kind = 'vendor_subscription' AND o.status = 'paid'
 			AND o.order_id <> this.order_id AND o.created_at > this.created_at)`, vendorID, orderID).Scan(&ok)
-	return ok, err
+	return ok, wrapErr("VendorHasNewerPaidOrder: select", err)
 }
 
 // CancelAbandonedPaymentOrder marks a still-pending plan or card checkout
@@ -333,7 +334,7 @@ func (s *Store) CancelAbandonedPaymentOrder(ctx context.Context, orderID string)
 	tag, err := s.Pool.Exec(ctx, `UPDATE payment_orders SET status = 'cancelled', updated_at = now()
 		WHERE order_id = $1 AND status = 'pending'`, orderID)
 	if err != nil {
-		return false, err
+		return false, wrapErr("CancelAbandonedPaymentOrder: update payment_orders", err)
 	}
 	return tag.RowsAffected() == 1, nil
 }
@@ -351,6 +352,8 @@ func prefixCols(prefix, cols string) string {
 // AdCampaignVendorID is the vendor that runs an ad campaign, or "".
 func (s *Store) AdCampaignVendorID(ctx context.Context, campaignID string) string {
 	var vendorID string
-	_ = s.Pool.QueryRow(ctx, `SELECT advertiser_vendor_id FROM ad_campaigns WHERE id = $1`, campaignID).Scan(&vendorID)
+	if err := s.Pool.QueryRow(ctx, `SELECT advertiser_vendor_id FROM ad_campaigns WHERE id = $1`, campaignID).Scan(&vendorID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		log.Printf("store: look up ad campaign vendor failed (campaign_id=%s): %v", campaignID, err)
+	}
 	return vendorID
 }

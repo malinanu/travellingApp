@@ -144,6 +144,7 @@ func (s *Server) handleAdminSendGrowthTips(w http.ResponseWriter, r *http.Reques
 		err := s.queueEmail(r.Context(), outEmail{Key: emailVendorGrowthTips, To: admin,
 			Subject: "[Test] " + in.Subject, HTML: renderEmail(growthTipsMail(b, sampleBusiness))})
 		if err != nil {
+			// queueEmail has logged the cause.
 			writeErr(w, http.StatusServiceUnavailable, "The test couldn't be queued. Please try again in a minute.")
 			return
 		}
@@ -164,7 +165,7 @@ func (s *Server) handleAdminSendGrowthTips(w http.ResponseWriter, r *http.Reques
 	}
 	recips, err := s.Store.GrowthTipRecipients(r.Context())
 	if err != nil {
-		log.Printf("growth tips: count recipients: %v", err)
+		log.Printf("growth tips: count recipients for broadcast=%s (reported as 0): %v", b.ID, err)
 	}
 	s.logAdminAction(r.Context(), "email.growth_tips_broadcast", "vendor_tip_broadcast", b.ID,
 		map[string]any{"subject": b.Subject, "recipients": len(recips)})
@@ -176,8 +177,11 @@ func (s *Server) handleAdminSendGrowthTips(w http.ResponseWriter, r *http.Reques
 func (s *Server) RunGrowthTipsBroadcasts(ctx context.Context) error {
 	for ctx.Err() == nil {
 		b, ok, err := s.Store.ClaimNextTipBroadcast(ctx, growthTipsStaleAfter)
-		if err != nil || !ok {
-			return err
+		if err != nil {
+			return fmt.Errorf("growth tips: claim next broadcast: %w", err)
+		}
+		if !ok {
+			return nil
 		}
 		n, sendErr := s.sendGrowthTips(ctx, b)
 		errText := ""
@@ -189,9 +193,13 @@ func (s *Server) RunGrowthTipsBroadcasts(ctx context.Context) error {
 		err = s.Store.FinishTipBroadcast(fctx, b.ID, n, errText)
 		cancel()
 		if err != nil {
-			return err
+			return fmt.Errorf("growth tips: record end of broadcast=%s (%d queued): %w", b.ID, n, err)
 		}
-		log.Printf("growth tips: broadcast %s queued for %d owner(s)", b.ID, n)
+		if sendErr != nil {
+			log.Printf("growth tips: broadcast=%s queued for %d owner(s) with errors: %v", b.ID, n, sendErr)
+		} else {
+			log.Printf("growth tips: broadcast=%s queued for %d owner(s)", b.ID, n)
+		}
 	}
 	return ctx.Err()
 }
@@ -199,7 +207,7 @@ func (s *Server) RunGrowthTipsBroadcasts(ctx context.Context) error {
 func (s *Server) sendGrowthTips(ctx context.Context, b postgres.TipBroadcast) (int, error) {
 	recips, err := s.Store.GrowthTipRecipients(ctx)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("list recipients: %w", err)
 	}
 	n, failed := 0, 0
 	var lastErr error

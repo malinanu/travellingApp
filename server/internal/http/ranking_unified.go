@@ -82,7 +82,9 @@ func (s *Server) engineRank(ctx context.Context, places []domain.Place, maps map
 // part of the traveller JSON matching reads.
 func placeDataMap(p domain.Place) map[string]any {
 	m := map[string]any{}
-	_ = json.Unmarshal(p.Data, &m)
+	if err := json.Unmarshal(p.Data, &m); err != nil && len(p.Data) > 0 {
+		log.Printf("ranking: place data can't be read, ranking it without (place_id=%s): %v", p.ID, err)
+	}
 	normalizePlaceCategory(m)
 	return m
 }

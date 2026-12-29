@@ -45,7 +45,7 @@ func scanEvent(row pgx.Row) (domain.Event, error) {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return e, ErrNotFound
 		}
-		return e, err
+		return e, wrapErr("scanEvent: read row", err)
 	}
 	if endsAt.Valid {
 		t := endsAt.Time
@@ -128,7 +128,7 @@ func (s *Store) EventByID(ctx context.Context, id string) (domain.Event, error) 
 func (s *Store) DeleteVendorEvent(ctx context.Context, vendorID, eventID string) error {
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM events WHERE id=$1 AND vendor_id=$2`, eventID, vendorID)
 	if err != nil {
-		return err
+		return wrapErr("DeleteVendorEvent: delete from events", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -149,7 +149,7 @@ func (s *Store) SetEventStatus(ctx context.Context, eventID string, status domai
 func (s *Store) ListVendorEvents(ctx context.Context, vendorID string) ([]domain.Event, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT`+eventSelectCols+` FROM events WHERE vendor_id=$1 ORDER BY starts_at DESC`, vendorID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListVendorEvents: query", err)
 	}
 	defer rows.Close()
 	out := []domain.Event{}
@@ -207,7 +207,7 @@ func (s *Store) ListEvents(ctx context.Context, f EventFilter) ([]domain.Event, 
 	q := `SELECT` + eventSelectCols + ` FROM events` + where + ` ORDER BY starts_at ASC LIMIT ` + arg(limit)
 	rows, err := s.Pool.Query(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListEvents: query", err)
 	}
 	defer rows.Close()
 	out := []domain.Event{}

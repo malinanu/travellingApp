@@ -28,7 +28,7 @@ func (s *Store) InsertEngineEvents(ctx context.Context, userID string, events []
 		return 0, nil
 	}
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("InsertEngineEvents: select from users", err)
 	}
 
 	// The vendor behind each place.
@@ -42,19 +42,19 @@ func (s *Store) InsertEngineEvents(ctx context.Context, userID string, events []
 	if len(lookup) > 0 {
 		rows, err := s.Pool.Query(ctx, `SELECT id, COALESCE(vendor_id, '') FROM places WHERE id = ANY($1)`, lookup)
 		if err != nil {
-			return 0, err
+			return 0, wrapErr("InsertEngineEvents: select from places", err)
 		}
 		for rows.Next() {
 			var id, vid string
 			if err := rows.Scan(&id, &vid); err != nil {
 				rows.Close()
-				return 0, err
+				return 0, wrapErr("InsertEngineEvents: read row", err)
 			}
 			placeVendor[id] = vid
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return 0, err
+			return 0, wrapErr("InsertEngineEvents: read rows", err)
 		}
 	}
 
@@ -113,7 +113,7 @@ func (s *Store) InsertEngineEvents(ctx context.Context, userID string, events []
 		ORDER BY e.ord`,
 		userID, kinds, places, vendors, modeIDs, percents, datas, ats)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("InsertEngineEvents: insert into engine_events", err)
 	}
 	return tag.RowsAffected(), nil
 }
@@ -139,14 +139,14 @@ func (s *Store) GuestVibeStats(ctx context.Context, vendorIDs []string) (map[str
 		WHERE vendor_id = ANY($1) AND NOT dismissed AND vibe_answer IS NOT NULL
 		GROUP BY vendor_id, COALESCE(mode_id, '')`, vendorIDs)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("GuestVibeStats: select from post_visit_feedback", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var vid, mid string
 		var st GuestVibeStat
 		if err := rows.Scan(&vid, &mid, &st.Answers, &st.Sum); err != nil {
-			return nil, err
+			return nil, wrapErr("GuestVibeStats: read row", err)
 		}
 		if out[vid] == nil {
 			out[vid] = map[string]GuestVibeStat{}

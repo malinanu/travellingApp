@@ -9,6 +9,7 @@ package httpapi
 // monthly vendor report (Deals 7/8) uses too.
 
 import (
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -121,7 +122,7 @@ func (s *Server) handleVendorDealNumbers(w http.ResponseWriter, r *http.Request)
 	if raw := r.URL.Query().Get("months"); raw != "" {
 		m, err := strconv.Atoi(raw)
 		if err != nil || m < 1 || m > dealNumbersMaxMonths {
-			writeErr(w, http.StatusBadRequest, "months must be a whole number from 1 to 24")
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("Months must be a whole number from 1 to %d.", dealNumbersMaxMonths))
 			return
 		}
 		n = m
@@ -189,7 +190,7 @@ func (s *Server) handleAdminDealNumbers(w http.ResponseWriter, r *http.Request) 
 	if m := q.Get("month"); m != "" {
 		t, err := parseStatementMonth(m)
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, "month must look like 2026-12")
+			writeErr(w, http.StatusBadRequest, "The month must look like 2026-12.")
 			return
 		}
 		from = t
@@ -198,7 +199,7 @@ func (s *Server) handleAdminDealNumbers(w http.ResponseWriter, r *http.Request) 
 	if raw := q.Get("threshold"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 0 || n > 100 {
-			writeErr(w, http.StatusBadRequest, "threshold must be a percent from 0 to 100")
+			writeErr(w, http.StatusBadRequest, "The threshold must be a percent from 0 to 100.")
 			return
 		}
 		alert.RatePercent = n
@@ -206,7 +207,7 @@ func (s *Server) handleAdminDealNumbers(w http.ResponseWriter, r *http.Request) 
 	if raw := q.Get("minClaims"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 || n > 100000 {
-			writeErr(w, http.StatusBadRequest, "minClaims must be a whole number of at least 1")
+			writeErr(w, http.StatusBadRequest, "Minimum claims must be a whole number from 1 to 100000.")
 			return
 		}
 		alert.MinClaims = n

@@ -38,14 +38,14 @@ func (s *Store) MessageProviderStats(ctx context.Context, since time.Time) ([]Me
 		GROUP BY provider, channel
 		ORDER BY provider, channel`, since)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("MessageProviderStats: select from message_sends", err)
 	}
 	defer rows.Close()
 	out := []MessageProviderStat{}
 	for rows.Next() {
 		var st MessageProviderStat
 		if err := rows.Scan(&st.Provider, &st.Channel, &st.Total, &st.Failed, &st.LastFailedAt, &st.LastError); err != nil {
-			return nil, err
+			return nil, wrapErr("MessageProviderStats: read row", err)
 		}
 		out = append(out, st)
 	}
@@ -90,14 +90,14 @@ func (s *Store) RecentMessageSends(ctx context.Context, f MessageSendFilter) ([]
 		ORDER BY id DESC
 		LIMIT $5`, f.Status, f.Provider, f.Channel, f.BeforeID, f.Limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("RecentMessageSends: select from message_sends", err)
 	}
 	defer rows.Close()
 	out := []MessageSendRow{}
 	for rows.Next() {
 		var r MessageSendRow
 		if err := rows.Scan(&r.ID, &r.Kind, &r.Channel, &r.Provider, &r.PhoneKey, &r.Status, &r.Error, &r.CreatedAt, &r.UpdatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("RecentMessageSends: read row", err)
 		}
 		out = append(out, r)
 	}
@@ -130,7 +130,7 @@ func (s *Store) SaveSMSBalanceHealth(ctx context.Context, h SMSBalanceHealth) (S
 		RETURNING provider, state, balance, balance_text, threshold, detail, checked_at, state_since`,
 		h.Provider, h.State, h.Balance, clipErr(h.BalanceText, 100), h.Threshold, clipErr(h.Detail, 500)).Scan(
 		&out.Provider, &out.State, &out.Balance, &out.BalanceText, &out.Threshold, &out.Detail, &out.CheckedAt, &out.StateSince)
-	return out, err
+	return out, wrapErr("SaveSMSBalanceHealth: insert into sms_balance_health", err)
 }
 
 // SMSBalanceHealth returns the last reading; ErrNotFound before the first.
@@ -143,5 +143,5 @@ func (s *Store) SMSBalanceHealth(ctx context.Context, provider string) (SMSBalan
 	if errors.Is(err, pgx.ErrNoRows) {
 		return h, ErrNotFound
 	}
-	return h, err
+	return h, wrapErr("SMSBalanceHealth: select from sms_balance_health", err)
 }

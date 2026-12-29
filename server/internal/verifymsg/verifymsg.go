@@ -21,6 +21,7 @@ import (
 
 	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/phone"
+	"github.com/spotto/server/internal/upstream"
 )
 
 const (
@@ -136,6 +137,16 @@ func New(cfg Config) *Providers {
 	return p
 }
 
+// maskedErr keeps the original error for errors.Is/As but prints a copy
+// with the verification code masked out.
+type maskedErr struct {
+	err  error
+	text string
+}
+
+func (e maskedErr) Error() string { return e.text }
+func (e maskedErr) Unwrap() error { return e.err }
+
 // whatsAppReady is the phone-verification check: credentials plus the
 // default code template. WhatsAppConfigured is the same without the
 // template, for messages that name their own.
@@ -198,7 +209,7 @@ func Message(code string) string {
 func (p *Providers) Send(ctx context.Context, channel, rawPhone, code string, opts Options) (Result, error) {
 	to := phone.E164(rawPhone)
 	if to == "" {
-		return Result{}, errors.New("no phone number")
+		return Result{}, errors.New("verifymsg: send code: no usable phone number")
 	}
 	tplName, tplLang := p.cfg.WhatsAppTemplate, p.cfg.WhatsAppTemplateLang
 	if opts.WhatsAppTemplate != "" {
@@ -224,7 +235,7 @@ func (p *Providers) Send(ctx context.Context, channel, rawPhone, code string, op
 		provider = ProviderTwilio
 		ready, send = p.twilioReady(), func() (string, error) { return "", p.sendTwilio(ctx, to, Message(code)) }
 	default:
-		return Result{}, fmt.Errorf("unknown channel %q", channel)
+		return Result{}, fmt.Errorf("verifymsg: send code: unknown channel %q", channel)
 	}
 	if !ready {
 		if p.cfg.Production {
@@ -237,8 +248,15 @@ func (p *Providers) Send(ctx context.Context, channel, rawPhone, code string, op
 	}
 	id, err := send()
 	if err != nil {
-		log.Printf("verifymsg: %s to %s failed: %s", channel, phone.Masked(rawPhone), strings.ReplaceAll(err.Error(), code, "******"))
-		return Result{Provider: provider}, err
+		// The provider's reply can quote the message text, so the code is
+		// masked in the log and in the error handed back.
+		text := err.Error()
+		if code != "" {
+			text = strings.ReplaceAll(text, code, "******")
+		}
+		masked := errors.New(text)
+		log.Printf("verifymsg: send code by %s (%s) to %s failed: %v", channel, provider, phone.Masked(rawPhone), masked)
+		return Result{Provider: provider}, fmt.Errorf("verifymsg: send code by %s (%s): %w", channel, provider, maskedErr{err: err, text: masked.Error()})
 	}
 	return Result{Provider: provider, MessageID: id}, nil
 }
@@ -249,7 +267,7 @@ func (p *Providers) Send(ctx context.Context, channel, rawPhone, code string, op
 func (p *Providers) SendWhatsAppTemplate(ctx context.Context, rawPhone string, t WhatsAppTemplate) (string, error) {
 	to := phone.E164(rawPhone)
 	if to == "" {
-		return "", errors.New("no phone number")
+		return "", errors.New("verifymsg: WhatsApp template: no usable phone number")
 	}
 	if !p.WhatsAppConfigured() || t.Name == "" {
 		return "", ErrChannelUnavailable
@@ -261,7 +279,7 @@ func (p *Providers) SendWhatsAppTemplate(ctx context.Context, rawPhone string, t
 func (p *Providers) SendSMS(ctx context.Context, rawPhone, text string) (Result, error) {
 	to := phone.E164(rawPhone)
 	if to == "" {
-		return Result{}, errors.New("no phone number")
+		return Result{}, errors.New("verifymsg: SMS: no usable phone number")
 	}
 	if phone.IsSriLankan(rawPhone) {
 		if !p.textLKReady() {
@@ -309,7 +327,7 @@ func (p *Providers) sendTemplate(ctx context.Context, to string, t WhatsAppTempl
 	endpoint := fmt.Sprintf("%s/%s/%s/messages", p.whatsAppBase, p.cfg.WhatsAppAPIVersion, url.PathEscape(p.cfg.WhatsAppPhoneNumberID))
 	raw, err := p.postJSON(ctx, endpoint, p.cfg.WhatsAppAccessToken, body)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("whatsapp: send template %q: %w", t.Name, err)
 	}
 	var reply struct {
 		Messages []struct {
@@ -330,8 +348,10 @@ func (p *Providers) sendTextLK(ctx context.Context, to, text string) error {
 		"type":      "plain",
 		"message":   text,
 	}
-	_, err := p.postJSON(ctx, p.textLKURL, p.cfg.TextLKAPIToken, body)
-	return err
+	if _, err := p.postJSON(ctx, p.textLKURL, p.cfg.TextLKAPIToken, body); err != nil {
+		return fmt.Errorf("text.lk: send SMS: %w", err)
+	}
+	return nil
 }
 
 // Balance is an SMS provider's remaining credit as it reports it.
@@ -357,13 +377,13 @@ func (p *Providers) TextLKBalance(ctx context.Context) (Balance, error) {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.textLKBalanceURL, nil)
 	if err != nil {
-		return Balance{}, err
+		return Balance{}, fmt.Errorf("text.lk balance: build request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+p.cfg.TextLKAPIToken)
 	req.Header.Set("Accept", "application/json")
 	raw, err := p.do(req)
 	if err != nil {
-		return Balance{}, err
+		return Balance{}, fmt.Errorf("text.lk balance: %w", err)
 	}
 	return parseTextLKBalance(raw)
 }
@@ -373,7 +393,7 @@ func parseTextLKBalance(raw []byte) (Balance, error) {
 		Data json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(raw, &reply); err != nil || len(reply.Data) == 0 {
-		return Balance{}, fmt.Errorf("text.lk balance: unexpected reply: %.200s", strings.TrimSpace(string(raw)))
+		return Balance{}, fmt.Errorf("text.lk balance: unexpected reply: %s", upstream.Message(raw))
 	}
 	text := ""
 	var obj map[string]json.RawMessage
@@ -388,7 +408,7 @@ func parseTextLKBalance(raw []byte) (Balance, error) {
 		text = jsonScalar(reply.Data)
 	}
 	if text == "" {
-		return Balance{}, fmt.Errorf("text.lk balance: no balance in reply: %.200s", strings.TrimSpace(string(raw)))
+		return Balance{}, fmt.Errorf("text.lk balance: no balance in reply: %s", upstream.Message(raw))
 	}
 	b := Balance{Text: text}
 	b.Amount, b.Known = ParseAmount(text)
@@ -445,22 +465,24 @@ func (p *Providers) sendTwilio(ctx context.Context, to, text string) error {
 	endpoint := fmt.Sprintf("%s/2010-04-01/Accounts/%s/Messages.json", p.twilioBase, url.PathEscape(p.cfg.TwilioAccountSID))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
-		return err
+		return fmt.Errorf("twilio: send SMS: build request: %w", err)
 	}
 	req.SetBasicAuth(p.cfg.TwilioAccountSID, p.cfg.TwilioAuthToken)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	_, err = p.do(req)
-	return err
+	if _, err = p.do(req); err != nil {
+		return fmt.Errorf("twilio: send SMS: %w", err)
+	}
+	return nil
 }
 
 func (p *Providers) postJSON(ctx context.Context, endpoint, bearer string, body any) ([]byte, error) {
 	b, err := json.Marshal(body)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("encode request: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(b))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("build request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	req.Header.Set("Content-Type", "application/json")
@@ -471,12 +493,14 @@ func (p *Providers) postJSON(ctx context.Context, endpoint, bearer string, body 
 func (p *Providers) do(req *http.Request) ([]byte, error) {
 	res, err := p.client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s: %w", req.URL.Host, upstream.ScrubURL(err))
 	}
 	defer res.Body.Close()
 	respBody, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
 	if res.StatusCode >= 300 {
-		return nil, fmt.Errorf("%s: HTTP %d: %s", req.URL.Host, res.StatusCode, strings.TrimSpace(string(respBody)))
+		// Only the provider's short reason: a whole body can quote the
+		// number and the message text (a code).
+		return nil, fmt.Errorf("%s: HTTP %d: %s", req.URL.Host, res.StatusCode, upstream.Message(respBody))
 	}
 	// text.lk answers 200 even for some failures, with {"status":"error"}.
 	var status struct {
@@ -484,7 +508,7 @@ func (p *Providers) do(req *http.Request) ([]byte, error) {
 		Message string `json:"message"`
 	}
 	if json.Unmarshal(respBody, &status) == nil && status.Status == "error" {
-		return nil, fmt.Errorf("%s: %s", req.URL.Host, status.Message)
+		return nil, fmt.Errorf("%s: provider reported an error: %s", req.URL.Host, upstream.Message([]byte(status.Message)))
 	}
 	return respBody, nil
 }

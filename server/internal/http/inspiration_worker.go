@@ -56,7 +56,7 @@ func (s *Server) processExtraction(parent context.Context, job domain.LinkExtrac
 	job.VideoBytes, job.VideoSecs = res.VideoBytes, res.VideoSecs
 	if err != nil {
 		job.ProcessingMs = int(time.Since(start).Milliseconds())
-		log.Printf("inspiration worker: %s %s: %v", job.Platform, job.CanonicalURL, err)
+		log.Printf("inspiration worker: extract %s %s (attempt %d): %v", job.Platform, job.CanonicalURL, job.Attempts, err)
 		var xe *reelextract.Error
 		if !errors.As(err, &xe) {
 			xe = &reelextract.Error{Message: reelextract.MsgAnalysisFail, Retryable: true}
@@ -181,6 +181,7 @@ func (s *Server) resolveExtractedPlace(ctx context.Context, ep *domain.Extracted
 	ep.GeoPlaceID = geoID
 	gp, err := s.Store.GeoPlaceByID(ctx, geoID)
 	if err != nil {
+		log.Printf("inspiration worker: load geo place %s for %q (left unmatched to the catalog): %v", geoID, ep.Name, err)
 		return
 	}
 	if ep.Kind == "" {

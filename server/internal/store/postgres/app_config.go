@@ -44,12 +44,12 @@ func (s *Store) GetAppConfig(ctx context.Context) (domain.AppConfig, error) {
 		return def, nil
 	}
 	if err != nil {
-		return def, err
+		return def, wrapErr("GetAppConfig: select from platform_settings", err)
 	}
 	cfg := def
 	cfg.Flags = nil
 	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return def, err
+		return def, wrapErr("GetAppConfig: decode json", err)
 	}
 	merged := def.Flags
 	for k, v := range cfg.Flags {
@@ -66,5 +66,5 @@ func (s *Store) SaveAppConfig(ctx context.Context, cfg domain.AppConfig) error {
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO platform_settings (key, value) VALUES ('app_config', $1)
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, jsonb(cfg))
-	return err
+	return wrapErr("SaveAppConfig: insert into platform_settings", err)
 }

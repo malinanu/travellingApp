@@ -13,7 +13,8 @@ import { useState } from 'react';
 
 import {
   DataTable, DetailList, Drawer, EmptyState, Money, StatusPill, downloadAuthed, formatLocalDate, formatLocalDateTime, formatMinor, useConfirm,
-  type LedgerEntry, type Payout, type PayoutAccount, type PayoutStatus, BRAND_NAME } from '@spotto/shared';
+  type LedgerEntry, type Payout, type PayoutAccount, type PayoutStatus, BRAND_NAME, errorMessage,
+} from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
@@ -61,7 +62,7 @@ export default function PayoutsPage() {
         sub="Drafted every Monday 03:00 (Sri Lanka) for vendors with at least LKR 1,000 payable and verified bank details. Approve, export the bank file, transfer, then mark paid."
         actions={canPay && (
           <>
-            <button className="btn" onClick={() => downloadAuthed(api, '/admin/payouts-export.csv?status=approved', 'spotto-payouts-approved.csv')}>
+            <button className="btn" onClick={() => downloadAuthed(api, '/admin/payouts-export.csv?status=approved', 'spotto-payouts-approved.csv').catch((e) => window.alert(errorMessage(e, 'Couldn’t download the file. Please try again.')))}>
               <Download size={14} /> Bank file (approved)
             </button>
             <button className="btn btn-primary" disabled={run.isPending} onClick={async () => {
@@ -166,7 +167,7 @@ function PayoutDrawer({ payout, canPay, onClose }: { payout: Payout; canPay: boo
   const act = useMutation({
     mutationFn: ({ action, body }: { action: string; body?: object }) => api.post(`/admin/payouts/${p.id}/${action}`, body ?? {}),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-payouts'] }); onClose(); },
-    onError: (e) => setError(e instanceof Error ? e.message : 'Couldn’t do that'),
+    onError: (e) => setError(errorMessage(e, 'Couldn’t do that. Please try again.')),
   });
   const verify = useMutation({
     mutationFn: () => api.post(`/admin/vendors/${p.vendorId}/payout-account/verify`),

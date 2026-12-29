@@ -16,7 +16,8 @@ import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
   resolveMediaUrl, shrinkImage, timeAgo, uploadMedia, validateFile,
-  type AudioDepth, type AudioVariant, type ContentChapter, type ContentItem, type ContentTranscript, type ContentType, type ItineraryDay, type StudioTown, FieldError, fieldErrorId, requiredRule, useRequiredFields } from '@spotto/shared';
+  type AudioDepth, type AudioVariant, type ContentChapter, type ContentItem, type ContentTranscript, type ContentType, type ItineraryDay, type StudioTown, FieldError, fieldErrorId, requiredRule, useRequiredFields, errorMessage, UserError,
+} from '@spotto/shared';
 import { ChaptersTimeline } from '../../../components/chapters-timeline';
 import { Field, ItineraryEditor, LinkedPlaces, MarkdownEditor, StatusPill } from '../../../components/content-fields';
 import { CONTENT_TYPES, LANGUAGES, contentTypeMeta, formatDuration, languageName } from '../../../components/content-meta';
@@ -208,7 +209,7 @@ function Editor() {
       const msg = await fn();
       if (msg) setNotice(msg);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
+      setError(errorMessage(e, 'Something went wrong. Please try again.'));
       setErrorAt(label);
     } finally {
       setBusy(null);
@@ -227,8 +228,8 @@ function Editor() {
   const uploadCover = (file: File) =>
     run('cover', async () => {
       const bad = validateFile(file, 'image');
-      if (bad) throw new Error(bad);
-      if (!idRef.current && !form.title.trim()) throw new Error(TITLE_FIRST);
+      if (bad) throw new UserError(bad);
+      if (!idRef.current && !form.title.trim()) throw new UserError(TITLE_FIRST);
       const pid = await ensureId();
       await uploadMedia(api, file, { ownerType: 'content', ownerId: pid, role: 'cover' });
       await qc.invalidateQueries({ queryKey: ['studio-item', pid] });
@@ -237,11 +238,11 @@ function Editor() {
   const uploadAudio = (file: File) =>
     run('audio', async () => {
       const bad = validateFile(file, 'audio');
-      if (bad) throw new Error(bad);
+      if (bad) throw new UserError(bad);
       // No title yet: start from the file's name (editable above), so the
       // draft can be saved and the audio attached to it.
       const base = form.title.trim() ? form : { ...form, title: titleFromFileName(file.name) };
-      if (!base.title) throw new Error(TITLE_FIRST);
+      if (!base.title) throw new UserError(TITLE_FIRST);
       const seconds = await readAudioDuration(file);
       const pid = idRef.current ?? (await save(base)).id;
       await uploadMedia(api, file, { ownerType: 'content', ownerId: pid, role: 'audio' });
@@ -255,8 +256,8 @@ function Editor() {
   const uploadChapterPhoto = async (file: File) => {
     const small = await shrinkImage(file);
     const bad = validateFile(small, 'image');
-    if (bad) throw new Error(bad);
-    if (!idRef.current && !form.title.trim()) throw new Error(TITLE_FIRST);
+    if (bad) throw new UserError(bad);
+    if (!idRef.current && !form.title.trim()) throw new UserError(TITLE_FIRST);
     const pid = await ensureId();
     const m = await uploadMedia(api, small, { ownerType: 'content', ownerId: pid, role: 'chapter' });
     return m.url;
@@ -264,8 +265,8 @@ function Editor() {
 
   const uploadInline = async (file: File) => {
     const bad = validateFile(file, 'image');
-    if (bad) throw new Error(bad);
-    if (!idRef.current && !form.title.trim()) throw new Error(TITLE_FIRST);
+    if (bad) throw new UserError(bad);
+    if (!idRef.current && !form.title.trim()) throw new UserError(TITLE_FIRST);
     const pid = await ensureId();
     const m = await uploadMedia(api, file, { ownerType: 'content', ownerId: pid, role: 'inline' });
     return m.url;
@@ -297,7 +298,7 @@ function Editor() {
       const it = await api.post<ContentItem>(`${transcriptPath()}/retry`);
       qc.setQueryData(['studio-item', it.id], it);
     } catch (e) {
-      setRedoError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
+      setRedoError(errorMessage(e, 'Something went wrong. Please try again.'));
     } finally {
       setRedoing(false);
     }
@@ -607,7 +608,7 @@ function PricingPanel({ item, onSaved }: { item: ContentItem; onSaved: (it: Cont
       onSaved(it);
       setMsg(it.priceMinor ? 'Saved. Travellers now see a preview and an unlock button.' : 'Saved. Free for everyone.');
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Could not save.');
+      setMsg(errorMessage(e, 'Could not save.'));
     } finally {
       setBusy(false);
     }
@@ -696,7 +697,7 @@ function AudioVariantsPanel({ contentId, defaultLang }: { contentId: string; def
       if (secs) setAudioSeconds(Math.round(secs));
       setMsg('Audio uploaded — click Save variant to publish.');
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Upload failed');
+      setErr(errorMessage(e, 'Upload failed. Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -720,7 +721,7 @@ function AudioVariantsPanel({ contentId, defaultLang }: { contentId: string; def
       setReadLaterText('');
       setMsg(`Saved ${languageName(lang)} · ${depth.replace('_', '-')} variant.`);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not save variant');
+      setErr(errorMessage(e, 'Could not save the variant. Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -735,7 +736,7 @@ function AudioVariantsPanel({ contentId, defaultLang }: { contentId: string; def
       await refresh();
       setMsg(`AI voice generated for ${languageName(lang)} · ${depth.replace('_', '-')} (pending review).`);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'TTS generation failed');
+      setErr(errorMessage(e, 'Couldn’t generate the audio. Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -748,7 +749,7 @@ function AudioVariantsPanel({ contentId, defaultLang }: { contentId: string; def
       await api.post(`/admin/content/${contentId}/variants/${variantId}/review`, { status });
       await refresh();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not update variant');
+      setErr(errorMessage(e, 'Could not update the variant. Please try again.'));
     } finally {
       setBusy(null);
     }

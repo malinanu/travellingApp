@@ -12,7 +12,7 @@ import { useEffect, useState } from 'react';
 import {
   AD_PLACEMENT_LABELS, AdCampaignForm, AdCampaignRow, AdCampaignStats, AdCreativeUploader, AdPreview, AdStatusBadge,
   AdVenuePicker, formatAdDate, formatMinor,
-  type AdCampaign, type AdCampaignDetail, type AdPlacement, type AdPricing, type AdStatus,
+  type AdCampaign, type AdCampaignDetail, type AdPlacement, type AdPricing, type AdStatus, errorMessage,
 } from '@spotto/shared';
 import { InlineErrorBanner } from '../../components/route-status';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
@@ -164,7 +164,7 @@ function CampaignDetail({ id, canManage, canReview, regions, pricing, onBack }: 
       await fn();
       refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.');
+      setError(errorMessage(e, 'Something went wrong.'));
     } finally {
       setBusy(false);
     }
@@ -314,7 +314,7 @@ function PricingForm({ pricing, failed, canEdit, onSaved }: { pricing?: AdPricin
       setMsg('Saved. New quotes use these prices; approved campaigns keep theirs.');
       onSaved();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Could not save.');
+      setMsg(errorMessage(e, 'Could not save.'));
     } finally {
       setBusy(false);
     }
@@ -379,7 +379,7 @@ function SponsoredSlotForm({ canEdit }: { canEdit: boolean }) {
       setMsg('Saved. Results use it within a minute; the app moves or resizes the slot next time it opens.');
       q.refetch();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Could not save.');
+      setMsg(errorMessage(e, 'Could not save.'));
     } finally {
       setBusy(false);
     }

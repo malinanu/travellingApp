@@ -10,7 +10,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
   renderMarkdown, resolveMediaUrl,
-  type ContentPlace, type ContentStatus, type ItineraryDay, type ItineraryStop, BRAND_NAME } from '@spotto/shared';
+  type ContentPlace, type ContentStatus, type ItineraryDay, type ItineraryStop, BRAND_NAME, errorMessage,
+} from '@spotto/shared';
 import { api } from '../lib/api';
 import { STATUS_META } from './content-meta';
 
@@ -83,7 +84,7 @@ export function MarkdownEditor({ value, onChange, disabled, onUploadImage, rows 
       const url = await onUploadImage(file);
       wrap(`\n![`, `](${url})\n`, file.name.replace(/\.[^.]+$/, ''));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Upload failed');
+      setError(errorMessage(e, 'Upload failed. Please try again.'));
     } finally {
       setUploading(false);
     }

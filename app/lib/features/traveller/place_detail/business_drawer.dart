@@ -104,7 +104,7 @@ Future<void> showBusinessDrawer(BuildContext context, Place place, {PlaceEventSo
   unawaited(
     closed.then((_) async {
       if (context.mounted) await maybeAskMoreLikeThis(context, container, place, source: source);
-    }).catchError((Object e) => debugPrint('more-like-this prompt: $e')),
+    }).catchError((Object e) => debugPrint('more-like-this prompt: ${describeError(e)}')),
   );
   return closed;
 }
@@ -3686,7 +3686,8 @@ class _TravellerPhotosState extends ConsumerState<_TravellerPhotos> {
                 ownerId: widget.place.id,
                 role: 'contrib',
               );
-        } catch (_) {
+        } catch (e, st) {
+          logFailure('photos: upload place photo (place=${widget.place.id})', e, stack: st);
           anyFailed = true;
         }
       }
@@ -3695,7 +3696,7 @@ class _TravellerPhotosState extends ConsumerState<_TravellerPhotos> {
       if (mounted) setState(() => _uploading = false);
     }
     if (anyRejected) _snack('Unsupported image type.');
-    if (anyFailed) _snack('Some photos failed to upload — try again.');
+    if (anyFailed) _snack("Some photos didn't upload. Please try again.");
   }
 
   Future<void> _delete(PlacePhoto photo) async {
@@ -3894,7 +3895,8 @@ class _PromoVideoDialogState extends State<_PromoVideoDialog> {
             setState(() => _ready = true);
             _controller.play();
           })
-          .catchError((_) {
+          .catchError((Object e) {
+            debugPrint('media: video failed to load: ${describeError(e)}');
             if (mounted) setState(() => _failed = true);
           });
     _controller.addListener(() {
@@ -4133,11 +4135,12 @@ Future<void> _showReportSheet(
                               const SnackBar(content: Text('Thanks — your report has been submitted.')),
                             );
                           }
-                        } catch (e) {
+                        } catch (e, st) {
+                          logFailure('reports: send content report ($targetType $targetId)', e, stack: st);
                           setState(() => sending = false);
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Could not send report: $e')),
+                              SnackBar(content: Text("Couldn't send your report. ${userMessage(e)}")),
                             );
                           }
                         }

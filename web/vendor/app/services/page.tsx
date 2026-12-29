@@ -13,7 +13,8 @@ import { useMemo, useState } from 'react';
 import {
   DataTable, Drawer, EmptyState, StatusPill, allowedBookingTypes, formatLocalDateTime, formatMinor, parseMajorToMinor, useConfirm,
   type BookableService, type BookingServiceType, type CapacityUnit, type PricingMode, type Scheduling,
-  type ServiceAvailabilityDoc, type ServiceAvailabilityWindow, type ServiceOccurrence, BRAND_NAME } from '@spotto/shared';
+  type ServiceAvailabilityDoc, type ServiceAvailabilityWindow, type ServiceOccurrence, BRAND_NAME, errorMessage, UserError,
+} from '@spotto/shared';
 import { LoadError } from '../../components/load-error';
 import Shell, { RoleLockedCard, useBusiness, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
@@ -376,7 +377,7 @@ function ServiceEditor({ form, types, isHost, onChange, onClose, onSaved }: {
 
   const save = useMutation({
     mutationFn: () => {
-      if (form.pricingMode !== 'free' && !priceMinor) throw new Error('Enter a price in LKR, or make it free.');
+      if (form.pricingMode !== 'free' && !priceMinor) throw new UserError('Enter a price in LKR, or make it free.');
       const availability: ServiceAvailabilityDoc | undefined = isStay || form.scheduling === 'occurrences' ? undefined
         : Object.fromEntries(Object.entries(form.windows).filter(([, w]) => w.length > 0));
       const body: Partial<BookableService> = {
@@ -393,7 +394,7 @@ function ServiceEditor({ form, types, isHost, onChange, onClose, onSaved }: {
       return form.id ? api.put<BookableService>(`/vendor/services/${form.id}`, body) : api.post<BookableService>('/vendor/services', body);
     },
     onSuccess: onSaved,
-    onError: (e) => setError(e instanceof Error ? e.message : 'Couldn’t save'),
+    onError: (e) => setError(errorMessage(e, 'Couldn’t save. Please try again.')),
   });
 
   const setWindow = (day: string, i: number, k: 'start' | 'end', v: string) =>
@@ -618,7 +619,7 @@ function OccurrencesDrawer({ service, onClose }: { service: BookableService; onC
       startAt: colomboLocalToISO(start), capacity: capacity ? Number(capacity) : undefined,
     }),
     onSuccess: () => { setStart(''); setCapacity(''); qc.invalidateQueries({ queryKey: key }); },
-    onError: (e) => setError(e instanceof Error ? e.message : 'Couldn’t add the date'),
+    onError: (e) => setError(errorMessage(e, 'Couldn’t add the date. Please try again.')),
   });
   const cancel = useMutation({
     mutationFn: (id: string) => api.post<{ bookingsCancelled: number; bookingsFailed?: number }>(`/vendor/occurrences/${id}/cancel`),

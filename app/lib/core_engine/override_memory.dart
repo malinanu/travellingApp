@@ -29,6 +29,7 @@ import 'engine_events.dart';
 import '../features/traveller/vibe/ask_again_prompts.dart';
 import '../features/traveller/vibe/finish_vibe.dart';
 import 'moment_override.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 /// How long a Just-now override lasts.
 const kJustNowDuration = Duration(hours: 3);
@@ -213,7 +214,7 @@ class OverrideSessionNotifier extends Notifier<String> {
         'overrides': [for (final f in fields) f.toJson()],
       });
     } catch (e) {
-      debugPrint('override events report failed: $e');
+      logFailure('override events report', e);
     }
   }
 }
@@ -263,7 +264,7 @@ class OverrideSuggestionNotifier extends Notifier<OverrideSuggestion?> {
       final s = state;
       if (s != null && (prev?.key != s.key || prev?.value != s.value)) _log(EngineEventKind.promptShown, s);
     } catch (e) {
-      debugPrint('override suggestion fetch failed: $e');
+      logFailure('override suggestion fetch', e);
     }
   }
 
@@ -282,7 +283,7 @@ class OverrideSuggestionNotifier extends Notifier<OverrideSuggestion?> {
       }
       return true;
     } catch (e) {
-      debugPrint('override suggestion accept failed: $e');
+      logFailure('override suggestion accept', e);
       return false;
     }
   }
@@ -301,7 +302,7 @@ class OverrideSuggestionNotifier extends Notifier<OverrideSuggestion?> {
     try {
       await ref.read(apiProvider).dio.post('$kOverrideSuggestionPath/decline', data: {'key': s.key});
     } catch (e) {
-      debugPrint('override suggestion decline failed: $e');
+      logFailure('override suggestion decline', e);
     }
   }
 

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -44,19 +45,23 @@ func (s *Server) handleAdminVendorMemberLogin(w http.ResponseWriter, r *http.Req
 	ctx := r.Context()
 	reason := sanitizeText(req.Reason, 500)
 	if reason == "" {
-		writeErr(w, http.StatusBadRequest, "reason required")
+		writeErr(w, http.StatusBadRequest, "Please give a reason. It is saved in the audit log.")
 		return
 	}
 	if req.Mode != "password" && req.Mode != "link" && req.Mode != "none" {
-		writeErr(w, http.StatusBadRequest, `mode must be "password", "link" or "none"`)
+		writeErr(w, http.StatusBadRequest, `The password option must be "password", "link" or "none".`)
 		return
 	}
 
 	// Only vendor accounts of this vendor. This route must never reach an
 	// admin or traveller account.
 	u, err := s.Store.UserByID(ctx, userID)
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		writeInternalErr(w, fmt.Errorf("vendor login handover: load user=%s: %w", userID, err), "vendor login handover")
+		return
+	}
 	if err != nil || u.Role != domain.RoleVendor || u.VendorID == nil || *u.VendorID != vendorID {
-		writeErr(w, http.StatusNotFound, "no such member of this business")
+		writeErr(w, http.StatusNotFound, "That person isn't a member of this business.")
 		return
 	}
 	v, err := s.Store.VendorByID(ctx, vendorID)
@@ -74,13 +79,13 @@ func (s *Server) handleAdminVendorMemberLogin(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if !strings.Contains(newEmail, "@") {
-		writeErr(w, http.StatusBadRequest, "enter a valid email address")
+		writeErr(w, http.StatusBadRequest, "Please enter a valid email address.")
 		return
 	}
 	emailChanged := newEmail != oldEmail
 	if emailChanged {
 		if _, err := s.Store.UserByEmail(ctx, newEmail); err == nil {
-			writeErr(w, http.StatusConflict, "email already registered")
+			writeErr(w, http.StatusConflict, msgEmailInUse)
 			return
 		} else if !errors.Is(err, postgres.ErrNotFound) {
 			log.Printf("vendor login handover lookup email user=%s: %v", userID, err)
@@ -89,7 +94,7 @@ func (s *Server) handleAdminVendorMemberLogin(w http.ResponseWriter, r *http.Req
 		}
 	}
 	if !emailChanged && req.Mode == "none" {
-		writeErr(w, http.StatusBadRequest, "nothing to change: enter a new email or choose a password option")
+		writeErr(w, http.StatusBadRequest, "Nothing to change. Enter a new email or choose a password option.")
 		return
 	}
 	// The route only needs some vendor_logins permission; each change needs
@@ -100,24 +105,24 @@ func (s *Server) handleAdminVendorMemberLogin(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if emailChanged && !s.hasAdminPermission(ctx, caller.ID, caller.Email, "vendor_logins.transfer_email") {
-		writeErr(w, http.StatusForbidden, "you don't have permission to change login emails; ask a super-admin")
+		writeErr(w, http.StatusForbidden, "You don't have permission to change login emails. Ask a super-admin.")
 		return
 	}
 	if req.Mode != "none" && !s.hasAdminPermission(ctx, caller.ID, caller.Email, "vendor_logins.reset_password") {
-		writeErr(w, http.StatusForbidden, "you don't have permission to reset passwords; ask a super-admin")
+		writeErr(w, http.StatusForbidden, "You don't have permission to reset passwords. Ask a super-admin.")
 		return
 	}
 	var hash string
 	if req.Mode == "password" {
 		if len(req.Password) < 10 {
-			writeErr(w, http.StatusBadRequest, "password must be at least 10 characters")
+			writeErr(w, http.StatusBadRequest, "The password must be at least 10 characters.")
 			return
 		}
 		if !validateTextLength(w, "Password", req.Password, 128) {
 			return
 		}
 		if isWeakPassword(req.Password, newEmail) {
-			writeErr(w, http.StatusBadRequest, "password is too weak: avoid all-digit, all-repeated, or email-derived passwords")
+			writeErr(w, http.StatusBadRequest, msgPasswordTooWeak)
 			return
 		}
 		if hash, err = auth.HashPassword(req.Password); err != nil {
@@ -181,7 +186,7 @@ func (s *Server) handleAdminVendorMemberLogin(w http.ResponseWriter, r *http.Req
 	// Tell the old address, unless it was a placeholder nobody reads.
 	if emailChanged && !strings.HasSuffix(oldEmail, "@spotto.dev") {
 		to, body := oldEmail, loginEmailChangedEmailHTML(v.Name)
-		_ = s.queueEmail(ctx, outEmail{Key: emailVendorLoginChanged, To: to, Subject: "Your " + brand.Name + " login was changed", HTML: body})
+		_ = s.queueEmail(ctx, outEmail{Key: emailVendorLoginChanged, To: to, Subject: "Your " + brand.Name + " login was changed", HTML: body}) // logs its own failure
 	}
 
 	// Never the password itself.
@@ -205,7 +210,7 @@ func (s *Server) handleAdminSetUserPermissions(w http.ResponseWriter, r *http.Re
 	}
 	reason := sanitizeText(req.Reason, 500)
 	if (req.VendorLogins == nil && req.Permissions == nil) || reason == "" {
-		writeErr(w, http.StatusBadRequest, "vendorLogins or permissions, and reason are required")
+		writeErr(w, http.StatusBadRequest, "Please choose what to grant (vendorLogins or permissions) and give a reason.")
 		return
 	}
 	u, err := s.Store.UserByID(r.Context(), id)
@@ -214,7 +219,7 @@ func (s *Server) handleAdminSetUserPermissions(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if u.Role != domain.RoleAdmin {
-		writeErr(w, http.StatusBadRequest, "permissions can only be given to admin accounts")
+		writeErr(w, http.StatusBadRequest, "Permissions can only be given to admin accounts.")
 		return
 	}
 	if req.Permissions != nil {

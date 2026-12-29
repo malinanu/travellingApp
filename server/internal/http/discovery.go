@@ -237,7 +237,7 @@ func (s *Server) handleDiscovery(w http.ResponseWriter, r *http.Request) {
 	s.refreshDiscovery(r.Context())
 	body, etag, err := discoveryBody()
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, fmt.Errorf("build public discovery body: %w", err), "discovery")
 		return
 	}
 	w.Header().Set("ETag", etag)
@@ -356,7 +356,7 @@ func (s *Server) editDiscovery(w http.ResponseWriter, r *http.Request, action st
 	change func(slot string, list []discovery.Merged) (postgres.DiscoveryEdit, any, error)) {
 	slot := chi.URLParam(r, "slot")
 	if !discovery.ValidSlot(slot) {
-		writeErr(w, http.StatusNotFound, "The requested item could not be found.")
+		writeErr(w, http.StatusNotFound, "There's no discovery list called \""+slot+"\".")
 		return
 	}
 	var audit any

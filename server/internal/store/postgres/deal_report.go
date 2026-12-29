@@ -33,13 +33,13 @@ func (s *Store) VendorDealReportBreakdown(ctx context.Context, vendorID string, 
 		  AND claimed_at >= $2 AND claimed_at < $3
 		GROUP BY 1, 2`, vendorID, from, to)
 	if err != nil {
-		return b, err
+		return b, wrapErr("VendorDealReportBreakdown: select from claims", err)
 	}
 	for rows.Next() {
 		var h, d, n int
 		if err := rows.Scan(&h, &d, &n); err != nil {
 			rows.Close()
-			return b, err
+			return b, wrapErr("VendorDealReportBreakdown: read row", err)
 		}
 		if h >= 0 && h < 24 && d >= 1 && d <= 7 {
 			b.Hours[h] += n
@@ -48,7 +48,7 @@ func (s *Store) VendorDealReportBreakdown(ctx context.Context, vendorID string, 
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return b, err
+		return b, wrapErr("VendorDealReportBreakdown: read rows", err)
 	}
 	err = s.Pool.QueryRow(ctx, `
 		WITH visitors AS (
@@ -63,7 +63,7 @@ func (s *Store) VendorDealReportBreakdown(ctx context.Context, vendorID string, 
 		           SELECT 1 FROM claims p WHERE p.vendor_id = $1 AND p.traveller_id = v.traveller_id
 		             AND p.status = 'redeemed' AND p.redeemed_at < $2))
 		FROM visitors v`, vendorID, from, to).Scan(&b.NewCustomers, &b.ReturningCustomers)
-	return b, err
+	return b, wrapErr("VendorDealReportBreakdown: query visitors", err)
 }
 
 // DealReportVendorIDs lists approved vendors with a coupon claimed in
@@ -75,14 +75,14 @@ func (s *Store) DealReportVendorIDs(ctx context.Context, from, to time.Time) ([]
 		WHERE c.status <> 'void' AND c.claimed_at >= $1 AND c.claimed_at < $2
 		ORDER BY 1`, from, to)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("DealReportVendorIDs: select from claims", err)
 	}
 	defer rows.Close()
 	var out []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, err
+			return nil, wrapErr("DealReportVendorIDs: read row", err)
 		}
 		out = append(out, id)
 	}
@@ -95,7 +95,7 @@ func (s *Store) ClaimVendorDealReport(ctx context.Context, vendorID string, mont
 	tag, err := s.Pool.Exec(ctx, `INSERT INTO vendor_deal_report_sends (vendor_id, month)
 		VALUES ($1, $2::date) ON CONFLICT DO NOTHING`, vendorID, month.Format("2006-01-02"))
 	if err != nil {
-		return false, err
+		return false, wrapErr("ClaimVendorDealReport: insert into vendor_deal_report_sends", err)
 	}
 	return tag.RowsAffected() == 1, nil
 }
@@ -105,7 +105,7 @@ func (s *Store) ClaimVendorDealReport(ctx context.Context, vendorID string, mont
 func (s *Store) ReleaseVendorDealReport(ctx context.Context, vendorID string, month time.Time) error {
 	_, err := s.Pool.Exec(ctx, `DELETE FROM vendor_deal_report_sends WHERE vendor_id = $1 AND month = $2::date`,
 		vendorID, month.Format("2006-01-02"))
-	return err
+	return wrapErr("ReleaseVendorDealReport: delete from vendor_deal_report_sends", err)
 }
 
 // HasPublishedDeal reports whether vendorID has ever put a deal out (any
@@ -113,5 +113,5 @@ func (s *Store) ReleaseVendorDealReport(ctx context.Context, vendorID string, mo
 func (s *Store) HasPublishedDeal(ctx context.Context, vendorID string) (bool, error) {
 	var ok bool
 	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM offers WHERE vendor_id = $1 AND status <> 'draft')`, vendorID).Scan(&ok)
-	return ok, err
+	return ok, wrapErr("HasPublishedDeal: select", err)
 }

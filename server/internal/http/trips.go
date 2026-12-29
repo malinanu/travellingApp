@@ -3,7 +3,9 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"regexp"
@@ -91,20 +93,20 @@ func validTripDates(start, end string) string {
 	var ok bool
 	if start != "" {
 		if st, ok = parseTripDate(start); !ok {
-			return "startDate must be YYYY-MM-DD"
+			return "The start date must be a date like 2027-02-14."
 		}
 	}
 	if end != "" {
 		if en, ok = parseTripDate(end); !ok {
-			return "endDate must be YYYY-MM-DD"
+			return "The end date must be a date like 2027-02-14."
 		}
 	}
 	if start != "" && end != "" {
 		if en.Before(st) {
-			return "endDate must not be before startDate"
+			return "The end date can't be before the start date."
 		}
 		if en.Sub(st) > maxTripSpanDays*24*time.Hour {
-			return "trip is too long"
+			return fmt.Sprintf("A trip can be up to %d days long.", maxTripSpanDays)
 		}
 	}
 	return ""
@@ -114,30 +116,30 @@ func validTripDates(start, end string) string {
 func validateTripDetails(t *domain.UserTrip) string {
 	t.Name = strings.TrimSpace(t.Name)
 	if utf8.RuneCountInString(t.Name) > maxTripNameLen {
-		return "name is too long"
+		return fmt.Sprintf("The trip name is too long (%d characters at most).", maxTripNameLen)
 	}
 	t.StartDate, t.EndDate = strings.TrimSpace(t.StartDate), strings.TrimSpace(t.EndDate)
 	if msg := validTripDates(t.StartDate, t.EndDate); msg != "" {
 		return msg
 	}
 	if !tripParties[t.Party] {
-		return "party must be solo, couple, family or friends"
+		return "Choose who's going: solo, couple, family or friends."
 	}
 	if !tripPaces[t.Pace] {
-		return "pace must be relaxed, balanced or packed"
+		return "Choose a pace: relaxed, balanced or packed."
 	}
 	if t.BudgetTier != nil && (*t.BudgetTier < 1 || *t.BudgetTier > 4) {
-		return "budgetTier must be 1-4"
+		return "Choose a budget level from 1 to 4."
 	}
 	if len(t.Interests) > maxTripInterests {
-		return "too many interests"
+		return fmt.Sprintf("Pick up to %d interests.", maxTripInterests)
 	}
 	seen := map[string]bool{}
 	interests := make([]string, 0, len(t.Interests))
 	for _, in := range t.Interests {
 		in = strings.TrimSpace(in)
 		if !tripSlugRe.MatchString(in) {
-			return "interests must be ids like int_hiking"
+			return "One of the interests isn't valid. Please pick them from the list."
 		}
 		if !seen[in] {
 			seen[in] = true
@@ -153,31 +155,31 @@ func validateTripDetails(t *domain.UserTrip) string {
 // unique across all trips).
 func validateTripStops(stops []domain.TripStop, existing map[string]bool) string {
 	if len(stops) > maxTripStops {
-		return "too many stops"
+		return fmt.Sprintf("A trip can have up to %d stops.", maxTripStops)
 	}
 	used := map[string]bool{}
 	for i := range stops {
 		st := &stops[i]
 		st.DestinationID = strings.ToLower(strings.TrimSpace(st.DestinationID))
 		if !tripDestRe.MatchString(st.DestinationID) {
-			return "destinationId must be an id like nuwara-eliya"
+			return fmt.Sprintf("Stop %d: that destination isn't valid. Please pick one from the list.", i+1)
 		}
 		st.BaseLabel = strings.TrimSpace(st.BaseLabel)
 		if utf8.RuneCountInString(st.BaseLabel) > maxTripLabelLen {
-			return "baseLabel is too long"
+			return fmt.Sprintf("Stop %d: the place name is too long (%d characters at most).", i+1, maxTripLabelLen)
 		}
 		if st.DestinationID == "" && st.BaseLabel == "" {
-			return "each stop needs a destinationId or a baseLabel"
+			return fmt.Sprintf("Stop %d needs a destination or a place name.", i+1)
 		}
 		if (st.Lat == nil) != (st.Lng == nil) {
-			return "lat and lng go together"
+			return fmt.Sprintf("Stop %d: send both lat and lng, or neither.", i+1)
 		}
 		if st.Lat != nil && (math.IsNaN(*st.Lat) || *st.Lat < -90 || *st.Lat > 90 || math.IsNaN(*st.Lng) || *st.Lng < -180 || *st.Lng > 180) {
-			return "lat/lng out of range"
+			return fmt.Sprintf("Stop %d: the location is out of range.", i+1)
 		}
 		st.StartDate, st.EndDate = strings.TrimSpace(st.StartDate), strings.TrimSpace(st.EndDate)
 		if msg := validTripDates(st.StartDate, st.EndDate); msg != "" {
-			return "stop " + msg
+			return fmt.Sprintf("Stop %d: %s", i+1, msg)
 		}
 		if !existing[st.ID] || !tripStopIDRe.MatchString(st.ID) || used[st.ID] {
 			st.ID = newID("tst")
@@ -252,7 +254,7 @@ func (s *Server) handleCreateUserTrip(w http.ResponseWriter, r *http.Request) {
 		req.Doc = nil
 	}
 	if req.Doc != nil && !jsonObject(req.Doc) {
-		writeErr(w, http.StatusBadRequest, "doc must be an object")
+		writeErr(w, http.StatusBadRequest, "The trip plan must be a JSON object.")
 		return
 	}
 	t := domain.UserTrip{
@@ -360,7 +362,7 @@ func (s *Server) handleUpdateUserTrip(w http.ResponseWriter, r *http.Request) {
 	var stops []domain.TripStop
 	if !isJSONNull(req.Doc) {
 		if !jsonObject(req.Doc) {
-			writeErr(w, http.StatusBadRequest, "doc must be an object")
+			writeErr(w, http.StatusBadRequest, "The trip plan must be a JSON object.")
 			return
 		}
 		doc = req.Doc
@@ -443,10 +445,10 @@ func validateTripItem(req addTripItemReq) (domain.TripItem, string) {
 		Custom: strings.TrimSpace(req.Custom),
 	}
 	if _, ok := parseTripDate(it.Date); !ok {
-		return it, "date must be YYYY-MM-DD"
+		return it, "The date must be a date like 2027-02-14."
 	}
 	if !tripSlotRe.MatchString(it.Slot) {
-		return it, "slot must be an id like slot_morning"
+		return it, "That time of day isn't valid. Please pick one from the list."
 	}
 	n := 0
 	for _, v := range []string{it.PlaceID, it.ContentID, it.Custom} {
@@ -455,16 +457,16 @@ func validateTripItem(req addTripItemReq) (domain.TripItem, string) {
 		}
 	}
 	if n != 1 {
-		return it, "send exactly one of placeId, contentId or custom"
+		return it, "Add exactly one thing: a place, a guide or your own note."
 	}
 	if len(it.PlaceID) > maxTripRefLen || len(it.ContentID) > maxTripRefLen {
-		return it, "id is too long"
+		return it, "That place or guide id isn't valid."
 	}
 	if utf8.RuneCountInString(it.Custom) > maxTripCustomLen {
-		return it, "custom is too long"
+		return it, fmt.Sprintf("Your note is too long (%d characters at most).", maxTripCustomLen)
 	}
 	if it.Time != nil && (*it.Time < 0 || *it.Time > 1439) {
-		return it, "time must be minutes since midnight (0-1439)"
+		return it, "The time isn't valid. Please pick a time of day."
 	}
 	if it.Time == nil {
 		if m, ok := tripSlotDefaultTimes[it.Slot]; ok {
@@ -508,7 +510,7 @@ func (s *Server) handleUpdateTripItem(w http.ResponseWriter, r *http.Request) {
 	if setTime && !isJSONNull(rawTime) {
 		var m int
 		if json.Unmarshal(rawTime, &m) != nil || m < 0 || m > 1439 {
-			writeErr(w, http.StatusBadRequest, "time must be minutes since midnight (0-1439)")
+			writeErr(w, http.StatusBadRequest, "The time isn't valid. Please pick a time of day.")
 			return
 		}
 		timeMin = &m
@@ -517,13 +519,13 @@ func (s *Server) handleUpdateTripItem(w http.ResponseWriter, r *http.Request) {
 	if raw, ok := req["skipped"]; ok && !isJSONNull(raw) {
 		var b bool
 		if json.Unmarshal(raw, &b) != nil {
-			writeErr(w, http.StatusBadRequest, "skipped must be true or false")
+			writeErr(w, http.StatusBadRequest, "\"skipped\" must be true or false.")
 			return
 		}
 		skipped = &b
 	}
 	if !setTime && skipped == nil {
-		writeErr(w, http.StatusBadRequest, "send time or skipped")
+		writeErr(w, http.StatusBadRequest, "Nothing to change: send a new time or mark it skipped.")
 		return
 	}
 	out, err := s.Store.UpdateTripItem(r.Context(), c.Subject, chi.URLParam(r, "id"), chi.URLParam(r, "itemId"), setTime, timeMin, skipped)
@@ -562,18 +564,18 @@ func (s *Server) handleAddTripFeedback(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case fb.PlaceID == "" || len(fb.PlaceID) > maxTripRefLen:
-		writeErr(w, http.StatusBadRequest, "placeId is required")
+		writeErr(w, http.StatusBadRequest, "Say which place this is about.")
 		return
 	case !tripActions[fb.Action]:
-		writeErr(w, http.StatusBadRequest, "action must be pick, skip or swap")
+		writeErr(w, http.StatusBadRequest, "Choose pick, skip or swap.")
 		return
 	case !tripSlotRe.MatchString(fb.Slot):
-		writeErr(w, http.StatusBadRequest, "slot must be an id like slot_morning")
+		writeErr(w, http.StatusBadRequest, "That time of day isn't valid. Please pick one from the list.")
 		return
 	}
 	if fb.Date != "" {
 		if _, ok := parseTripDate(fb.Date); !ok {
-			writeErr(w, http.StatusBadRequest, "date must be YYYY-MM-DD")
+			writeErr(w, http.StatusBadRequest, "The date must be a date like 2027-02-14.")
 			return
 		}
 	}
@@ -686,7 +688,7 @@ func (s *Server) handleTripDayEvents(w http.ResponseWriter, r *http.Request) {
 	date := strings.TrimSpace(r.URL.Query().Get("date"))
 	day, err := time.ParseInLocation("2006-01-02", date, sriLankaLocation)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "date must be YYYY-MM-DD")
+		writeErr(w, http.StatusBadRequest, "The date must be a date like 2027-02-14.")
 		return
 	}
 	radius := 25.0
@@ -811,19 +813,20 @@ func (s *Server) handlePutTrip(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(err, &maxBytesErr) {
-			writeErr(w, http.StatusRequestEntityTooLarge, "request body too large")
+			writeErr(w, http.StatusRequestEntityTooLarge, "The trip is too big to save.")
 			return
 		}
-		writeErr(w, http.StatusBadRequest, "invalid json body")
+		log.Printf("trips: read legacy trip body failed (user_id=%s): %v", c.Subject, err)
+		writeErr(w, http.StatusBadRequest, "The trip couldn't be read. Please try again.")
 		return
 	}
 	var legacy domain.Trip
 	if !jsonObject(body) || json.Unmarshal(body, &legacy) != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json body")
+		writeErr(w, http.StatusBadRequest, "The request body isn't valid JSON.")
 		return
 	}
 	if _, err := s.Store.SaveCurrentTripDoc(r.Context(), c.Subject, newID("trp"), body, legacy); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "save current trip user="+c.Subject)
 		return
 	}
 	writeRawJSON(w, http.StatusOK, body)

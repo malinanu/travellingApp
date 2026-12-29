@@ -6,7 +6,7 @@
 // (named on the page), refreshed every 30 seconds.
 
 import { useQuery } from '@tanstack/react-query';
-import { timeAgo } from '@spotto/shared';
+import { timeAgo, errorMessage } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
@@ -147,7 +147,7 @@ export default function SystemHealthPage() {
 
   return (
     <Shell>
-      {error && <InlineErrorBanner message={`Couldn't load system health: ${(error as Error).message}. If the API is down, this page can't reach it either; your uptime monitor will have the outage.`} />}
+      {error && <InlineErrorBanner message={`Couldn't load system health: ${errorMessage(error)} If the API is down, this page can't reach it either; your uptime monitor will have the outage.`} />}
       {isLoading && <div className="panel p-8 text-center text-muted font-semibold">Checking the API…</div>}
       {data && h && (
         <div className="space-y-4">

@@ -22,7 +22,7 @@ func (s *Store) ListEmailAutomationSettings(ctx context.Context) ([]EmailAutomat
 		SELECT email_key, enabled, timings, updated_by, updated_at
 		FROM email_automation_settings ORDER BY email_key`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListEmailAutomationSettings: select from email_automation_settings", err)
 	}
 	defer rows.Close()
 	out := []EmailAutomationSetting{}
@@ -30,7 +30,7 @@ func (s *Store) ListEmailAutomationSettings(ctx context.Context) ([]EmailAutomat
 		var st EmailAutomationSetting
 		var raw []byte
 		if err := rows.Scan(&st.Key, &st.Enabled, &raw, &st.UpdatedBy, &st.UpdatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("ListEmailAutomationSettings: read row", err)
 		}
 		st.Timings = map[string]int{}
 		if len(raw) > 0 {
@@ -64,5 +64,5 @@ func (s *Store) SaveEmailAutomationSetting(ctx context.Context, st EmailAutomati
 			updated_by = EXCLUDED.updated_by, updated_at = now()
 		RETURNING updated_at`,
 		st.Key, st.Enabled, jsonb(st.Timings), st.UpdatedBy).Scan(&st.UpdatedAt)
-	return st, err
+	return st, wrapErr("SaveEmailAutomationSetting: insert into email_automation_settings", err)
 }

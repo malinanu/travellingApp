@@ -23,17 +23,17 @@ type EmailVerificationToken struct {
 func (s *Store) CreateEmailVerificationToken(ctx context.Context, id, userID, email, tokenHash string, expiresAt time.Time) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("CreateEmailVerificationToken: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `DELETE FROM email_verification_tokens WHERE user_id = $1 OR expires_at < now()`, userID); err != nil {
-		return err
+		return wrapErr("CreateEmailVerificationToken: delete from email_verification_tokens", err)
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO email_verification_tokens (id, user_id, email, token_hash, expires_at)
 		VALUES ($1, $2, $3, $4, $5)`, id, userID, email, tokenHash, expiresAt); err != nil {
-		return err
+		return wrapErr("CreateEmailVerificationToken: insert into email_verification_tokens", err)
 	}
-	return tx.Commit(ctx)
+	return wrapErr("CreateEmailVerificationToken: commit", tx.Commit(ctx))
 }
 
 // LatestEmailVerificationSentAt is when the user's newest link was made,
@@ -41,7 +41,7 @@ func (s *Store) CreateEmailVerificationToken(ctx context.Context, id, userID, em
 func (s *Store) LatestEmailVerificationSentAt(ctx context.Context, userID string) (*time.Time, error) {
 	var at *time.Time
 	err := s.Pool.QueryRow(ctx, `SELECT max(created_at) FROM email_verification_tokens WHERE user_id = $1`, userID).Scan(&at)
-	return at, err
+	return at, wrapErr("LatestEmailVerificationSentAt: select from email_verification_tokens", err)
 }
 
 // ErrEmailVerificationStale is returned when a link was sent to an address
@@ -56,7 +56,7 @@ var ErrEmailVerificationStale = errors.New("email verification link is for an ea
 func (s *Store) VerifyEmailByTokenHash(ctx context.Context, tokenHash string) (string, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return "", err
+		return "", wrapErr("VerifyEmailByTokenHash: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	var t EmailVerificationToken
@@ -67,27 +67,27 @@ func (s *Store) VerifyEmailByTokenHash(ctx context.Context, tokenHash string) (s
 		return "", ErrNotFound
 	}
 	if err != nil {
-		return "", err
+		return "", wrapErr("VerifyEmailByTokenHash: delete from email_verification_tokens", err)
 	}
 	if time.Now().After(t.ExpiresAt) {
 		if err := tx.Commit(ctx); err != nil {
-			return "", err
+			return "", wrapErr("VerifyEmailByTokenHash: commit", err)
 		}
 		return "", ErrNotFound
 	}
 	tag, err := tx.Exec(ctx, `UPDATE users SET email_verified_at = COALESCE(email_verified_at, now())
 		WHERE id = $1 AND lower(email) = lower($2)`, t.UserID, t.Email)
 	if err != nil {
-		return "", err
+		return "", wrapErr("VerifyEmailByTokenHash: update users", err)
 	}
 	if tag.RowsAffected() == 0 {
 		if err := tx.Commit(ctx); err != nil {
-			return "", err
+			return "", wrapErr("VerifyEmailByTokenHash: commit", err)
 		}
 		return "", ErrEmailVerificationStale
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM email_verification_tokens WHERE user_id = $1`, t.UserID); err != nil {
-		return "", err
+		return "", wrapErr("VerifyEmailByTokenHash: delete from email_verification_tokens", err)
 	}
 	return t.UserID, tx.Commit(ctx)
 }
@@ -98,5 +98,5 @@ func (s *Store) VerifyEmailByTokenHash(ctx context.Context, tokenHash string) (s
 func (s *Store) MarkEmailVerified(ctx context.Context, userID, email string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE users SET email_verified_at = now()
 		WHERE id = $1 AND lower(email) = lower($2) AND email_verified_at IS NULL`, userID, email)
-	return err
+	return wrapErr("MarkEmailVerified: update users", err)
 }

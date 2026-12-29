@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"time"
@@ -57,7 +59,10 @@ func (s *Server) handleAdminPlacePerformance(w http.ResponseWriter, r *http.Requ
 	if p.VendorID != nil {
 		// Imported spots get a placeholder vendor; only a real member
 		// account means the business has actually signed up.
-		hasOwner, _ = s.Store.PlaceHasBusinessOwner(ctx, *p.VendorID)
+		var err error
+		if hasOwner, err = s.Store.PlaceHasBusinessOwner(ctx, *p.VendorID); err != nil {
+			log.Printf("admin place performance place=%s vendor=%s: check business owner: %v", p.ID, *p.VendorID, err)
+		}
 	}
 
 	report["place"] = map[string]any{
@@ -75,7 +80,7 @@ func parsePerformanceDays(w http.ResponseWriter, r *http.Request) (int, bool) {
 	if raw := r.URL.Query().Get("days"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || !performanceDays[n] {
-			writeErr(w, http.StatusBadRequest, "days must be 7, 30 or 90")
+			writeErr(w, http.StatusBadRequest, "The period (days) must be 7, 30 or 90.")
 			return 0, false
 		}
 		days = n
@@ -93,26 +98,27 @@ func (s *Server) placePerformanceReport(ctx context.Context, placeID string, lat
 	prev := period.Previous()
 	cur, err := s.Store.PlaceEventTotalsBetween(ctx, placeID, period.From, period.To)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("place report place=%s: load totals: %w", placeID, err)
 	}
 	before, err := s.Store.PlaceEventTotalsBetween(ctx, placeID, prev.From, prev.To)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("place report place=%s: load previous totals: %w", placeID, err)
 	}
 	daily, err := s.Store.PlaceDailySeries(ctx, placeID, period.From, period.To)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("place report place=%s: load daily series: %w", placeID, err)
 	}
 	peers, err := s.Store.PlacePeerComparison(ctx, placeID, lat, lng, category, cur.ProfileViews, cur.Actions(), period.From, period.To)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("place report place=%s: load peer comparison: %w", placeID, err)
 	}
 	area, err := s.Store.PlaceAreaAudience(ctx, lat, lng, period.From, period.LastDay())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("place report place=%s: load area audience: %w", placeID, err)
 	}
 	dedupe, err := s.Store.DedupeMinutes(ctx)
 	if err != nil {
+		log.Printf("place report place=%s: read dedupe minutes, using default %d: %v", placeID, postgres.DefaultDedupeMinutes, err)
 		dedupe = postgres.DefaultDedupeMinutes
 	}
 	return map[string]any{
@@ -159,10 +165,13 @@ func (s *Server) handleAdminPutAnalyticsSettings(w http.ResponseWriter, r *http.
 		return
 	}
 	if body.DedupeMinutes == nil || *body.DedupeMinutes < 0 || *body.DedupeMinutes > postgres.MaxDedupeMinutes {
-		writeErr(w, http.StatusBadRequest, "dedupeMinutes must be between 0 and 1440")
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("The repeat-tap window must be between 0 and %d minutes.", postgres.MaxDedupeMinutes))
 		return
 	}
-	before, _ := s.Store.DedupeMinutes(r.Context())
+	before, err := s.Store.DedupeMinutes(r.Context())
+	if err != nil {
+		log.Printf("admin analytics settings: read current dedupe minutes for the audit log: %v", err)
+	}
 	if err := s.Store.SetDedupeMinutes(r.Context(), *body.DedupeMinutes); err != nil {
 		storeErr(w, err)
 		return

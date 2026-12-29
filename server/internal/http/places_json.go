@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"log"
 
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/rkeys"
@@ -16,11 +17,15 @@ func (s *Server) placesJSON(ctx context.Context, places []domain.Place) []map[st
 	}
 	vibes, err := s.Store.VibeAggregates(ctx, ids)
 	if err != nil {
-		vibes = nil // best-effort, as placeJSON treats a vibe error
+		// Best-effort, as placeJSON treats a vibe error: the list still
+		// shows, just without vibes.
+		log.Printf("places: load vibe aggregates for %d places failed: %v", len(ids), err)
+		vibes = nil
 	}
 	// Spotto's own ratings (reviews + post-visit card stars), best-effort.
 	ratings, err := s.Store.GuestRatings(ctx, ids)
 	if err != nil {
+		log.Printf("places: load guest ratings for %d places failed: %v", len(ids), err)
 		ratings = nil
 	}
 	out := make([]map[string]any, len(places))

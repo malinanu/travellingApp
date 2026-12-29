@@ -10,6 +10,7 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"sort"
@@ -129,7 +130,7 @@ type adminEmailTemplate struct {
 func templateDef(w http.ResponseWriter, r *http.Request) *emailTemplateDef {
 	def := emailTemplateByKey[chi.URLParam(r, "key")]
 	if def == nil {
-		writeErr(w, http.StatusNotFound, "there's no editable email with that name")
+		writeErr(w, http.StatusNotFound, "There's no editable email with that name.")
 	}
 	return def
 }
@@ -173,7 +174,7 @@ func writeCopyErr(w http.ResponseWriter, err error) bool {
 	var ce *copyError
 	if errors.As(err, &ce) {
 		// error names the block, for clients that show only the message.
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": ce.Error(), "slot": ce.Slot, "message": ce.Message})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": ce.Error(), "code": "invalid_copy", "requestId": w.Header().Get(requestIDHeader), "slot": ce.Slot, "message": ce.Message})
 		return true
 	}
 	return false
@@ -193,7 +194,7 @@ func (s *Server) draftSource(w http.ResponseWriter, r *http.Request, def *emailT
 	clean, err := cleanCopyBlocks(def, blocks)
 	if err != nil {
 		if !writeCopyErr(w, err) {
-			writeErr(w, http.StatusBadRequest, err.Error())
+			writeInternalErr(w, fmt.Errorf("clean copy blocks for %s: %w", def.Key, err), "email template copy")
 		}
 		return nil, false
 	}
@@ -226,6 +227,7 @@ func (s *Server) templateActor(r *http.Request) (id, email string) {
 	}
 	u, err := s.Store.UserByID(r.Context(), c.Subject)
 	if err != nil {
+		log.Printf("email template: load editor user=%s for the version row: %v", c.Subject, err)
 		return c.Subject, ""
 	}
 	return c.Subject, u.Email
@@ -251,7 +253,7 @@ func (s *Server) saveTemplateVersion(w http.ResponseWriter, r *http.Request, def
 	v.CreatedBy, v.CreatedByEmail = s.templateActor(r)
 	saved, err := s.Store.AddEmailTemplateVersion(r.Context(), v, base)
 	if errors.Is(err, postgres.ErrEmailTemplateConflict) {
-		writeErr(w, http.StatusConflict, "someone else changed this email since you opened it; reload to see their version")
+		writeErr(w, http.StatusConflict, "Someone else changed this email since you opened it. Reload to see their version.")
 		return
 	}
 	if err != nil {
@@ -303,7 +305,7 @@ func (s *Server) handleAdminSaveEmailTemplate(w http.ResponseWriter, r *http.Req
 	clean, err := cleanCopyBlocks(def, in.Blocks)
 	if err != nil {
 		if !writeCopyErr(w, err) {
-			writeErr(w, http.StatusBadRequest, err.Error())
+			writeInternalErr(w, fmt.Errorf("clean copy blocks for %s: %w", def.Key, err), "email template copy")
 		}
 		return
 	}
@@ -357,7 +359,7 @@ func (s *Server) handleAdminRestoreEmailTemplate(w http.ResponseWriter, r *http.
 	}
 	old, err := s.Store.EmailTemplateVersionByNumber(r.Context(), def.Key, in.Version)
 	if errors.Is(err, postgres.ErrNotFound) {
-		writeErr(w, http.StatusNotFound, "that version doesn't exist")
+		writeErr(w, http.StatusNotFound, "That version doesn't exist.")
 		return
 	}
 	if err != nil {
@@ -375,7 +377,7 @@ func (s *Server) handleAdminRestoreEmailTemplate(w http.ResponseWriter, r *http.
 	clean, err := cleanCopyBlocks(def, blocks)
 	if err != nil {
 		if !writeCopyErr(w, err) {
-			writeErr(w, http.StatusBadRequest, err.Error())
+			writeInternalErr(w, fmt.Errorf("clean copy blocks for %s: %w", def.Key, err), "email template copy")
 		}
 		return
 	}
@@ -399,7 +401,7 @@ func (s *Server) handleAdminTestEmailTemplate(w http.ResponseWriter, r *http.Req
 	}
 	c := auth.FromContext(r.Context())
 	if c == nil {
-		writeErr(w, http.StatusForbidden, "you don't have permission to do this")
+		writeErr(w, http.StatusForbidden, "You don't have permission to do this.")
 		return
 	}
 	me, err := s.Store.UserByID(r.Context(), c.Subject)
@@ -408,7 +410,7 @@ func (s *Server) handleAdminTestEmailTemplate(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if strings.TrimSpace(me.Email) == "" {
-		writeErr(w, http.StatusConflict, "your account has no email address to send the test to")
+		writeErr(w, http.StatusConflict, "Your account has no email address to send the test to.")
 		return
 	}
 	src, ok := s.draftSource(w, r, def, in.Blocks)
@@ -417,11 +419,11 @@ func (s *Server) handleAdminTestEmailTemplate(w http.ResponseWriter, r *http.Req
 	}
 	previews := previewTemplate(def, src)
 	if in.Variant < 0 || in.Variant >= len(previews) {
-		writeErr(w, http.StatusBadRequest, "pick one of this email's versions to send")
+		writeErr(w, http.StatusBadRequest, "Please pick one of this email's versions to send.")
 		return
 	}
 	if s.emailTestLimit != nil && !s.emailTestLimit.allowInc(c.Subject) {
-		writeErr(w, http.StatusTooManyRequests, "you've sent a lot of test emails this hour; try again later")
+		writeErr(w, http.StatusTooManyRequests, "You've sent a lot of test emails this hour. Please try again later.")
 		return
 	}
 	p := previews[in.Variant]
@@ -429,14 +431,13 @@ func (s *Server) handleAdminTestEmailTemplate(w http.ResponseWriter, r *http.Req
 		Subject: "[Test] " + p.Subject, HTML: p.HTML})
 	switch {
 	case errors.Is(err, mail.ErrNotConfigured):
-		writeErr(w, http.StatusServiceUnavailable, "no email provider is set up, so nothing was sent; the preview shows what it would look like")
+		writeErr(w, http.StatusServiceUnavailable, "No email provider is set up, so nothing was sent. The preview shows what it would look like.")
 		return
 	case errors.Is(err, errEmailSuppressed):
-		writeErr(w, http.StatusConflict, "your address is on the suppression list, so the test wasn't sent")
+		writeErr(w, http.StatusConflict, "Your address is on the suppression list, so the test wasn't sent.")
 		return
 	case err != nil:
-		log.Printf("email template test %s to user=%s: %v", def.Key, me.ID, err)
-		writeErr(w, http.StatusBadGateway, "the test email couldn't be sent; try again in a minute")
+		writeUpstreamErr(w, http.StatusBadGateway, fmt.Errorf("send test of %s to user=%s: %w", def.Key, me.ID, err), "email template test", "The test email couldn't be sent. Please try again in a minute.")
 		return
 	}
 	s.logAdminAction(r.Context(), "email_template.test_send", "email_template", def.Key, map[string]any{

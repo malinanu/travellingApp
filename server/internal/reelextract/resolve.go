@@ -3,6 +3,7 @@ package reelextract
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -92,7 +93,7 @@ func shortLinkTarget(u *url.URL) (target string, ok bool) {
 func followRedirects(ctx context.Context, client *http.Client, link string, allowed func(host string) bool) (string, error) {
 	parsed, err := url.Parse(strings.TrimSpace(link))
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("resolve link: %w", err)
 	}
 	scheme := strings.ToLower(parsed.Scheme)
 	if scheme != "http" && scheme != "https" {
@@ -118,14 +119,14 @@ func followRedirects(ctx context.Context, client *http.Client, link string, allo
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("resolve link: build request: %w", err)
 	}
 	// A browser user agent gets the full /@user/video/{id} URL rather than
 	// an app-store or mobile page.
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Safari/537.36")
 	res, err := c.Do(req)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("resolve link: follow redirects: %w", err)
 	}
 	res.Body.Close()
 	return res.Request.URL.String(), nil

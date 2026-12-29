@@ -57,7 +57,7 @@ func (s *Server) enqueue(ctx context.Context, args river.JobArgs, opts *river.In
 	ictx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if _, err := s.River.Insert(ictx, args, opts); err != nil {
-		log.Printf("jobs: queue %s: %v", args.Kind(), err)
+		log.Printf("jobs: queue job failed, it will not run (kind=%s): %v", args.Kind(), err)
 	}
 }
 
@@ -73,7 +73,7 @@ func (s *Server) enqueueMany(ctx context.Context, params []river.InsertManyParam
 	ictx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
 	if _, err := s.River.InsertMany(ictx, params); err != nil {
-		log.Printf("jobs: queue %d %s jobs: %v", len(params), params[0].Args.Kind(), err)
+		log.Printf("jobs: queue %d jobs failed, they will not run (kind=%s): %v", len(params), params[0].Args.Kind(), err)
 	}
 }
 
@@ -114,7 +114,10 @@ func (w *messageWorker) Work(ctx context.Context, job *river.Job[bgjobs.Message]
 		// No channel will appear by retrying; Send has logged it.
 		return river.JobCancel(err)
 	}
-	return err
+	if err != nil {
+		return fmt.Errorf("send %s message (attempt %d/%d): %w", job.Args.MessageKind, job.Attempt, job.MaxAttempts, err)
+	}
+	return nil
 }
 
 type userPushWorker struct {
@@ -143,7 +146,7 @@ func (w *vendorTeamPushWorker) Timeout(*river.Job[bgjobs.VendorTeamPush]) time.D
 func (w *vendorTeamPushWorker) Work(ctx context.Context, job *river.Job[bgjobs.VendorTeamPush]) error {
 	team, err := w.s.Store.VendorTeamMembers(ctx, job.Args.VendorID)
 	if err != nil {
-		return err
+		return fmt.Errorf("vendor team push: load team of vendor %s: %w", job.Args.VendorID, err)
 	}
 	// A retry would re-send to members already reached, so a failure for
 	// one member is logged rather than failing the job.
@@ -152,7 +155,7 @@ func (w *vendorTeamPushWorker) Work(ctx context.Context, job *river.Job[bgjobs.V
 			continue
 		}
 		if err := w.s.sendUserPush(ctx, member.ID, job.Args.VendorID, PushMessage{Title: job.Args.Title, Body: job.Args.Body, Data: job.Args.Data}); err != nil {
-			log.Printf("vendor push vendor=%s: %v", job.Args.VendorID, err)
+			log.Printf("vendor team push: send to member failed (vendor_id=%s user_id=%s): %v", job.Args.VendorID, member.ID, err)
 		}
 	}
 	return nil
@@ -483,7 +486,7 @@ func (s *Server) NewWorkerClient() (*river.Client[pgx.Tx], error) {
 		RescueStuckJobsAfter: 2 * time.Hour,
 	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("build river worker client: %w", err)
 	}
 	s.River = client
 	s.Store.Jobs = client

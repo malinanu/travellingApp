@@ -34,7 +34,7 @@ import {
   type VendorMode,
   type VendorModeInput,
   type VendorModesPayload,
-  type VendorPlaceFacts,
+  type VendorPlaceFacts, errorMessage,
 } from '@spotto/shared';
 import Shell from '../../components/shell';
 import { api } from '../../lib/api';
@@ -51,11 +51,8 @@ export default function VendorModesPage() {
 const OVERLAP = "Two modes can't overlap on the same day.";
 
 function errorText(e: unknown): string {
-  if (e instanceof ApiError) {
-    if (e.message === 'profile_access_locked') return 'Ask the account owner for profile access to change modes.';
-    return e.message;
-  }
-  return e instanceof Error ? e.message : 'Something went wrong. Please try again.';
+  if (e instanceof ApiError && e.code === 'profile_access_locked') return 'Ask the account owner for profile access to change modes.';
+  return errorMessage(e, 'Something went wrong. Please try again.');
 }
 
 type Step =

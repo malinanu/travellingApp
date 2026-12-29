@@ -3,9 +3,10 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
 	"net/http"
 	"time"
+	"unicode"
 
 	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
@@ -35,7 +36,7 @@ func (e *accountBlockedError) message() string {
 func (s *Server) ensureAccountActive(ctx context.Context, userID string) error {
 	st, err := s.Store.UserAccountStanding(ctx, userID)
 	if err != nil {
-		return err
+		return fmt.Errorf("load account standing user=%s: %w", userID, err)
 	}
 	if st.Blocked(time.Now()) {
 		return &accountBlockedError{standing: st}
@@ -44,7 +45,9 @@ func (s *Server) ensureAccountActive(ctx context.Context, userID string) error {
 }
 
 // writeSessionStartErr answers a failed startSession: 403 with the reason
-// for a blocked account, otherwise a 500 with fallback.
+// for a blocked account, otherwise a logged 500. fallback is shown when it
+// is a proper sentence (starts with a capital letter); anything else, such
+// as an old "token generation failed" fragment, gets the generic message.
 func (s *Server) writeSessionStartErr(w http.ResponseWriter, err error, fallback string) {
 	var blocked *accountBlockedError
 	if errors.As(err, &blocked) {
@@ -52,6 +55,7 @@ func (s *Server) writeSessionStartErr(w http.ResponseWriter, err error, fallback
 			"error":         blocked.message(),
 			"code":          "account_" + string(blocked.standing.Status),
 			"accountStatus": blocked.standing.Status,
+			"requestId":     w.Header().Get(requestIDHeader),
 		}
 		if blocked.standing.SuspendedUntil != nil {
 			body["suspendedUntil"] = blocked.standing.SuspendedUntil
@@ -59,6 +63,10 @@ func (s *Server) writeSessionStartErr(w http.ResponseWriter, err error, fallback
 		writeJSON(w, http.StatusForbidden, body)
 		return
 	}
-	log.Printf("start session: %v", err)
-	writeErr(w, http.StatusInternalServerError, fallback)
+	logAPIError(w, 2, http.StatusInternalServerError, "start session", err, "")
+	msg := msgInternal
+	if r := []rune(fallback); len(r) > 0 && unicode.IsUpper(r[0]) {
+		msg = fallback
+	}
+	writeErrBody(w, http.StatusInternalServerError, "internal", msg)
 }

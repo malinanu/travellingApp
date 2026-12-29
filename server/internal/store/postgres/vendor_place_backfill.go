@@ -15,14 +15,14 @@ func (s *Store) ApprovedVendorIDsWithoutPlace(ctx context.Context, limit int) ([
 		ORDER BY v.submitted_at, v.id
 		LIMIT $1`, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ApprovedVendorIDsWithoutPlace: select from vendors", err)
 	}
 	defer rows.Close()
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, err
+			return nil, wrapErr("ApprovedVendorIDsWithoutPlace: read row", err)
 		}
 		ids = append(ids, id)
 	}

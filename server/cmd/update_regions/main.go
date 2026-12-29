@@ -16,7 +16,7 @@ func main() {
 
 	store, err := postgres.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("database: %v", err)
+		log.Fatalf("startup: can't connect to the database (check DATABASE_URL): %v", err)
 	}
 	defer store.Close()
 
@@ -40,11 +40,15 @@ func main() {
 		places = append(places, p)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		log.Fatalf("read places: %v", err)
+	}
 
 	updatedCount := 0
 	for _, p := range places {
 		var data map[string]any
 		if err := json.Unmarshal(p.Data, &data); err != nil || data == nil {
+			log.Printf("skip place %s: its data isn't a JSON object: %v", p.ID, err)
 			continue
 		}
 
@@ -64,19 +68,22 @@ func main() {
 		data["region"] = r.Name
 		data["regionId"] = r.ID
 
-		b, _ := json.Marshal(data)
+		b, err := json.Marshal(data)
+		if err != nil {
+			log.Fatalf("encode place %s: %v", p.ID, err)
+		}
 
 		// Update place
 		_, err = store.Pool.Exec(ctx, `UPDATE places SET data = $1 WHERE id = $2`, b, p.ID)
 		if err != nil {
-			log.Fatalf("update place: %v", err)
+			log.Fatalf("update place %s: %v", p.ID, err)
 		}
 
 		// Update vendor
 		if p.VendorID != nil {
 			_, err = store.Pool.Exec(ctx, `UPDATE vendors SET region_id = $1, town = $2 WHERE id = $3`, r.ID, r.Name, *p.VendorID)
 			if err != nil {
-				log.Fatalf("update vendor: %v", err)
+				log.Fatalf("update vendor %s (place %s): %v", *p.VendorID, p.ID, err)
 			}
 		}
 		updatedCount++

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -103,11 +104,11 @@ func (s *Server) loadTripDay(ctx context.Context, tripID, date string) (storedTr
 		return storedTripDay{}, "", nil
 	}
 	if err != nil {
-		return storedTripDay{}, "", err
+		return storedTripDay{}, "", fmt.Errorf("load trip %s: %w", tripID, err)
 	}
 	fb, err := s.Store.TripFeedbackFor(ctx, c.Subject, t.ID)
 	if err != nil {
-		return storedTripDay{}, "", err
+		return storedTripDay{}, "", fmt.Errorf("load feedback for trip %s: %w", t.ID, err)
 	}
 	return tripDayFrom(t, fb, date), t.ID, nil
 }
@@ -120,7 +121,7 @@ func (s *Server) destinationByID(ctx context.Context, id string) (domain.Destina
 	}
 	list, err := s.activeDestinations(ctx)
 	if err != nil {
-		return domain.Destination{}, false, err
+		return domain.Destination{}, false, fmt.Errorf("load destinations: %w", err)
 	}
 	for _, d := range list {
 		if d.ID == id {
@@ -191,7 +192,7 @@ func (s *Server) runTripDayPlan(ctx context.Context, in matching.DayPlanInput, p
 	}
 	cands, maps, err := s.matchCandidates(ctx, tc.BaseLat, tc.BaseLng, maxKm)
 	if err != nil {
-		return tripDayPlan{}, err
+		return tripDayPlan{}, fmt.Errorf("load candidate places: %w", err)
 	}
 	cands = tripCandidates(cands, maps)
 	in.Trip.PickedTags = pickedPlaceTags(cands, maps, picked, vcfg.PickedTagCount)
@@ -211,5 +212,5 @@ func (s *Server) tripPlanProfile(ctx context.Context, userID string) (matchprofi
 	case errors.Is(err, postgres.ErrNotFound):
 		return matchprofile.Defaults(), "defaults", nil
 	}
-	return matchprofile.Profile{}, "", err
+	return matchprofile.Profile{}, "", fmt.Errorf("load match profile for user %s: %w", userID, err)
 }

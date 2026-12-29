@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/spotto/server/internal/upstream"
 )
 
 const resendDefaultURL = "https://api.resend.com"
@@ -68,11 +70,11 @@ func (r *resendSender) Send(ctx context.Context, m Message) (string, error) {
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return "", Permanent(err)
+		return "", Permanent(fmt.Errorf("resend: encode message: %w", err))
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.baseURL+"/emails", bytes.NewReader(raw))
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("resend: build request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+r.apiKey)
 	req.Header.Set("Content-Type", "application/json")
@@ -81,7 +83,7 @@ func (r *resendSender) Send(ctx context.Context, m Message) (string, error) {
 	}
 	resp, err := r.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("resend: %w", err)
+		return "", fmt.Errorf("resend: send request: %w", err)
 	}
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
@@ -90,7 +92,7 @@ func (r *resendSender) Send(ctx context.Context, m Message) (string, error) {
 			ID string `json:"id"`
 		}
 		if err := json.Unmarshal(respBody, &out); err != nil || out.ID == "" {
-			return "", fmt.Errorf("resend: unreadable response %q", truncate(string(respBody), 200))
+			return "", fmt.Errorf("resend: HTTP %d but no email id in the response: %s", resp.StatusCode, upstream.Message(respBody))
 		}
 		return out.ID, nil
 	}
@@ -99,11 +101,12 @@ func (r *resendSender) Send(ctx context.Context, m Message) (string, error) {
 		Message string `json:"message"`
 	}
 	_ = json.Unmarshal(respBody, &apiErr)
-	msg := apiErr.Message
-	if msg == "" {
-		msg = truncate(string(respBody), 200)
+	// Resend's message can quote the recipient; Message masks it.
+	msg := upstream.Message([]byte(apiErr.Message))
+	if apiErr.Message == "" {
+		msg = upstream.Message(respBody)
 	}
-	err = fmt.Errorf("resend: %d %s: %s", resp.StatusCode, apiErr.Name, msg)
+	err = fmt.Errorf("resend: HTTP %d %s: %s", resp.StatusCode, apiErr.Name, msg)
 	switch resp.StatusCode {
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
 		// The message itself was refused (bad address, missing field):
@@ -113,11 +116,4 @@ func (r *resendSender) Send(ctx context.Context, m Message) (string, error) {
 	// 401/403 (key problem), 409 (idempotent request in flight), 429 and
 	// 5xx can all clear up, so they're retried.
 	return "", err
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
 }

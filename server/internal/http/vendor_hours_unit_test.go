@@ -97,10 +97,10 @@ func TestCheckVendorOpen(t *testing.T) {
 	}{
 		{"evening of the overnight day", slt(7, 23, 0), ""},
 		{"spill into unscheduled next day", slt(8, 1, 0), ""},
-		{"after the spill on an unscheduled day", slt(8, 3, 0), "vendor is closed that day"},
-		{"no phantom spill from closed Sunday", slt(7, 1, 0), "outside business hours"},
-		{"before opening", slt(7, 21, 0), "outside business hours"},
-		{"holiday", slt(9, 12, 0), "vendor is closed that day — Poya"},
+		{"after the spill on an unscheduled day", slt(8, 3, 0), "The business is closed that day. Please pick another day."},
+		{"no phantom spill from closed Sunday", slt(7, 1, 0), "That time is outside the business's opening hours. Please pick another time."},
+		{"before opening", slt(7, 21, 0), "That time is outside the business's opening hours. Please pick another time."},
+		{"holiday", slt(9, 12, 0), "The business is closed that day (Poya). Please pick another day."},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

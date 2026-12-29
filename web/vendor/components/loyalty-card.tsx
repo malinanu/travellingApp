@@ -14,6 +14,7 @@ import { useEffect, useState } from 'react';
 import type { VendorLoyalty } from '@spotto/shared';
 import { LoadError } from './load-error';
 import { api } from '../lib/api';
+import { errorMessage } from '@spotto/shared';
 
 export function LoyaltyCardPanel({ canEdit }: { canEdit: boolean }) {
   const qc = useQueryClient();
@@ -40,7 +41,7 @@ export function LoyaltyCardPanel({ canEdit }: { canEdit: boolean }) {
       qc.invalidateQueries({ queryKey: ['growth'] });
       setMsg(r.offered ? 'Saved. Guests see the card in the app.' : 'Saved.');
     },
-    onError: (e) => setMsg(e instanceof Error ? e.message : 'Could not save.'),
+    onError: (e) => setMsg(errorMessage(e, 'Could not save.')),
   });
 
   if (q.isError) return <LoadError what="the loyalty card" onRetry={() => q.refetch()} retrying={q.isFetching} />;

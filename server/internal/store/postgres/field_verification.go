@@ -26,7 +26,7 @@ func (s *Store) VendorFieldCheck(ctx context.Context, vendorID string) (domain.V
 		return c, nil
 	}
 	if err != nil {
-		return c, err
+		return c, wrapErr("VendorFieldCheck: select from vendor_field_checks", err)
 	}
 	if method != nil {
 		c.Method = domain.FieldCheckMethod(*method)
@@ -51,13 +51,13 @@ type VendorFieldCheckUpdate struct {
 func (s *Store) UpdateVendorFieldCheck(ctx context.Context, vendorID, by string, u VendorFieldCheckUpdate) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("UpdateVendorFieldCheck: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 
 	var exists bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM vendors WHERE id = $1)`, vendorID).Scan(&exists); err != nil {
-		return err
+		return wrapErr("UpdateVendorFieldCheck: select", err)
 	}
 	if !exists {
 		return ErrNotFound
@@ -66,7 +66,7 @@ func (s *Store) UpdateVendorFieldCheck(ctx context.Context, vendorID, by string,
 		INSERT INTO vendor_field_checks (vendor_id, updated_by) VALUES ($1, $2)
 		ON CONFLICT (vendor_id) DO UPDATE SET updated_by = EXCLUDED.updated_by, updated_at = now()`,
 		vendorID, by); err != nil {
-		return err
+		return wrapErr("UpdateVendorFieldCheck: insert into vendor_field_checks", err)
 	}
 	if u.Method != nil {
 		var m *string
@@ -75,12 +75,12 @@ func (s *Store) UpdateVendorFieldCheck(ctx context.Context, vendorID, by string,
 			m = &v
 		}
 		if _, err := tx.Exec(ctx, `UPDATE vendor_field_checks SET method = $2 WHERE vendor_id = $1`, vendorID, m); err != nil {
-			return err
+			return wrapErr("UpdateVendorFieldCheck: update vendor_field_checks", err)
 		}
 	}
 	if u.Notes != nil {
 		if _, err := tx.Exec(ctx, `UPDATE vendor_field_checks SET notes = $2 WHERE vendor_id = $1`, vendorID, *u.Notes); err != nil {
-			return err
+			return wrapErr("UpdateVendorFieldCheck: update vendor_field_checks", err)
 		}
 	}
 	if u.ConfirmedSpendLKR != nil {
@@ -104,7 +104,7 @@ func (s *Store) UpdateVendorFieldCheck(ctx context.Context, vendorID, by string,
 			ON CONFLICT (vendor_id, fact_id) DO UPDATE
 			SET verified = EXCLUDED.verified, verified_by = EXCLUDED.verified_by, verified_at = now()`,
 			vendorID, id, verified, by); err != nil {
-			return err
+			return wrapErr("UpdateVendorFieldCheck: insert into vendor_fact_checks", err)
 		}
 	}
 	for id, approved := range u.Photos {
@@ -116,13 +116,13 @@ func (s *Store) UpdateVendorFieldCheck(ctx context.Context, vendorID, by string,
 			SET approved = EXCLUDED.approved, checked_by = EXCLUDED.checked_by, checked_at = now()`,
 			vendorID, id, approved, by)
 		if err != nil {
-			return err
+			return wrapErr("UpdateVendorFieldCheck: insert into vendor_photo_checks", err)
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
 	}
-	return tx.Commit(ctx)
+	return wrapErr("UpdateVendorFieldCheck: commit", tx.Commit(ctx))
 }
 
 // SetVendorFieldCheckComplete marks the check finished (done=true) or
@@ -133,7 +133,7 @@ func (s *Store) UpdateVendorFieldCheck(ctx context.Context, vendorID, by string,
 func (s *Store) SetVendorFieldCheckComplete(ctx context.Context, vendorID, by string, done bool) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("SetVendorFieldCheckComplete: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if done {
@@ -144,7 +144,7 @@ func (s *Store) SetVendorFieldCheckComplete(ctx context.Context, vendorID, by st
 			SET completed_by = EXCLUDED.completed_by, completed_at = now(),
 			    updated_by = EXCLUDED.updated_by, updated_at = now()`, vendorID, by)
 		if err != nil {
-			return err
+			return wrapErr("SetVendorFieldCheckComplete: insert into vendor_field_checks", err)
 		}
 		_, err = tx.Exec(ctx, `
 			UPDATE vendors SET profile = jsonb_set(
@@ -160,7 +160,7 @@ func (s *Store) SetVendorFieldCheckComplete(ctx context.Context, vendorID, by st
 			SET completed_by = NULL, completed_at = NULL, updated_by = $2, updated_at = now()
 			WHERE vendor_id = $1`, vendorID, by)
 		if err != nil {
-			return err
+			return wrapErr("SetVendorFieldCheckComplete: update vendor_field_checks", err)
 		}
 		_, err = tx.Exec(ctx, `
 			UPDATE vendors SET profile = jsonb_set(profile, '{factVerification}',
@@ -170,7 +170,7 @@ func (s *Store) SetVendorFieldCheckComplete(ctx context.Context, vendorID, by st
 	if err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return wrapErr("SetVendorFieldCheckComplete: commit", tx.Commit(ctx))
 }
 
 // VendorFactChecks lists staff's fact decisions for a vendor.
@@ -179,14 +179,14 @@ func (s *Store) VendorFactChecks(ctx context.Context, vendorID string) ([]domain
 		SELECT fact_id, verified, verified_by, verified_at FROM vendor_fact_checks
 		WHERE vendor_id = $1 ORDER BY fact_id`, vendorID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorFactChecks: select from vendor_fact_checks", err)
 	}
 	defer rows.Close()
 	out := []domain.VendorFactCheck{}
 	for rows.Next() {
 		var f domain.VendorFactCheck
 		if err := rows.Scan(&f.FactID, &f.Verified, &f.VerifiedBy, &f.VerifiedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("VendorFactChecks: read row", err)
 		}
 		out = append(out, f)
 	}
@@ -199,14 +199,14 @@ func (s *Store) VendorPhotoChecks(ctx context.Context, vendorID string) ([]domai
 		SELECT media_id, approved, checked_by, checked_at FROM vendor_photo_checks
 		WHERE vendor_id = $1 ORDER BY media_id`, vendorID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorPhotoChecks: select from vendor_photo_checks", err)
 	}
 	defer rows.Close()
 	out := []domain.VendorPhotoCheck{}
 	for rows.Next() {
 		var p domain.VendorPhotoCheck
 		if err := rows.Scan(&p.MediaID, &p.Approved, &p.CheckedBy, &p.CheckedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("VendorPhotoChecks: read row", err)
 		}
 		out = append(out, p)
 	}
@@ -226,13 +226,13 @@ func (s *Store) VerifiedFactIDsByVendor(ctx context.Context, ids []string) (map[
 		WHERE vendor_id = ANY($1) AND verified
 		ORDER BY vendor_id, fact_id`, ids)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VerifiedFactIDsByVendor: select from vendor_fact_checks", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var v, f string
 		if err := rows.Scan(&v, &f); err != nil {
-			return nil, err
+			return nil, wrapErr("VerifiedFactIDsByVendor: read row", err)
 		}
 		out[v] = append(out[v], f)
 	}
@@ -249,13 +249,13 @@ func (s *Store) FieldVerifiedVendorIDs(ctx context.Context, ids []string) (map[s
 		SELECT vendor_id FROM vendor_field_checks
 		WHERE vendor_id = ANY($1) AND completed_at IS NOT NULL`, ids)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("FieldVerifiedVendorIDs: select from vendor_field_checks", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var v string
 		if err := rows.Scan(&v); err != nil {
-			return nil, err
+			return nil, wrapErr("FieldVerifiedVendorIDs: read row", err)
 		}
 		out[v] = true
 	}

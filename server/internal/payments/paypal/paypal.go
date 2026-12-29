@@ -115,9 +115,14 @@ func (g *Gateway) RedirectAllowed(u *url.URL) bool {
 
 // apiError is a PayPal API error response.
 type apiError struct {
-	Status  int
+	Status int
+	// Op is the request that failed ("POST /v2/checkout/orders"), so a
+	// log line says which call PayPal refused.
+	Op      string
 	Name    string `json:"name"`
 	Message string `json:"message"`
+	// DebugID is what PayPal support asks for when chasing a failure.
+	DebugID string `json:"debug_id"`
 	Details []struct {
 		Issue string `json:"issue"`
 	} `json:"details"`
@@ -128,7 +133,29 @@ func (e *apiError) Error() string {
 	if len(e.Details) > 0 {
 		issue = " (" + e.Details[0].Issue + ")"
 	}
-	return fmt.Sprintf("paypal: HTTP %d %s%s: %s", e.Status, e.Name, issue, e.Message)
+	op := ""
+	if e.Op != "" {
+		op = " " + e.Op
+	}
+	debug := ""
+	if e.DebugID != "" {
+		debug = " [debug_id " + e.DebugID + "]"
+	}
+	return fmt.Sprintf("paypal:%s: HTTP %d %s%s: %s%s", op, e.Status, e.Name, issue, e.Message, debug)
+}
+
+// oauthErrorCode keeps an OAuth error code only when it looks like one
+// (lower-case letters and underscores), never free text.
+func oauthErrorCode(s string) string {
+	if s == "" || len(s) > 40 {
+		return ""
+	}
+	for _, r := range s {
+		if (r < 'a' || r > 'z') && r != '_' {
+			return ""
+		}
+	}
+	return s
 }
 
 func (e *apiError) hasIssue(issue string) bool {
@@ -149,7 +176,7 @@ func (g *Gateway) accessToken(ctx context.Context) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.base+"/v1/oauth2/token",
 		strings.NewReader("grant_type=client_credentials"))
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("paypal: token: build request: %w", err)
 	}
 	req.SetBasicAuth(g.cfg.ClientID, g.cfg.ClientSecret)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -161,15 +188,27 @@ func (g *Gateway) accessToken(ctx context.Context) (string, error) {
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxAPIResponse))
 	if resp.StatusCode != http.StatusOK {
-		// Never echo the body: it can describe the credentials.
+		// Never echo the body: it can describe the credentials. Its
+		// "error" field is only a code (e.g. invalid_client = wrong
+		// PAYPAL_CLIENT_ID/SECRET pair or sandbox vs live mismatch).
+		var oe struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(body, &oe)
+		if code := oauthErrorCode(oe.Error); code != "" {
+			return "", fmt.Errorf("paypal: token: HTTP %d %s", resp.StatusCode, code)
+		}
 		return "", fmt.Errorf("paypal: token: HTTP %d", resp.StatusCode)
 	}
 	var tok struct {
 		AccessToken string `json:"access_token"`
 		ExpiresIn   int    `json:"expires_in"`
 	}
-	if err := json.Unmarshal(body, &tok); err != nil || tok.AccessToken == "" {
-		return "", errors.New("paypal: token: unreadable response")
+	if err := json.Unmarshal(body, &tok); err != nil {
+		return "", fmt.Errorf("paypal: token: unreadable response: %w", err)
+	}
+	if tok.AccessToken == "" {
+		return "", errors.New("paypal: token: response had no access token")
 	}
 	g.token = tok.AccessToken
 	// Renew a minute early so a token never expires mid-request.
@@ -182,13 +221,13 @@ func (g *Gateway) accessToken(ctx context.Context) (string, error) {
 func (g *Gateway) call(ctx context.Context, method, path, requestID string, in, out any) error {
 	tok, err := g.accessToken(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w (before %s %s)", err, method, path)
 	}
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
-			return err
+			return fmt.Errorf("paypal: %s %s: encode request: %w", method, path, err)
 		}
 		body = bytes.NewReader(b)
 	}
@@ -198,7 +237,7 @@ func (g *Gateway) call(ctx context.Context, method, path, requestID string, in, 
 func (g *Gateway) send(ctx context.Context, method, path, requestID, tok string, body io.Reader, out any) error {
 	req, err := http.NewRequestWithContext(ctx, method, g.base+path, body)
 	if err != nil {
-		return err
+		return fmt.Errorf("paypal: %s %s: build request: %w", method, path, err)
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Content-Type", "application/json")
@@ -220,7 +259,8 @@ func (g *Gateway) send(ctx context.Context, method, path, requestID, tok string,
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		e := &apiError{Status: resp.StatusCode}
-		json.Unmarshal(raw, e)
+		_ = json.Unmarshal(raw, e) // a non-JSON error body still leaves the status
+		e.Op = method + " " + path
 		return e
 	}
 	if out != nil && len(raw) > 0 {
@@ -533,7 +573,7 @@ func (g *Gateway) Refund(ctx context.Context, req payments.RefundRequest) (payme
 		return payments.RefundResult{}, err
 	}
 	if res.Status == "FAILED" || res.Status == "CANCELLED" {
-		return payments.RefundResult{}, fmt.Errorf("paypal: refund %s %s", res.ID, res.Status)
+		return payments.RefundResult{}, fmt.Errorf("paypal: refund of capture %s: refund %s came back %s", req.GatewayPaymentID, res.ID, res.Status)
 	}
 	return payments.RefundResult{GatewayRefundID: res.ID}, nil
 }

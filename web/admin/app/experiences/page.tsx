@@ -18,7 +18,7 @@ import {
   type AdminServicesPage,
   type AdminServiceStatus,
   type BookingServiceType,
-  StackTable,
+  StackTable, errorMessage,
 } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
@@ -445,7 +445,7 @@ function Drawer({ id, onClose, mayTakeDown, mayCancelBookings }: { id: string; o
                         <span>Also cancel the {data.upcomingBookings} upcoming booking(s) and refund every guest in full</span>
                       </label>
                     )}
-                    {takedown.isError && <InlineErrorBanner message={(takedown.error as Error)?.message || 'Takedown failed.'} />}
+                    {takedown.isError && <InlineErrorBanner message={errorMessage(takedown.error, 'Takedown failed.')} />}
                     <div className="flex justify-end gap-2">
                       <button type="button" className="btn px-3.5 py-1.5 text-[12.5px]" onClick={() => setConfirming(false)}>Cancel</button>
                       <button

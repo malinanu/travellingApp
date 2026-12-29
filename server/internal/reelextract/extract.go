@@ -262,7 +262,7 @@ func (x *Extractor) download(ctx context.Context, link string) (*gemini.Video, e
 	defer cancel()
 	dir, err := os.MkdirTemp("", "spotto-reel-*")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("yt-dlp download: make temp dir: %w", err)
 	}
 	defer os.RemoveAll(dir)
 
@@ -278,7 +278,7 @@ func (x *Extractor) download(ctx context.Context, link string) (*gemini.Video, e
 	}
 	data, err := os.ReadFile(files[0])
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("yt-dlp download: read downloaded file: %w", err)
 	}
 	mime := "video/mp4"
 	switch strings.ToLower(filepath.Ext(files[0])) {

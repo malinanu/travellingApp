@@ -14,6 +14,7 @@ import { RotateCcw } from 'lucide-react';
 import Shell, { hasAdminPerm, useMe } from '../../../components/shell';
 import { InlineErrorBanner } from '../../../components/route-status';
 import { api } from '../../../lib/api';
+import { errorMessage } from '@spotto/shared';
 
 type FailedThumbnail = {
   id: string; ownerType: string; ownerId: string; ownerName?: string; role: string;
@@ -89,7 +90,7 @@ export default function ProcessingQueuesPage() {
   });
   const onDone = {
     onSuccess: () => { setErr(''); qc.invalidateQueries({ queryKey: ['admin-processing'] }); },
-    onError: (e: unknown) => setErr(e instanceof Error ? e.message : 'Retry failed'),
+    onError: (e: unknown) => setErr(errorMessage(e, 'Retry failed. Please try again.')),
   };
   const retryThumb = useMutation({ mutationFn: (id: string) => api.post(`/admin/system/processing/thumbnails/${encodeURIComponent(id)}/retry`, {}), ...onDone });
   const retryCert = useMutation({ mutationFn: (id: string) => api.post(`/admin/system/processing/br-cert/${encodeURIComponent(id)}/retry`, {}), ...onDone });

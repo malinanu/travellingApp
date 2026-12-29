@@ -3,10 +3,13 @@ package placedetails
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/spotto/server/internal/upstream"
 )
 
 // detailsResponse mirrors only the fields of Google's Place Details
@@ -44,23 +47,27 @@ func Fetch(ctx context.Context, apiKey, googlePlaceID string) (*Details, error) 
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
-		return nil, err
+		// reqURL carries the API key, so it stays out of the error.
+		return nil, errors.New("places details: build request failed")
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, err
+		// http.Client errors quote the full address, key included.
+		return nil, fmt.Errorf("places details %s: %w", googlePlaceID, upstream.ScrubURL(err))
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("places details: unexpected status %d", res.StatusCode)
+		return nil, fmt.Errorf("places details %s: unexpected status %d", googlePlaceID, res.StatusCode)
 	}
 
 	var parsed detailsResponse
 	if err := json.NewDecoder(res.Body).Decode(&parsed); err != nil {
-		return nil, fmt.Errorf("places details: decode response: %w", err)
+		return nil, fmt.Errorf("places details %s: decode response: %w", googlePlaceID, err)
 	}
 	if parsed.Status != "OK" {
-		return nil, fmt.Errorf("places details: status %s: %s", parsed.Status, parsed.ErrorMessage)
+		// REQUEST_DENIED usually means the key lacks the Places API or
+		// its restrictions don't allow this server.
+		return nil, fmt.Errorf("places details %s: status %s: %s", googlePlaceID, parsed.Status, upstream.Message([]byte(parsed.ErrorMessage)))
 	}
 
 	return &Details{

@@ -34,11 +34,11 @@ func (s *Server) runVendorPlaceBackfill(ctx context.Context) error {
 		}
 		v, err := s.Store.VendorByID(ctx, id)
 		if err != nil {
-			log.Printf("vendor place backfill vendor=%s: load: %v", id, err)
+			log.Printf("vendor place backfill: load vendor failed (vendor_id=%s): %v", id, err)
 			continue
 		}
 		if err := s.syncVendorPlace(ctx, v); err != nil {
-			log.Printf("vendor place backfill vendor=%s: %v", id, err)
+			log.Printf("vendor place backfill: put vendor on the map failed (vendor_id=%s): %v", id, err)
 			continue
 		}
 		made++

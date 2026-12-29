@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
@@ -61,14 +62,17 @@ func (s *Server) handleAdminPutSettings(w http.ResponseWriter, r *http.Request) 
 		RateLimitRPM int `json:"rateLimitRPM"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeErr(w, http.StatusBadRequest, "The request body isn't valid JSON.")
 		return
 	}
 	if body.RateLimitRPM < 1 {
-		writeErr(w, http.StatusBadRequest, "rate limit must be >= 1")
+		writeErr(w, http.StatusBadRequest, "The rate limit must be at least 1 request per minute.")
 		return
 	}
-	before, _ := s.Store.GetRateLimitRPM(r.Context())
+	before, err := s.Store.GetRateLimitRPM(r.Context())
+	if err != nil {
+		log.Printf("admin rate limit: read current value for the audit log: %v", err)
+	}
 	if err := s.Store.SetRateLimitRPM(r.Context(), body.RateLimitRPM); err != nil {
 		storeErr(w, err)
 		return
@@ -166,6 +170,9 @@ func (s *Server) handleAdminVendorStats(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleAdminVendorVibe(w http.ResponseWriter, r *http.Request) {
 	place, err := s.Store.PlaceByVendorID(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
+		if !errors.Is(err, postgres.ErrNotFound) {
+			log.Printf("admin vendor vibe: load place vendor=%s: %v", chi.URLParam(r, "id"), err)
+		}
 		writeJSON(w, http.StatusOK, domain.VibeAggregate{})
 		return
 	}
@@ -368,7 +375,7 @@ func (s *Server) handleAdminVendorEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Category != nil {
 		if !domain.ValidCategoryID(*req.Category) {
-			writeErr(w, http.StatusBadRequest, "unknown category")
+			writeErr(w, http.StatusBadRequest, "Please pick a business category from the list.")
 			return
 		}
 		v.Category, changed = *req.Category, append(changed, "category")
@@ -395,7 +402,7 @@ func (s *Server) handleAdminVendorEdit(w http.ResponseWriter, r *http.Request) {
 		v.Menu, changed = req.Menu, append(changed, "menu")
 	}
 	if len(changed) == 0 {
-		writeErr(w, http.StatusBadRequest, "no editable fields provided")
+		writeErr(w, http.StatusBadRequest, "Nothing to save: change at least one field first.")
 		return
 	}
 	if err := s.Store.UpsertVendor(r.Context(), v); err != nil {
@@ -419,7 +426,7 @@ func (s *Server) handleAdminVendorTakedown(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if strings.TrimSpace(req.Reason) == "" {
-		writeErr(w, http.StatusBadRequest, "a takedown reason is required")
+		writeErr(w, http.StatusBadRequest, "Please give a reason for the takedown.")
 		return
 	}
 	reason := sanitizeText(req.Reason, adminReasonMax)
@@ -460,7 +467,7 @@ func (s *Server) vendorStatusHandler(status domain.VendorStatus, action string) 
 				return
 			}
 			if len(res.Missing) > 0 {
-				writeErr(w, http.StatusNotFound, "not found")
+				writeErr(w, http.StatusNotFound, "That vendor couldn't be found.")
 				return
 			}
 		}
@@ -550,11 +557,11 @@ func (s *Server) handleAdminNotifications(w http.ResponseWriter, r *http.Request
 	// only for admins who can open the page it links to. A failure here
 	// shouldn't hide the vendor buckets, so it's logged and skipped.
 	if u, err := s.Store.UserByID(r.Context(), c.Subject); err != nil {
-		log.Printf("admin notifications: user %s: %v", c.Subject, err)
+		log.Printf("admin notifications: load user=%s: %v", c.Subject, err)
 	} else if items, err := s.opsAttentionItems(r.Context(), u.ID, u.Email); err != nil {
-		log.Printf("admin notifications: ops items: %v", err)
+		log.Printf("admin notifications: load ops items user=%s: %v", c.Subject, err)
 	} else if lastRead, err := s.Store.AdminNotificationsLastRead(r.Context(), c.Subject); err != nil {
-		log.Printf("admin notifications: last read: %v", err)
+		log.Printf("admin notifications: load last read user=%s: %v", c.Subject, err)
 	} else {
 		notifs = append(notifs, s.opsNotifications(items, lastRead)...)
 	}

@@ -131,7 +131,7 @@ func (s *authCodeStore) take(ctx context.Context, code string) ([]byte, bool) {
 	if s.db != nil {
 		sealed, ok, err := s.db.TakeAuthExchangeCode(ctx, authCodeHash(code))
 		if err != nil {
-			log.Printf("authcode: take: %v", err)
+			log.Printf("authcode: take exchange code from the store: %v", err)
 			return nil, false
 		}
 		if !ok {
@@ -139,7 +139,7 @@ func (s *authCodeStore) take(ctx context.Context, code string) ([]byte, bool) {
 		}
 		payload, err := openAuthPayload(code, sealed)
 		if err != nil {
-			log.Printf("authcode: open: %v", err)
+			log.Printf("authcode: open sealed payload (code not usable): %v", err)
 			return nil, false
 		}
 		return payload, true

@@ -17,7 +17,7 @@ func (s *Store) AuthAttemptCount(ctx context.Context, keyHash string) (int, erro
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	}
-	return n, err
+	return n, wrapErr("AuthAttemptCount: select from auth_attempts", err)
 }
 
 // AuthAttemptRecord counts one failure against keyHash, starting a fresh
@@ -33,13 +33,13 @@ func (s *Store) AuthAttemptRecord(ctx context.Context, keyHash string, window ti
 			count    = CASE WHEN auth_attempts.reset_at <= now() THEN 1 ELSE auth_attempts.count + 1 END,
 			reset_at = CASE WHEN auth_attempts.reset_at <= now() THEN EXCLUDED.reset_at ELSE auth_attempts.reset_at END
 		RETURNING count`, keyHash, window.Seconds()).Scan(&n)
-	return n, err
+	return n, wrapErr("AuthAttemptRecord: insert into auth_attempts", err)
 }
 
 // AuthAttemptReset clears keyHash's counter (after a successful attempt).
 func (s *Store) AuthAttemptReset(ctx context.Context, keyHash string) error {
 	_, err := s.Pool.Exec(ctx, `DELETE FROM auth_attempts WHERE key_hash = $1`, keyHash)
-	return err
+	return wrapErr("AuthAttemptReset: delete from auth_attempts", err)
 }
 
 // PutAuthExchangeCode stores a sealed login payload under codeHash until
@@ -48,7 +48,7 @@ func (s *Store) PutAuthExchangeCode(ctx context.Context, codeHash string, sealed
 	_, err := s.Pool.Exec(ctx,
 		`INSERT INTO auth_exchange_codes (code_hash, payload, expires_at) VALUES ($1, $2, $3)`,
 		codeHash, sealed, expiresAt)
-	return err
+	return wrapErr("PutAuthExchangeCode: insert into auth_exchange_codes", err)
 }
 
 // TakeAuthExchangeCode deletes codeHash and returns its payload if it had not
@@ -64,7 +64,7 @@ func (s *Store) TakeAuthExchangeCode(ctx context.Context, codeHash string) ([]by
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, false, wrapErr("TakeAuthExchangeCode: delete from auth_exchange_codes", err)
 	}
 	if !time.Now().Before(expiresAt) {
 		return nil, false, nil
@@ -76,11 +76,11 @@ func (s *Store) TakeAuthExchangeCode(ctx context.Context, codeHash string) ([]by
 func (s *Store) PruneAuthState(ctx context.Context, now time.Time) (int64, error) {
 	a, err := s.Pool.Exec(ctx, `DELETE FROM auth_attempts WHERE reset_at <= $1`, now)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("PruneAuthState: delete from auth_attempts", err)
 	}
 	c, err := s.Pool.Exec(ctx, `DELETE FROM auth_exchange_codes WHERE expires_at <= $1`, now)
 	if err != nil {
-		return a.RowsAffected(), err
+		return a.RowsAffected(), wrapErr("PruneAuthState: delete from auth_exchange_codes", err)
 	}
 	return a.RowsAffected() + c.RowsAffected(), nil
 }

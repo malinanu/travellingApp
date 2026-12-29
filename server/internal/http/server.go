@@ -454,6 +454,7 @@ func maxBytesMiddleware(maxBytes int64) func(http.Handler) http.Handler {
 func (s *Server) Router(cfg config.Config) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
+	r.Use(requestIDResponseHeader) // X-Request-Id on every response (apierr.go)
 	r.Use(realIP)
 	// CORS runs before the rate limiter so a 429 still carries CORS headers
 	// (otherwise the browser hides it as a bare "Failed to fetch") and
@@ -462,14 +463,15 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		AllowedOrigins:   cfg.CORSOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-Spotto-Client", "X-Spotto-Device"},
+		ExposedHeaders:   []string{requestIDHeader},
 		AllowCredentials: false,
 		MaxAge:           300,
 	}))
 	r.Use(s.GlobalRateLimitMiddleware)
-	r.Use(middleware.Logger)
+	r.Use(accessLog) // one line per request, no query values (apierr.go)
 	r.Use(slowRequestLogger(200 * time.Millisecond))
 	r.Use(s.observeRequests)
-	r.Use(middleware.Recoverer)
+	r.Use(recoverPanics) // logged 500 with request id (apierr.go)
 	r.Use(sentryPanics)
 	// Gzip JSON and HTML responses when the client accepts it (the app's
 	// http client and every browser do). Media and other binary types are

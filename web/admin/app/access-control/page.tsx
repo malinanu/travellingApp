@@ -71,6 +71,7 @@ import type {
 import Shell, { useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
+import { errorMessage } from '@spotto/shared';
 
 const FEATURE_ICONS: Record<string, LucideIcon> = {
   UserCheck,
@@ -238,7 +239,7 @@ function AccessControlManager() {
       setTimeout(() => setToastMessage(null), 5000);
     },
     onError: (err: any) => {
-      setToastMessage({ text: err?.message || 'Failed to update access controls.', type: 'error' });
+      setToastMessage({ text: errorMessage(err, 'Failed to update access controls.'), type: 'error' });
       setTimeout(() => setToastMessage(null), 6000);
     },
   });
@@ -270,7 +271,7 @@ function AccessControlManager() {
       }
     },
     onError: (err: any) => {
-      setToastMessage({ text: err?.message || 'Failed to add operator.', type: 'error' });
+      setToastMessage({ text: errorMessage(err, 'Failed to add operator.'), type: 'error' });
       setTimeout(() => setToastMessage(null), 6000);
     },
   });
@@ -285,7 +286,7 @@ function AccessControlManager() {
       setTimeout(() => setToastMessage(null), 4000);
     },
     onError: (err: any) => {
-      setToastMessage({ text: err?.message || 'Failed to update group.', type: 'error' });
+      setToastMessage({ text: errorMessage(err, 'Failed to update group.'), type: 'error' });
       setTimeout(() => setToastMessage(null), 5000);
     },
   });
@@ -299,7 +300,7 @@ function AccessControlManager() {
       setTimeout(() => setToastMessage(null), 4000);
     },
     onError: (err: any) => {
-      setToastMessage({ text: err?.message || 'Could not reset two-step sign-in.', type: 'error' });
+      setToastMessage({ text: errorMessage(err, 'Could not reset two-step sign-in.'), type: 'error' });
       setTimeout(() => setToastMessage(null), 5000);
     },
   });
@@ -318,7 +319,7 @@ function AccessControlManager() {
       setTimeout(() => setToastMessage(null), 5000);
     },
     onError: (err: any) => {
-      setToastMessage({ text: err?.message || 'Failed to create group.', type: 'error' });
+      setToastMessage({ text: errorMessage(err, 'Failed to create group.'), type: 'error' });
       setTimeout(() => setToastMessage(null), 6000);
     },
   });
@@ -333,7 +334,7 @@ function AccessControlManager() {
       setTimeout(() => setToastMessage(null), 4000);
     },
     onError: (err: any) => {
-      setToastMessage({ text: err?.message || 'Failed to delete group.', type: 'error' });
+      setToastMessage({ text: errorMessage(err, 'Failed to delete group.'), type: 'error' });
       setTimeout(() => setToastMessage(null), 5000);
     },
   });

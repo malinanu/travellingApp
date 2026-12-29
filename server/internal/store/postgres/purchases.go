@@ -38,7 +38,7 @@ type Purchase struct {
 func (s *Store) CreatePurchase(ctx context.Context, p Purchase) error {
 	fields, err := json.Marshal(p.CheckoutFields)
 	if err != nil {
-		return err
+		return wrapErr("CreatePurchase: encode json", err)
 	}
 	if p.CheckoutMethod == "" {
 		p.CheckoutMethod = "POST"
@@ -49,7 +49,7 @@ func (s *Store) CreatePurchase(ctx context.Context, p Purchase) error {
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
 		p.ID, p.UserID, p.Purpose, p.SubjectID, p.Description, p.Gateway, p.AmountMinor, p.Currency,
 		p.CheckoutURL, fields, p.CheckoutMethod)
-	return err
+	return wrapErr("CreatePurchase: insert into purchases", err)
 }
 
 const purchaseCols = `id, user_id, purpose, subject_id, description, gateway, amount_minor, currency, status,
@@ -65,7 +65,7 @@ func scanPurchase(row pgx.Row) (Purchase, error) {
 		return p, ErrNotFound
 	}
 	if err != nil {
-		return p, err
+		return p, wrapErr("scanPurchase: read row", err)
 	}
 	if userID != nil {
 		p.UserID = *userID
@@ -83,7 +83,7 @@ func (s *Store) HasPaidPurchase(ctx context.Context, userID, purpose, subjectID 
 	var ok bool
 	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM purchases WHERE user_id=$1 AND purpose=$2 AND subject_id=$3 AND status='paid')`,
 		userID, purpose, subjectID).Scan(&ok)
-	return ok, err
+	return ok, wrapErr("HasPaidPurchase: select", err)
 }
 
 // PurchaseEvent is a verified gateway notification about a purchase.
@@ -112,7 +112,7 @@ func (s *Store) ApplyPurchaseEvent(ctx context.Context, ev PurchaseEvent) (Purch
 	var out PurchaseOutcome
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return out, err
+		return out, wrapErr("ApplyPurchaseEvent: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	p, err := scanPurchase(tx.QueryRow(ctx, `SELECT `+purchaseCols+` FROM purchases WHERE id=$1 AND gateway=$2 FOR UPDATE`, ev.OrderID, ev.Gateway))
@@ -131,14 +131,14 @@ func (s *Store) ApplyPurchaseEvent(ctx context.Context, ev PurchaseEvent) (Purch
 		}
 		if _, err := tx.Exec(ctx, `UPDATE purchases SET status='paid', gateway_payment_id=$2, paid_at=now(), updated_at=now() WHERE id=$1`,
 			p.ID, ev.GatewayPaymentID); err != nil {
-			return out, err
+			return out, wrapErr("ApplyPurchaseEvent: update purchases", err)
 		}
 		switch p.Purpose {
 		case PurchaseAdCampaign:
 			if _, err := tx.Exec(ctx, `UPDATE ad_campaigns SET paid_at=now(), payment_ref=$2,
 				status = CASE WHEN status='pending_payment' THEN 'scheduled' ELSE status END, updated_at=now()
 				WHERE id=$1 AND paid_at IS NULL`, p.SubjectID, "purchase:"+p.ID); err != nil {
-				return out, err
+				return out, wrapErr("ApplyPurchaseEvent: update ad_campaigns", err)
 			}
 		case PurchaseVendorBoost:
 			if err := activatePaidBoost(ctx, tx, p.SubjectID, p.ID); err != nil {
@@ -147,7 +147,7 @@ func (s *Store) ApplyPurchaseEvent(ctx context.Context, ev PurchaseEvent) (Purch
 		case PurchaseContent:
 			if _, err := tx.Exec(ctx, `INSERT INTO content_unlocks (user_id, content_id, purchase_id) VALUES ($1,$2,$3)
 				ON CONFLICT (user_id, content_id) DO NOTHING`, p.UserID, p.SubjectID, p.ID); err != nil {
-				return out, err
+				return out, wrapErr("ApplyPurchaseEvent: insert into content_unlocks", err)
 			}
 		}
 		out.NewlyPaid = true
@@ -155,14 +155,14 @@ func (s *Store) ApplyPurchaseEvent(ctx context.Context, ev PurchaseEvent) (Purch
 	case "failed", "cancelled":
 		if p.Status == "created" {
 			if _, err := tx.Exec(ctx, `UPDATE purchases SET status='failed', updated_at=now() WHERE id=$1`, p.ID); err != nil {
-				return out, err
+				return out, wrapErr("ApplyPurchaseEvent: update purchases", err)
 			}
 			out.Purchase.Status = "failed"
 		}
 	case "chargeback":
 		if p.Status == "paid" {
 			if _, err := tx.Exec(ctx, `UPDATE purchases SET status='refunded', updated_at=now() WHERE id=$1`, p.ID); err != nil {
-				return out, err
+				return out, wrapErr("ApplyPurchaseEvent: update purchases", err)
 			}
 			out.Purchase.Status = "refunded"
 			out.Problem = "chargeback on a paid purchase"

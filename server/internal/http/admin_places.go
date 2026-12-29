@@ -3,7 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"log"
+	"fmt"
 	"math"
 	"net/http"
 	"strconv"
@@ -118,7 +118,7 @@ func (req *placeEditRequest) validate(creating bool) string {
 	if req.Visit != nil {
 		v, err := req.Visit.Clean()
 		if err != nil {
-			return "Visit details: " + err.Error() + "."
+			return "Visit details: " + strings.TrimSuffix(err.Error(), ".") + "."
 		}
 		*req.Visit = v
 	}
@@ -152,7 +152,7 @@ func (s *Server) handleAdminPlaces(w http.ResponseWriter, r *http.Request) {
 	switch status {
 	case "", "visible", "hidden", "merged":
 	default:
-		writeErr(w, http.StatusBadRequest, "status must be visible, hidden or merged")
+		writeErr(w, http.StatusBadRequest, "The status must be visible, hidden or merged.")
 		return
 	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
@@ -161,8 +161,7 @@ func (s *Server) handleAdminPlaces(w http.ResponseWriter, r *http.Request) {
 		Query: strings.TrimSpace(q.Get("q")), Status: status, Limit: limit, Offset: offset,
 	})
 	if err != nil {
-		log.Printf("admin places: %v", err)
-		storeErr(w, err)
+		storeErr(w, fmt.Errorf("admin places list: %w", err))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"places": places, "total": total})
@@ -201,13 +200,12 @@ func (s *Server) handleAdminCreatePlace(w http.ResponseWriter, r *http.Request) 
 	}
 	raw, err := json.Marshal(data)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "Couldn't save the spot. Please try again.")
+		writeInternalErr(w, fmt.Errorf("encode new place data: %w", err), "admin create place")
 		return
 	}
 	p := domain.Place{ID: newID("plc"), Name: *req.Name, Data: raw}
 	if err := s.Store.UpsertPlace(r.Context(), p); err != nil {
-		log.Printf("admin create place: %v", err)
-		storeErr(w, err)
+		storeErr(w, fmt.Errorf("admin create place=%s: %w", p.ID, err))
 		return
 	}
 	s.invalidatePlaces(r.Context())
@@ -298,11 +296,16 @@ func (s *Server) handleAdminEditPlace(w http.ResponseWriter, r *http.Request) {
 		// Nothing else to change.
 	case p.VendorID == nil:
 		data := map[string]any{}
-		_ = json.Unmarshal(p.Data, &data)
+		if len(p.Data) > 0 {
+			// Saving over data we couldn't read would wipe it.
+			if err := json.Unmarshal(p.Data, &data); err != nil {
+				writeInternalErr(w, fmt.Errorf("read stored data of place=%s: %w", id, err), "admin edit place")
+				return
+			}
+		}
 		applyCuratedPlaceEdit(data, &req)
 		if err := s.Store.PatchPlaceData(ctx, id, req.Name, data); err != nil {
-			log.Printf("admin edit place=%s: %v", id, err)
-			storeErr(w, err)
+			storeErr(w, fmt.Errorf("admin edit place=%s: %w", id, err))
 			return
 		}
 	default:
@@ -311,15 +314,13 @@ func (s *Server) handleAdminEditPlace(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.editVendorPlace(r, *p.VendorID, id, &req); err != nil {
-			log.Printf("admin edit vendor place=%s vendor=%s: %v", id, *p.VendorID, err)
-			storeErr(w, err)
+			storeErr(w, fmt.Errorf("admin edit vendor place=%s vendor=%s: %w", id, *p.VendorID, err))
 			return
 		}
 	}
 	if req.Visit != nil {
 		if err := s.Store.SetPlaceVisit(ctx, id, *req.Visit); err != nil {
-			log.Printf("admin edit place=%s visit: %v", id, err)
-			storeErr(w, err)
+			storeErr(w, fmt.Errorf("admin edit place=%s visit: %w", id, err))
 			return
 		}
 	}
@@ -344,7 +345,7 @@ func (s *Server) editVendorPlace(r *http.Request, vendorID, placeID string, req 
 	ctx := r.Context()
 	v, err := s.Store.VendorByID(ctx, vendorID)
 	if err != nil {
-		return err
+		return fmt.Errorf("load vendor: %w", err)
 	}
 	if req.Name != nil {
 		v.Name = *req.Name
@@ -361,7 +362,10 @@ func (s *Server) editVendorPlace(r *http.Request, vendorID, placeID string, req 
 	if req.Blurb != nil || req.Phone != nil || req.Website != nil {
 		profile := map[string]any{}
 		if len(v.Profile) > 0 {
-			_ = json.Unmarshal(v.Profile, &profile)
+			// Saving over a profile we couldn't read would wipe it.
+			if err := json.Unmarshal(v.Profile, &profile); err != nil {
+				return fmt.Errorf("read vendor profile: %w", err)
+			}
 		}
 		if profile == nil {
 			profile = map[string]any{}
@@ -384,15 +388,15 @@ func (s *Server) editVendorPlace(r *http.Request, vendorID, placeID string, req 
 		}
 		raw, err := json.Marshal(profile)
 		if err != nil {
-			return err
+			return fmt.Errorf("encode vendor profile: %w", err)
 		}
 		v.Profile = raw
 	}
 	if err := s.Store.UpsertVendor(ctx, v); err != nil {
-		return err
+		return fmt.Errorf("save vendor: %w", err)
 	}
 	if err := s.syncVendorPlace(ctx, v); err != nil {
-		return err
+		return fmt.Errorf("sync vendor place: %w", err)
 	}
 	patch := map[string]any{}
 	if req.Address != nil {
@@ -490,8 +494,7 @@ func (s *Server) handleAdminMergePlace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		log.Printf("admin merge place %s into %s: %v", fromID, req.IntoID, err)
-		storeErr(w, err)
+		storeErr(w, fmt.Errorf("admin merge place %s into %s: %w", fromID, req.IntoID, err))
 		return
 	}
 	s.invalidatePlaces(ctx)

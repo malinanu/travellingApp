@@ -108,7 +108,7 @@ func (s *Store) ListPushDeliveryLog(ctx context.Context, f PushLogFilter) ([]Pus
 		LEFT JOIN vendors v ON v.id = l.vendor_id`+where+
 		fmt.Sprintf(` ORDER BY l.id DESC LIMIT %d`, f.Limit), args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListPushDeliveryLog: query", err)
 	}
 	defer rows.Close()
 	out := []PushLogEntry{}
@@ -116,7 +116,7 @@ func (s *Store) ListPushDeliveryLog(ctx context.Context, f PushLogFilter) ([]Pus
 		var e PushLogEntry
 		if err := rows.Scan(&e.ID, &e.CreatedAt, &e.UserID, &e.UserEmail, &e.UserName, &e.UserRole,
 			&e.VendorID, &e.VendorName, &e.DeviceID, &e.Platform, &e.Kind, &e.Status, &e.ErrorCode); err != nil {
-			return nil, err
+			return nil, wrapErr("ListPushDeliveryLog: read row", err)
 		}
 		out = append(out, e)
 	}
@@ -133,7 +133,7 @@ func (s *Store) PushDeliverySummary(ctx context.Context, f PushLogFilter, maxCod
 		FROM push_delivery_log l`+where+`
 		GROUP BY 1, 2`, args...)
 	if err != nil {
-		return out, err
+		return out, wrapErr("PushDeliverySummary: query", err)
 	}
 	defer rows.Close()
 	codes := map[string]int{}
@@ -141,7 +141,7 @@ func (s *Store) PushDeliverySummary(ctx context.Context, f PushLogFilter, maxCod
 		var status, code string
 		var n int
 		if err := rows.Scan(&status, &code, &n); err != nil {
-			return out, err
+			return out, wrapErr("PushDeliverySummary: read row", err)
 		}
 		switch status {
 		case "sent":
@@ -154,7 +154,7 @@ func (s *Store) PushDeliverySummary(ctx context.Context, f PushLogFilter, maxCod
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return out, err
+		return out, wrapErr("PushDeliverySummary: read rows", err)
 	}
 	out.Errors = topCounts(codes, maxCodes)
 	return out, nil
@@ -171,14 +171,14 @@ func (s *Store) PushDeliveryKinds(ctx context.Context, since time.Time, max int)
 		WHERE created_at >= $1 AND kind <> ''
 		GROUP BY kind ORDER BY count(*) DESC, kind LIMIT $2`, since, max)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PushDeliveryKinds: select from push_delivery_log", err)
 	}
 	defer rows.Close()
 	out := []PushLogCount{}
 	for rows.Next() {
 		var c PushLogCount
 		if err := rows.Scan(&c.Value, &c.Count); err != nil {
-			return nil, err
+			return nil, wrapErr("PushDeliveryKinds: read row", err)
 		}
 		out = append(out, c)
 	}
@@ -247,7 +247,7 @@ func (s *Store) AdminUserPushDevices(ctx context.Context, userID string, since t
 		FROM tok t FULL JOIN stats s ON s.device_id = t.id
 		ORDER BY t.id IS NULL, COALESCE(t.updated_at, s.last_at) DESC NULLS LAST`, userID, since)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("AdminUserPushDevices: query tok", err)
 	}
 	defer rows.Close()
 	out := []AdminPushDevice{}
@@ -255,7 +255,7 @@ func (s *Store) AdminUserPushDevices(ctx context.Context, userID string, since t
 		var d AdminPushDevice
 		if err := rows.Scan(&d.ID, &d.Platform, &d.Registered, &d.RegisteredAt, &d.RefreshedAt,
 			&d.Sent, &d.Failed, &d.Pruned, &d.LastAt, &d.LastStatus, &d.LastError); err != nil {
-			return nil, err
+			return nil, wrapErr("AdminUserPushDevices: read row", err)
 		}
 		out = append(out, d)
 	}
@@ -270,5 +270,5 @@ func (s *Store) RecentAdminActions(ctx context.Context, action, targetType, targ
 		SELECT count(*) FROM admin_audit_log
 		WHERE target_type = $1 AND target_id = $2 AND action = $3 AND created_at >= $4`,
 		targetType, targetID, action, since).Scan(&n)
-	return n, err
+	return n, wrapErr("RecentAdminActions: select from admin_audit_log", err)
 }

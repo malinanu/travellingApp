@@ -24,7 +24,7 @@ func (s *Store) LinkBookingOffer(ctx context.Context, bookingID, offerID string)
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO booking_offers (booking_id, offer_id) VALUES ($1, $2)
 		ON CONFLICT (booking_id) DO NOTHING`, bookingID, offerID)
-	return err
+	return wrapErr("LinkBookingOffer: insert into booking_offers", err)
 }
 
 // BookingOfferByBooking returns the offer link for one booking, or
@@ -37,7 +37,7 @@ func (s *Store) BookingOfferByBooking(ctx context.Context, bookingID string) (Bo
 	if errors.Is(err, pgx.ErrNoRows) {
 		return bo, ErrNotFound
 	}
-	return bo, err
+	return bo, wrapErr("BookingOfferByBooking: select from booking_offers", err)
 }
 
 // BookingOffersByBookings returns the offer links for the given bookings,
@@ -50,13 +50,13 @@ func (s *Store) BookingOffersByBookings(ctx context.Context, bookingIDs []string
 	rows, err := s.Pool.Query(ctx,
 		`SELECT booking_id, offer_id, claim_id FROM booking_offers WHERE booking_id = ANY($1)`, bookingIDs)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("BookingOffersByBookings: select from booking_offers", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var bo BookingOffer
 		if err := rows.Scan(&bo.BookingID, &bo.OfferID, &bo.ClaimID); err != nil {
-			return nil, err
+			return nil, wrapErr("BookingOffersByBookings: read row", err)
 		}
 		out[bo.BookingID] = bo
 	}
@@ -77,7 +77,7 @@ func (s *Store) ClaimByID(ctx context.Context, id string) (domain.Claim, error) 
 func (s *Store) IssueBookingDealClaim(ctx context.Context, bookingID string, newClaim domain.Claim) (domain.Claim, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return domain.Claim{}, err
+		return domain.Claim{}, wrapErr("IssueBookingDealClaim: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 
@@ -88,7 +88,7 @@ func (s *Store) IssueBookingDealClaim(ctx context.Context, bookingID string, new
 		return domain.Claim{}, ErrNotFound
 	}
 	if err != nil {
-		return domain.Claim{}, err
+		return domain.Claim{}, wrapErr("IssueBookingDealClaim: select from booking_offers", err)
 	}
 	if claimID != nil {
 		c, err := scanClaim(tx.QueryRow(ctx, `SELECT `+claimCols+claimFrom+`WHERE c.id=$1`, *claimID))
@@ -99,11 +99,11 @@ func (s *Store) IssueBookingDealClaim(ctx context.Context, bookingID string, new
 	}
 	c := newClaim
 	if _, err := tx.Exec(ctx, insertClaimSQL, insertClaimArgs(c)...); err != nil {
-		return domain.Claim{}, err
+		return domain.Claim{}, wrapErr("IssueBookingDealClaim: exec", err)
 	}
 	if _, err := tx.Exec(ctx,
 		`UPDATE booking_offers SET claim_id=$2 WHERE booking_id=$1`, bookingID, c.ID); err != nil {
-		return domain.Claim{}, err
+		return domain.Claim{}, wrapErr("IssueBookingDealClaim: update booking_offers", err)
 	}
 	return c, tx.Commit(ctx)
 }
@@ -118,7 +118,7 @@ func (s *Store) BookingStatusForClaim(ctx context.Context, claimID string) (doma
 	if errors.Is(err, pgx.ErrNoRows) {
 		return st, ErrNotFound
 	}
-	return st, err
+	return st, wrapErr("BookingStatusForClaim: select from booking_offers", err)
 }
 
 // DeadBookingClaimIDs returns which of a traveller's claims came from a
@@ -130,14 +130,14 @@ func (s *Store) DeadBookingClaimIDs(ctx context.Context, travellerID string) (ma
 		WHERE b.traveller_id=$1 AND bo.claim_id IS NOT NULL
 		  AND b.status IN ('cancelled', 'expired', 'no_show')`, travellerID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("DeadBookingClaimIDs: select from booking_offers", err)
 	}
 	defer rows.Close()
 	out := map[string]bool{}
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, err
+			return nil, wrapErr("DeadBookingClaimIDs: read row", err)
 		}
 		out[id] = true
 	}

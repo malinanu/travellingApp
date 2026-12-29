@@ -9,6 +9,8 @@ package httpapi
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"math"
 	"net/http"
@@ -31,7 +33,7 @@ func (s *Server) queueTranscript(ctx context.Context, contentID, audioPath strin
 		return
 	}
 	if err := s.Store.QueueTranscript(ctx, contentID, audioPath); err != nil {
-		log.Printf("queue transcript content=%s: %v", contentID, err)
+		log.Printf("transcripts: queue transcript failed (content_id=%s): %v", contentID, err)
 	}
 }
 
@@ -67,7 +69,7 @@ func (s *Server) studioResponse(ctx context.Context, item domain.ContentItem) do
 	if item.Type == domain.ContentAudio {
 		t, err := s.Store.Transcript(ctx, item.ID)
 		if err != nil {
-			log.Printf("transcript content=%s: %v", item.ID, err)
+			log.Printf("transcripts: load transcript failed, sending post without it (content_id=%s): %v", item.ID, err)
 		}
 		item.Transcript = t
 	}
@@ -82,7 +84,7 @@ func (s *Server) withPublicTranscript(ctx context.Context, item domain.ContentIt
 	}
 	t, err := s.Store.Transcript(ctx, item.ID)
 	if err != nil {
-		log.Printf("transcript content=%s: %v", item.ID, err)
+		log.Printf("transcripts: load transcript failed, sending post without it (content_id=%s): %v", item.ID, err)
 	}
 	if t != nil && t.Status == domain.TranscriptDone && len(t.Segments) > 0 {
 		t.Status, t.Edited, t.Error = "", false, ""
@@ -120,12 +122,12 @@ func (s *Server) handleStudioTranscriptSave(w http.ResponseWriter, r *http.Reque
 	for i, t := range req.Texts {
 		req.Texts[i] = strings.TrimSpace(t)
 		if len([]rune(req.Texts[i])) > maxSegmentChars {
-			writeErr(w, http.StatusBadRequest, "A line is too long.")
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("Line %d is too long. Keep each line to %d characters or fewer.", i+1, maxSegmentChars))
 			return
 		}
 	}
 	if _, err := s.Store.EditTranscript(r.Context(), item.ID, req.Texts); err != nil {
-		if err == postgres.ErrTranscriptNotReady {
+		if errors.Is(err, postgres.ErrTranscriptNotReady) {
 			writeErr(w, http.StatusConflict, "The transcript changed since you opened it. Reload and try again.")
 			return
 		}

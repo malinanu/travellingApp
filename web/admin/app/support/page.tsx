@@ -14,7 +14,7 @@ import {
   type SupportCannedReply,
   type SupportInboxMeta,
   type SupportTicket,
-  type SupportTicketDetail,
+  type SupportTicketDetail, errorMessage,
 } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
@@ -25,7 +25,7 @@ const CATEGORY_LABEL: Record<string, string> = {
 };
 
 function errText(e: unknown, fallback: string) {
-  return e instanceof Error && e.message ? e.message : fallback;
+  return errorMessage(e, fallback);
 }
 
 export default function AdminSupportInboxPage() {

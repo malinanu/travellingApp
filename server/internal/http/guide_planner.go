@@ -34,6 +34,7 @@ import (
 	"github.com/spotto/server/internal/gemini"
 	"github.com/spotto/server/internal/geo"
 	"github.com/spotto/server/internal/googleplaces"
+	"github.com/spotto/server/internal/store/postgres"
 	"github.com/spotto/server/internal/brand"
 )
 
@@ -187,7 +188,7 @@ func (s *Server) getCachedCatalogPlaces(ctx context.Context) ([]domain.Place, er
 
 	places, err := s.Store.Places(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("load catalog places: %w", err)
 	}
 
 	globalCatalogCache.mu.Lock()
@@ -591,7 +592,7 @@ func (s *Server) findPlacesTool(ctx context.Context, turn *guideTurn, query stri
 				Rating: p.Rating, RatingCount: p.RatingCount, PhotoName: p.PhotoName, MapsURL: p.MapsURL, Types: p.Types,
 			})
 			if err != nil {
-				log.Printf("guide: save geo place: %v", err)
+				log.Printf("guide: save Google place to geo_places: %v", err)
 				continue
 			}
 			if avoidMap[geoID] {
@@ -639,7 +640,7 @@ func (s *Server) findPlacesTool(ctx context.Context, turn *guideTurn, query stri
 	}
 
 	if googleErr != nil {
-		log.Printf("guide: find_places %q google failed: %v", query, googleErr)
+		log.Printf("guide: find_places %q, Google search failed (using catalog matches only): %v", query, googleErr)
 	}
 
 	// If Google returned nothing or failed, return whatever catalog matches we found
@@ -652,7 +653,11 @@ func (s *Server) findPlacesTool(ctx context.Context, turn *guideTurn, query stri
 // distance from the user's location using Haversine math.
 func (s *Server) searchCatalogPlaces(ctx context.Context, query string, limit int, userLoc guideLocation, turn ...*guideTurn) []guidePlanSearchResult {
 	places, err := s.getCachedCatalogPlaces(ctx)
-	if err != nil || len(places) == 0 {
+	if err != nil {
+		log.Printf("guide: catalog search %q: %v", query, err)
+		return nil
+	}
+	if len(places) == 0 {
 		return nil
 	}
 
@@ -987,6 +992,9 @@ func (s *Server) resolvePlanRef(ctx context.Context, ref string) (guidePlanPlace
 	case strings.HasPrefix(ref, "g:"):
 		gp, err := s.Store.GeoPlaceByID(ctx, strings.TrimPrefix(ref, "g:"))
 		if err != nil {
+			if !errors.Is(err, postgres.ErrNotFound) {
+				log.Printf("guide: resolve plan ref %s: %v", ref, err)
+			}
 			return guidePlanPlace{}, errUnknownRef
 		}
 		return planPlaceFromGeo(gp), nil
@@ -999,6 +1007,9 @@ func (s *Server) resolvePlanRef(ctx context.Context, ref string) (guidePlanPlace
 			p, err = s.Store.PlaceByName(ctx, cleanID)
 		}
 		if err != nil {
+			if !errors.Is(err, postgres.ErrNotFound) {
+				log.Printf("guide: resolve plan ref %s: %v", ref, err)
+			}
 			return guidePlanPlace{}, errUnknownRef
 		}
 		card := guidePlaceCardFor(p, s.placeJSON(ctx, p), guideLocation{})

@@ -33,7 +33,7 @@ func scanCoreTags(rows pgx.Rows, err error) ([]coretags.Tag, error) {
 		var tr []byte
 		if err := rows.Scan(&t.Slug, &t.Category, &t.Label, &t.Synonyms, &t.Related, &t.Parent,
 			&t.Description, &tr, &t.SortOrder, &t.Active, &t.MergedInto); err != nil {
-			return nil, err
+			return nil, wrapErr("scanCoreTags: read row", err)
 		}
 		if err := json.Unmarshal(tr, &t.Translations); err != nil || t.Translations == nil {
 			t.Translations = map[string]string{}
@@ -78,11 +78,11 @@ func (s *Store) EditCoreTags(ctx context.Context, change func(current []coretags
 	var counts CoreTagRewriteCounts
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return nil, counts, err
+		return nil, counts, wrapErr("EditCoreTags: begin transaction", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('core_tags'))`); err != nil {
-		return nil, counts, err
+		return nil, counts, wrapErr("EditCoreTags: select", err)
 	}
 	current, err := scanCoreTags(tx.Query(ctx, coreTagsSQL))
 	if err != nil {
@@ -95,7 +95,7 @@ func (s *Store) EditCoreTags(ctx context.Context, change func(current []coretags
 	for _, t := range upserts {
 		tr, err := json.Marshal(t.Translations)
 		if err != nil {
-			return nil, counts, err
+			return nil, counts, wrapErr("EditCoreTags: encode json", err)
 		}
 		syn, rel := t.Synonyms, t.Related
 		if syn == nil {
@@ -113,7 +113,7 @@ func (s *Store) EditCoreTags(ctx context.Context, change func(current []coretags
 				translations = EXCLUDED.translations, sort_order = EXCLUDED.sort_order,
 				active = EXCLUDED.active, merged_into = EXCLUDED.merged_into, updated_at = now()`,
 			t.Slug, t.Category, t.Label, syn, rel, t.Parent, t.Description, tr, t.SortOrder, t.Active, t.MergedInto); err != nil {
-			return nil, counts, err
+			return nil, counts, wrapErr("EditCoreTags: exec", err)
 		}
 	}
 	if rewrite != nil && len(rewrite.Keys) > 0 {
@@ -140,7 +140,7 @@ func rewriteCoreTag(ctx context.Context, tx pgx.Tx, rw CoreTagRewrite) (CoreTagR
 	collect := func(sql string) ([]row, error) {
 		rows, err := tx.Query(ctx, sql, rw.Keys)
 		if err != nil {
-			return nil, err
+			return nil, wrapErr("rewriteCoreTag: query", err)
 		}
 		defer rows.Close()
 		var out []row
@@ -148,7 +148,7 @@ func rewriteCoreTag(ctx context.Context, tx pgx.Tx, rw CoreTagRewrite) (CoreTagR
 			var r row
 			var raw []byte
 			if err := rows.Scan(&r.id, &raw); err != nil {
-				return nil, err
+				return nil, wrapErr("rewriteCoreTag: read row", err)
 			}
 			_ = json.Unmarshal(raw, &r.list)
 			out = append(out, r)
@@ -170,7 +170,7 @@ func rewriteCoreTag(ctx context.Context, tx pgx.Tx, rw CoreTagRewrite) (CoreTagR
 		}
 		raw, _ := json.Marshal(next)
 		if _, err := tx.Exec(ctx, `UPDATE places SET data = jsonb_set(data, '{tags}', $2::jsonb) WHERE id = $1`, p.id, raw); err != nil {
-			return counts, err
+			return counts, wrapErr("rewriteCoreTag: update places", err)
 		}
 		counts.Places++
 	}
@@ -190,7 +190,7 @@ func rewriteCoreTag(ctx context.Context, tx pgx.Tx, rw CoreTagRewrite) (CoreTagR
 		}
 		raw, _ := json.Marshal(next)
 		if _, err := tx.Exec(ctx, `UPDATE users SET interests = $2::jsonb WHERE id = $1`, u.id, raw); err != nil {
-			return counts, err
+			return counts, wrapErr("rewriteCoreTag: update users", err)
 		}
 		counts.Users++
 	}
@@ -215,7 +215,7 @@ func (s *Store) CoreTagUsage(ctx context.Context, keyToSlug map[string]string) (
 		WHERE p.merged_into IS NULL
 		GROUP BY m.slug`, keys, slugs)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("CoreTagUsage: query", err)
 	}
 	defer rows.Close()
 	out := map[string]int{}
@@ -223,7 +223,7 @@ func (s *Store) CoreTagUsage(ctx context.Context, keyToSlug map[string]string) (
 		var slug string
 		var n int
 		if err := rows.Scan(&slug, &n); err != nil {
-			return nil, err
+			return nil, wrapErr("CoreTagUsage: read row", err)
 		}
 		out[slug] = n
 	}

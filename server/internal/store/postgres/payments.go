@@ -64,7 +64,7 @@ func scanPayment(row pgx.Row) (Payment, error) {
 	if err == nil && len(fields) > 0 {
 		json.Unmarshal(fields, &p.CheckoutFields)
 	}
-	return p, err
+	return p, wrapErr("scanPayment: read row", err)
 }
 
 func (s *Store) CreatePayment(ctx context.Context, p Payment) error {
@@ -80,7 +80,7 @@ func (s *Store) CreatePayment(ctx context.Context, p Payment) error {
 		VALUES ($1,$2,$3,$4,$5,$6,'created',$7,$8,$9,$10,$11,$12,$13)`,
 		p.ID, p.BookingID, p.Gateway, p.GatewayOrderID, p.AmountMinor, p.Currency, p.CheckoutURL, jsonb(p.CheckoutFields),
 		p.CheckoutMethod, p.GatewayCheckoutRef, p.BookingAmountMinor, p.BookingCurrency, p.FxRateMicros)
-	return err
+	return wrapErr("CreatePayment: insert into payments", err)
 }
 
 func (s *Store) PaymentByID(ctx context.Context, id string) (Payment, error) {
@@ -98,7 +98,7 @@ func (s *Store) PaymentByCheckoutRef(ctx context.Context, gateway, ref string) (
 func (s *Store) PaymentsByBooking(ctx context.Context, bookingID string) ([]Payment, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT `+paymentCols+` FROM payments WHERE booking_id=$1 ORDER BY created_at DESC`, bookingID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PaymentsByBooking: query", err)
 	}
 	defer rows.Close()
 	out := []Payment{}
@@ -148,7 +148,7 @@ func (s *Store) ApplyPaymentEvent(ctx context.Context, ev PaymentEvent) (Payment
 	var out PaymentOutcome
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return out, err
+		return out, wrapErr("ApplyPaymentEvent: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 
@@ -158,7 +158,7 @@ func (s *Store) ApplyPaymentEvent(ctx context.Context, ev PaymentEvent) (Payment
 		VALUES ($1,$2,$3,$4,$5) ON CONFLICT (event_key) DO NOTHING`,
 		eventID, ev.Gateway, ev.EventKey, ev.Status, jsonb(ev.Payload))
 	if err != nil {
-		return out, err
+		return out, wrapErr("ApplyPaymentEvent: insert into payment_events", err)
 	}
 	if tag.RowsAffected() == 0 {
 		out.Duplicate = true
@@ -167,7 +167,7 @@ func (s *Store) ApplyPaymentEvent(ctx context.Context, ev PaymentEvent) (Payment
 	setOutcome := func(msg string) error {
 		out.Problem = msg
 		_, err := tx.Exec(ctx, `UPDATE payment_events SET outcome=$2 WHERE id=$1`, eventID, msg)
-		return err
+		return wrapErr("ApplyPaymentEvent: update payment_events", err)
 	}
 
 	// Lock the booking before its payment, the same order cancellation and
@@ -181,7 +181,7 @@ func (s *Store) ApplyPaymentEvent(ctx context.Context, ev PaymentEvent) (Payment
 		return out, tx.Commit(ctx)
 	}
 	if err != nil {
-		return out, err
+		return out, wrapErr("ApplyPaymentEvent: select from payments", err)
 	}
 	b, err := scanBooking(tx.QueryRow(ctx, `SELECT `+bookingCols+bookingFrom+`WHERE b.id=$1 FOR UPDATE OF b`, bookingID))
 	if err != nil {
@@ -192,7 +192,7 @@ func (s *Store) ApplyPaymentEvent(ctx context.Context, ev PaymentEvent) (Payment
 		return out, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE payment_events SET payment_id=$2 WHERE id=$1`, eventID, pay.ID); err != nil {
-		return out, err
+		return out, wrapErr("ApplyPaymentEvent: update payment_events", err)
 	}
 	out.Booking = b
 
@@ -203,7 +203,7 @@ func (s *Store) ApplyPaymentEvent(ctx context.Context, ev PaymentEvent) (Payment
 				return out, err
 			}
 			if err := tx.Commit(ctx); err != nil {
-				return out, err
+				return out, wrapErr("ApplyPaymentEvent: commit", err)
 			}
 			return out, ErrPaymentMismatch
 		}
@@ -211,7 +211,7 @@ func (s *Store) ApplyPaymentEvent(ctx context.Context, ev PaymentEvent) (Payment
 			return out, tx.Commit(ctx) // a different notification for a payment already applied
 		}
 		if _, err := tx.Exec(ctx, `UPDATE payments SET status='succeeded', gateway_payment_id=$2, updated_at=now() WHERE id=$1`, pay.ID, ev.GatewayPaymentID); err != nil {
-			return out, err
+			return out, wrapErr("ApplyPaymentEvent: update payments", err)
 		}
 		pay.Status, pay.GatewayPaymentID = "succeeded", ev.GatewayPaymentID
 
@@ -245,7 +245,7 @@ func (s *Store) ApplyPaymentEvent(ctx context.Context, ev PaymentEvent) (Payment
 			// payment and refund it in full.
 			if _, err := tx.Exec(ctx, `UPDATE bookings SET payment_status='paid',
 				status = CASE WHEN status='awaiting_payment' THEN 'expired' ELSE status END WHERE id=$1`, b.ID); err != nil {
-				return out, err
+				return out, wrapErr("ApplyPaymentEvent: update bookings", err)
 			}
 			b.PaymentStatus = domain.PaymentPaid
 			r, err := insertRefund(ctx, tx, b, pay, pay.BookingAmount(), "booking no longer available when payment arrived", "system")
@@ -254,7 +254,7 @@ func (s *Store) ApplyPaymentEvent(ctx context.Context, ev PaymentEvent) (Payment
 			}
 			out.Refund = &r
 			if _, err := tx.Exec(ctx, `UPDATE bookings SET refunded_minor=amount_minor, payment_status='refunded' WHERE id=$1`, b.ID); err != nil {
-				return out, err
+				return out, wrapErr("ApplyPaymentEvent: update bookings", err)
 			}
 			if err := setOutcome("booking unavailable, refunded"); err != nil {
 				return out, err
@@ -264,7 +264,7 @@ func (s *Store) ApplyPaymentEvent(ctx context.Context, ev PaymentEvent) (Payment
 
 		if _, err := tx.Exec(ctx, `
 			UPDATE bookings SET status='confirmed', payment_status='paid', hold_expires_at=NULL WHERE id=$1`, b.ID); err != nil {
-			return out, err
+			return out, wrapErr("ApplyPaymentEvent: update bookings", err)
 		}
 		bookingID := b.ID
 		if _, err := insertLedgerEntry(ctx, tx, LedgerEntry{
@@ -292,13 +292,13 @@ func (s *Store) ApplyPaymentEvent(ctx context.Context, ev PaymentEvent) (Payment
 	case "failed", "cancelled":
 		if pay.Status == "created" {
 			if _, err := tx.Exec(ctx, `UPDATE payments SET status=$2, updated_at=now() WHERE id=$1`, pay.ID, ev.Status); err != nil {
-				return out, err
+				return out, wrapErr("ApplyPaymentEvent: update payments", err)
 			}
 		}
 		// The booking keeps its hold so the traveller can try again.
 	case "chargeback":
 		if _, err := tx.Exec(ctx, `UPDATE payments SET status='chargeback', updated_at=now() WHERE id=$1`, pay.ID); err != nil {
-			return out, err
+			return out, wrapErr("ApplyPaymentEvent: update payments", err)
 		}
 		if err := setOutcome("chargeback: review with the vendor"); err != nil {
 			return out, err
@@ -313,14 +313,14 @@ func capacityStillFree(ctx context.Context, tx pgx.Tx, b domain.Booking) (bool, 
 	var capacity int
 	var unit string
 	if err := tx.QueryRow(ctx, `SELECT capacity, capacity_unit FROM bookable_services WHERE id=$1 FOR UPDATE`, b.ServiceID).Scan(&capacity, &unit); err != nil {
-		return false, err
+		return false, wrapErr("capacityStillFree: select from bookable_services", err)
 	}
 	var existing int
 	if b.OccurrenceID != nil {
 		var occCapacity *int
 		var status string
 		if err := tx.QueryRow(ctx, `SELECT capacity, status FROM service_occurrences WHERE id=$1`, *b.OccurrenceID).Scan(&occCapacity, &status); err != nil {
-			return false, err
+			return false, wrapErr("capacityStillFree: select from service_occurrences", err)
 		}
 		if status != "scheduled" {
 			return false, nil
@@ -329,7 +329,7 @@ func capacityStillFree(ctx context.Context, tx pgx.Tx, b domain.Booking) (bool, 
 			capacity = *occCapacity
 		}
 		if err := tx.QueryRow(ctx, heldOccurrenceCapacitySQL, *b.OccurrenceID, unit).Scan(&existing); err != nil {
-			return false, err
+			return false, wrapErr("capacityStillFree: query row", err)
 		}
 	} else if err := tx.QueryRow(ctx, heldCapacitySQL, b.ServiceID, b.StartAt, b.EndAt, unit).Scan(&existing); err != nil {
 		return false, err
@@ -346,7 +346,7 @@ func capacityStillFree(ctx context.Context, tx pgx.Tx, b domain.Booking) (bool, 
 func (s *Store) ExpireBookingHolds(ctx context.Context) (int, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("ExpireBookingHolds: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	rows, err := tx.Query(ctx, `
@@ -354,21 +354,21 @@ func (s *Store) ExpireBookingHolds(ctx context.Context) (int, error) {
 		WHERE status='awaiting_payment' AND hold_expires_at < now()
 		RETURNING id`)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("ExpireBookingHolds: update bookings", err)
 	}
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			rows.Close()
-			return 0, err
+			return 0, wrapErr("ExpireBookingHolds: read row", err)
 		}
 		ids = append(ids, id)
 	}
 	rows.Close()
 	if len(ids) > 0 {
 		if _, err := tx.Exec(ctx, `UPDATE payments SET status='cancelled', updated_at=now() WHERE booking_id = ANY($1) AND status='created'`, ids); err != nil {
-			return 0, err
+			return 0, wrapErr("ExpireBookingHolds: update payments", err)
 		}
 	}
 	return len(ids), tx.Commit(ctx)
@@ -424,7 +424,7 @@ func insertRefund(ctx context.Context, tx pgx.Tx, b domain.Booking, pay Payment,
 		INSERT INTO refunds (id, booking_id, payment_id, amount_minor, currency, reason, status, requested_by, gateway_amount_minor, gateway_currency)
 		VALUES ($1,$2,$3,$4,$5,$6,'requested',$7,$8,$9)`, r.ID, r.BookingID, payID, amount, r.Currency, reason, by,
 		r.GatewayAmountMinor, r.GatewayCurrency)
-	return r, err
+	return r, wrapErr("insertRefund: insert into refunds", err)
 }
 
 // StaleRequestedRefunds returns refunds still "requested" after olderThan:
@@ -434,7 +434,7 @@ func (s *Store) StaleRequestedRefunds(ctx context.Context, olderThan time.Durati
 		WHERE r.status='requested' AND r.created_at < now() - $1::interval ORDER BY r.created_at LIMIT 100`,
 		olderThan.String())
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("StaleRequestedRefunds: query", err)
 	}
 	defer rows.Close()
 	out := []Refund{}
@@ -453,14 +453,14 @@ func (s *Store) StaleRequestedRefunds(ctx context.Context, olderThan time.Durati
 func (s *Store) LiveHoldCount(ctx context.Context, travellerID string) (int, error) {
 	var n int
 	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM bookings WHERE traveller_id=$1 AND status='awaiting_payment' AND hold_expires_at > now()`, travellerID).Scan(&n)
-	return n, err
+	return n, wrapErr("LiveHoldCount: select from bookings", err)
 }
 
 // RefundsForBooking lists one booking's refunds.
 func (s *Store) RefundsForBooking(ctx context.Context, bookingID string) ([]Refund, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT `+refundCols+refundFrom+`WHERE r.booking_id=$1 ORDER BY r.created_at`, bookingID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("RefundsForBooking: query", err)
 	}
 	defer rows.Close()
 	out := []Refund{}
@@ -483,7 +483,7 @@ func (s *Store) SetRefundStatus(ctx context.Context, id, status, gatewayRefundID
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("SetRefundStatus: update refunds", err)
 }
 
 const refundCols = `r.id, r.booking_id, r.payment_id, r.amount_minor, r.currency, r.reason, r.status, r.gateway_refund_id,
@@ -503,7 +503,7 @@ func scanRefund(row pgx.Row) (Refund, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotFound
 	}
-	return r, err
+	return r, wrapErr("scanRefund: read row", err)
 }
 
 func (s *Store) RefundByID(ctx context.Context, id string) (Refund, error) {
@@ -517,7 +517,7 @@ func (s *Store) Refunds(ctx context.Context, status string, limit int) ([]Refund
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT `+refundCols+refundFrom+`WHERE ($1='' OR r.status=$1) ORDER BY r.created_at DESC LIMIT $2`, status, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("Refunds: query", err)
 	}
 	defer rows.Close()
 	out := []Refund{}
@@ -557,7 +557,7 @@ var ErrBookingStarted = errors.New("booking has already started")
 func (s *Store) CancelBookingWithRefund(ctx context.Context, req CancelRequest) (domain.Booking, *Refund, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return domain.Booking{}, nil, err
+		return domain.Booking{}, nil, wrapErr("CancelBookingWithRefund: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	b, err := scanBooking(tx.QueryRow(ctx, `SELECT `+bookingCols+bookingFrom+`WHERE b.id=$1 FOR UPDATE OF b`, req.BookingID))
@@ -581,10 +581,10 @@ func (s *Store) CancelBookingWithRefund(ctx context.Context, req CancelRequest) 
 	if _, err := tx.Exec(ctx, `
 		UPDATE bookings SET status='cancelled', cancelled_at=$2, cancelled_by=$3, hold_expires_at=NULL, payment_status=$4
 		WHERE id=$1`, b.ID, req.Now, req.By, paymentStatus); err != nil {
-		return b, nil, err
+		return b, nil, wrapErr("CancelBookingWithRefund: update bookings", err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE payments SET status='cancelled', updated_at=now() WHERE booking_id=$1 AND status='created'`, b.ID); err != nil {
-		return b, nil, err
+		return b, nil, wrapErr("CancelBookingWithRefund: update payments", err)
 	}
 	b.Status, b.PaymentStatus, b.CancelledBy, b.HoldExpiresAt = domain.BookingCancelled, paymentStatus, req.By, nil
 	b.CancelledAt = &req.Now
@@ -593,7 +593,7 @@ func (s *Store) CancelBookingWithRefund(ctx context.Context, req CancelRequest) 
 	// is settled now, alongside the refund reversal, not on the old date.
 	if _, err := tx.Exec(ctx, `UPDATE ledger_entries SET payable_at=LEAST(payable_at, $2)
 		WHERE booking_id=$1 AND kind='booking_net' AND payout_id IS NULL`, b.ID, req.Now); err != nil {
-		return b, nil, err
+		return b, nil, wrapErr("CancelBookingWithRefund: update ledger_entries", err)
 	}
 	amount := domain.RefundFor(b, req.Now, req.FullRefund)
 	if amount <= 0 {
@@ -646,7 +646,7 @@ func (s *Store) CancelBookingWithRefund(ctx context.Context, req CancelRequest) 
 	if _, err := tx.Exec(ctx, `
 		UPDATE bookings SET refunded_minor=$2, payment_status=$3, commission_minor=$4, vendor_net_minor=$5 WHERE id=$1`,
 		b.ID, b.RefundedMinor, b.PaymentStatus, b.CommissionMinor, b.VendorNetMinor); err != nil {
-		return b, nil, err
+		return b, nil, wrapErr("CancelBookingWithRefund: update bookings", err)
 	}
 	if _, err := insertOutboxEvent(ctx, tx, domain.TopicBookings, b.ID, "booking.cancelled", map[string]any{
 		"bookingId":     b.ID,
@@ -683,7 +683,7 @@ func chargePerGuestFee(ctx context.Context, tx pgx.Tx, b domain.Booking, actor s
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE bookings SET commission_minor=$2 WHERE id=$1`, b.ID, fee)
-	return err
+	return wrapErr("chargePerGuestFee: update bookings", err)
 }
 
 // newStoreID is a short random id with a prefix, for rows the store
@@ -712,7 +712,7 @@ func (s *Store) PaidPayments(ctx context.Context, bookingIDs []string) (map[stri
 		WHERE booking_id = ANY($1) AND status IN ('succeeded','chargeback')
 		ORDER BY booking_id, updated_at, created_at`, bookingIDs)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PaidPayments: query", err)
 	}
 	defer rows.Close()
 	for rows.Next() {

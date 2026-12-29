@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"regexp"
@@ -86,6 +87,9 @@ func (s *Server) optionalAuth(next http.Handler) http.Handler {
 			return
 		}
 		version, live, err := s.Store.TokenState(r.Context(), c.Subject, c.SessionID)
+		if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+			log.Printf("match: check session user=%s (answering as signed out): %v", c.Subject, err)
+		}
 		if err != nil || version != c.TokenVersion || !live {
 			next.ServeHTTP(w, r)
 			return
@@ -110,7 +114,7 @@ func (s *Server) handleMatch(w http.ResponseWriter, r *http.Request) {
 	if req.At != "" {
 		t, err := time.Parse(time.RFC3339, req.At)
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, "at must be a date and time like 2026-12-23T18:30:00+05:30.")
+			writeErr(w, http.StatusBadRequest, "The time must be a date and time like 2026-12-23T18:30:00+05:30.")
 			return
 		}
 		if t.Before(now.Add(-matchMaxBehind)) || t.After(now.Add(matchMaxAhead)) {
@@ -124,11 +128,11 @@ func (s *Server) handleMatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Lat != nil && !validLatLng(*req.Lat, *req.Lng) {
-		writeErr(w, http.StatusBadRequest, "lat or lng is out of range.")
+		writeErr(w, http.StatusBadRequest, "That location is out of range. Check lat and lng.")
 		return
 	}
 	if !validMatchEnergy(req.Energy) {
-		writeErr(w, http.StatusBadRequest, "energy must be quiet, lively or empty.")
+		writeErr(w, http.StatusBadRequest, "Energy must be quiet, lively or left empty.")
 		return
 	}
 
@@ -189,7 +193,7 @@ func (s *Server) runMatch(ctx context.Context, req matchRequest, target time.Tim
 
 	cands, maps, err := s.matchCandidates(ctx, in.Lat, in.Lng, cfg.MaxRadiusKm())
 	if err != nil {
-		return matchResponse{}, err
+		return matchResponse{}, fmt.Errorf("load match candidates: %w", err)
 	}
 	out := matching.Run(cands, in, matchingProfile(profile), cfg)
 
@@ -247,6 +251,9 @@ func (s *Server) rainingNear(ctx context.Context, lat, lng float64) bool {
 	ctx, cancel := context.WithTimeout(ctx, matchRainLookup)
 	defer cancel()
 	snap, _, err := s.getOrFetchWeather(ctx, lat, lng)
+	if err != nil {
+		log.Printf("match: weather lookup (assuming no rain): %v", err)
+	}
 	if err != nil || snap == nil {
 		return false
 	}
@@ -531,7 +538,7 @@ func (s *Server) handleAdminPutMatchSettings(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if err := cfg.Validate(); err != nil {
-		writeErr(w, http.StatusBadRequest, strings.ToUpper(err.Error()[:1])+err.Error()[1:]+".")
+		writeErr(w, http.StatusBadRequest, asSentence(err.Error())) // validation text, written for the admin
 		return
 	}
 	before, err := s.Store.MatchSettings(r.Context())

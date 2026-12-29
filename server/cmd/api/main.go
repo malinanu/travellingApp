@@ -21,6 +21,9 @@ import (
 )
 
 func main() {
+	// Mask secrets and contact details in every log line, and stamp lines
+	// with UTC microsecond times (internal/observability/redact.go).
+	observability.InstallLogRedaction(os.Stderr)
 	cfg := config.Load()
 	config.MustPassProductionCheck(cfg, config.BinaryAPI)
 	flushSentry := observability.InitSentry(observability.SentryConfig{
@@ -32,18 +35,18 @@ func main() {
 
 	store, err := postgres.ConnectWithTimeouts(ctx, cfg.DatabaseURL, postgres.APITimeouts())
 	if err != nil {
-		log.Fatalf("database: %v", err)
+		log.Fatalf("startup: can't connect to the database (check DATABASE_URL): %v", err)
 	}
 	defer store.Close()
 	if err := store.Migrate(ctx); err != nil {
-		log.Fatalf("migrate: %v", err)
+		log.Fatalf("startup: database migration failed: %v", err)
 	}
 
 	if cfg.AdminEmail != "" {
 		if err := seed.EnsureAdmin(ctx, store, cfg.AdminEmail, cfg.AdminPassword); err != nil {
-			log.Fatalf("ensure admin account: %v", err)
+			log.Fatalf("startup: ensure admin account (ADMIN_EMAIL=%s): %v", observability.MaskEmail(cfg.AdminEmail), err)
 		}
-		log.Printf("admin account %s is ready", cfg.AdminEmail)
+		log.Printf("admin account %s is ready", observability.MaskEmail(cfg.AdminEmail))
 	}
 	// The demo and import logins are public knowledge (README, public
 	// dataset), so production never lets them in, even on a DB that was
@@ -51,7 +54,7 @@ func main() {
 	if cfg.IsProduction() {
 		n, err := seed.LockDemoAccounts(ctx, store, cfg.AdminEmail)
 		if err != nil {
-			log.Fatalf("lock demo accounts: %v", err)
+			log.Fatalf("startup: lock demo accounts: %v", err)
 		}
 		if n > 0 {
 			log.Printf("production: locked %d demo/import accounts", n)
@@ -61,13 +64,13 @@ func main() {
 	// Make sure the full category taxonomy exists (insert-only, never
 	// overwrites admin edits), then load it into the in-memory cache.
 	if added, err := store.EnsureVendorCategories(ctx, seed.InitialCategories); err != nil {
-		log.Fatalf("ensure vendor categories: %v", err)
+		log.Fatalf("startup: ensure vendor categories: %v", err)
 	} else if added > 0 {
 		log.Printf("added %d missing vendor categories", added)
 	}
 	cats, err := store.GetVendorCategories(ctx)
 	if err != nil {
-		log.Fatalf("failed to load vendor categories: %v", err)
+		log.Fatalf("startup: load vendor categories: %v", err)
 	}
 	domain.InitVendorCategories(cats)
 	if segs, err := store.GetVendorSegments(ctx); err != nil {
@@ -125,7 +128,7 @@ func main() {
 	select {
 	case err := <-errCh:
 		if err != nil {
-			log.Fatalf("http server: %v", err)
+			log.Fatalf("http server on :%s stopped: %v", cfg.Port, err)
 		}
 	case <-ctx.Done():
 		log.Printf("shutdown signal received, draining HTTP server...")

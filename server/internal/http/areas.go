@@ -130,7 +130,9 @@ func (s *Server) syncAreaRegion(ctx context.Context, d domain.Destination) {
 		log.Printf("areas: sync region %s for area %s: %v", d.RegionID, d.ID, err)
 	}
 	if s.Cache != nil {
-		_ = s.Cache.Del(ctx, regionsCacheKey())
+		if err := s.Cache.Del(ctx, regionsCacheKey()); err != nil {
+			log.Printf("areas: drop regions cache after syncing area %s (old list stays until it expires): %v", d.ID, err)
+		}
 	}
 }
 

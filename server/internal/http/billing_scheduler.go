@@ -15,7 +15,7 @@ const billingSchedulerInterval = time.Hour
 func (s *Server) RunBillingExpiry(ctx context.Context, now time.Time) []string {
 	ids, err := s.Store.ExpireLapsedSubscriptions(ctx, now, domain.BillingGracePeriod)
 	if err != nil {
-		log.Printf("billing scheduler: %v", err)
+		log.Printf("billing scheduler: expire lapsed subscriptions: %v", err)
 		return nil
 	}
 	for _, id := range ids {

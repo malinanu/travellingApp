@@ -26,7 +26,7 @@ func (s *Store) AddEmailUnsubscribe(ctx context.Context, userID, category, sourc
 		INSERT INTO email_unsubscribes (user_id, category, source)
 		SELECT $1, $2, $3 WHERE EXISTS (SELECT 1 FROM users WHERE id = $1)
 		ON CONFLICT (user_id, category) DO NOTHING`, userID, category, source)
-	return err
+	return wrapErr("AddEmailUnsubscribe: insert into email_unsubscribes", err)
 }
 
 // EmailUnsubscribed reports whether the user turned off email of this
@@ -39,7 +39,7 @@ func (s *Store) EmailUnsubscribed(ctx context.Context, userID, category string) 
 	err := s.Pool.QueryRow(ctx,
 		`SELECT EXISTS (SELECT 1 FROM email_unsubscribes WHERE user_id = $1 AND category = $2)`,
 		userID, category).Scan(&out)
-	return out, err
+	return out, wrapErr("EmailUnsubscribed: select", err)
 }
 
 // RemoveEmailUnsubscribe turns email of this category back on for the
@@ -50,21 +50,21 @@ func (s *Store) RemoveEmailUnsubscribe(ctx context.Context, userID, category str
 		return fmt.Errorf("store: %q email can't be unsubscribed from", category)
 	}
 	_, err := s.Pool.Exec(ctx, `DELETE FROM email_unsubscribes WHERE user_id = $1 AND category = $2`, userID, category)
-	return err
+	return wrapErr("RemoveEmailUnsubscribe: delete from email_unsubscribes", err)
 }
 
 // EmailUnsubscribedCategories returns the categories the user turned off.
 func (s *Store) EmailUnsubscribedCategories(ctx context.Context, userID string) (map[string]bool, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT category FROM email_unsubscribes WHERE user_id = $1`, userID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("EmailUnsubscribedCategories: select from email_unsubscribes", err)
 	}
 	defer rows.Close()
 	out := map[string]bool{}
 	for rows.Next() {
 		var c string
 		if err := rows.Scan(&c); err != nil {
-			return nil, err
+			return nil, wrapErr("EmailUnsubscribedCategories: read row", err)
 		}
 		out[c] = true
 	}
@@ -97,5 +97,5 @@ func (s *Store) SetNotificationPref(ctx context.Context, userID, pref string, on
 	}
 	// col comes from the fixed map above, never from the caller.
 	_, err := s.Pool.Exec(ctx, `UPDATE users SET `+col+` = $2 WHERE id = $1`, userID, on)
-	return err
+	return wrapErr("SetNotificationPref: exec", err)
 }

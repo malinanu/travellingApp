@@ -183,6 +183,11 @@ func (s *Server) paymentOptions(ctx context.Context, amountMinor int64) []paymen
 	for _, gw := range s.Payments.Enabled() {
 		q, err := s.quoteGateway(ctx, gw.Name(), amountMinor, domain.CurrencyLKR)
 		if err != nil {
+			// No exchange rate yet is expected (the option is just hidden);
+			// anything else is worth a look.
+			if !errors.Is(err, errFxUnavailable) {
+				log.Printf("payments: quote %s for %d LKR minor failed, option hidden: %v", gw.Name(), amountMinor, err)
+			}
 			continue
 		}
 		out = append(out, paymentOption{Gateway: gw.Name(), DisplayName: gw.DisplayName(), ChargeCurrency: q.Currency,

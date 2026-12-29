@@ -64,6 +64,9 @@ func (s *Server) startPurchase(r *http.Request, userID, purpose, subjectID, desc
 	if u, err := s.Store.UserByID(r.Context(), userID); err == nil {
 		first, last, _ := strings.Cut(strings.TrimSpace(u.Name), " ")
 		customer = payments.Customer{FirstName: first, LastName: last, Email: u.Email, Phone: u.Phone}
+	} else {
+		// The checkout still opens; the buyer types their details there.
+		log.Printf("purchases: load buyer details failed, checkout opens without them (user_id=%s): %v", userID, err)
 	}
 	returnURL := base + "/purchases/return?purchase=" + url.QueryEscape(p.ID)
 	session, err := gw.CreateCheckout(r.Context(), payments.CheckoutRequest{
@@ -71,14 +74,14 @@ func (s *Server) startPurchase(r *http.Request, userID, purpose, subjectID, desc
 		ReturnURL: returnURL, CancelURL: returnURL + "&cancelled=1", NotifyURL: base + "/purchases/" + gw.Name() + "/notify",
 	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("create %s checkout for purchase %s: %w", gw.Name(), p.ID, err)
 	}
 	p.CheckoutURL, p.CheckoutFields, p.CheckoutMethod = session.URL, session.Fields, payments.CheckoutPost
 	if session.Method == payments.CheckoutGet {
 		p.CheckoutMethod = payments.CheckoutGet
 	}
 	if err := s.Store.CreatePurchase(r.Context(), p); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("save purchase %s: %w", p.ID, err)
 	}
 	return &purchaseInfo{PurchaseID: p.ID, Gateway: gw.Name(), AmountMinor: amountMinor, Currency: currency,
 		URL: base + "/purchases/checkout/" + p.ID, ReturnURLPrefix: base + "/purchases/return"}, nil
@@ -89,14 +92,16 @@ func writePurchaseErr(w http.ResponseWriter, err error) {
 		writeErr(w, http.StatusServiceUnavailable, "Payments aren't available right now.")
 		return
 	}
-	log.Printf("purchases: start checkout: %v", err)
-	writeErr(w, http.StatusBadGateway, "Couldn't start the payment. Please try again.")
+	writeUpstreamErr(w, http.StatusBadGateway, err, "purchases: start checkout", "Couldn't start the payment. Please try again.")
 }
 
 // handlePurchaseCheckoutPage forwards the buyer to the gateway's hosted
 // checkout with the purchase's signed form.
 func (s *Server) handlePurchaseCheckoutPage(w http.ResponseWriter, r *http.Request) {
 	p, err := s.Store.PurchaseByID(r.Context(), chi.URLParam(r, "id"))
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		log.Printf("purchase checkout page: load purchase failed (purchase_id=%s): %v", chi.URLParam(r, "id"), err)
+	}
 	if err != nil || p.Status != "created" {
 		writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to "+brand.Name+" to try again.")
 		return
@@ -104,6 +109,7 @@ func (s *Server) handlePurchaseCheckoutPage(w http.ResponseWriter, r *http.Reque
 	gateway, known := s.Payments.Get(p.Gateway)
 	action, err := url.Parse(p.CheckoutURL)
 	if !known || err != nil {
+		log.Printf("purchase checkout page: can't open checkout (purchase_id=%s gateway=%s known=%t): %v", p.ID, p.Gateway, known, err)
 		writeHTMLMessage(w, http.StatusGone, "This payment link has expired", "Go back to "+brand.Name+" to try again.")
 		return
 	}
@@ -125,7 +131,7 @@ func (s *Server) handlePurchaseCheckoutPage(w http.ResponseWriter, r *http.Reque
 	h.Set("Cache-Control", "no-store")
 	h.Set("Referrer-Policy", "no-referrer")
 	if err := checkoutPageTmpl.Execute(w, map[string]any{"URL": p.CheckoutURL, "Fields": p.CheckoutFields, "Nonce": nonce, "Gateway": gateway.DisplayName()}); err != nil {
-		log.Printf("purchase checkout page: %v", err)
+		log.Printf("purchase checkout page: render template failed (purchase_id=%s): %v", p.ID, err)
 	}
 }
 
@@ -146,7 +152,7 @@ func (s *Server) handlePurchaseNotify(w http.ResponseWriter, r *http.Request) {
 	gw, ok := s.Payments.Get(chi.URLParam(r, "gateway"))
 	if !ok {
 		s.recordWebhookRejection(r, webhookPurchases, chi.URLParam(r, "gateway"), rejectUnknownGateway, "", nil)
-		writeErr(w, http.StatusNotFound, "unknown gateway")
+		writeErr(w, http.StatusNotFound, "This payment gateway isn't known here.")
 		return
 	}
 	ev, err := gw.VerifyNotify(r)
@@ -157,11 +163,11 @@ func (s *Server) handlePurchaseNotify(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, payments.ErrBadSignature):
 		s.recordWebhookRejection(r, webhookPurchases, gw.Name(), rejectBadSignature, notifyOrderRef(r), err)
-		writeErr(w, http.StatusBadRequest, "invalid notification")
+		writeErr(w, http.StatusBadRequest, "The payment notification couldn't be verified.")
 		return
 	case err != nil:
 		s.recordWebhookRejection(r, webhookPurchases, gw.Name(), rejectUnverified, notifyOrderRef(r), err)
-		writeErr(w, http.StatusServiceUnavailable, "try again later")
+		writeErr(w, http.StatusServiceUnavailable, "The payment notification couldn't be checked right now. Please send it again later.")
 		return
 	}
 	noteWebhookVerified(r, ev.OrderID, "", ev.EventKey)
@@ -176,15 +182,16 @@ func (s *Server) handlePurchaseNotify(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, postgres.ErrPaymentMismatch):
 		noteWebhookOutcome(r, rejectAmountMismatch, out.Problem)
-		log.Printf("purchases: %s order %s: %s", gw.Name(), ev.OrderID, out.Problem)
+		log.Printf("purchases: payment doesn't match the purchase (gateway=%s order_id=%s): %s", gw.Name(), ev.OrderID, out.Problem)
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		return
 	case err != nil:
-		writeErr(w, http.StatusInternalServerError, "could not record payment")
+		// A 5xx makes the gateway send the notification again.
+		writeInternalErr(w, err, "purchases: record payment gateway="+gw.Name()+" order="+ev.OrderID)
 		return
 	}
 	if out.Problem != "" {
-		log.Printf("purchases: %s order %s: %s", gw.Name(), ev.OrderID, out.Problem)
+		log.Printf("purchases: payment applied with a problem (gateway=%s order_id=%s): %s", gw.Name(), ev.OrderID, out.Problem)
 	}
 	if ev.Status == payments.EventSucceeded && !out.NewlyPaid {
 		noteWebhookOutcome(r, webhookDuplicate, "already paid")
@@ -197,8 +204,12 @@ func (s *Server) handlePurchaseNotify(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMyPurchase(w http.ResponseWriter, r *http.Request) {
 	c := auth.FromContext(r.Context())
 	p, err := s.Store.PurchaseByID(r.Context(), chi.URLParam(r, "id"))
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		writeInternalErr(w, err, "load my purchase "+chi.URLParam(r, "id"))
+		return
+	}
 	if err != nil || p.UserID != c.Subject {
-		writeErr(w, http.StatusNotFound, "The requested item could not be found.")
+		writeErr(w, http.StatusNotFound, "That payment couldn't be found.")
 		return
 	}
 	writeJSON(w, http.StatusOK, p)

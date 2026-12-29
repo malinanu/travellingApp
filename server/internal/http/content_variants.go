@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"fmt"
 	"log"
 	"net/http"
 	"regexp"
@@ -65,12 +66,12 @@ func (s *Server) handleAdminContentGenerateTTS(w http.ResponseWriter, r *http.Re
 	}
 	lang := strings.ToLower(strings.TrimSpace(req.Language))
 	if !validTTSLang.MatchString(lang) {
-		writeErr(w, http.StatusBadRequest, "invalid language code")
+		writeErr(w, http.StatusBadRequest, "That language code isn't valid. Use a code like \"en\" or \"si\".")
 		return
 	}
 	depth, ok := parseAudioDepth(req.Depth)
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "depth must be quick, standard, or in_depth")
+		writeErr(w, http.StatusBadRequest, "Depth must be quick, standard or in_depth.")
 		return
 	}
 
@@ -80,7 +81,7 @@ func (s *Server) handleAdminContentGenerateTTS(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if depth == domain.AudioDepthStandard && strings.EqualFold(item.Language, lang) && item.AudioURL != "" {
-		writeErr(w, http.StatusConflict, "human audio already exists for this language")
+		writeErr(w, http.StatusConflict, "This post already has human-recorded audio in this language.")
 		return
 	}
 
@@ -91,13 +92,17 @@ func (s *Server) handleAdminContentGenerateTTS(w http.ResponseWriter, r *http.Re
 	}
 	for _, v := range existing {
 		if strings.EqualFold(v.Language, lang) && v.Depth == depth && !v.IsAIVoice && v.AudioURL != "" {
-			writeErr(w, http.StatusConflict, "human audio variant already exists for this language and depth")
+			writeErr(w, http.StatusConflict, "This post already has human-recorded audio in this language and depth.")
 			return
 		}
 	}
 
 	sourceText := strings.TrimSpace(item.Body)
-	if tr, err := s.Store.Transcript(r.Context(), id); err == nil && tr != nil && len(tr.Segments) > 0 {
+	tr, trErr := s.Store.Transcript(r.Context(), id)
+	if trErr != nil {
+		log.Printf("content TTS: load transcript content=%s: %v (using body or summary instead)", id, trErr)
+	}
+	if trErr == nil && tr != nil && len(tr.Segments) > 0 {
 		parts := make([]string, 0, len(tr.Segments))
 		for _, seg := range tr.Segments {
 			if t := strings.TrimSpace(seg.Text); t != "" {
@@ -112,21 +117,21 @@ func (s *Server) handleAdminContentGenerateTTS(w http.ResponseWriter, r *http.Re
 		sourceText = strings.TrimSpace(item.Summary)
 	}
 	if sourceText == "" {
-		writeErr(w, http.StatusBadRequest, "content has no transcript or text to synthesize")
+		writeErr(w, http.StatusBadRequest, "This post has no transcript, body or summary to turn into audio.")
 		return
 	}
 	if runes := []rune(sourceText); len(runes) > 10000 {
 		sourceText = string(runes[:10000])
 	}
 	if s.Media == nil {
-		writeErr(w, http.StatusServiceUnavailable, "media storage not configured")
+		log.Printf("content TTS: media storage is not configured content=%s", id)
+		writeErr(w, http.StatusServiceUnavailable, "File storage isn't set up on this server, so the audio can't be saved.")
 		return
 	}
 
 	audioBytes, mime, err := s.Gemini.GenerateTTS(r.Context(), sourceText, lang)
 	if err != nil {
-		log.Printf("tts generation failed content=%s lang=%s: %v", id, lang, err)
-		writeErr(w, http.StatusBadGateway, "TTS generation failed")
+		writeUpstreamErr(w, http.StatusBadGateway, fmt.Errorf("generate TTS content=%s lang=%s depth=%s: %w", id, lang, depth, err), "content TTS", "The AI voice couldn't be made just now. Please try again in a minute.")
 		return
 	}
 
@@ -138,7 +143,7 @@ func (s *Server) handleAdminContentGenerateTTS(w http.ResponseWriter, r *http.Re
 	}
 	key := "content/" + id + "/tts-" + lang + "-" + depth + ext
 	if err := s.Media.Put(r.Context(), key, mime, bytes.NewReader(audioBytes)); err != nil {
-		writeErr(w, http.StatusInternalServerError, "failed to store generated audio")
+		writeInternalErr(w, fmt.Errorf("store TTS audio content=%s key=%s: %w", id, key, err), "content TTS")
 		return
 	}
 
@@ -171,7 +176,7 @@ func (s *Server) handleAdminReviewAudioVariant(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if req.Status != "approved" && req.Status != "rejected" {
-		writeErr(w, http.StatusBadRequest, "status must be approved or rejected")
+		writeErr(w, http.StatusBadRequest, "Status must be approved or rejected.")
 		return
 	}
 	reviewerID := auth.FromContext(r.Context()).Subject
@@ -200,12 +205,12 @@ func (s *Server) handleAdminUpsertAudioVariant(w http.ResponseWriter, r *http.Re
 	}
 	lang := strings.ToLower(strings.TrimSpace(req.Language))
 	if !validTTSLang.MatchString(lang) {
-		writeErr(w, http.StatusBadRequest, "invalid language code")
+		writeErr(w, http.StatusBadRequest, "That language code isn't valid. Use a code like \"en\" or \"si\".")
 		return
 	}
 	depth, ok := parseAudioDepth(req.Depth)
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "depth must be quick, standard, or in_depth")
+		writeErr(w, http.StatusBadRequest, "Depth must be quick, standard or in_depth.")
 		return
 	}
 	if _, err := s.Store.ContentByID(r.Context(), id); err != nil {
@@ -215,7 +220,7 @@ func (s *Server) handleAdminUpsertAudioVariant(w http.ResponseWriter, r *http.Re
 	audioPath := strings.TrimSpace(req.AudioURL)
 	readLater := strings.TrimSpace(req.ReadLaterText)
 	if audioPath == "" && readLater == "" {
-		writeErr(w, http.StatusBadRequest, "audioUrl or readLaterText is required")
+		writeErr(w, http.StatusBadRequest, "Add an audio file or read-later text.")
 		return
 	}
 	saved, err := s.Store.UpsertAudioVariant(r.Context(), domain.AudioVariant{

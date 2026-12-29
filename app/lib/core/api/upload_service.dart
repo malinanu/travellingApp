@@ -6,6 +6,7 @@
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/repositories/repositories.dart';
@@ -37,18 +38,27 @@ class UploadService {
     // Straight to R2 — a fresh Dio so the app's bearer-token interceptor and
     // base URL don't touch the presigned request. Content-Type must match
     // exactly what was signed.
-    final put = await Dio().put<void>(
-      uploadUrl,
-      data: bytes,
-      options: Options(
-        headers: {
-          'Content-Type': contentType,
-          Headers.contentLengthHeader: bytes.length,
-        },
-      ),
-    );
+    final Response<void> put;
+    try {
+      put = await Dio().put<void>(
+        uploadUrl,
+        data: bytes,
+        options: Options(
+          headers: {
+            'Content-Type': contentType,
+            Headers.contentLengthHeader: bytes.length,
+          },
+        ),
+      );
+    } catch (e) {
+      // Not through ApiClient, so log it here. describeError drops the
+      // presigned query string (it carries the signature).
+      debugPrint('uploads: storage upload failed (key=$key, $contentType, ${bytes.length} bytes): ${describeError(e)}');
+      rethrow;
+    }
     final status = put.statusCode ?? 0;
     if (status < 200 || status >= 300) {
+      debugPrint('uploads: storage upload returned HTTP $status (key=$key)');
       throw Exception('Upload failed ($status)');
     }
 

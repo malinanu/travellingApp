@@ -69,7 +69,7 @@ func (s *Server) handleAdminAttractionImport(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if s.River == nil {
-		writeErr(w, http.StatusServiceUnavailable, "no job queue is configured")
+		writeErr(w, http.StatusServiceUnavailable, "The job queue isn't running, so the import can't start. Please try again later.")
 		return
 	}
 	limit := clampImportLimit(req.Limit)
@@ -109,15 +109,14 @@ func (s *Server) handleAdminVisitProposals(w http.ResponseWriter, r *http.Reques
 		status = ""
 	case postgres.VisitProposalPending, postgres.VisitProposalApproved, postgres.VisitProposalRejected:
 	default:
-		writeErr(w, http.StatusBadRequest, "status must be pending, approved, rejected or all")
+		writeErr(w, http.StatusBadRequest, "The status must be pending, approved, rejected or all.")
 		return
 	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	offset, _ := strconv.Atoi(q.Get("offset"))
 	rows, total, err := s.Store.PlaceVisitProposals(r.Context(), status, limit, offset)
 	if err != nil {
-		log.Printf("visit proposals: %v", err)
-		storeErr(w, err)
+		storeErr(w, fmt.Errorf("visit proposals: list status=%s: %w", status, err))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"proposals": rows, "total": total})
@@ -151,8 +150,7 @@ func (s *Server) handleAdminReviewVisitProposals(approve bool) http.HandlerFunc 
 		if approve {
 			places, err := s.Store.ApprovePlaceVisitProposals(ctx, req.IDs, reviewer)
 			if err != nil {
-				log.Printf("approve visit proposals: %v", err)
-				storeErr(w, err)
+				storeErr(w, fmt.Errorf("approve visit proposals: %w", err))
 				return
 			}
 			if len(places) > 0 {
@@ -164,8 +162,7 @@ func (s *Server) handleAdminReviewVisitProposals(approve bool) http.HandlerFunc 
 		}
 		n, err := s.Store.RejectPlaceVisitProposals(ctx, req.IDs, reviewer)
 		if err != nil {
-			log.Printf("reject visit proposals: %v", err)
-			storeErr(w, err)
+			storeErr(w, fmt.Errorf("reject visit proposals: %w", err))
 			return
 		}
 		s.logAdminAction(ctx, "attraction_import.reject", "place_visit_proposal", "", map[string]any{"ids": req.IDs})
@@ -189,7 +186,7 @@ func (w *attractionImportWorker) Work(ctx context.Context, job *river.Job[bgjobs
 		return river.JobCancel(errors.New("attraction import: Gemini isn't configured"))
 	}
 	res, err := w.s.RunAttractionImport(ctx, job.Args.Limit)
-	log.Printf("attraction import: %d asked, %d queued for review, %d failed", res.Asked, res.Queued, res.Failed)
+	log.Printf("attraction import job=%d: asked=%d queued_for_review=%d failed=%d", job.ID, res.Asked, res.Queued, res.Failed)
 	return err
 }
 

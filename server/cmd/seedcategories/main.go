@@ -15,7 +15,7 @@ func main() {
 
 	store, err := postgres.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("database: %v", err)
+		log.Fatalf("startup: can't connect to the database (check DATABASE_URL): %v", err)
 	}
 	defer store.Close()
 
@@ -37,8 +37,8 @@ func main() {
 
 	// Delete unwanted categories
 	if _, err := store.Pool.Exec(ctx, `DELETE FROM vendor_categories WHERE id IN ('general', 'uncategorized')`); err != nil {
-		log.Printf("warning: failed to delete general/uncategorized: %v", err)
+		log.Printf("warning: delete the general/uncategorized categories failed: %v", err)
 	}
 
-	log.Println("Successfully seeded all 50 vendor categories.")
+	log.Printf("Seeded %d vendor categories.", len(seed.InitialCategories))
 }

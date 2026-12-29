@@ -72,7 +72,7 @@ func (s *Server) validateCoupon(w http.ResponseWriter, r *http.Request, v domain
 	staffID := auth.FromContext(ctx).Subject
 	limitKey := v.ID + ":" + staffID
 	if !s.dealScanLimit.allow(limitKey) {
-		writeErr(w, http.StatusTooManyRequests, "too many codes that don't match a coupon; wait a few minutes and try again")
+		writeErr(w, http.StatusTooManyRequests, "Too many codes didn't match a coupon. Please wait a few minutes and try again.")
 		return
 	}
 
@@ -89,7 +89,7 @@ func (s *Server) validateCoupon(w http.ResponseWriter, r *http.Request, v domain
 		if err := s.Store.LogDealScan(context.WithoutCancel(ctx), postgres.DealScan{
 			VendorID: v.ID, ScannedBy: staffID, ClaimID: claimID, Result: result, Via: via,
 		}); err != nil {
-			log.Printf("deal scan log vendor=%s: %v", v.ID, err)
+			log.Printf("deal scan: save scan log vendor=%s result=%s: %v", v.ID, result, err)
 		}
 	}
 	if errors.Is(err, postgres.ErrNotFound) {

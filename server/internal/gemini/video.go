@@ -8,10 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/spotto/server/internal/upstream"
 )
 
 // Place extraction from a travel reel: Gemini watches the video (on-screen
@@ -280,7 +283,7 @@ func (c *Client) uploadFile(ctx context.Context, data []byte, mimeType string) (
 	start, _ := json.Marshal(map[string]any{"file": map[string]string{"display_name": "spotto-reel"}})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.at(filesBaseURL)+"/upload/v1beta/files", bytes.NewReader(start))
 	if err != nil {
-		return uploadedFile{}, err
+		return uploadedFile{}, fmt.Errorf("gemini: start upload: build request: %w", err)
 	}
 	c.apiKey(req)
 	req.Header.Set("Content-Type", "application/json")
@@ -292,29 +295,40 @@ func (c *Client) uploadFile(ctx context.Context, data []byte, mimeType string) (
 	if err != nil {
 		return uploadedFile{}, fmt.Errorf("gemini: start upload: %w", err)
 	}
+	startBody, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
 	res.Body.Close()
 	uploadURL := res.Header.Get("X-Goog-Upload-URL")
-	if res.StatusCode != http.StatusOK || uploadURL == "" {
-		return uploadedFile{}, fmt.Errorf("gemini: start upload: HTTP %d", res.StatusCode)
+	if res.StatusCode != http.StatusOK {
+		return uploadedFile{}, fmt.Errorf("gemini: start upload: HTTP %d: %s", res.StatusCode, upstream.Message(startBody))
+	}
+	if uploadURL == "" {
+		return uploadedFile{}, errors.New("gemini: start upload: no upload address in the response")
 	}
 
 	req, err = http.NewRequestWithContext(ctx, http.MethodPost, uploadURL, bytes.NewReader(data))
 	if err != nil {
-		return uploadedFile{}, err
+		// The upload address carries a one-off upload token: keep it out.
+		return uploadedFile{}, errors.New("gemini: upload: bad upload address from Google")
 	}
 	req.Header.Set("X-Goog-Upload-Offset", "0")
 	req.Header.Set("X-Goog-Upload-Command", "upload, finalize")
 	res, err = http.DefaultClient.Do(req)
 	if err != nil {
-		return uploadedFile{}, fmt.Errorf("gemini: upload: %w", err)
+		return uploadedFile{}, fmt.Errorf("gemini: upload %d bytes: %w", len(data), upstream.ScrubURL(err))
+	}
+	upBody, err := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	res.Body.Close()
+	if err != nil {
+		return uploadedFile{}, fmt.Errorf("gemini: upload: read response: %w", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		return uploadedFile{}, fmt.Errorf("gemini: upload: HTTP %d: %s", res.StatusCode, upstream.Message(upBody))
 	}
 	var up struct {
 		File uploadedFile `json:"file"`
 	}
-	err = json.NewDecoder(res.Body).Decode(&up)
-	res.Body.Close()
-	if res.StatusCode != http.StatusOK || err != nil {
-		return uploadedFile{}, fmt.Errorf("gemini: upload: HTTP %d", res.StatusCode)
+	if err := json.Unmarshal(upBody, &up); err != nil {
+		return uploadedFile{}, fmt.Errorf("gemini: upload: unreadable response: %w", err)
 	}
 
 	f := up.File
@@ -324,20 +338,28 @@ func (c *Client) uploadFile(ctx context.Context, data []byte, mimeType string) (
 			return uploadedFile{}, ctx.Err()
 		case <-time.After(3 * time.Second):
 		}
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.at(filesBaseURL)+"/v1beta/"+f.Name, nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.at(filesBaseURL)+"/v1beta/"+f.Name, nil)
+		if err != nil {
+			return uploadedFile{}, fmt.Errorf("gemini: file status %s: build request: %w", f.Name, err)
+		}
 		c.apiKey(req)
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {
-			return uploadedFile{}, fmt.Errorf("gemini: file status: %w", err)
+			return uploadedFile{}, fmt.Errorf("gemini: file status %s: %w", f.Name, err)
+		}
+		if res.StatusCode != http.StatusOK {
+			b, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+			res.Body.Close()
+			return uploadedFile{}, fmt.Errorf("gemini: file status %s: HTTP %d: %s", f.Name, res.StatusCode, upstream.Message(b))
 		}
 		err = json.NewDecoder(res.Body).Decode(&f)
 		res.Body.Close()
 		if err != nil {
-			return uploadedFile{}, fmt.Errorf("gemini: file status: %w", err)
+			return uploadedFile{}, fmt.Errorf("gemini: file status: unreadable response: %w", err)
 		}
 	}
 	if f.State != "ACTIVE" {
-		return uploadedFile{}, fmt.Errorf("gemini: uploaded video not usable (state %s)", f.State)
+		return uploadedFile{}, fmt.Errorf("gemini: uploaded file %s not usable (state %s)", f.Name, f.State)
 	}
 	return f, nil
 }
@@ -345,10 +367,18 @@ func (c *Client) uploadFile(ctx context.Context, data []byte, mimeType string) (
 func (c *Client) deleteFile(ctx context.Context, name string) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.at(filesBaseURL)+"/v1beta/"+name, nil)
 	if err != nil {
+		log.Printf("gemini: delete file %s: build request: %v", name, err)
 		return
 	}
 	c.apiKey(req)
-	if res, err := http.DefaultClient.Do(req); err == nil {
-		res.Body.Close()
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		// Best effort: Google deletes uploads by itself after 48 hours.
+		log.Printf("gemini: delete file %s failed (Google removes it after 48h anyway): %v", name, err)
+		return
+	}
+	res.Body.Close()
+	if res.StatusCode >= 300 && res.StatusCode != http.StatusNotFound {
+		log.Printf("gemini: delete file %s: HTTP %d (Google removes it after 48h anyway)", name, res.StatusCode)
 	}
 }

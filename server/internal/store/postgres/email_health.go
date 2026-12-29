@@ -104,14 +104,14 @@ func (s *Store) EmailHealthByKey(ctx context.Context, since, until time.Time) ([
 		GROUP BY email_key
 		ORDER BY count(*) FILTER (WHERE sent_at IS NOT NULL) DESC, count(*) DESC, email_key`, since, until)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("EmailHealthByKey: query", err)
 	}
 	defer rows.Close()
 	out := []EmailHealthKeyStats{}
 	for rows.Next() {
 		var k EmailHealthKeyStats
 		if err := rows.Scan(append([]any{&k.Key, &k.Category}, k.scanTargets()...)...); err != nil {
-			return nil, err
+			return nil, wrapErr("EmailHealthByKey: read row", err)
 		}
 		k.fillRates()
 		out = append(out, k)
@@ -130,14 +130,14 @@ func (s *Store) EmailHealthByPeriod(ctx context.Context, since, until time.Time,
 		FROM email_messages WHERE created_at >= $1 AND created_at < $2
 		GROUP BY p ORDER BY p`, since, until, period)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("EmailHealthByPeriod: query", err)
 	}
 	defer rows.Close()
 	out := []EmailHealthPeriodStats{}
 	for rows.Next() {
 		var p EmailHealthPeriodStats
 		if err := rows.Scan(append([]any{&p.Start}, p.scanTargets()...)...); err != nil {
-			return nil, err
+			return nil, wrapErr("EmailHealthByPeriod: read row", err)
 		}
 		p.fillRates()
 		out = append(out, p)
@@ -169,13 +169,13 @@ func scanEmailHealthAlert(row pgx.Row) (EmailHealthAlert, error) {
 	var a EmailHealthAlert
 	err := row.Scan(&a.ID, &a.Metric, &a.Threshold, &a.Rate, &a.PeakRate, &a.Sent, &a.Affected, &a.WindowSecs,
 		&a.OpenedAt, &a.LastCheckedAt, &a.NotifiedAt, &a.ResolvedAt)
-	return a, err
+	return a, wrapErr("scanEmailHealthAlert: read row", err)
 }
 
 func (s *Store) queryEmailHealthAlerts(ctx context.Context, q string, args ...any) ([]EmailHealthAlert, error) {
 	rows, err := s.Pool.Query(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("queryEmailHealthAlerts: query", err)
 	}
 	defer rows.Close()
 	out := []EmailHealthAlert{}
@@ -247,7 +247,7 @@ func (s *Store) RecordEmailHealthBreach(ctx context.Context, r EmailHealthReadin
 		newEmailHealthAlertID(), r.Metric, r.Threshold, r.Rate, r.Sent, r.Affected, int(r.Window.Seconds()), r.At)
 	err = row.Scan(&a.ID, &a.Metric, &a.Threshold, &a.Rate, &a.PeakRate, &a.Sent, &a.Affected, &a.WindowSecs,
 		&a.OpenedAt, &a.LastCheckedAt, &a.NotifiedAt, &a.ResolvedAt, &opened)
-	return a, opened, err
+	return a, opened, wrapErr("RecordEmailHealthBreach: read row", err)
 }
 
 // LastEmailHealthNotice is when ops was last emailed about metric, by any
@@ -257,7 +257,7 @@ func (s *Store) LastEmailHealthNotice(ctx context.Context, metric string) (time.
 	var at *time.Time
 	err := s.Pool.QueryRow(ctx, `SELECT max(notified_at) FROM email_health_alerts WHERE metric = $1`, metric).Scan(&at)
 	if err != nil || at == nil {
-		return time.Time{}, err
+		return time.Time{}, wrapErr("LastEmailHealthNotice: select from email_health_alerts", err)
 	}
 	return *at, nil
 }
@@ -269,7 +269,7 @@ func (s *Store) MarkEmailHealthAlertNotified(ctx context.Context, id string, at 
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("MarkEmailHealthAlertNotified: update email_health_alerts", err)
 }
 
 // ResolveEmailHealthAlert closes the open alert for metric, if there is
@@ -282,7 +282,7 @@ func (s *Store) ResolveEmailHealthAlert(ctx context.Context, metric string, rate
 		SET resolved_at = $2, last_checked_at = $2, rate = $3, sent = $4, affected = $5
 		WHERE metric = $1 AND resolved_at IS NULL`, metric, at, rate, sent, affected)
 	if err != nil {
-		return false, err
+		return false, wrapErr("ResolveEmailHealthAlert: update email_health_alerts", err)
 	}
 	return tag.RowsAffected() > 0, nil
 }
