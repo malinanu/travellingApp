@@ -105,7 +105,12 @@ for (const size of sizes) {
     const page = await context.newPage();
     const where = `${app} ${pagePath} at ${size.name} (${size.width}x${size.height})`;
     try {
-      await page.goto(base + pagePath, { waitUntil: 'networkidle', timeout: 45000 });
+      // Load, then up to 10 s for the network to go quiet. Under Playwright
+      // 1.55 the map pages never counted as quiet in CI, so waiting for that
+      // alone timed out on every map page; the wait for "Loading…" below
+      // still holds the measurement until the page has its data.
+      await page.goto(base + pagePath, { waitUntil: 'load', timeout: 45000 });
+      await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
       await page
         .waitForFunction(() => !/Loading…|Loading\.\.\./.test(document.body.innerText), null, { timeout: 15000 })
         .catch(() => {});
