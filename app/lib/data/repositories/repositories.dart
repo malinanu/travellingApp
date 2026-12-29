@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/location/dwell.dart';
 import '../../core/remote_config/remote_app_config.dart';
 import '../../core/storage/local_store.dart';
 import '../catalog/sri_lanka_locations.dart';
@@ -505,6 +506,10 @@ class AuthNotifier extends Notifier<bool> {
     store.remove(StoreKeys.group);
     store.remove(StoreKeys.me);
     store.remove(StoreKeys.quest);
+    // "Learn my taste" belongs to the account: the next one starts off.
+    store.remove(kTasteLearningKey);
+    store.remove(kDwellOpenKey);
+    store.remove(kDwellQueueKey);
     ref.read(nearbyAlertsProvider.notifier).disable();
     store.remove(StoreKeys.boardLinks);
     store.remove(StoreKeys.savedPlaces);

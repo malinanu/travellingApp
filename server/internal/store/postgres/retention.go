@@ -52,6 +52,11 @@ var retentionSelect = map[string]string{
 		WHERE started_at < $1 LIMIT $2`,
 	"engine_events": `SELECT ctid FROM engine_events
 		WHERE created_at < $1 LIMIT $2`,
+	// How long travellers stayed at places (migration 216): kept for less
+	// time than the rest of the engine log. "table:rule" names a second
+	// rule on the same table.
+	"engine_events:dwell": `SELECT ctid FROM engine_events
+		WHERE kind = 'dwell' AND created_at < $1 LIMIT $2`,
 }
 
 // RetentionPrunable reports whether table has a prune rule.
@@ -71,7 +76,8 @@ func (s *Store) PruneBefore(ctx context.Context, table string, cutoff time.Time,
 	if batch < 1 {
 		batch = 1
 	}
-	q := `DELETE FROM ` + table + ` WHERE ctid = ANY(ARRAY(` + sel + `))`
+	name, _, _ := strings.Cut(table, ":")
+	q := `DELETE FROM ` + name + ` WHERE ctid = ANY(ARRAY(` + sel + `))`
 	var total int64
 	for {
 		if err := ctx.Err(); err != nil {

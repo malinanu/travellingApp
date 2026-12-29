@@ -195,6 +195,9 @@ func (s *Server) runMatch(ctx context.Context, req matchRequest, target time.Tim
 	if err != nil {
 		return matchResponse{}, fmt.Errorf("load match candidates: %w", err)
 	}
+	if c := auth.FromContext(ctx); c != nil {
+		s.tasteBlend(ctx, c.Subject, cands, maps) // taste.go
+	}
 	out := matching.Run(cands, in, matchingProfile(profile), cfg)
 
 	resp := matchResponse{

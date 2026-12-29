@@ -64,6 +64,7 @@ const NAV: NavItem[] = [
   { group: 'Settings', href: '/destinations', label: 'Areas', icon: Compass, perm: ['settings.view', 'areas.view', 'areas.manage'] },
   { group: 'Settings', href: '/taxonomy-lists', label: 'Interests & vibe tags', icon: Tag, perm: 'signup_options.view' },
   { group: 'Settings', href: '/tags', label: 'Core Engine tags', icon: Tag, perm: 'tags.view' },
+  { group: 'Settings', href: '/traveller-types', label: 'Traveller types', icon: Users, perm: 'settings.view' },
   { group: 'Settings', href: '/trips', label: 'Trips & visitors', icon: Route, perm: 'settings.view' },
   { group: 'Settings', href: '/packages', label: 'Vendor packages', icon: Layers, perm: 'packages.view' },
   { group: 'Settings', href: '/app-config', label: 'App config', icon: Smartphone, perm: 'app_config.view' },

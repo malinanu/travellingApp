@@ -13,6 +13,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:native_geofence/native_geofence.dart';
 
 import '../../core/audio/guide_proximity.dart';
+import '../../core/location/dwell.dart';
 import '../../core/location/nearby_alerts.dart';
 import '../../core/remote_config/remote_app_config.dart';
 import '../catalog/trip_catalog.dart';
@@ -129,13 +130,14 @@ class NearbyAlertsNotifier extends Notifier<NearbyAlertsState> {
     }
     final watch = spotsToWatch(spots, lat: pos?.latitude, lng: pos?.longitude, max: maxNearbyRegions(defaultTargetPlatform));
 
+    final learnTaste = ref.read(localStoreProvider).getBool(kTasteLearningKey);
     var registered = 0;
     try {
       await _ensurePlugin();
       await NativeGeofenceManager.instance.removeAllGeofences();
       for (final s in watch) {
         try {
-          await NativeGeofenceManager.instance.createGeofence(nearbyGeofence(s), onNearbyGeofence);
+          await NativeGeofenceManager.instance.createGeofence(nearbyGeofence(s, learnTaste: learnTaste), onNearbyGeofence);
           registered++;
         } on NativeGeofenceException catch (e) {
           if (e.code == NativeGeofenceErrorCode.missingLocationPermission ||
