@@ -14,10 +14,10 @@ func TestRedact(t *testing.T) {
 		mustKeep []string
 	}{
 		{"auth header Authorization: Bearer abcdefghijklmnop12345", []string{"abcdefghijklmnop12345"}, []string{"[REDACTED]"}},
-		{"jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcdefSIGNATURE value", []string{"eyJhbGciOiJIUzI1NiJ9"}, []string{"value"}},
+		{"jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcdefSIGNATURE value", []string{"eyJhbGciOiJIUzI1NiJ9"}, []string{"value"}}, // gitleaks:allow (fake test value)
 		{"GET /verify?token=s3cr3tvalue&lang=en", []string{"s3cr3tvalue"}, []string{"token=[REDACTED]", "lang=en"}},
 		{"login failed password=hunter2 user=x", []string{"hunter2"}, []string{"password=[REDACTED]", "user=x"}},
-		{`payload {"api_key":"AIzaSyD-1234567890","name":"Kandy"}`, []string{"AIzaSyD-1234567890"}, []string{`"api_key":"[REDACTED]"`, "Kandy"}},
+		{`payload {"api_key":"AIzaSyD-1234567890","name":"Kandy"}`, []string{"AIzaSyD-1234567890"}, []string{`"api_key":"[REDACTED]"`, "Kandy"}}, // gitleaks:allow (fake test value)
 		{"sms otp=839201 sent", []string{"839201"}, []string{"otp=[REDACTED]"}},
 		{"resend status=422 code=404 code=not_found", nil, []string{"code=404", "code=not_found"}},
 		{"verify code=839201", []string{"839201"}, nil},

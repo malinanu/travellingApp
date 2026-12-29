@@ -160,6 +160,7 @@ class Failure {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
+      case DioExceptionType.transformTimeout:
         return make(FailureKind.timeout, ErrorMessages.timeout, 'DioException.${e.type.name}');
       case DioExceptionType.badCertificate:
         return make(FailureKind.insecure, ErrorMessages.insecure, 'DioException.badCertificate');
