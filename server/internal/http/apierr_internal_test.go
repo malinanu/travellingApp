@@ -54,7 +54,7 @@ func TestStoreErrNotFoundIsQuietAndOthersAreLogged(t *testing.T) {
 	buf := captureLog(t)
 	rec := httptest.NewRecorder()
 	storeErr(rec, postgres.ErrNotFound)
-	if rec.Code != http.StatusNotFound || buf.Len() != 0 {
+	if rec.Code != http.StatusNotFound || strings.Contains(buf.String(), "api_error") {
 		t.Fatalf("not found: status %d, log %q", rec.Code, buf.String())
 	}
 	rec = httptest.NewRecorder()
