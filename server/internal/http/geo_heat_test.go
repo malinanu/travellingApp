@@ -200,6 +200,12 @@ func TestAdminGeoHeatLayers(t *testing.T) {
 	execSQL(t, store, `INSERT INTO trips (owner_id, name, code, start_date, days) VALUES ('usr_heat_t3', 'T', 'TRP-H2', $1, $2)`,
 		today.AddDate(0, 0, 5).Format("2006-01-02"), `[{"id":"d0","stops":[{"id":"s","placeId":"plc_heat_a","time":540}]}]`)
 
+	// t4's older-style trip has a start date that isn't a real day (day 32
+	// of this month, inside the 30-day window); it must be skipped, not
+	// fail the trips layer.
+	execSQL(t, store, `INSERT INTO trips (owner_id, name, code, start_date, days) VALUES ('usr_heat_t4', 'T', 'TRP-H3', $1, $2)`,
+		today.Format("2006-01")+"-32", `[{"id":"d0","stops":[{"id":"s","placeId":"plc_heat_a","time":540}]}]`)
+
 	type heat struct {
 		Points []struct {
 			Lat, Lng float64

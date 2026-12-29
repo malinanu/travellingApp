@@ -186,7 +186,10 @@ func (s *Server) getCachedCatalogPlaces(ctx context.Context) ([]domain.Place, er
 	}
 	globalCatalogCache.mu.RUnlock()
 
-	places, err := s.Store.Places(ctx)
+	// The planner's catalogue search scores names, regions, categories and
+	// ratings only, so leave the embeddings out: they are most of each
+	// spot's size and this list is kept in memory for 10 minutes.
+	places, err := s.Store.PlacesNear(ctx, postgres.PlacesNearQuery{})
 	if err != nil {
 		return nil, fmt.Errorf("load catalog places: %w", err)
 	}

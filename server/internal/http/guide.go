@@ -299,18 +299,13 @@ func (s *Server) guideCardsForReply(ctx context.Context, reply string, surfacedI
 	}
 	// Safety net: if no cards were generated from surfacedIDs, scan the reply for mentions of curated catalog places
 	if len(cards) == 0 && len(reply) > 0 {
-		if allPlaces, err := s.Store.Places(ctx); err == nil {
-			lowerReply := strings.ToLower(reply)
-			for _, p := range allPlaces {
-				name := strings.TrimSpace(p.Name)
-				if len(name) >= 4 && strings.Contains(lowerReply, strings.ToLower(name)) {
-					card := guidePlaceCardFor(p, s.placeJSON(ctx, p), loc, userPrefs...)
-					card.Description = extractPlaceDescription(reply, p.Name)
-					cards = append(cards, card)
-					if len(cards) >= guideMaxPlaceCards {
-						break
-					}
-				}
+		// The database finds the names in the reply, so this doesn't load
+		// every spot (and its embedding) once the catalogue is large.
+		if named, err := s.Store.PlacesNamedIn(ctx, reply, guideMaxPlaceCards); err == nil {
+			for _, p := range named {
+				card := guidePlaceCardFor(p, s.placeJSON(ctx, p), loc, userPrefs...)
+				card.Description = extractPlaceDescription(reply, p.Name)
+				cards = append(cards, card)
 			}
 		}
 	}
@@ -952,10 +947,13 @@ func (s *Server) runGuideTool(ctx context.Context, tc gemini.ToolCall, loc guide
 
 		var places []domain.Place
 		var err error
+		candidates := guideSearchCandidatesSetting()
 		if len(queryEmbedding) > 0 {
-			places, err = s.Store.NearestPlaces(ctx, queryEmbedding, effectiveLoc.Lat, effectiveLoc.Lng, args.MaxDistanceKm, 200)
+			places, err = s.Store.NearestPlaces(ctx, queryEmbedding, effectiveLoc.Lat, effectiveLoc.Lng, args.MaxDistanceKm, candidates)
 		} else {
-			places, err = s.Store.Places(ctx)
+			// No query embedding (no query, or Gemini failed): rank the
+			// nearest spots rather than loading the whole catalogue.
+			places, err = s.Store.PlacesNear(ctx, guideNearQuery(effectiveLoc, args.MaxDistanceKm, candidates))
 		}
 		if err != nil {
 			log.Printf("guide: tool search_places, load places: %v", err)

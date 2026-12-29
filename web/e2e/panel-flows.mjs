@@ -53,6 +53,41 @@ function totp(secret, at = Date.now()) {
   return String(n % 1e6).padStart(6, '0');
 }
 
+// stayLocal cuts the page off from every host but its panel and the API, as
+// panel-layout.mjs does, so the map pages don't pull tiles, fonts and
+// sprites from the public tile server during the check.
+async function stayLocal(page, base) {
+  const own = new URL(base).origin;
+  await page.route((url) => url.origin !== own && url.origin !== apiOrigin, (route) => route.abort());
+}
+
+// settle opens a page and waits for it to load, then gives the network up
+// to 10 seconds to go quiet. Under Playwright 1.55 the map pages (admin
+// /destinations and /geo, vendor /profile) never counted as quiet in CI, so
+// waiting for that alone timed out on every map page. A page that is still
+// busy after the load event is logged with what it is waiting on, not failed;
+// 5xx answers, thrown errors and the crash screen still fail it.
+async function settle(page, url, timeout) {
+  const pending = new Set();
+  const start = (r) => pending.add(r);
+  const end = (r) => pending.delete(r);
+  page.on('request', start);
+  page.on('requestfinished', end);
+  page.on('requestfailed', end);
+  try {
+    await page.goto(url, { waitUntil: 'load', timeout });
+    const quiet = await page.waitForLoadState('networkidle', { timeout: 10000 }).then(() => true, () => false);
+    if (!quiet) {
+      const open = [...pending].slice(0, 5).map((r) => { const u = new URL(r.url()); return u.origin + u.pathname; });
+      console.log(`panel-flows: ${new URL(url).pathname} still busy after load: ${open.join(', ') || 'nothing tracked'}`);
+    }
+  } finally {
+    page.off('request', start);
+    page.off('requestfinished', end);
+    page.off('requestfailed', end);
+  }
+}
+
 // watch records, per page, every API call that answered 5xx and every
 // error the page threw.
 function watch(page, app) {
@@ -83,7 +118,7 @@ async function visitAll(page, state, app, base) {
   for (const p of pages[app]) {
     if (p === '/login') continue;
     state.current = p;
-    await page.goto(base + p, { waitUntil: 'networkidle', timeout: 30000 }).catch((e) => state.bad.push(`${app} ${p}: ${e.message.split('\n')[0]}`));
+    await settle(page, base + p, 30000).catch((e) => state.bad.push(`${app} ${p}: ${e.message.split('\n')[0]}`));
     // The panels' error boundary (app/error.tsx) shows a "500" heading.
     if (await page.getByRole('heading', { name: /^500/ }).count()) {
       state.bad.push(`${app} ${p}: shows the crash screen`);
@@ -99,6 +134,7 @@ async function adminFlow(browser) {
   const base = env('ADMIN_URL');
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   lastPage = page;
+  await stayLocal(page, base);
   const state = watch(page, 'admin');
   step = 'admin sign-in';
   state.current = '/login';
@@ -142,6 +178,7 @@ async function vendorFlow(browser) {
   const base = env('VENDOR_URL');
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   lastPage = page;
+  await stayLocal(page, base);
   const state = watch(page, 'vendor');
   step = 'vendor sign-in';
   state.current = '/login';

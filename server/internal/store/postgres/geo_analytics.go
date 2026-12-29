@@ -239,12 +239,18 @@ const noLocationLat, noLocationLng = 5.9749, 80.4293
 // UpcomingTripStops lists the stops of travellers' trips that fall in
 // [from, to): a trip's day i is its start date plus i days. Stops resolve to
 // their place's location, or their own when typed in with one.
+//
+// Older trips keep start_date as free text, so a value like 2026-02-30
+// passes the format check but isn't a date. The query compares the text
+// (ISO dates sort as text) instead of casting each row, so one such trip
+// can't fail the whole heat map; Go skips it when it doesn't parse.
 func (s *Store) UpcomingTripStops(ctx context.Context, f GeoFilter, from, to time.Time) ([]UpcomingTripStop, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT t.start_date, t.days FROM trips t JOIN users u ON u.id = t.owner_id
-		WHERE t.start_date ~ '^\d{4}-\d{2}-\d{2}$' AND t.start_date::date < $1::date
-			AND t.start_date::date + jsonb_array_length(t.days) > $2::date
-			AND jsonb_typeof(t.days) = 'array' AND `+travellerFilter(3),
+		WHERE jsonb_typeof(t.days) = 'array' AND t.start_date ~ '^\d{4}-\d{2}-\d{2}$'
+			AND t.start_date < $1
+			AND t.start_date > to_char($2::date - CASE WHEN jsonb_typeof(t.days) = 'array' THEN jsonb_array_length(t.days) ELSE 0 END, 'YYYY-MM-DD')
+			AND `+travellerFilter(3),
 		dateOf(to), dateOf(from), f.Country, f.Style)
 	if err != nil {
 		return nil, wrapErr("UpcomingTripStops: query", err)
