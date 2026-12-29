@@ -202,6 +202,16 @@ func legalUserColumns(docType string) (version, at string, ok bool) {
 	return "", "", false
 }
 
+// legalRecordColumns is legalUserColumns plus the privacy policy, whose
+// version is recorded when a user reads it at sign-up (privacy_seen_*) but
+// is never "accepted": it is left out of the accept prompt and the counts.
+func legalRecordColumns(docType string) (version, at string, ok bool) {
+	if docType == domain.LegalPrivacy {
+		return "privacy_seen_version", "privacy_seen_at", true
+	}
+	return legalUserColumns(docType)
+}
+
 // AcceptedLegalVersion returns the version of docType the user last
 // accepted, or 0 when they never accepted one.
 func (s *Store) AcceptedLegalVersion(ctx context.Context, userID, docType string) (int, time.Time, error) {
@@ -224,11 +234,11 @@ func (s *Store) AcceptedLegalVersion(ctx context.Context, userID, docType string
 	return *v, *at, nil
 }
 
-// AcceptLegal records that the user accepted a version of docType. The
-// users column only moves forward; every acceptance is kept in
-// legal_acceptances.
+// AcceptLegal records that the user accepted a version of docType (for the
+// privacy policy: read it to the end at sign-up). The users column only
+// moves forward; every acceptance is kept in legal_acceptances.
 func (s *Store) AcceptLegal(ctx context.Context, userID, docType string, version int, source string) error {
-	vcol, acol, ok := legalUserColumns(docType)
+	vcol, acol, ok := legalRecordColumns(docType)
 	if !ok {
 		return fmt.Errorf("%s is not accepted by users", docType)
 	}

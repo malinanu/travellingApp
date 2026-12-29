@@ -129,6 +129,9 @@ type registerReq struct {
 	// AcceptedTermsVersion is the Terms (or vendor terms) version the
 	// sign-up form showed beside its agree box (help_legal.go).
 	AcceptedTermsVersion int `json:"acceptedTermsVersion,omitempty"`
+	// SeenPrivacyVersion is the Privacy Policy version the app showed and
+	// the user scrolled to the end of before ticking the agree box.
+	SeenPrivacyVersion int `json:"seenPrivacyVersion,omitempty"`
 	// InviteCode joins an existing vendor as the invite's assigned role
 	// (staff or manager) instead of creating a new pending vendor â€” see
 	// the team-invite flow in handleRegister.
@@ -395,7 +398,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, fmt.Errorf("reload new user %s: %w", u.ID, err), "register")
 		return
 	}
-	s.recordSignupAcceptance(r.Context(), u, req.AcceptedTermsVersion)
+	s.recordSignupAcceptance(r.Context(), u, req.AcceptedTermsVersion, req.SeenPrivacyVersion)
 	// Confirm the address; nothing waits on it.
 	_ = s.sendEmailVerification(r.Context(), u)
 	s.emailWelcome(r.Context(), u) // email_lifecycle_send.go (travellers only)

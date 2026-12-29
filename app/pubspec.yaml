@@ -79,6 +79,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/illustrations/
+    - assets/legal/
     - assets/map/
     - assets/taxonomy/
     - assets/weather/
