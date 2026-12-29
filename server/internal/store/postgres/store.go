@@ -4692,7 +4692,7 @@ const haversineSQL = `(2 * 6371 * asin(sqrt(power(sin(radians(p.geo[1] - $1) / 2
 
 // PlacesNear returns visible places for q, nearest first when q.HasLoc.
 func (s *Store) PlacesNear(ctx context.Context, q PlacesNearQuery) ([]domain.Place, error) {
-	cols := `p.id, p.name, p.vendor_id, p.data, NULL::jsonb`
+	cols := `p.id, p.name, p.vendor_id, p.data, NULL::jsonb AS embedding`
 	if q.WithEmbedding {
 		cols = `p.id, p.name, p.vendor_id, p.data, p.embedding`
 	}
@@ -4720,6 +4720,9 @@ func (s *Store) PlacesNear(ctx context.Context, q PlacesNearQuery) ([]domain.Pla
 			where += ` AND p.geo <@ box(point($3, $4), point($5, $6)) AND ` + haversineSQL + ` <= $7`
 		}
 	}
+	if q.HasLoc {
+		return s.scanPlaces(ctx, placesNearestSQL(cols, where, q, &args), args...)
+	}
 	sql := `SELECT ` + cols + ` FROM places p WHERE ` + where + order
 	if q.Offset > 0 {
 		args = append(args, q.Offset)
@@ -4730,6 +4733,45 @@ func (s *Store) PlacesNear(ctx context.Context, q PlacesNearQuery) ([]domain.Pla
 		sql += fmt.Sprintf(` LIMIT $%d`, len(args))
 	}
 	return s.scanPlaces(ctx, sql, args...)
+}
+
+// placesNearestSQL orders places nearest first with the id breaking ties,
+// so places at the same spot (a mall, one building, a town's centre point
+// that an import used for every place) keep one order, and a page never
+// repeats or skips one.
+//
+// Postgres walks the geo index only for "distance" alone, never for
+// "distance, then id", and sorting every place by both would undo the
+// index. So k walks the index for the rows up to the end of the page, e
+// is the spot of the last of them, and t adds every other place at that
+// same spot, which the walk may have cut off at random. Everything nearer
+// than that spot is already in k, so k and t sorted by distance and id
+// hold the page exactly. Places at different spots that happen to be the
+// very same distance away are left in walk order; that is rare enough to
+// not matter.
+func placesNearestSQL(cols, where string, q PlacesNearQuery, args *[]any) string {
+	if q.Limit <= 0 {
+		sql := `SELECT ` + cols + ` FROM places p WHERE ` + where + ` ORDER BY p.geo <-> point($2, $1), p.id`
+		if q.Offset > 0 {
+			*args = append(*args, q.Offset)
+			sql += fmt.Sprintf(` OFFSET $%d`, len(*args))
+		}
+		return sql
+	}
+	*args = append(*args, q.Offset+q.Limit)
+	walk := len(*args)
+	*args = append(*args, q.Offset)
+	off := len(*args)
+	*args = append(*args, q.Limit)
+	lim := len(*args)
+	near := `, p.geo, p.geo <-> point($2, $1) AS near_d FROM places p`
+	return fmt.Sprintf(`WITH k AS (SELECT %[1]s%[2]s WHERE %[3]s ORDER BY p.geo <-> point($2, $1) LIMIT $%[4]d),
+		e AS (SELECT geo FROM k ORDER BY near_d DESC LIMIT 1),
+		t AS (SELECT %[1]s%[2]s, e WHERE %[3]s AND p.geo ~= e.geo AND p.id NOT IN (SELECT id FROM k))
+		SELECT id, name, vendor_id, data, embedding FROM (
+			SELECT id, name, vendor_id, data, embedding, near_d FROM k
+			UNION ALL SELECT id, name, vendor_id, data, embedding, near_d FROM t) u
+		ORDER BY near_d, id OFFSET $%[5]d LIMIT $%[6]d`, cols, near, where, walk, off, lim)
 }
 
 // PlacesInTile returns up to grid x grid visible places inside the box
