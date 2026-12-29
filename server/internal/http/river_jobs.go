@@ -257,6 +257,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: func(ctx context.Context) error { return s.RunOutboxRetention(ctx, time.Now()) }},
 		{name: "presence_prune", every: 24 * time.Hour, runOnStart: true, timeout: 15 * time.Minute,
 			run: s.runPresencePrune},
+		{name: seedPhotoPurgeTask, every: 6 * time.Hour, runOnStart: true, timeout: 30 * time.Minute,
+			run: s.runSeedPhotoPurge}, // seed_photo_purge.go; does nothing unless PURGE_SEED_GOOGLE_PHOTOS is set
 		{name: "thumbnails", every: thumbnailWorkerInterval, runOnStart: true, timeout: 5 * time.Minute,
 			run: noErr(s.runThumbnailSweep)},
 		{name: "embeddings", every: embeddingWorkerInterval, runOnStart: true, timeout: 10 * time.Minute,

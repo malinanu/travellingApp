@@ -1761,7 +1761,9 @@ func (s *Store) DeleteMedia(ctx context.Context, id string) error {
 // objects.
 func (s *Store) ClearOwnerRole(ctx context.Context, ownerType, ownerID, role string) ([]domain.Media, error) {
 	rows, err := s.Pool.Query(ctx,
-		`DELETE FROM media WHERE owner_type=$1 AND owner_id=$2 AND role=$3 RETURNING `+mediaCols,
+		// Seeded Google photo copies (status google_copy) are left alone:
+		// removing them waits for PURGE_SEED_GOOGLE_PHOTOS (seed_photo_purge.go).
+		`DELETE FROM media WHERE owner_type=$1 AND owner_id=$2 AND role=$3 AND status <> 'google_copy' RETURNING `+mediaCols,
 		ownerType, ownerID, role)
 	if err != nil {
 		return nil, wrapErr("ClearOwnerRole: query", err)

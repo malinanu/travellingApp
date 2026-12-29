@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -26,18 +25,15 @@ type extractedPlaceView struct {
 	GeoPlace *geoPlaceView `json:"geoPlace,omitempty"`
 }
 
+// geoPlaceView carries no photo address: Google photos load live only
+// when the traveller opens the place (/geo-places/{id}/google-photo), never
+// in lists. HasPhoto says whether one is worth asking for.
 type geoPlaceView struct {
 	domain.GeoPlace
-	// PhotoURL is relative to the API (like /media/raw paths); "" when Google has no photo.
-	PhotoURL string `json:"photoUrl,omitempty"`
 }
 
 func newGeoPlaceView(p domain.GeoPlace) *geoPlaceView {
-	v := &geoPlaceView{GeoPlace: p}
-	if p.HasPhoto {
-		v.PhotoURL = "/geo-places/" + p.ID + "/photo"
-	}
-	return v
+	return &geoPlaceView{GeoPlace: p}
 }
 
 type inspirationView struct {
@@ -370,76 +366,10 @@ func (s *Server) handleDeleteSavedPlace(w http.ResponseWriter, r *http.Request) 
 
 // ---- photos ----
 
-// geoPhotoCache keeps recent photos in memory: each Google photo fetch is
-// billed, and a board shows the same few dozen photos over and over.
-var geoPhotoCache = newPhotoCache(300)
-
-type cachedPhoto struct {
-	data        []byte
-	contentType string
-}
-
-type photoCache struct {
-	mu    sync.Mutex
-	max   int
-	order []string
-	items map[string]cachedPhoto
-}
-
-func newPhotoCache(max int) *photoCache {
-	return &photoCache{max: max, items: map[string]cachedPhoto{}}
-}
-
-func (c *photoCache) get(id string) (cachedPhoto, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	p, ok := c.items[id]
-	return p, ok
-}
-
-func (c *photoCache) put(id string, p cachedPhoto) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if _, ok := c.items[id]; ok {
-		return
-	}
-	if len(c.order) >= c.max {
-		delete(c.items, c.order[0])
-		c.order = c.order[1:]
-	}
-	c.items[id] = p
-	c.order = append(c.order, id)
-}
-
+// handleGeoPlacePhoto used to stream (and cache) a Google photo. Google's
+// terms don't allow keeping copies, so it is retired: the app now asks
+// /geo-places/{id}/google-photo when a place is opened (google_photos.go).
 func (s *Server) handleGeoPlacePhoto(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	photo, ok := geoPhotoCache.get(id)
-	if !ok {
-		if s.Places == nil {
-			writeErr(w, http.StatusNotFound, "This place has no photo.")
-			return
-		}
-		gp, err := s.Store.GeoPlaceByID(r.Context(), id)
-		if err != nil {
-			storeErr(w, err)
-			return
-		}
-		if gp.PhotoName == "" {
-			writeErr(w, http.StatusNotFound, "This place has no photo.")
-			return
-		}
-		data, ct, err := s.Places.Photo(r.Context(), gp.PhotoName, 800)
-		if err != nil {
-			writeUpstreamErr(w, http.StatusBadGateway, err, "load Google photo for geo place "+id, "We couldn't load this photo right now. Please try again later.")
-			return
-		}
-		if ct == "" {
-			ct = "image/jpeg"
-		}
-		photo = cachedPhoto{data: data, contentType: ct}
-		geoPhotoCache.put(id, photo)
-	}
-	w.Header().Set("Content-Type", photo.contentType)
-	w.Header().Set("Cache-Control", "public, max-age=604800")
-	_, _ = w.Write(photo.data)
+	w.Header().Set("Cache-Control", "no-store")
+	writeErrCode(w, http.StatusGone, "photo_moved", "This photo is no longer available here. Please update the app.")
 }

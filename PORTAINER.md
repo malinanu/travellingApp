@@ -96,6 +96,32 @@ bound to the host's own port.
 already running on the box, change the host-side number in
 `docker-compose.yml`'s `ports:` mapping (or set `WEBSITE_PORT=<port>` / `CMS_PORT=<port>` in Portainer env).
 
+### Spot photos from Google
+
+Spots with no photo of their own show a live Google photo with its
+author's credit. The app asks for it only when a traveller opens the
+spot's card, and nothing is cached by the app, the server or a CDN,
+because Google's terms let Spotto keep place IDs only. As soon as the
+vendor or the team uploads a photo (vendor portal or admin > Vendors >
+Photos), that photo shows instead and Google is no longer asked.
+
+```
+GOOGLE_PHOTO_DAILY_CAP=500        # live photo lookups per UTC day; 0 = off
+PURGE_SEED_GOOGLE_PHOTOS=off      # off | dry_run | delete (worker)
+```
+
+Each lookup is one Place Details (IDs only) call plus one Place Photos
+call on `GOOGLE_PLACES_API_KEY`. In Google Cloud Console, also set a
+per-day quota on Places API (New) > Place Photos close to the cap, and a
+budget alert on the billing account, so a bug can't run up the bill.
+
+The demo spots were seeded with photos copied from Google. Migration 217
+hides them (status `google_copy`) but keeps the files. To remove them for
+good, set `PURGE_SEED_GOOGLE_PHOTOS=dry_run` on the worker first and check
+its log for the count, then `delete`. The worker deletes 500 every 6 hours
+(admin > System > Jobs can run `seed_photo_purge` sooner) until none are left, then
+only logs that it's done. Only files the seed import made are touched.
+
 ## 4. Deploy in Portainer
 
 **Stacks → Add stack → Repository**:

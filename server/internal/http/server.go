@@ -169,6 +169,12 @@ type Server struct {
 	// fallback daily counter; webSearcher replaces Gemini in its tests
 	// (guide_web_search.go).
 	guideWebSearch guideWebSearchState
+	// GooglePhotoDailyCap and googlePhotos cap live Google photo lookups
+	// per day (google_photos.go).
+	GooglePhotoDailyCap int
+	googlePhotos        googlePhotoState
+	// PurgeSeedGooglePhotos: off | dry_run | delete (seed_photo_purge.go).
+	PurgeSeedGooglePhotos string
 	webSearcher    guideWebSearcher
 	// chatCompleter replaces Gemini chat in the guide's tests (ai_usage.go).
 	chatCompleter chatCompleter
@@ -326,6 +332,8 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		PlacesFilterCandidates: cfg.PlacesFilterCandidates,
 		Cache:                 sharedCache,
 		InspirationDailyLimit: cfg.InspirationDailyLimit,
+		GooglePhotoDailyCap:   cfg.GooglePhotoDailyCap,
+		PurgeSeedGooglePhotos: cfg.PurgeSeedGooglePhotos,
 		FlashSaleRadiusKm:     cfg.FlashSaleRadiusKm,
 		FlashSaleCooldown:     cfg.FlashSaleCooldown,
 		TranscribeModel:       cfg.GeminiTranscribeModel,
@@ -531,8 +539,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 	r.Post("/webhooks/whatsapp", s.handleWhatsAppWebhook)
 	// Resend delivery events (signed); 404 until RESEND_WEBHOOK_SECRET is set.
 	r.Post("/webhooks/resend", s.handleResendWebhook)
-	// Public for the same reason: place photos load through plain image
-	// widgets. Ids are random and responses are cached (inspirations.go).
+	// Older app builds loaded Google photos here; it now answers 410 so no
+	// Google photo is copied or cached (google_photos.go has the live one).
 	r.Get("/geo-places/{id}/photo", s.handleGeoPlacePhoto)
 
 	// Live travel content, readable without signing in (the website's blog
@@ -682,6 +690,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/places/{id}", s.handlePlace)
 		r.Get("/places/{id}/reviews", s.handlePlaceReviews)
 		r.Get("/places/{id}/photos", s.handlePlacePhotos)
+		r.Get("/places/{id}/google-photo", s.handlePlaceGooglePhoto) // live, uncached (google_photos.go)
 		r.Get("/places/{id}/events", s.handlePlaceEvents)
 		r.Get("/places/{id}/loyalty", s.handlePlaceLoyalty) // loyalty card (loyalty.go)
 		s.registerEventSaveRoutes(r)                        // /events/{id}/save, /me/saved-events (admin_events.go)

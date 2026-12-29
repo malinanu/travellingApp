@@ -156,7 +156,12 @@ func runImport(ctx context.Context, store *postgres.Store, spots []domain.Place)
 			googlePlaceID = &sid
 		}
 
-		// Handle uploaded media
+		// The dataset's uploadedPhotos were copied from Google Maps, which
+		// Google's terms don't allow showing as Spotto's own. They are kept
+		// as hidden google_copy rows (see migration 217 and
+		// PURGE_SEED_GOOGLE_PHOTOS) and the spot shows a live Google photo
+		// until the vendor or the team uploads real ones.
+		const seededGoogleCopy = true
 		var cover, coverThumb, coverMicro string
 		var gallery, galleryThumbs []string
 
@@ -187,12 +192,15 @@ func runImport(ctx context.Context, store *postgres.Store, spots []domain.Place)
 
 				if _, err := tx.Exec(ctx, `
 					INSERT INTO media (id, owner_type, owner_id, kind, role, object_key, url, content_type, size, width, height, thumb_key, micro_thumb, uploaded_by, status, sort, created_at)
-					VALUES ($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'system-import','ready',0,now())`,
+					VALUES ($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'system-import','google_copy',0,now())`,
 					randomID("m"), vendorID, kind, role, objectKey, url, contentType, size, width, height, thumbKey, microThumb,
 				); err != nil {
 					return fmt.Errorf("insert media row for %s: %w", vendorID, err)
 				}
 
+				if seededGoogleCopy {
+					continue
+				}
 				if role == "cover" {
 					cover = url
 					coverThumb = strings.Replace(url, objectKey, thumbKey, 1)

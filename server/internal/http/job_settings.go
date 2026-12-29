@@ -57,6 +57,7 @@ var taskIntervalBounds = map[string]intervalBounds{
 	"housekeeping":              {15 * time.Minute, 24 * time.Hour},   // default 1h
 	"outbox_retention":          {15 * time.Minute, 24 * time.Hour},   // default 1h
 	"presence_prune":            {time.Hour, 7 * 24 * time.Hour},      // default 24h
+	seedPhotoPurgeTask:          {time.Hour, 24 * time.Hour},          // default 6h
 	"thumbnails":                {5 * time.Second, 30 * time.Minute},  // default 10s
 	"embeddings":                {30 * time.Second, time.Hour},        // default 2m
 	"inspiration":               {2 * time.Second, 10 * time.Minute},  // default 5s

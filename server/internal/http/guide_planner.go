@@ -1033,9 +1033,8 @@ func planPlaceFromGeo(gp domain.GeoPlace) guidePlanPlace {
 		Ref: "g:" + gp.ID, GeoPlaceID: gp.ID, Name: gp.Name, Kind: gp.Kind, Address: gp.Address,
 		Rating: gp.Rating, RatingCount: gp.RatingCount, Lat: gp.Lat, Lng: gp.Lng, MapsURL: gp.MapsURL,
 	}
-	if gp.HasPhoto {
-		p.PhotoURL = "/geo-places/" + gp.ID + "/photo"
-	}
+	// No Google photo in plan lists: Google's terms allow them only live,
+	// when a place is opened (google_photos.go).
 	if p.MapsURL == "" {
 		p.MapsURL = mapsSearchURL(gp.Name, gp.Lat, gp.Lng)
 	}

@@ -103,6 +103,15 @@ type Config struct {
 	YoutubeAPIKey         string
 	YtdlpCookiesFile      string
 	InspirationDailyLimit int
+	// GooglePhotoDailyCap caps live Google place photo lookups per UTC day
+	// across every server (GOOGLE_PHOTO_DAILY_CAP, default 500; 0 turns
+	// live Google photos off). Each lookup is one billed Place Photos call.
+	// PurgeSeedGooglePhotos controls the one-off clean-up of the seeded
+	// Google-derived spot photos kept in R2 (PURGE_SEED_GOOGLE_PHOTOS):
+	// "off" (default) keeps them, "dry_run" only logs what would go, and
+	// "delete" removes them for good on the worker.
+	GooglePhotoDailyCap   int
+	PurgeSeedGooglePhotos string
 	// PlacesCacheTTL is no longer used: /places reads its page from the
 	// database (PLACES_CACHE_SECONDS is ignored).
 	PlacesCacheTTL time.Duration
@@ -413,6 +422,8 @@ func Load() Config {
 		YoutubeAPIKey:                 getenv("YOUTUBE_API_KEY", getenv("GOOGLE_PLACES_API_KEY", getenv("GOOGLE_CALENDAR_API_KEY", ""))),
 		YtdlpCookiesFile:              getenv("YTDLP_COOKIES_FILE", ""),
 		InspirationDailyLimit:         getenvInt("INSPIRATION_DAILY_LIMIT", 20),
+		GooglePhotoDailyCap:           getenvNonNegInt("GOOGLE_PHOTO_DAILY_CAP", 500),
+		PurgeSeedGooglePhotos:         strings.ToLower(strings.TrimSpace(getenv("PURGE_SEED_GOOGLE_PHOTOS", "off"))),
 		PlacesCacheTTL:                time.Duration(getenvNonNegInt("PLACES_CACHE_SECONDS", 30)) * time.Second,
 		PlacesPageSize:                getenvNonNegInt("PLACES_PAGE_SIZE", 30),
 		PlacesMaxLimit:                getenvNonNegInt("PLACES_MAX_LIMIT", 200),
