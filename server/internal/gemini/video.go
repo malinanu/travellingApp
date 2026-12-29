@@ -145,7 +145,7 @@ func (c *Client) ExtractPlacesFromVideo(ctx context.Context, model string, video
 	if err != nil {
 		return VideoPlaces{}, nil, err
 	}
-	res, err := post(ctx, fmt.Sprintf(generateEndpointFmt, model), body, c.apiKey)
+	res, err := post(ctx, c.endpoint(generateEndpointFmt, model), body, c.apiKey)
 	if err != nil {
 		return VideoPlaces{}, nil, fmt.Errorf("gemini: request: %w", err)
 	}
@@ -278,7 +278,7 @@ const filesBaseURL = "https://generativelanguage.googleapis.com"
 // and waits until Gemini has finished processing it.
 func (c *Client) uploadFile(ctx context.Context, data []byte, mimeType string) (uploadedFile, error) {
 	start, _ := json.Marshal(map[string]any{"file": map[string]string{"display_name": "spotto-reel"}})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, filesBaseURL+"/upload/v1beta/files", bytes.NewReader(start))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.at(filesBaseURL)+"/upload/v1beta/files", bytes.NewReader(start))
 	if err != nil {
 		return uploadedFile{}, err
 	}
@@ -324,7 +324,7 @@ func (c *Client) uploadFile(ctx context.Context, data []byte, mimeType string) (
 			return uploadedFile{}, ctx.Err()
 		case <-time.After(3 * time.Second):
 		}
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, filesBaseURL+"/v1beta/"+f.Name, nil)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.at(filesBaseURL)+"/v1beta/"+f.Name, nil)
 		c.apiKey(req)
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {
@@ -343,7 +343,7 @@ func (c *Client) uploadFile(ctx context.Context, data []byte, mimeType string) (
 }
 
 func (c *Client) deleteFile(ctx context.Context, name string) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, filesBaseURL+"/v1beta/"+name, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.at(filesBaseURL)+"/v1beta/"+name, nil)
 	if err != nil {
 		return
 	}

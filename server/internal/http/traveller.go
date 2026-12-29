@@ -104,13 +104,11 @@ func (s *Server) signMediaRefs(v any) {
 	}
 }
 
-func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
-	places, placeMaps, err := s.placesList(r.Context())
-	if err != nil {
-		storeErr(w, err)
-		return
-	}
-
+// placesPipeline filters, sorts and pages an already-loaded set of places
+// for GET /places when the request filters by category or text or sorts by
+// vibe (handlePlaces loads them; places_index.go). The plain nearest-first
+// list never comes here: it reads only its page from the database.
+func (s *Server) placesPipeline(w http.ResponseWriter, r *http.Request, places []domain.Place, placeMaps []map[string]any) {
 	categoryFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("category")))
 	searchFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("search")))
 	if searchFilter == "" {
@@ -265,10 +263,8 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if limitStr := r.URL.Query().Get("limit"); limitStr != "" {
-		if limit, err := strconv.Atoi(limitStr); err == nil && limit > 0 && limit < len(out) {
-			out = out[:limit]
-		}
+	if limit := s.placesLimit(r); limit > 0 && limit < len(out) {
+		out = out[:limit]
 	}
 
 	writeJSONWithETag(w, r, http.StatusOK, out)

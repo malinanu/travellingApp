@@ -84,7 +84,7 @@ func (c *Client) Complete(ctx context.Context, messages []Message, tools []Tool)
 		return nil, nil, err
 	}
 
-	res, err := post(ctx, chatEndpoint, body, c.bearer)
+	res, err := post(ctx, c.at(chatEndpoint), body, c.bearer)
 	if err != nil {
 		return nil, nil, fmt.Errorf("gemini chat request: %w", err)
 	}

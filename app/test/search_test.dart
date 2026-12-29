@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,6 +55,52 @@ void main() {
     expect(find.text('LKR 1,500'), findsOneWidget); // the paid guide
     expect(find.text('Free'), findsOneWidget); // the blog
   });
+
+  test('reads the found places sent in full, and skips an odd one', () {
+    final r = SearchResults.fromJson({
+      'places': ['plc_rock', 'plc_lotus'],
+      'placeItems': [
+        {'id': 'plc_lotus', 'name': 'Lotus Room Yoga', 'type': 'Wellness', 'region': 'Kandy'},
+        'not a place',
+      ],
+    });
+    expect(r.placeIds, ['plc_rock', 'plc_lotus']);
+    expect([for (final p in r.placeItems) p.name], ['Lotus Room Yoga']);
+    // An older server sends ids alone.
+    expect(SearchResults.fromJson({'places': ['plc_rock']}).placeItems, isEmpty);
+  });
+
+  // A place found by meaning (AI search) may be on a page of the spot list
+  // the app hasn't loaded; the search sends it in full so it still shows.
+  for (final (name, platform, size) in [
+    ('iPhone', TargetPlatform.iOS, const Size(390, 844)),
+    ('Android phone', TargetPlatform.android, const Size(412, 915)),
+  ]) {
+    testWidgets('on $name, a place the app has not loaded still shows, in the order found', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      tester.view.physicalSize = size * tester.view.devicePixelRatio;
+      addTearDown(tester.view.reset);
+      await _pump(
+        tester,
+        'stretch',
+        SearchResults(
+          placeIds: const ['plc_rock', 'plc_lotus'],
+          placeItems: [
+            Place.fromJson({'id': 'plc_rock', 'name': 'Old copy of the rock', 'type': 'Heritage'}),
+            Place.fromJson({'id': 'plc_lotus', 'name': 'Lotus Room Yoga', 'type': 'Wellness', 'region': 'Kandy'}),
+          ],
+        ),
+      );
+      expect(find.text('Lotus Room Yoga'), findsOneWidget);
+      // The loaded spot wins over the copy the search sent.
+      expect(find.text('Sigiriya Rock'), findsOneWidget);
+      expect(find.text('Old copy of the rock'), findsNothing);
+      expect(tester.getTopLeft(find.text('Sigiriya Rock')).dy,
+          lessThan(tester.getTopLeft(find.text('Lotus Room Yoga')).dy));
+      expect(tester.takeException(), isNull);
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
 
   testWidgets('asking for audio guides puts guides before places', (tester) async {
     await _pump(

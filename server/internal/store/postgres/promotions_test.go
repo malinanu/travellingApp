@@ -194,3 +194,60 @@ func TestIncludedCampaignCredit(t *testing.T) {
 		t.Fatalf("used = %d, want 1 (failed attempts must not count)", n)
 	}
 }
+
+// Two paid boosts whose payments land at the same moment queue one after
+// the other instead of running side by side.
+func TestPaidBoostsPaidAtOnceQueue(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	v := promoVendor(t, s)
+	if _, err := s.Pool.Exec(ctx, `INSERT INTO users (id, email, name, password_hash, role) VALUES ($1, $1 || '@example.invalid', 'P', '', 'vendor') ON CONFLICT DO NOTHING`, v+"_user"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = s.Pool.Exec(context.Background(), `DELETE FROM users WHERE id=$1`, v+"_user") })
+	const n = 4
+	evs := make([]PurchaseEvent, n)
+	ids := make([]string, n)
+	for i := range n {
+		b, err := s.CreatePendingBoost(ctx, fmt.Sprintf("%s_pb%d", v, i), v, "u", 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[i] = b.ID
+		p := Purchase{ID: fmt.Sprintf("%s_pur%d", v, i), UserID: v + "_user", Purpose: PurchaseVendorBoost, SubjectID: b.ID,
+			Description: "boost", Gateway: "fake", AmountMinor: 150000, Currency: "LKR"}
+		if err := s.CreatePurchase(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		evs[i] = PurchaseEvent{OrderID: p.ID, Gateway: "fake", Status: "succeeded", AmountMinor: 150000, Currency: "LKR",
+			GatewayPaymentID: fmt.Sprintf("%s_g%d", v, i)}
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, n)
+	for i := range n {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, errs[i] = s.ApplyPurchaseEvent(ctx, evs[i])
+		}(i)
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var overlaps int
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM vendor_boosts a JOIN vendor_boosts b
+		ON a.vendor_id = b.vendor_id AND a.id < b.id AND a.starts_at < b.ends_at AND b.starts_at < a.ends_at
+		WHERE a.vendor_id = $1 AND a.status = 'active' AND b.status = 'active'`, v).Scan(&overlaps); err != nil {
+		t.Fatal(err)
+	}
+	until, err := s.BoostedUntil(ctx, v)
+	if err != nil || until == nil {
+		t.Fatalf("boosted until: %v %v", until, err)
+	}
+	if overlaps != 0 || time.Until(*until) < time.Duration(n*7*24-1)*time.Hour {
+		t.Fatalf("overlapping boosts = %d, boosted until %v: four paid weeks should run back to back", overlaps, until)
+	}
+}

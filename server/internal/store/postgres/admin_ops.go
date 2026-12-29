@@ -154,33 +154,39 @@ func (s *Store) AdminGrowthSeries(ctx context.Context, granularity string, days 
 				$3::interval
 			) AS b
 		),
+		-- The chart's first bucket as a moment in time: each count below
+		-- reads only rows from then on, through the indexes in migration 213,
+		-- instead of grouping every row ever written.
+		lo AS (
+			SELECT (date_trunc($1, now() AT TIME ZONE 'Asia/Colombo') - make_interval(days => $2::int)) AT TIME ZONE 'Asia/Colombo' AS t
+		),
 		u AS (
 			SELECT date_trunc($1, created_at AT TIME ZONE 'Asia/Colombo') AS b, count(*)::int AS c
-			FROM users GROUP BY 1
+			FROM users WHERE created_at >= (SELECT t FROM lo) GROUP BY 1
 		),
 		au AS (
 			SELECT date_trunc($1, created_at AT TIME ZONE 'Asia/Colombo') AS b, count(DISTINCT user_id)::int AS c
-			FROM place_events WHERE user_id IS NOT NULL GROUP BY 1
+			FROM place_events WHERE user_id IS NOT NULL AND created_at >= (SELECT t FROM lo) GROUP BY 1
 		),
 		v AS (
 			SELECT date_trunc($1, submitted_at AT TIME ZONE 'Asia/Colombo') AS b, count(*)::int AS c
-			FROM vendors WHERE status='approved' GROUP BY 1
+			FROM vendors WHERE status='approved' AND submitted_at >= (SELECT t FROM lo) GROUP BY 1
 		),
 		cl AS (
 			SELECT date_trunc($1, claimed_at AT TIME ZONE 'Asia/Colombo') AS b, count(*)::int AS c
-			FROM claims GROUP BY 1
+			FROM claims WHERE claimed_at >= (SELECT t FROM lo) GROUP BY 1
 		),
 		rd AS (
 			SELECT date_trunc($1, redeemed_at AT TIME ZONE 'Asia/Colombo') AS b, count(*)::int AS c
-			FROM claims WHERE redeemed_at IS NOT NULL GROUP BY 1
+			FROM claims WHERE redeemed_at >= (SELECT t FROM lo) GROUP BY 1
 		),
 		bk AS (
 			SELECT date_trunc($1, created_at AT TIME ZONE 'Asia/Colombo') AS b, count(*)::int AS c
-			FROM bookings GROUP BY 1
+			FROM bookings WHERE created_at >= (SELECT t FROM lo) GROUP BY 1
 		),
 		rev AS (
 			SELECT date_trunc($1, created_at AT TIME ZONE 'Asia/Colombo') AS b, COALESCE(sum(amount_cents), 0)::bigint AS c
-			FROM payment_transactions WHERE status='succeeded' GROUP BY 1
+			FROM payment_transactions WHERE status='succeeded' AND created_at >= (SELECT t FROM lo) GROUP BY 1
 		)
 		SELECT buckets.b::date,
 		       COALESCE(u.c, 0), COALESCE(au.c, 0), COALESCE(v.c, 0),

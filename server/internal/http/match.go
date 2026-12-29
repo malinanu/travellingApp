@@ -278,15 +278,22 @@ type matchVendorProfile struct {
 	SpendPerPerson *int     `json:"spendPerPerson"`
 }
 
-// matchCandidates loads every visible place within maxKm (straight line)
-// of lat/lng as a matching candidate, with its vendor's modes, facts,
+// matchCandidates loads the nearest visible places within maxKm (straight
+// line) of lat/lng, at most MatchMaxCandidates of them, as matching
+// candidates, with its vendor's modes, facts,
 // running deals and in-app ratings. It also returns the places'
 // traveller JSON by place ID, for the response.
 func (s *Server) matchCandidates(ctx context.Context, lat, lng, maxKm float64) ([]matching.Candidate, map[string]map[string]any, error) {
-	places, maps, err := s.placesList(ctx)
+	// Only the nearest spots within maxKm, read from the geo index, so the
+	// cost stays the same however many spots there are.
+	places, err := s.Store.PlacesNear(ctx, postgres.PlacesNearQuery{
+		HasLoc: true, Lat: lat, Lng: lng, MaxKm: maxKm,
+		Limit: s.MatchMaxCandidates, WithEmbedding: true,
+	})
 	if err != nil {
 		return nil, nil, err
 	}
+	maps := s.placesJSON(ctx, places)
 	byID := make(map[string]map[string]any, len(maps))
 	for _, m := range maps {
 		if id, _ := m["id"].(string); id != "" {

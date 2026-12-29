@@ -32,6 +32,11 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	app := publicAppConfig(s.appConfig(r.Context()))
 	app["sponsoredSlot"] = publicSponsoredSlot(s.sponsoredSlotConfig(r.Context()))
+	app["places"] = map[string]any{
+		"pageSize":       s.PlacesPageSize,
+		"mapTileMinZoom": s.MapTileMinZoom,
+		"mapTileMaxZoom": s.MapTileMaxZoom,
+	}
 	writeJSON(w, http.StatusOK, PublicConfigResponse{
 		DefaultLocation: loc,
 		App:             app,

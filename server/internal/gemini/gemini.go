@@ -56,7 +56,7 @@ func (c *Client) ExtractCertNumber(ctx context.Context, data []byte, contentType
 		return "", nil, err
 	}
 
-	res, err := post(ctx, fmt.Sprintf(generateEndpointFmt, c.ChatModel), body, c.apiKey)
+	res, err := post(ctx, c.endpoint(generateEndpointFmt, c.ChatModel), body, c.apiKey)
 	if err != nil {
 		return "", nil, fmt.Errorf("gemini: request: %w", err)
 	}

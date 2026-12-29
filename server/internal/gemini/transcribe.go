@@ -153,7 +153,7 @@ func (c *Client) Transcribe(ctx context.Context, req TranscribeRequest) (Transcr
 	if err != nil {
 		return Transcript{}, nil, err
 	}
-	res, err := post(ctx, fmt.Sprintf(generateEndpointFmt, req.Model), body, c.apiKey)
+	res, err := post(ctx, c.endpoint(generateEndpointFmt, req.Model), body, c.apiKey)
 	if err != nil {
 		return Transcript{}, nil, fmt.Errorf("gemini: transcribe request: %w", err)
 	}

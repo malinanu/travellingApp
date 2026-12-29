@@ -33,6 +33,7 @@ import '../../../core/widgets/spotto_icons.dart';
 import '../../../data/catalog/app_options.dart' as data;
 import '../../../data/catalog/sri_lanka_locations.dart';
 import '../../../data/models/models.dart';
+import '../../../data/repositories/map_tiles.dart';
 import '../../../data/repositories/repositories.dart';
 import '../../../data/vendor_categories.dart';
 import '../../../data/models/ads.dart';
@@ -477,6 +478,29 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
     return fallback ?? BitmapDescriptor.defaultMarkerWithHue(placeholderHue);
   }
 
+  /// Asks for the map tiles of the settled view, so the map shows the
+  /// spots around where it is looking at any zoom, not only the spot
+  /// list's loaded pages.
+  Future<void> _loadMapTiles() async {
+    final controller = _mapController;
+    if (controller == null) return;
+    try {
+      final b = await controller.getVisibleRegion();
+      final zoom = await controller.getZoomLevel();
+      if (!mounted) return;
+      await ref.read(mapTilePlacesProvider.notifier).showView(
+            south: b.southwest.latitude,
+            west: b.southwest.longitude,
+            north: b.northeast.latitude,
+            east: b.northeast.longitude,
+            zoom: zoom,
+          );
+    } catch (e) {
+      // The list's spots still show; the next settle tries again.
+      debugPrint('discover: map tiles failed: $e');
+    }
+  }
+
   /// Counts the pins inside the settled viewport as impressions. The
   /// tracker dedupes per place, so panning back and forth isn't inflated.
   Future<void> _logVisiblePins() async {
@@ -786,14 +810,15 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
 
     // A voice search can rank places the map hasn't loaded yet; they still
     // get their numbered pin.
-    final loadedIds = {for (final p in places) p.id};
+    final tiledPlaces = mergeMapPlaces(places, ref.watch(mapTilePlacesProvider));
+    final loadedIds = {for (final p in tiledPlaces) p.id};
     final mapPlaces = planActive
         ? [
-            ...places,
+            ...tiledPlaces,
             for (final m in [...vibe.matches, ?vibe.sponsored])
               if (!loadedIds.contains(m.place.id)) m.place,
           ]
-        : places;
+        : tiledPlaces;
     final markers = _buildMapMarkers(
       places: mapPlaces,
       time: time,
@@ -859,7 +884,10 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
           zoomControlsEnabled: false,
           mapToolbarEnabled: false,
           compassEnabled: false,
-          onMapCreated: (controller) => _mapController = controller,
+          onMapCreated: (controller) {
+            _mapController = controller;
+            _loadMapTiles();
+          },
           onCameraMoveStarted: () {
             if (_isProgrammaticCamera) return;
             _onCameraMoveStarted();
@@ -873,6 +901,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
           onCameraIdle: () {
             _isProgrammaticCamera = false;
             _logVisiblePins();
+            _loadMapTiles();
             // Without the device's location, the plan's circle sits where
             // the map is looking.
             final t = _cameraTarget;

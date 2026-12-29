@@ -37,6 +37,25 @@ type Client struct {
 	APIKey     string
 	ChatModel  string
 	EmbedModel string
+	// BaseURL replaces Google's API address (GEMINI_API_BASE_URL), for a
+	// stand-in in tests. Empty means Google's.
+	BaseURL string
+}
+
+// DefaultBaseURL is Google's Gemini API address.
+const DefaultBaseURL = "https://generativelanguage.googleapis.com"
+
+// endpoint fills in an API address for model, on BaseURL when one is set.
+func (c *Client) endpoint(format, model string) string {
+	return c.at(fmt.Sprintf(format, model))
+}
+
+// at moves a Google API address onto BaseURL when one is set.
+func (c *Client) at(u string) string {
+	if base := strings.TrimRight(c.BaseURL, "/"); base != "" && base != DefaultBaseURL {
+		u = base + strings.TrimPrefix(u, DefaultBaseURL)
+	}
+	return u
 }
 
 func NewClient(apiKey, chatModel, embedModel string) *Client {

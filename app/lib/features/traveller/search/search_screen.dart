@@ -27,18 +27,41 @@ import '../stories/story_paywall.dart';
 /// What GET /search returned for one query.
 class SearchResults {
   final List<String> placeIds;
+
+  /// The found places in full. The server sends them because a place found
+  /// by meaning (AI search) may sit on a page of the spot list the app
+  /// hasn't loaded. Older servers send none, and the screen then shows only
+  /// the places it has loaded.
+  final List<Place> placeItems;
   final List<ContentItem> content;
   final List<String> types;
-  const SearchResults({this.placeIds = const [], this.content = const [], this.types = const []});
+  const SearchResults({
+    this.placeIds = const [],
+    this.placeItems = const [],
+    this.content = const [],
+    this.types = const [],
+  });
 
   factory SearchResults.fromJson(Map<String, dynamic> j) => SearchResults(
         placeIds: [for (final v in (j['places'] as List? ?? const [])) if (v is String) v],
+        placeItems: [
+          for (final v in (j['placeItems'] as List? ?? const []))
+            if (v is Map<String, dynamic>) ?_placeOrNull(v),
+        ],
         content: [
           for (final v in (j['content'] as List? ?? const []))
             if (v is Map<String, dynamic>) ContentItem.fromJson(v),
         ],
         types: [for (final v in (j['types'] as List? ?? const [])) if (v is String) v],
       );
+}
+
+Place? _placeOrNull(Map<String, dynamic> j) {
+  try {
+    return Place.fromJson(j);
+  } catch (_) {
+    return null; // one odd place mustn't hide the rest
+  }
 }
 
 /// Searches places and content, nearest regions first when the position is
@@ -251,7 +274,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   Widget _list(String q, SearchResults r, Ad? ad) {
-    final byId = {for (final p in ref.watch(placesProvider)) p.id: p};
+    // Loaded spots first (they carry this session's vibe and saved state),
+    // then the places the search sent in full.
+    final byId = {
+      for (final p in r.placeItems) p.id: p,
+      for (final p in ref.watch(placesProvider)) p.id: p,
+    };
     final places = [for (final id in r.placeIds) if (byId[id] != null) byId[id]!];
     // "Sigiriya audio guide" asked for content: show it before places.
     final contentFirst = r.types.isNotEmpty;

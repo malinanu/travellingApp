@@ -8,7 +8,9 @@ import (
 	"log"
 
 	"github.com/spotto/server/internal/config"
+	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/gendata"
+	"github.com/spotto/server/internal/seed"
 	"github.com/spotto/server/internal/store/postgres"
 )
 
@@ -27,6 +29,17 @@ func main() {
 	if err := store.Migrate(ctx); err != nil {
 		log.Fatalf("migrate: %v", err)
 	}
+
+	// Vendors are given a category from the in-memory taxonomy, which only
+	// the API/worker loaded before; without it the vendor step panics.
+	if _, err := store.EnsureVendorCategories(ctx, seed.InitialCategories); err != nil {
+		log.Fatalf("ensure vendor categories: %v", err)
+	}
+	cats, err := store.GetVendorCategories(ctx)
+	if err != nil {
+		log.Fatalf("load vendor categories: %v", err)
+	}
+	domain.InitVendorCategories(cats)
 
 	sum, err := gendata.Run(ctx, store)
 	if err != nil {
