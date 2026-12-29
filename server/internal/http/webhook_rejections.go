@@ -61,7 +61,7 @@ func (s *Server) recordWebhookRejection(r *http.Request, endpoint, gateway, reas
 	if err := s.Store.RecordWebhookRejection(ctx, postgres.WebhookRejection{
 		Endpoint: endpoint, Gateway: gateway, Reason: reason, Detail: msg, OrderRef: orderRef, RemoteIP: ip,
 	}); err != nil {
-		log.Printf("webhook rejected: store: %v", err)
+		log.Printf("webhook rejected: save rejection row failed (endpoint=%s gateway=%s reason=%s): %v", endpoint, gateway, reason, err)
 	}
 }
 

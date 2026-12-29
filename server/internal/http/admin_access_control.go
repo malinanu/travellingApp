@@ -411,7 +411,7 @@ func (s *Server) handleAdminAccessControlUpdate(w http.ResponseWriter, r *http.R
 	}
 	reason := sanitizeText(req.Reason, 500)
 	if req.Permissions == nil || reason == "" {
-		writeErr(w, http.StatusBadRequest, "permissions and reason are required")
+		writeErr(w, http.StatusBadRequest, "Please choose the permissions and give a reason for the change.")
 		return
 	}
 	u, err := s.Store.UserByID(r.Context(), id)
@@ -420,7 +420,7 @@ func (s *Server) handleAdminAccessControlUpdate(w http.ResponseWriter, r *http.R
 		return
 	}
 	if u.Role != domain.RoleAdmin {
-		writeErr(w, http.StatusBadRequest, "permissions can only be configured for admin accounts")
+		writeErr(w, http.StatusBadRequest, "Permissions can only be set for admin accounts.")
 		return
 	}
 
@@ -481,12 +481,12 @@ func (s *Server) handleAdminAccessControlCreateGroup(w http.ResponseWriter, r *h
 	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
-		writeErr(w, http.StatusBadRequest, "Group name is required.")
+		writeErr(w, http.StatusBadRequest, "Please enter a group name.")
 		return
 	}
 	reason := sanitizeText(req.Reason, 500)
 	if reason == "" {
-		writeErr(w, http.StatusBadRequest, "Reason is required for audit log.")
+		writeErr(w, http.StatusBadRequest, "Please give a reason. It is saved in the audit log.")
 		return
 	}
 	id := strings.ToLower(strings.TrimSpace(req.ID))
@@ -547,12 +547,12 @@ func (s *Server) handleAdminAccessControlUpdateGroup(w http.ResponseWriter, r *h
 	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
-		writeErr(w, http.StatusBadRequest, "Group name is required.")
+		writeErr(w, http.StatusBadRequest, "Please enter a group name.")
 		return
 	}
 	reason := sanitizeText(req.Reason, 500)
 	if reason == "" {
-		writeErr(w, http.StatusBadRequest, "Reason is required for audit log.")
+		writeErr(w, http.StatusBadRequest, "Please give a reason. It is saved in the audit log.")
 		return
 	}
 	cleaned := make([]string, 0, len(req.Permissions))
@@ -627,12 +627,12 @@ func (s *Server) handleAdminAccessControlAddUser(w http.ResponseWriter, r *http.
 	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	if email == "" || !strings.Contains(email, "@") {
-		writeErr(w, http.StatusBadRequest, "Valid email is required.")
+		writeErr(w, http.StatusBadRequest, "Please enter a valid email address.")
 		return
 	}
 	reason := sanitizeText(req.Reason, 500)
 	if reason == "" {
-		writeErr(w, http.StatusBadRequest, "Reason is required for audit log.")
+		writeErr(w, http.StatusBadRequest, "Please give a reason. It is saved in the audit log.")
 		return
 	}
 	var groupID *string
@@ -663,7 +663,7 @@ func (s *Server) handleAdminAccessControlAddUser(w http.ResponseWriter, r *http.
 			CreatedAt:    time.Now(),
 		}
 		if err := s.Store.CreateUser(r.Context(), u); err != nil {
-			log.Printf("create admin user: %v", err)
+			log.Printf("create operator: create user %s: %v", u.ID, err)
 			writeErr(w, http.StatusInternalServerError, "Couldn't create operator account.")
 			return
 		}
@@ -697,7 +697,10 @@ func (s *Server) handleAdminAccessControlAddUser(w http.ResponseWriter, r *http.
 	s.logAdminAction(r.Context(), action, "user", u.ID, map[string]any{
 		"email": email, "groupId": groupID, "previousRole": u.Role, "reason": reason, "setupEmailSent": emailSent,
 	})
-	perms, _ := s.Store.AdminPermissions(r.Context(), u.ID)
+	perms, err := s.Store.AdminPermissions(r.Context(), u.ID)
+	if err != nil {
+		log.Printf("create operator: load permissions user=%s: %v", u.ID, err)
+	}
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated
@@ -754,7 +757,7 @@ func (s *Server) handleAdminAccessControlSetUserGroup(w http.ResponseWriter, r *
 	}
 	reason := sanitizeText(req.Reason, 500)
 	if reason == "" {
-		writeErr(w, http.StatusBadRequest, "Reason is required for audit log.")
+		writeErr(w, http.StatusBadRequest, "Please give a reason. It is saved in the audit log.")
 		return
 	}
 	var groupID *string
@@ -770,7 +773,10 @@ func (s *Server) handleAdminAccessControlSetUserGroup(w http.ResponseWriter, r *
 		"groupId": groupID, "reason": reason,
 	})
 	s.alertAdminGroupChanged(r.Context(), id, groupID) // email_lifecycle_send.go
-	perms, _ := s.Store.AdminPermissions(r.Context(), id)
+	perms, err := s.Store.AdminPermissions(r.Context(), id)
+	if err != nil {
+		log.Printf("set admin group: load permissions user=%s: %v", id, err)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"userId":           id,
 		"adminGroupId":     groupID,
@@ -784,7 +790,7 @@ func (s *Server) RequirePermission(perm string) func(http.Handler) http.Handler 
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			c := auth.FromContext(r.Context())
 			if c == nil {
-				writeErr(w, http.StatusUnauthorized, "sign in required")
+				writeErr(w, http.StatusUnauthorized, "Please sign in first.")
 				return
 			}
 			u, err := s.Store.UserByID(r.Context(), c.Subject)
@@ -793,11 +799,11 @@ func (s *Server) RequirePermission(perm string) func(http.Handler) http.Handler 
 				return
 			}
 			if u.Role != domain.RoleAdmin {
-				writeErr(w, http.StatusForbidden, "admin only")
+				writeErr(w, http.StatusForbidden, "This is only for admin accounts.")
 				return
 			}
 			if !s.hasAdminPermission(r.Context(), u.ID, u.Email, perm) {
-				writeErr(w, http.StatusForbidden, fmt.Sprintf("permission required: %s", perm))
+				writeErrCode(w, http.StatusForbidden, "permission_required", fmt.Sprintf("You need the %q permission for this. Ask a super-admin to give it to you.", perm))
 				return
 			}
 			next.ServeHTTP(w, r)

@@ -3,7 +3,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Users, Store, Ticket, Star, Loader2, ArrowRight, AlertTriangle } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Money, type AdminGrowthPoint, type AdminPhoneCodeSettings, type FinanceSummary, type FxRatesResponse, BRAND_NAME } from '@spotto/shared';
+import { Money, type AdminGrowthPoint, type AdminPhoneCodeSettings, type FinanceSummary, type FxRatesResponse, BRAND_NAME, errorMessage } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../components/shell';
 import MessagingChannelsPanel from '../components/messaging-panel';
 import MatchingSettingsPanel from '../components/matching-panel';
@@ -341,7 +341,7 @@ function SecuritySettingsPanel() {
           <span>Permissive (1000)</span>
         </div>
         {updateSettings.isError && (
-          <p className="mt-3 text-sm font-medium text-rose-400">Couldn&apos;t save the rate limit: {(updateSettings.error as Error).message}</p>
+          <p className="mt-3 text-sm font-medium text-rose-400">Couldn&apos;t save the rate limit: {errorMessage(updateSettings.error)}</p>
         )}
       </div>
     </div>
@@ -414,7 +414,7 @@ function PhoneCodeLimitsPanel() {
           value={other} onChange={(v) => { setOther(v); if (limitRule(v) === null) limits.clear('limitOther'); }} canEdit={canEdit}
           field="limitOther" error={limits.errors.limitOther} fieldProps={limits.fieldProps('limitOther')} />
         <div className="md:col-span-2 flex items-center justify-end gap-3">
-          {save.isError && <span className="text-sm font-medium text-rose-400 mr-auto">{(save.error as Error).message}</span>}
+          {save.isError && <span className="text-sm font-medium text-rose-400 mr-auto">{errorMessage(save.error)}</span>}
           {save.isSuccess && !changed && <span className="text-sm font-medium text-emerald-400 mr-auto">Saved.</span>}
           {canEdit ? (
             <button type="submit" disabled={!changed || save.isPending}

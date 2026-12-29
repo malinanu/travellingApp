@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -35,6 +36,9 @@ func (s *Server) optionalClaims(r *http.Request) *auth.Claims {
 		return nil
 	}
 	version, live, err := s.Store.TokenState(r.Context(), c.Subject, c.SessionID)
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		log.Printf("content: check session user=%s (treating the caller as signed out): %v", c.Subject, err)
+	}
 	if err != nil || version != c.TokenVersion || !live {
 		return nil
 	}
@@ -54,7 +58,11 @@ func (s *Server) ownsContent(ctx context.Context, c *auth.Claims, item domain.Co
 		return true
 	}
 	ok, err := s.Store.ContentUnlocked(ctx, c.Subject, item.ID)
-	return err == nil && ok
+	if err != nil {
+		log.Printf("content: check purchase of content=%s user=%s (treated as locked): %v", item.ID, c.Subject, err)
+		return false
+	}
+	return ok
 }
 
 // lockContent withholds what a paid post's buyers get.
@@ -106,7 +114,7 @@ func previewableAudio(path string) bool {
 // players can seek inside the preview.
 func (s *Server) handleContentPreview(w http.ResponseWriter, r *http.Request) {
 	if s.Media == nil {
-		writeErr(w, http.StatusNotImplemented, "uploads are not configured")
+		writeErr(w, http.StatusNotImplemented, "Audio previews aren't available right now.")
 		return
 	}
 	item, err := s.Store.PublishedContent(r.Context(), chi.URLParam(r, "id"))
@@ -122,23 +130,25 @@ func (s *Server) handleContentPreview(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimPrefix(base, "/media/raw/")
 	size, contentType, err := s.Media.Head(r.Context(), key)
 	if err != nil || size <= 0 {
-		writeErr(w, http.StatusNotFound, "The requested item could not be found.")
+		log.Printf("content preview: audio %s of content=%s missing or empty in storage (size=%d): %v", key, item.ID, size, err)
+		writeErr(w, http.StatusNotFound, "This post's audio couldn't be found.")
 		return
 	}
 	limit := previewBytes(size, item.AudioSeconds, item.PreviewSeconds)
 	start, end, partial, ok := clampRange(r.Header.Get("Range"), limit)
 	if !ok {
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", limit))
-		writeErr(w, http.StatusRequestedRangeNotSatisfiable, "requested range not satisfiable")
+		writeErr(w, http.StatusRequestedRangeNotSatisfiable, "The requested part of the preview is out of range.")
 		return
 	}
 	obj, err := s.Media.GetRange(r.Context(), key, fmt.Sprintf("bytes=%d-%d", start, end))
 	if errors.Is(err, media.ErrInvalidRange) {
-		writeErr(w, http.StatusRequestedRangeNotSatisfiable, "requested range not satisfiable")
+		writeErr(w, http.StatusRequestedRangeNotSatisfiable, "The requested part of the preview is out of range.")
 		return
 	}
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "The requested item could not be found.")
+		log.Printf("content preview: read audio %s of content=%s: %v", key, item.ID, err)
+		writeErr(w, http.StatusNotFound, "This post's audio couldn't be found.")
 		return
 	}
 	defer obj.Body.Close()
@@ -304,7 +314,11 @@ func (s *Server) listContentForViewer(ctx context.Context, c *auth.Claims, items
 	}
 	owned := map[string]bool{}
 	if c != nil && len(paid) > 0 {
-		owned, _ = s.Store.UnlockedContentIDs(ctx, c.Subject, paid)
+		var err error
+		if owned, err = s.Store.UnlockedContentIDs(ctx, c.Subject, paid); err != nil {
+			log.Printf("content: load unlocked posts user=%s (shown as locked): %v", c.Subject, err)
+			owned = map[string]bool{}
+		}
 	}
 	out := make([]domain.ContentItem, len(items))
 	for i, it := range items {

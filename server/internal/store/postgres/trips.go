@@ -231,7 +231,7 @@ func scanUserTrip(row pgx.Row, withDoc bool) (domain.UserTrip, error) {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return t, ErrNotFound
 		}
-		return t, err
+		return t, wrapErr("scanUserTrip: read row", err)
 	}
 	if t.Interests == nil {
 		t.Interests = []string{}
@@ -255,7 +255,7 @@ func scanTripItem(row pgx.Row) (domain.TripItem, string, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return it, tripID, ErrNotFound
 	}
-	return it, tripID, err
+	return it, tripID, wrapErr("scanTripItem: read row", err)
 }
 
 // attachStopsAndItems fills each trip's stops and items.
@@ -274,14 +274,14 @@ func attachStopsAndItems(ctx context.Context, q tripQuerier, trips []domain.User
 			COALESCE(to_char(end_date, 'YYYY-MM-DD'), ''), base_label
 		FROM trip_stops WHERE trip_id = ANY($1) ORDER BY trip_id, position`, ids)
 	if err != nil {
-		return err
+		return wrapErr("attachStopsAndItems: select from trip_stops", err)
 	}
 	for rows.Next() {
 		var tripID string
 		var st domain.TripStop
 		if err := rows.Scan(&tripID, &st.ID, &st.DestinationID, &st.Lat, &st.Lng, &st.StartDate, &st.EndDate, &st.BaseLabel); err != nil {
 			rows.Close()
-			return err
+			return wrapErr("attachStopsAndItems: read row", err)
 		}
 		if t := byID[tripID]; t != nil {
 			t.Stops = append(t.Stops, st)
@@ -289,12 +289,12 @@ func attachStopsAndItems(ctx context.Context, q tripQuerier, trips []domain.User
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return err
+		return wrapErr("attachStopsAndItems: read rows", err)
 	}
 	rows, err = q.Query(ctx, `SELECT `+tripItemCols+` FROM trip_items WHERE trip_id = ANY($1)
 		ORDER BY trip_id, date, time_min NULLS LAST, created_at`, ids)
 	if err != nil {
-		return err
+		return wrapErr("attachStopsAndItems: query", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -306,7 +306,7 @@ func attachStopsAndItems(ctx context.Context, q tripQuerier, trips []domain.User
 			t.Items = append(t.Items, it)
 		}
 	}
-	return rows.Err()
+	return wrapErr("attachStopsAndItems: read rows", rows.Err())
 }
 
 // ListUserTrips returns the owner's trips, current first, then newest
@@ -315,7 +315,7 @@ func (s *Store) ListUserTrips(ctx context.Context, ownerID string) ([]domain.Use
 	rows, err := s.Pool.Query(ctx, `SELECT `+userTripCols+` FROM user_trips WHERE owner_id=$1
 		ORDER BY is_current DESC, updated_at DESC LIMIT 200`, ownerID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListUserTrips: query", err)
 	}
 	out := []domain.UserTrip{}
 	for rows.Next() {
@@ -328,7 +328,7 @@ func (s *Store) ListUserTrips(ctx context.Context, ownerID string) ([]domain.Use
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, wrapErr("ListUserTrips: read rows", err)
 	}
 	if err := attachStopsAndItems(ctx, s.Pool, out); err != nil {
 		return nil, err
@@ -367,12 +367,12 @@ func interestsOrEmpty(v []string) []string {
 func (s *Store) CreateUserTrip(ctx context.Context, t domain.UserTrip) (domain.UserTrip, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return t, err
+		return t, wrapErr("CreateUserTrip: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if t.IsCurrent {
 		if _, err := tx.Exec(ctx, `UPDATE user_trips SET is_current=false WHERE owner_id=$1 AND is_current`, t.OwnerID); err != nil {
-			return t, err
+			return t, wrapErr("CreateUserTrip: update user_trips", err)
 		}
 	}
 	if _, err := tx.Exec(ctx, `
@@ -380,7 +380,7 @@ func (s *Store) CreateUserTrip(ctx context.Context, t domain.UserTrip) (domain.U
 		VALUES ($1, $2, $3, NULLIF($4, '')::date, NULLIF($5, '')::date, $6, $7, $8, $9, $10, $11)`,
 		t.ID, t.OwnerID, t.Name, t.StartDate, t.EndDate, t.Party, interestsOrEmpty(t.Interests), t.BudgetTier, t.Pace,
 		t.IsCurrent, orEmptyObj(t.Doc)); err != nil {
-		return t, err
+		return t, wrapErr("CreateUserTrip: insert into user_trips", err)
 	}
 	if err := replaceTripStopsTx(ctx, tx, t.ID, t.Stops); err != nil {
 		return t, err
@@ -398,7 +398,7 @@ func (s *Store) CreateUserTrip(ctx context.Context, t domain.UserTrip) (domain.U
 func (s *Store) UpdateUserTrip(ctx context.Context, t domain.UserTrip, doc json.RawMessage, stops []domain.TripStop) (domain.UserTrip, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return t, err
+		return t, wrapErr("UpdateUserTrip: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if err := lockOwnTrip(ctx, tx, t.OwnerID, t.ID); err != nil {
@@ -407,7 +407,7 @@ func (s *Store) UpdateUserTrip(ctx context.Context, t domain.UserTrip, doc json.
 	if t.IsCurrent {
 		if _, err := tx.Exec(ctx, `UPDATE user_trips SET is_current=false WHERE owner_id=$1 AND is_current AND id<>$2`,
 			t.OwnerID, t.ID); err != nil {
-			return t, err
+			return t, wrapErr("UpdateUserTrip: update user_trips", err)
 		}
 	}
 	var docArg any
@@ -420,7 +420,7 @@ func (s *Store) UpdateUserTrip(ctx context.Context, t domain.UserTrip, doc json.
 		WHERE id=$1 AND owner_id=$2`,
 		t.ID, t.OwnerID, t.Name, t.StartDate, t.EndDate, t.Party, interestsOrEmpty(t.Interests), t.BudgetTier, t.Pace,
 		t.IsCurrent, docArg); err != nil {
-		return t, err
+		return t, wrapErr("UpdateUserTrip: update user_trips", err)
 	}
 	if stops != nil {
 		if err := replaceTripStopsTx(ctx, tx, t.ID, stops); err != nil {
@@ -442,19 +442,19 @@ func lockOwnTrip(ctx context.Context, tx pgx.Tx, ownerID, id string) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("lockOwnTrip: select from user_trips", err)
 }
 
 func replaceTripStopsTx(ctx context.Context, tx pgx.Tx, tripID string, stops []domain.TripStop) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM trip_stops WHERE trip_id=$1`, tripID); err != nil {
-		return err
+		return wrapErr("replaceTripStopsTx: delete from trip_stops", err)
 	}
 	for i, st := range stops {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO trip_stops (id, trip_id, position, destination_id, lat, lng, start_date, end_date, base_label)
 			VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, '')::date, NULLIF($8, '')::date, $9)`,
 			st.ID, tripID, i, st.DestinationID, st.Lat, st.Lng, st.StartDate, st.EndDate, st.BaseLabel); err != nil {
-			return err
+			return wrapErr("replaceTripStopsTx: insert into trip_stops", err)
 		}
 	}
 	return nil
@@ -464,7 +464,7 @@ func replaceTripStopsTx(ctx context.Context, tx pgx.Tx, tripID string, stops []d
 func (s *Store) ReplaceTripStops(ctx context.Context, ownerID, tripID string, stops []domain.TripStop) (domain.UserTrip, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return domain.UserTrip{}, err
+		return domain.UserTrip{}, wrapErr("ReplaceTripStops: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if err := lockOwnTrip(ctx, tx, ownerID, tripID); err != nil {
@@ -474,7 +474,7 @@ func (s *Store) ReplaceTripStops(ctx context.Context, ownerID, tripID string, st
 		return domain.UserTrip{}, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE user_trips SET updated_at=now() WHERE id=$1`, tripID); err != nil {
-		return domain.UserTrip{}, err
+		return domain.UserTrip{}, wrapErr("ReplaceTripStops: update user_trips", err)
 	}
 	out, err := userTripByID(ctx, tx, ownerID, tripID)
 	if err != nil {
@@ -489,7 +489,7 @@ func (s *Store) ReplaceTripStops(ctx context.Context, ownerID, tripID string, st
 func (s *Store) DeleteUserTrip(ctx context.Context, ownerID, id string) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("DeleteUserTrip: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	var wasCurrent bool
@@ -498,14 +498,14 @@ func (s *Store) DeleteUserTrip(ctx context.Context, ownerID, id string) error {
 		return ErrNotFound
 	}
 	if err != nil {
-		return err
+		return wrapErr("DeleteUserTrip: delete from user_trips", err)
 	}
 	if wasCurrent {
 		if _, err := tx.Exec(ctx, `DELETE FROM trips WHERE owner_id=$1`, ownerID); err != nil {
-			return err
+			return wrapErr("DeleteUserTrip: delete from trips", err)
 		}
 	}
-	return tx.Commit(ctx)
+	return wrapErr("DeleteUserTrip: commit", tx.Commit(ctx))
 }
 
 // AddTripItem adds an item to the owner's trip; it.ID is the new id.
@@ -542,7 +542,7 @@ func (s *Store) DeleteTripItem(ctx context.Context, ownerID, tripID, itemID stri
 		WITH t AS (UPDATE user_trips SET updated_at=now() WHERE id=$1 AND owner_id=$2 RETURNING id)
 		DELETE FROM trip_items i USING t WHERE i.trip_id = t.id AND i.id = $3`, tripID, ownerID, itemID)
 	if err != nil {
-		return err
+		return wrapErr("DeleteTripItem: delete from trip_items", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -575,14 +575,14 @@ func (s *Store) TripFeedbackFor(ctx context.Context, ownerID, tripID string) ([]
 			ORDER BY f.created_at DESC, f.id DESC LIMIT 1000
 		) x ORDER BY created_at, id`, tripID, ownerID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("TripFeedbackFor: select", err)
 	}
 	defer rows.Close()
 	out := []domain.TripFeedback{}
 	for rows.Next() {
 		var fb domain.TripFeedback
 		if err := rows.Scan(&fb.ID, &fb.TripID, &fb.UserID, &fb.PlaceID, &fb.Action, &fb.Slot, &fb.Date, &fb.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("TripFeedbackFor: read row", err)
 		}
 		out = append(out, fb)
 	}
@@ -596,7 +596,7 @@ func (s *Store) CurrentTripDoc(ctx context.Context, ownerID string) (json.RawMes
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	return json.RawMessage(doc), err
+	return json.RawMessage(doc), wrapErr("CurrentTripDoc: select from user_trips", err)
 }
 
 // SaveCurrentTripDoc stores the app's whole trip document as the owner's
@@ -608,7 +608,7 @@ func (s *Store) SaveCurrentTripDoc(ctx context.Context, ownerID, newID string, d
 	sum := SummarizeTripDoc(doc)
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return domain.UserTrip{}, err
+		return domain.UserTrip{}, wrapErr("SaveCurrentTripDoc: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	var id string
@@ -620,7 +620,7 @@ func (s *Store) SaveCurrentTripDoc(ctx context.Context, ownerID, newID string, d
 			doc=EXCLUDED.doc, updated_at=now()
 		RETURNING id`,
 		newID, ownerID, sum.Name, sum.StartDate, sum.EndDate, []byte(doc)).Scan(&id); err != nil {
-		return domain.UserTrip{}, err
+		return domain.UserTrip{}, wrapErr("SaveCurrentTripDoc: insert into user_trips", err)
 	}
 	if stops := DeriveTripStops(id, doc); len(stops) > 0 {
 		if err := replaceTripStopsTx(ctx, tx, id, stops); err != nil {
@@ -646,7 +646,7 @@ func upsertLegacyTrip(ctx context.Context, e execer, t domain.Trip) error {
 			name=EXCLUDED.name, code=EXCLUDED.code, start_date=EXCLUDED.start_date,
 			collab=EXCLUDED.collab, days=EXCLUDED.days, updated_at=now()`,
 		t.OwnerID, t.Name, t.Code, t.StartDate, jsonb(t.Collab), orEmptyArr(t.Days))
-	return err
+	return wrapErr("upsertLegacyTrip: insert into trips", err)
 }
 
 // LatLngBox is a latitude/longitude rectangle.
@@ -668,7 +668,7 @@ func (s *Store) PublishedEventsOverlapping(ctx context.Context, from, to time.Ti
 		ORDER BY starts_at ASC LIMIT $8`,
 		domain.EventPublished, from, to, box.MinLat, box.MaxLat, box.MinLng, box.MaxLng, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PublishedEventsOverlapping: query", err)
 	}
 	defer rows.Close()
 	out := []domain.Event{}
@@ -693,7 +693,7 @@ func (s *Store) ScheduledOccurrencesBetween(ctx context.Context, serviceIDs []st
 		WHERE service_id = ANY($1) AND status = 'scheduled' AND start_at >= $2 AND start_at < $3
 		ORDER BY start_at`, serviceIDs, from, to)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ScheduledOccurrencesBetween: query", err)
 	}
 	defer rows.Close()
 	for rows.Next() {

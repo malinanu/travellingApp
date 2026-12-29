@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/storage/local_store.dart';
 import 'repositories.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 const kMatchProfilePath = '/me/match-profile';
 
@@ -250,7 +251,7 @@ class MatchProfileNotifier extends Notifier<MatchProfileState> {
       await _put(body);
       return null;
     } on DioException catch (e) {
-      if (e.response?.statusCode == 400) return 'We couldn\'t save that. Please check your answers.';
+      if (e.response?.statusCode == 400) return e.serverMessage ?? 'We couldn\'t save that. Please check your answers.';
       // Offline: keep it and send it later.
       await _setPending(body);
       return null;
@@ -278,7 +279,7 @@ class MatchProfileNotifier extends Notifier<MatchProfileState> {
         await _setProfile(data);
       }
     } catch (e) {
-      debugPrint('matchProfile sync failed: $e');
+      logFailure('matchProfile sync', e);
     } finally {
       _syncing = false;
     }
@@ -306,7 +307,7 @@ class MatchProfileNotifier extends Notifier<MatchProfileState> {
       // don't retry forever, the defaults apply until the user edits.
       if (e.response?.statusCode == 400) await _setPending(null);
     } catch (e) {
-      debugPrint('matchProfile pending send failed: $e');
+      logFailure('matchProfile pending send', e);
     }
   }
 

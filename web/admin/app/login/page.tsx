@@ -21,7 +21,8 @@ import {
   requiredRule,
   useRequiredFields,
   type AuthResponse,
-  type TwoFactorRequiredResponse, BRAND_NAME } from '@spotto/shared';
+  type TwoFactorRequiredResponse, BRAND_NAME, errorMessage,
+} from '@spotto/shared';
 import { SpottoMark } from '../../components/shell';
 import { api } from '../../lib/api';
 
@@ -71,7 +72,7 @@ function AdminLoginPageInner() {
         })
         .catch((err) => {
           setResetTokenState('invalid');
-          setResetTokenError(err instanceof Error ? err.message : 'This reset link is invalid or has expired.');
+          setResetTokenError(errorMessage(err, 'This reset link is invalid or has expired.'));
         });
       return;
     }
@@ -116,7 +117,7 @@ function AdminLoginPageInner() {
       }
       finishSession(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign-in failed');
+      setError(errorMessage(err, 'Sign-in failed. Please try again.'));
     } finally {
       setBusy(false);
     }
@@ -143,7 +144,7 @@ function AdminLoginPageInner() {
       });
       finishSession(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid code');
+      setError(errorMessage(err, 'That code is wrong or has expired.'));
       setOtp(['', '', '', '', '', '']);
       otpRefs.current[0]?.focus();
     } finally {
@@ -161,7 +162,7 @@ function AdminLoginPageInner() {
       setForgotSent(true);
     } catch (err) {
       // handleForgotPassword always 200s — this only fails on network error.
-      setError(err instanceof Error ? err.message : 'Something went wrong — try again in a moment.');
+      setError(errorMessage(err, 'Something went wrong — try again in a moment.'));
     } finally {
       setBusy(false);
     }
@@ -176,7 +177,7 @@ function AdminLoginPageInner() {
       await api.post('/auth/reset-password', { token: resetToken, newPassword });
       setResetDone(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not reset password');
+      setError(errorMessage(err, 'Could not reset your password. Please try again.'));
     } finally {
       setBusy(false);
     }

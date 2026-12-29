@@ -103,7 +103,7 @@ func (s *Server) logSearch(ctx context.Context, raw string, lat, lng *float64, p
 	if err := s.Store.LogSearch(lctx, postgres.SearchLogEntry{
 		Query: q, RegionID: searchRegionID(lat, lng), PlaceIDs: placeIDs, At: time.Now(),
 	}); err != nil {
-		log.Printf("search log: %v", err)
+		log.Printf("search log: save search failed (region=%s places=%d): %v", searchRegionID(lat, lng), len(placeIDs), err)
 	}
 }
 
@@ -479,7 +479,7 @@ func (s *Server) vendorSearchTrends(ctx context.Context, v domain.Vendor) (searc
 	for _, sc := range scopes {
 		terms, err := s.Store.InsightTerms(ctx, sc.region, sc.cat)
 		if err != nil {
-			return out, err
+			return out, fmt.Errorf("load %s search terms for vendor %s: %w", sc.name, v.ID, err)
 		}
 		if len(terms) > 0 {
 			out.Searches = searchTrendTerms{Scope: sc.name, Terms: terms}
@@ -492,13 +492,13 @@ func (s *Server) vendorSearchTrends(ctx context.Context, v domain.Vendor) (searc
 
 	you, at, err := s.Store.InsightSlots(ctx, postgres.InsightScopeVendor, v.ID, "")
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("load busy times for vendor %s: %w", v.ID, err)
 	}
 	var cat []postgres.InsightSlot
 	if v.Category != "" {
 		if area != "" {
 			if cat, at, err = s.Store.InsightSlots(ctx, postgres.InsightScopeArea, area, v.Category); err != nil {
-				return out, err
+				return out, fmt.Errorf("load area busy times for vendor %s: %w", v.ID, err)
 			}
 			if len(cat) > 0 {
 				out.Comparison = "area"
@@ -506,7 +506,7 @@ func (s *Server) vendorSearchTrends(ctx context.Context, v domain.Vendor) (searc
 		}
 		if len(cat) == 0 {
 			if cat, at, err = s.Store.InsightSlots(ctx, postgres.InsightScopeCountry, "", v.Category); err != nil {
-				return out, err
+				return out, fmt.Errorf("load country busy times for vendor %s: %w", v.ID, err)
 			}
 			if len(cat) > 0 {
 				out.Comparison = "country"
@@ -535,7 +535,7 @@ func (s *Server) handleVendorSearchTrends(w http.ResponseWriter, r *http.Request
 	}
 	t, err := s.vendorSearchTrends(r.Context(), v)
 	if err != nil {
-		storeErr(w, err)
+		writeInternalErr(w, err, "vendor search trends")
 		return
 	}
 	writeJSON(w, http.StatusOK, t)

@@ -53,7 +53,7 @@ func (s *Store) VendorModes(ctx context.Context, vendorID string) ([]domain.Vend
 	rows, err := s.Pool.Query(ctx, `SELECT `+vendorModeCols+` FROM vendor_modes
 		WHERE vendor_id=$1 ORDER BY position, created_at, id`, vendorID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorModes: query", err)
 	}
 	return collectVendorModes(rows)
 }
@@ -68,7 +68,7 @@ func (s *Store) VendorModesFor(ctx context.Context, vendorIDs []string) (map[str
 	rows, err := s.Pool.Query(ctx, `SELECT `+vendorModeCols+` FROM vendor_modes
 		WHERE vendor_id = ANY($1) ORDER BY vendor_id, position, created_at, id`, vendorIDs)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorModesFor: query", err)
 	}
 	modes, err := collectVendorModes(rows)
 	if err != nil {
@@ -103,14 +103,14 @@ func (s *Store) ActiveModesAt(ctx context.Context, vendorIDs []string, t time.Ti
 // saves can't both pass the overlap and 1-to-3 checks.
 func vendorModesLock(ctx context.Context, tx pgx.Tx, vendorID string) error {
 	var id string
-	return tx.QueryRow(ctx, `SELECT id FROM vendors WHERE id=$1 FOR UPDATE`, vendorID).Scan(&id)
+	return wrapErr("vendorModesLock: select from vendors", tx.QueryRow(ctx, `SELECT id FROM vendors WHERE id=$1 FOR UPDATE`, vendorID).Scan(&id))
 }
 
 func modesInTx(ctx context.Context, tx pgx.Tx, vendorID string) ([]domain.VendorMode, error) {
 	rows, err := tx.Query(ctx, `SELECT `+vendorModeCols+` FROM vendor_modes
 		WHERE vendor_id=$1 ORDER BY position, created_at, id`, vendorID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("modesInTx: query", err)
 	}
 	return collectVendorModes(rows)
 }
@@ -123,7 +123,7 @@ func insertMode(ctx context.Context, tx pgx.Tx, m domain.VendorMode) error {
 	_, err := tx.Exec(ctx, insertVendorMode, m.ID, m.VendorID, m.Name, m.Days, m.Start, m.End,
 		m.Occasions, m.Company, m.Energy, m.Style, m.Crowd, m.VibeTags, m.ModeFacts,
 		m.SpendPerPersonLKR, m.BudgetTier, m.Position)
-	return err
+	return wrapErr("insertMode: exec", err)
 }
 
 // SaveVendorMode creates (m.ID not among the vendor's modes) or replaces
@@ -132,7 +132,7 @@ func insertMode(ctx context.Context, tx pgx.Tx, m domain.VendorMode) error {
 func (s *Store) SaveVendorMode(ctx context.Context, m domain.VendorMode) (domain.VendorMode, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return m, err
+		return m, wrapErr("SaveVendorMode: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if err := vendorModesLock(ctx, tx, m.VendorID); err != nil {
@@ -193,7 +193,7 @@ func (s *Store) ReplaceVendorModes(ctx context.Context, vendorID string, modes [
 	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ReplaceVendorModes: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if err := vendorModesLock(ctx, tx, vendorID); err != nil {
@@ -208,7 +208,7 @@ func (s *Store) ReplaceVendorModes(ctx context.Context, vendorID string, modes [
 		created[e.ID] = e.CreatedAt
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM vendor_modes WHERE vendor_id=$1`, vendorID); err != nil {
-		return nil, err
+		return nil, wrapErr("ReplaceVendorModes: delete from vendor_modes", err)
 	}
 	for i, m := range modes {
 		m.VendorID, m.Position = vendorID, i
@@ -217,7 +217,7 @@ func (s *Store) ReplaceVendorModes(ctx context.Context, vendorID string, modes [
 		}
 		if at, ok := created[m.ID]; ok {
 			if _, err := tx.Exec(ctx, `UPDATE vendor_modes SET created_at=$2 WHERE id=$1`, m.ID, at); err != nil {
-				return nil, err
+				return nil, wrapErr("ReplaceVendorModes: update vendor_modes", err)
 			}
 		}
 	}
@@ -232,7 +232,7 @@ func (s *Store) ReplaceVendorModes(ctx context.Context, vendorID string, modes [
 func (s *Store) DeleteVendorMode(ctx context.Context, vendorID, modeID string) error {
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM vendor_modes WHERE id=$1 AND vendor_id=$2`, modeID, vendorID)
 	if err != nil {
-		return err
+		return wrapErr("DeleteVendorMode: delete from vendor_modes", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -245,7 +245,7 @@ func (s *Store) DeleteVendorMode(ctx context.Context, vendorID, modeID string) e
 func (s *Store) ReorderVendorModes(ctx context.Context, vendorID string, ids []string) ([]domain.VendorMode, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ReorderVendorModes: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if err := vendorModesLock(ctx, tx, vendorID); err != nil {
@@ -271,7 +271,7 @@ func (s *Store) ReorderVendorModes(ctx context.Context, vendorID string, ids []s
 	}
 	for i, id := range ids {
 		if _, err := tx.Exec(ctx, `UPDATE vendor_modes SET position=$3 WHERE id=$1 AND vendor_id=$2`, id, vendorID, i); err != nil {
-			return nil, err
+			return nil, wrapErr("ReorderVendorModes: update vendor_modes", err)
 		}
 	}
 	out, err := modesInTx(ctx, tx, vendorID)
@@ -289,7 +289,7 @@ func (s *Store) VendorModesSubmittedAt(ctx context.Context, vendorID string) (*t
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	return at, err
+	return at, wrapErr("VendorModesSubmittedAt: select from vendors", err)
 }
 
 // MarkVendorModesSubmitted stamps "Submit for review" now.
@@ -299,7 +299,7 @@ func (s *Store) MarkVendorModesSubmitted(ctx context.Context, vendorID string) (
 	if errors.Is(err, pgx.ErrNoRows) {
 		return at, ErrNotFound
 	}
-	return at, err
+	return at, wrapErr("MarkVendorModesSubmitted: update vendors", err)
 }
 
 // UpdateVendorPlaceFacts writes the place-level facts, cuisines, dietary
@@ -308,7 +308,7 @@ func (s *Store) MarkVendorModesSubmitted(ctx context.Context, vendorID string) (
 func (s *Store) UpdateVendorPlaceFacts(ctx context.Context, vendorID string, f domain.VendorPlaceFacts) (json.RawMessage, error) {
 	patch, err := json.Marshal(f)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("UpdateVendorPlaceFacts: encode json", err)
 	}
 	var profile json.RawMessage
 	err = s.Pool.QueryRow(ctx, `UPDATE vendors SET profile = COALESCE(profile, '{}'::jsonb) || $2::jsonb
@@ -316,5 +316,5 @@ func (s *Store) UpdateVendorPlaceFacts(ctx context.Context, vendorID string, f d
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	return profile, err
+	return profile, wrapErr("UpdateVendorPlaceFacts: update vendors", err)
 }

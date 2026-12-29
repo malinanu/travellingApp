@@ -41,26 +41,26 @@ func (s *Store) SetVendorTiers(ctx context.Context, ch TierChange) (TierChangeRe
 	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return res, err
+		return res, wrapErr("SetVendorTiers: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 
 	rows, err := tx.Query(ctx, `SELECT id, tier FROM vendors WHERE id = ANY($1) ORDER BY id FOR UPDATE`, ch.VendorIDs)
 	if err != nil {
-		return res, err
+		return res, wrapErr("SetVendorTiers: select from vendors", err)
 	}
 	current := map[string]string{}
 	for rows.Next() {
 		var id, tier string
 		if err := rows.Scan(&id, &tier); err != nil {
 			rows.Close()
-			return res, err
+			return res, wrapErr("SetVendorTiers: read row", err)
 		}
 		current[id] = tier
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return res, err
+		return res, wrapErr("SetVendorTiers: read rows", err)
 	}
 
 	var actor *string
@@ -83,7 +83,7 @@ func (s *Store) SetVendorTiers(ctx context.Context, ch TierChange) (TierChangeRe
 			continue
 		}
 		if _, err := tx.Exec(ctx, `UPDATE vendors SET tier = $2 WHERE id = $1`, id, ch.Tier); err != nil {
-			return res, err
+			return res, wrapErr("SetVendorTiers: update vendors", err)
 		}
 		c := domain.VendorTierChange{VendorID: id, FromTier: from, ToTier: ch.Tier, Source: ch.Source,
 			Reason: ch.Reason, ChangedBy: actor, ChangedByEmail: ch.ActorEmail, ChangedByName: ch.ActorName}
@@ -93,7 +93,7 @@ func (s *Store) SetVendorTiers(ctx context.Context, ch TierChange) (TierChangeRe
 			VALUES ($1, $2, $3, $4, $5, (SELECT id FROM users WHERE id = $6), $7, $8)
 			RETURNING id, created_at`,
 			id, from, ch.Tier, ch.Source, ch.Reason, actor, ch.ActorEmail, ch.ActorName).Scan(&c.ID, &c.CreatedAt); err != nil {
-			return res, err
+			return res, wrapErr("SetVendorTiers: insert into vendor_tier_changes", err)
 		}
 		if _, err := insertOutboxEvent(ctx, tx, domain.TopicBilling, id, "vendor.tier_changed", map[string]any{
 			"vendorId": id, "from": from, "to": ch.Tier, "source": ch.Source,
@@ -111,7 +111,7 @@ func (s *Store) VendorTierHistory(ctx context.Context, vendorID string, limit in
 		SELECT id, vendor_id, from_tier, to_tier, source, reason, changed_by, changed_by_email, changed_by_name, created_at
 		FROM vendor_tier_changes WHERE vendor_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2`, vendorID, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorTierHistory: select from vendor_tier_changes", err)
 	}
 	defer rows.Close()
 	out := []domain.VendorTierChange{}
@@ -119,7 +119,7 @@ func (s *Store) VendorTierHistory(ctx context.Context, vendorID string, limit in
 		var c domain.VendorTierChange
 		if err := rows.Scan(&c.ID, &c.VendorID, &c.FromTier, &c.ToTier, &c.Source, &c.Reason, &c.ChangedBy,
 			&c.ChangedByEmail, &c.ChangedByName, &c.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("VendorTierHistory: read row", err)
 		}
 		out = append(out, c)
 	}
@@ -133,7 +133,7 @@ func (s *Store) VendorCountsByTier(ctx context.Context) (map[string]int, error) 
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT tier, count(*) FROM vendors GROUP BY tier`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorCountsByTier: select from vendors", err)
 	}
 	defer rows.Close()
 	out := map[string]int{}
@@ -141,7 +141,7 @@ func (s *Store) VendorCountsByTier(ctx context.Context) (map[string]int, error) 
 		var tier string
 		var n int
 		if err := rows.Scan(&tier, &n); err != nil {
-			return nil, err
+			return nil, wrapErr("VendorCountsByTier: read row", err)
 		}
 		out[tier] = n
 	}
@@ -155,5 +155,5 @@ func (s *Store) VendorTier(ctx context.Context, vendorID string) (string, error)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrNotFound
 	}
-	return tier, err
+	return tier, wrapErr("VendorTier: select from vendors", err)
 }

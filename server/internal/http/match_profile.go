@@ -64,7 +64,7 @@ func (s *Server) handlePutMatchProfile(w http.ResponseWriter, r *http.Request) {
 	row, err := s.Store.UpdateMatchProfile(r.Context(), c.Subject, u.Complete,
 		func(prev *matchprofile.Profile) (matchprofile.Profile, error) { return matchprofile.Apply(prev, u) })
 	if errors.Is(err, matchprofile.ErrInvalid) {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, validationSentence(err))
 		return
 	}
 	if err != nil {

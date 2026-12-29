@@ -11,7 +11,7 @@ import { useEffect, useState } from 'react';
 import {
   AdCampaignForm, AdCampaignRow, AdCampaignStats, AdCreativeUploader, AdPreview, AdStatusBadge, AdVenuePicker,
   categoryById, formatAdDate, formatMinor, normalizeCategories,
-  type AdCampaign, type AdCampaignDetail, type AdPricing, type Offer, type PurchaseCheckout, type VendorPromotions, useCategoryTaxonomy,
+  type AdCampaign, type AdCampaignDetail, type AdPricing, type Offer, type PurchaseCheckout, type VendorPromotions, useCategoryTaxonomy, errorMessage,
 } from '@spotto/shared';
 import { LoadError } from '../../components/load-error';
 import Shell, { RoleLockedCard, useBusiness, useMe } from '../../components/shell';
@@ -186,7 +186,7 @@ function CampaignDetail({ id, canBrand, isOwner, offers, regions, pricing, promo
       await fn();
       refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.');
+      setError(errorMessage(e, 'Something went wrong.'));
     } finally {
       setBusy(false);
     }
@@ -204,7 +204,7 @@ function CampaignDetail({ id, canBrand, isOwner, offers, regions, pricing, promo
       setAwaitingPayment(true);
     } catch (e) {
       win?.close();
-      setError(e instanceof Error ? e.message : 'Could not start the payment.');
+      setError(errorMessage(e, 'Could not start the payment.'));
     } finally {
       setBusy(false);
     }
@@ -404,7 +404,7 @@ function BoostCard({ p, isOwner, onChange }: { p: VendorPromotions; isOwner: boo
       }
     } catch (e) {
       win?.close();
-      setError(e instanceof Error ? e.message : 'Could not boost your profile.');
+      setError(errorMessage(e, 'Could not boost your profile.'));
     } finally {
       setBusy(false);
     }

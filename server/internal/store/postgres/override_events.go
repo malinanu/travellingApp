@@ -18,7 +18,7 @@ const overrideEventsKeep = 180 * 24 * time.Hour
 func (s *Store) RecordOverrideEvents(ctx context.Context, userID, sessionID string, overrides []overridememory.Override) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("RecordOverrideEvents: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	rows := append([]overridememory.Override{{}}, overrides...)
@@ -28,14 +28,14 @@ func (s *Store) RecordOverrideEvents(ctx context.Context, userID, sessionID stri
 			VALUES ($1, $2, $3, $4)
 			ON CONFLICT (user_id, session_id, override_key, override_value) DO NOTHING`,
 			userID, sessionID, o.Key, o.Value); err != nil {
-			return err
+			return wrapErr("RecordOverrideEvents: insert into override_events", err)
 		}
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM override_events WHERE user_id=$1 AND created_at < $2`,
 		userID, time.Now().Add(-overrideEventsKeep)); err != nil {
-		return err
+		return wrapErr("RecordOverrideEvents: delete from override_events", err)
 	}
-	return tx.Commit(ctx)
+	return wrapErr("RecordOverrideEvents: commit", tx.Commit(ctx))
 }
 
 // RecentOverrideEvents returns every row of the user's newest n sessions
@@ -51,14 +51,14 @@ func (s *Store) RecentOverrideEvents(ctx context.Context, userID string, n int) 
 		WHERE e.user_id=$1
 		ORDER BY e.created_at`, userID, n)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("RecentOverrideEvents: query override_events", err)
 	}
 	defer rows.Close()
 	out := []overridememory.Event{}
 	for rows.Next() {
 		var e overridememory.Event
 		if err := rows.Scan(&e.SessionID, &e.Key, &e.Value, &e.At); err != nil {
-			return nil, err
+			return nil, wrapErr("RecentOverrideEvents: read row", err)
 		}
 		out = append(out, e)
 	}
@@ -70,7 +70,7 @@ func (s *Store) OverrideSnoozes(ctx context.Context, userID string) (map[string]
 	rows, err := s.Pool.Query(ctx,
 		`SELECT override_key, snoozed_until FROM override_suggestion_snoozes WHERE user_id=$1`, userID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("OverrideSnoozes: select from override_suggestion_snoozes", err)
 	}
 	defer rows.Close()
 	out := map[string]time.Time{}
@@ -78,7 +78,7 @@ func (s *Store) OverrideSnoozes(ctx context.Context, userID string) (map[string]
 		var k string
 		var t time.Time
 		if err := rows.Scan(&k, &t); err != nil {
-			return nil, err
+			return nil, wrapErr("OverrideSnoozes: read row", err)
 		}
 		out[k] = t
 	}
@@ -92,5 +92,5 @@ func (s *Store) SnoozeOverrideSuggestion(ctx context.Context, userID, key string
 		VALUES ($1, $2, $3)
 		ON CONFLICT (user_id, override_key) DO UPDATE SET snoozed_until = EXCLUDED.snoozed_until`,
 		userID, key, until)
-	return err
+	return wrapErr("SnoozeOverrideSuggestion: insert into override_suggestion_snoozes", err)
 }

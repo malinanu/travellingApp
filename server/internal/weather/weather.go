@@ -6,12 +6,16 @@ package weather
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/spotto/server/internal/upstream"
 )
 
 // HourlyPoint is one hour of forecast.
@@ -127,7 +131,7 @@ func Fetch(ctx context.Context, apiKey string, lat, lng float64) (*Snapshot, err
 			return snap, nil
 		}
 		if !strings.Contains(err.Error(), "status 429") {
-			log.Printf("weather: Tomorrow.io failed (%v), falling back to Open-Meteo for (%f,%f)", err, lat, lng)
+			log.Printf("weather: Tomorrow.io failed for (%.4f,%.4f), falling back to Open-Meteo: %v", lat, lng, err)
 		}
 	}
 	return FetchOpenMeteo(ctx, lat, lng)
@@ -147,15 +151,18 @@ func fetchTomorrow(ctx context.Context, apiKey string, lat, lng float64) (*Snaps
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
-		return nil, err
+		// reqURL carries the API key, so it stays out of the error.
+		return nil, errors.New("tomorrow.io: build request failed")
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, err
+		// http.Client errors quote the full address, apikey included.
+		return nil, fmt.Errorf("tomorrow.io: forecast: %w", upstream.ScrubURL(err))
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("tomorrow.io: status %d", res.StatusCode)
+		msg, _ := io.ReadAll(io.LimitReader(res.Body, 2048))
+		return nil, fmt.Errorf("tomorrow.io: status %d: %s", res.StatusCode, upstream.Message(msg))
 	}
 
 	var parsed tomorrowResponse
@@ -233,15 +240,16 @@ func FetchOpenMeteo(ctx context.Context, lat, lng float64) (*Snapshot, error) {
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open-meteo: build request: %w", err)
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open-meteo: forecast for (%.4f,%.4f): %w", lat, lng, upstream.ScrubURL(err))
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("open-meteo: status %d", res.StatusCode)
+		msg, _ := io.ReadAll(io.LimitReader(res.Body, 2048))
+		return nil, fmt.Errorf("open-meteo: status %d: %s", res.StatusCode, upstream.Message(msg))
 	}
 
 	var parsed openMeteoResponse

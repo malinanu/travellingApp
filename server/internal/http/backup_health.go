@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -100,6 +101,7 @@ func (m *backupMonitor) status(ctx context.Context) backupHealth {
 		}
 		bc, err := m.fetch(ctx, c.id)
 		if err != nil {
+			log.Printf("backup health: ask monitor about %q: %v", c.name, err)
 			h.Connected = false
 			h.Checks = append(h.Checks, backupCheck{Name: c.name, Status: "degraded", Detail: "Couldn't ask the backup monitor: " + err.Error()})
 			continue
@@ -127,6 +129,8 @@ func (m *backupMonitor) fetch(ctx context.Context, id string) (backupCheck, erro
 	req.Header.Set("X-Api-Key", m.apiKey)
 	res, err := m.client.Do(req)
 	if err != nil {
+		// The page shows "no answer"; the log gets why.
+		log.Printf("backup health: call monitor check=%s: %v", id, err)
 		return backupCheck{}, fmt.Errorf("no answer")
 	}
 	defer res.Body.Close()
@@ -140,6 +144,7 @@ func (m *backupMonitor) fetch(ctx context.Context, id string) (backupCheck, erro
 	}
 	var c hcCheck
 	if err := json.NewDecoder(http.MaxBytesReader(nil, res.Body, 1<<20)).Decode(&c); err != nil {
+		log.Printf("backup health: read monitor answer check=%s: %v", id, err)
 		return backupCheck{}, fmt.Errorf("unreadable answer")
 	}
 	return backupCheckFrom(c), nil

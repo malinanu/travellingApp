@@ -15,6 +15,7 @@ import (
 
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/gemini"
+	"github.com/spotto/server/internal/observability"
 )
 
 // Feature names recorded in ai_usage_events.feature.
@@ -52,7 +53,8 @@ func (s *Server) recordAIUsage(ctx context.Context, feature, kind, model string,
 		LatencyMs: int(time.Since(start).Milliseconds()),
 	}
 	if err != nil {
-		e.ErrorMessage = err.Error()
+		// Shown on the admin AI page; mask anything secret-looking.
+		e.ErrorMessage = observability.Redact(err.Error())
 	}
 	if usage != nil {
 		e.InputTokens = usage.PromptTokens
@@ -70,7 +72,7 @@ func (s *Server) recordAIUsage(ctx context.Context, feature, kind, model string,
 	// WithoutCancel: a traveller closing the app mid-request shouldn't drop
 	// the record of a call Google already counted against the quota.
 	if err := s.Store.InsertAIUsage(context.WithoutCancel(ctx), e); err != nil {
-		log.Printf("ai usage: record %s: %v", feature, err)
+		log.Printf("ai usage: record feature=%s kind=%s model=%s: %v", feature, kind, model, err)
 	}
 }
 
@@ -139,7 +141,7 @@ func (st *embedWorkerStatus) set(embedded int, err error) {
 	st.lastEmbedded = embedded
 	st.lastError = ""
 	if err != nil {
-		st.lastError = err.Error()
+		st.lastError = observability.Redact(err.Error())
 	}
 }
 

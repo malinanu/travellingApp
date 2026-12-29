@@ -244,7 +244,7 @@ func parseMetricsQuery(v map[string][]string, now time.Time, maxDays int) (metri
 	if raw := get("to"); raw != "" {
 		t, err := time.Parse("2006-01-02", raw)
 		if err != nil {
-			return q, fmt.Errorf("to must be a date like 2027-01-31")
+			return q, fmt.Errorf("The end date must be a date like 2027-01-31.")
 		}
 		q.To = t
 		q.From = t.AddDate(0, 0, -27)
@@ -252,18 +252,18 @@ func parseMetricsQuery(v map[string][]string, now time.Time, maxDays int) (metri
 	if raw := get("from"); raw != "" {
 		t, err := time.Parse("2006-01-02", raw)
 		if err != nil {
-			return q, fmt.Errorf("from must be a date like 2027-01-01")
+			return q, fmt.Errorf("The start date must be a date like 2027-01-01.")
 		}
 		q.From = t
 	}
 	if q.To.After(today) {
-		return q, fmt.Errorf("to can't be after today")
+		return q, fmt.Errorf("The end date can't be after today.")
 	}
 	if q.From.After(q.To) {
-		return q, fmt.Errorf("from must be on or before to")
+		return q, fmt.Errorf("The start date must be on or before the end date.")
 	}
 	if q.days() > maxDays {
-		return q, fmt.Errorf("pick at most %d days", maxDays)
+		return q, fmt.Errorf("Pick a range of at most %d days.", maxDays)
 	}
 	n := q.days()
 	q.PrevTo = q.From.AddDate(0, 0, -1)
@@ -273,17 +273,17 @@ func parseMetricsQuery(v map[string][]string, now time.Time, maxDays int) (metri
 	switch q.Filter.Platform {
 	case "", "all", "ios", "android", "unknown":
 	default:
-		return q, fmt.Errorf("platform must be all, ios, android or unknown")
+		return q, fmt.Errorf("Platform must be all, ios, android or unknown.")
 	}
 	q.Filter.Segment = strings.ToLower(get("segment"))
 	switch q.Filter.Segment {
 	case "", "all", "local", "visitor", "unknown":
 	default:
-		return q, fmt.Errorf("segment must be all, local, visitor or unknown")
+		return q, fmt.Errorf("Segment must be all, local, visitor or unknown.")
 	}
 	q.Filter.Area = strings.ToLower(get("area"))
 	if q.Filter.Area != "" && !metricsAreaRe.MatchString(q.Filter.Area) {
-		return q, fmt.Errorf("unknown area")
+		return q, fmt.Errorf("That area isn't recognised.")
 	}
 	return q, nil
 }
@@ -292,7 +292,7 @@ func (s *Server) metricsQuery(w http.ResponseWriter, r *http.Request) (metricsQu
 	_, maxDays := investorMetricsConfig()
 	q, err := parseMetricsQuery(r.URL.Query(), time.Now(), maxDays)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, err.Error()) // parseMetricsQuery's errors are written for the admin
 		return q, false
 	}
 	return q, true
@@ -726,6 +726,6 @@ func (s *Server) handleAdminMetricsExport(w http.ResponseWriter, r *http.Request
 		cw.Write(avg[:len(head)])
 		cw.Flush()
 	default:
-		writeErr(w, http.StatusBadRequest, "report must be summary, daily or cohorts")
+		writeErr(w, http.StatusBadRequest, "Report must be summary, daily or cohorts.")
 	}
 }

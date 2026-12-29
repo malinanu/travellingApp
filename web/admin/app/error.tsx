@@ -11,7 +11,7 @@ export default function Error({
   reset: () => void;
 }) {
   useEffect(() => {
-    console.error('Admin Command Center error:', error);
+    console.error(`admin: page crashed (${error.name}${error.digest ? ` digest=${error.digest}` : ''})`, error);
     reportError(error);
   }, [error]);
 

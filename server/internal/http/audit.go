@@ -23,10 +23,15 @@ func (s *Server) logAdminAction(ctx context.Context, action, targetType, targetI
 	markAudited(ctx)
 	// A zero-value User (email/name blank) on lookup failure still leaves a
 	// usable entry â€” actorID alone is enough to trace the action.
-	actor, _ := s.Store.UserByID(ctx, c.Subject)
+	actor, err := s.Store.UserByID(ctx, c.Subject)
+	if err != nil {
+		log.Printf("admin audit log: load actor user=%s (entry kept without name/email): %v", c.Subject, err)
+	}
 	var raw json.RawMessage
 	if metadata != nil {
-		raw, _ = json.Marshal(metadata)
+		if raw, err = json.Marshal(metadata); err != nil {
+			log.Printf("admin audit log: encode metadata action=%s target=%s/%s (saved without it): %v", action, targetType, targetID, err)
+		}
 	}
 	entry := domain.AdminAuditLog{
 		ActorID:    c.Subject,

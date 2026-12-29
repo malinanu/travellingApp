@@ -126,7 +126,7 @@ func (s *Server) alertNewSignIn(r *http.Request, u domain.User, sess domain.Sess
 	ctx := context.WithoutCancel(r.Context())
 	devices, err := s.Store.OtherSessionDevices(ctx, u.ID, sess.ID, 200)
 	if err != nil {
-		log.Printf("new sign-in alert user=%s: %v", u.ID, err)
+		log.Printf("email: new sign-in alert, list other devices user=%s: %v", u.ID, err)
 		return
 	}
 	if !isNewSignInDevice(devices, sess.Client, sess.DeviceLabel) {
@@ -230,7 +230,11 @@ func sessionClientLabel(client string) string {
 // was changed by someone else.
 func (s *Server) alertAdminAccessChanged(ctx context.Context, userID, group string) {
 	u, err := s.Store.UserByID(ctx, userID)
-	if err != nil || u.Role != domain.RoleAdmin || noRealInbox(u.Email) {
+	if err != nil {
+		log.Printf("email: admin access changed alert, load user=%s: %v", userID, err)
+		return
+	}
+	if u.Role != domain.RoleAdmin || noRealInbox(u.Email) {
 		return
 	}
 	by := s.adminEmailFromContext(ctx)
@@ -291,6 +295,7 @@ func (s *Server) emailTravellerTicketReply(ctx context.Context, tkt domain.Suppo
 func (s *Server) emailVendorNewReview(ctx context.Context, vendorID, reviewID string, rating int, text string) {
 	v, err := s.Store.VendorByID(ctx, vendorID)
 	if err != nil {
+		log.Printf("email: new review email, load vendor=%s review=%s: %v", vendorID, reviewID, err)
 		return
 	}
 	s.emailVendorOwnerIf(ctx, vendorID, func(u domain.User) bool { return u.NotifyReviews }, outEmail{Key: emailVendorNewReview,
@@ -372,10 +377,12 @@ func (s *Server) emailAdDecision(ctx context.Context, camp domain.AdCampaign, st
 func (s *Server) emailPayoutAccountVerified(ctx context.Context, vendorID string) {
 	a, err := s.Store.PayoutAccount(ctx, vendorID)
 	if err != nil {
+		log.Printf("email: payout account verified email, load account vendor=%s: %v", vendorID, err)
 		return
 	}
 	v, err := s.Store.VendorByID(ctx, vendorID)
 	if err != nil {
+		log.Printf("email: payout account verified email, load vendor=%s: %v", vendorID, err)
 		return
 	}
 	s.emailVendorOwner(ctx, vendorID, outEmail{Key: emailVendorPayoutAccount,
@@ -390,6 +397,7 @@ func (s *Server) emailPayoutAccountAttention(ctx context.Context, runID string, 
 	for _, id := range vendorIDs {
 		v, err := s.Store.VendorByID(ctx, id)
 		if err != nil {
+			log.Printf("email: payout account attention email run=%s, load vendor=%s: %v", runID, id, err)
 			continue
 		}
 		s.emailVendorOwner(ctx, id, outEmail{Key: emailVendorPayoutAccount,

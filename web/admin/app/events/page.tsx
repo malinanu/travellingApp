@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useConfirm, StackTable } from '@spotto/shared';
+import { useConfirm, StackTable, errorMessage, UserError } from '@spotto/shared';
 import { Calendar, CheckCircle2, Copy, Pencil, Plus, Search, Star, Trash2, X, XCircle } from 'lucide-react';
 import { useState } from 'react';
 
@@ -105,9 +105,9 @@ function formFromEvent(ev: AdminEvent): EventForm {
 
 /** The request body for create and edit; edit replaces every field. */
 function bodyFromForm(f: EventForm) {
-  if (!f.title.trim() || !f.startsAt) throw new Error('Title and start time are required');
+  if (!f.title.trim() || !f.startsAt) throw new UserError('Title and start time are required');
   const price = f.price.trim() ? Math.round(Number(f.price) * 100) : 0;
-  if (!Number.isFinite(price) || price < 0) throw new Error('Price must be a positive number');
+  if (!Number.isFinite(price) || price < 0) throw new UserError('Price must be a positive number');
   return {
     title: f.title.trim(),
     description: f.description.trim(),
@@ -185,7 +185,7 @@ function AdminEvents() {
       setForm(emptyForm);
       setErr('');
     },
-    onError: (e: unknown) => setErr(e instanceof Error ? e.message : 'Failed to save event'),
+    onError: (e: unknown) => setErr(errorMessage(e, 'Couldn’t save the event. Please try again.')),
   });
 
   const deleteMut = useMutation({

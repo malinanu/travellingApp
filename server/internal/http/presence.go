@@ -24,6 +24,6 @@ func (s *Server) recordPresence(r *http.Request, lat, lng float64) {
 		return
 	}
 	if err := s.Store.RecordTravellerPresence(r.Context(), userID, lat, lng); err != nil {
-		log.Printf("record traveller presence: %v", err)
+		log.Printf("presence: record traveller presence failed (user_id=%s): %v", userID, err)
 	}
 }

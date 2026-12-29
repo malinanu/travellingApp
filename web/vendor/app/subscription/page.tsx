@@ -12,7 +12,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, CreditCard, Crown, Loader2, ShieldCheck, Sparkles, Zap, LucideIcon } from 'lucide-react';
 
-import { formatCurrency, BRAND_NAME, INTERVAL_NOUN, packagePrice, sixMonthDeal } from '@spotto/shared';
+import { formatCurrency, BRAND_NAME, INTERVAL_NOUN, packagePrice, sixMonthDeal, errorMessage } from '@spotto/shared';
 import type { BillingInterval, CheckoutForm, VendorBilling, VendorPackage } from '@spotto/shared';
 import { DealsFreePeriodCard } from '../../components/deals-free-period';
 import { LoadError } from '../../components/load-error';
@@ -195,7 +195,7 @@ export default function SubscriptionPage() {
           </button>
         )}
       </div>
-      {cancel.isError && <p className="text-[13px] font-bold text-coral mb-4">{(cancel.error as Error).message}</p>}
+      {cancel.isError && <p className="text-[13px] font-bold text-coral mb-4">{errorMessage(cancel.error)}</p>}
 
       {/* Deals: free period, then the tier's plan (deals_free_period.go) */}
       <DealsFreePeriodCard />
@@ -229,7 +229,7 @@ export default function SubscriptionPage() {
           />
         </div>
       )}
-      {checkout.isError && <p className="text-[13px] font-bold text-coral mb-4">{(checkout.error as Error).message}</p>}
+      {checkout.isError && <p className="text-[13px] font-bold text-coral mb-4">{errorMessage(checkout.error)}</p>}
 
       {/* Payment history */}
       <div className="card p-5">

@@ -8,7 +8,7 @@
 // day planner or trip tables.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError } from '@spotto/shared';
+import { ApiError, errorMessage } from '@spotto/shared';
 import type { AdminTripAnalytics, AdminVisitorMatchSettings, VisitorMatchConfig, VisitorMatchWeights } from '@spotto/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 
@@ -294,7 +294,7 @@ function VisitorMatchingForm() {
 
         <div className="flex flex-wrap items-center justify-end gap-3">
           {parsed.error && <span className="text-sm font-medium text-rose-400 mr-auto" role="alert">{parsed.error}</span>}
-          {!parsed.error && save.isError && <span className="text-sm font-medium text-rose-400 mr-auto">{(save.error as Error).message}</span>}
+          {!parsed.error && save.isError && <span className="text-sm font-medium text-rose-400 mr-auto">{errorMessage(save.error)}</span>}
           {!parsed.error && save.isSuccess && !changed && <span className="text-sm font-medium text-emerald-400 mr-auto">Saved.</span>}
           {canEdit ? (
             <button type="submit" disabled={!changed || !!parsed.error || save.isPending}

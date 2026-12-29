@@ -69,7 +69,7 @@ class SavedGuidesNotifier extends Notifier<List<SavedGuide>> {
       final items = (res.data as Map)['items'] as List? ?? const [];
       await _set(items);
     } catch (e) {
-      debugPrint('saved guides refresh failed: ${ApiClient.errorMessage(e)}');
+      debugPrint('saved guides refresh failed: ${describeError(e)}');
     }
   }
 

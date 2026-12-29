@@ -23,11 +23,11 @@ func (s *Server) handlePublicContact(w http.ResponseWriter, r *http.Request) {
 	email := strings.TrimSpace(req.Email)
 	msg := strings.TrimSpace(req.Message)
 	if email == "" || !strings.Contains(email, "@") || len(email) > 200 {
-		writeErr(w, http.StatusBadRequest, "valid email is required")
+		writeErr(w, http.StatusBadRequest, "Please enter a valid email address.")
 		return
 	}
 	if msg == "" || len(msg) > 4000 {
-		writeErr(w, http.StatusBadRequest, "message is required")
+		writeErr(w, http.StatusBadRequest, "Please write a message (up to 4,000 characters).")
 		return
 	}
 	leadID := newID("lead_")
@@ -38,7 +38,7 @@ func (s *Server) handlePublicContact(w http.ResponseWriter, r *http.Request) {
 		leadID, name, email, who, msg, source,
 	)
 	if err != nil {
-		storeErr(w, err)
+		writeInternalErr(w, err, "public contact: save lead "+leadID)
 		return
 	}
 	s.emailContactMessage(r.Context(), leadID, name, email, who, source, msg)
@@ -60,7 +60,7 @@ func (s *Server) handlePublicNewsletter(w http.ResponseWriter, r *http.Request) 
 	}
 	email := strings.TrimSpace(req.Email)
 	if email == "" || !strings.Contains(email, "@") || len(email) > 200 {
-		writeErr(w, http.StatusBadRequest, "valid email is required")
+		writeErr(w, http.StatusBadRequest, "Please enter a valid email address.")
 		return
 	}
 	// Double opt-in (E12): one row per address, confirmed by the emailed link;

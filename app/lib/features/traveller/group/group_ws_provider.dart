@@ -57,18 +57,18 @@ class GroupLiveLocationsNotifier extends Notifier<Map<String, LatLng>> {
               userId: LatLng(lat, lng),
             };
           } catch (e) {
-            debugPrint('Failed to parse WS message: $e');
+            debugPrint('group live locations: unreadable message skipped: ${describeError(e)}');
           }
         },
         onError: (err) {
-          debugPrint('Group WS Error: $err');
+          debugPrint('group live locations: connection error: ${describeError(err)}');
         },
         onDone: () {
           _channel = null;
         },
       );
     } catch (e) {
-      debugPrint('Group WS Connection Error: $e');
+      debugPrint('group live locations: connect failed: ${describeError(e)}');
     }
   }
 

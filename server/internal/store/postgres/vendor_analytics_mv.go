@@ -6,5 +6,5 @@ import "context"
 // vendor analytics reads never block on the refresh.
 func (s *Store) RefreshVendorDailyStatsMV(ctx context.Context) error {
 	_, err := s.Pool.Exec(ctx, `REFRESH MATERIALIZED VIEW CONCURRENTLY mv_vendor_daily_stats`)
-	return err
+	return wrapErr("RefreshVendorDailyStatsMV: refresh", err)
 }

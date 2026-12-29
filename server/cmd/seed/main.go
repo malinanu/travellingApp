@@ -20,17 +20,17 @@ func main() {
 
 	store, err := postgres.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("database: %v", err)
+		log.Fatalf("startup: can't connect to the database (check DATABASE_URL): %v", err)
 	}
 	defer store.Close()
 	if err := store.Migrate(ctx); err != nil {
-		log.Fatalf("migrate: %v", err)
+		log.Fatalf("startup: database migration failed: %v", err)
 	}
 
 	// Load dynamic vendor categories into memory cache.
 	cats, err := store.GetVendorCategories(ctx)
 	if err != nil {
-		log.Fatalf("failed to load vendor categories: %v", err)
+		log.Fatalf("startup: load vendor categories: %v", err)
 	}
 	domain.InitVendorCategories(cats)
 	if err := seed.Run(ctx, store); err != nil {

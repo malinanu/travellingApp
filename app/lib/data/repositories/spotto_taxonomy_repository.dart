@@ -8,13 +8,13 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/storage/local_store.dart';
 import '../catalog/spotto_taxonomy.dart';
 import 'repositories.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 const kTaxonomyFreshFor = Duration(hours: 6);
 const kTaxonomyPath = '/api/v1/taxonomy';
@@ -74,7 +74,7 @@ class SpottoTaxonomyNotifier extends AsyncNotifier<SpottoTaxonomy> {
         await store.setString(StoreKeys.taxonomyEtag, newEtag);
       }
     } catch (e) {
-      debugPrint('spottoTaxonomyProvider refresh failed: $e');
+      logFailure('spottoTaxonomyProvider refresh', e);
     }
   }
 }

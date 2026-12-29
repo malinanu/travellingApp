@@ -128,6 +128,7 @@ func retentionTuningFromEnv(getenv func(string) string) retentionTuning {
 func zoneDay(t time.Time, zone string) time.Time {
 	loc, err := time.LoadLocation(zone)
 	if err != nil {
+		log.Printf("data retention: time zone %q not found (%v), counting days in UTC", zone, err)
 		loc = time.UTC
 	}
 	y, m, d := t.In(loc).Date()

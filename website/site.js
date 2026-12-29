@@ -1011,10 +1011,29 @@
         body: JSON.stringify(payload),
       })
         .then(function (res) {
-          if (!res.ok) throw new Error('Request failed');
-          swapSuccess();
+          if (res.ok) {
+            swapSuccess();
+            return;
+          }
+          // The API answers {"error": "<plain sentence>", "code", "requestId"}.
+          // A 4xx sentence (bad email, too many tries) is shown as is; a
+          // server failure or an unreadable reply gets the general line.
+          var requestId = res.headers.get('X-Request-Id') || '-';
+          return res.json().catch(function () { return null; }).then(function (data) {
+            console.warn('site form: POST ' + endpoint + ' failed (status=' + res.status +
+              ' code=' + ((data && data.code) || '-') + ' requestId=' + ((data && data.requestId) || requestId) + ')');
+            var err = new Error('form request failed');
+            if (res.status < 500 && data && typeof data.error === 'string' && data.error.trim() &&
+                !/^[a-z0-9]+(_[a-z0-9]+)+$/.test(data.error)) {
+              err.userMessage = data.error.trim();
+            }
+            throw err;
+          });
         })
-        .catch(function () {
+        .catch(function (err) {
+          if (!(err && err.message === 'form request failed')) {
+            console.warn('site form: POST ' + endpoint + ' got no response (' + ((err && err.name) || 'error') + ')');
+          }
           if (btn) btn.disabled = false;
           var errEl = form.querySelector('.form-error');
           if (!errEl) {
@@ -1025,7 +1044,7 @@
             errEl.style.marginTop = '8px';
             form.appendChild(errEl);
           }
-          errEl.textContent = 'Could not send right now. Please try again or email hello@spotto.dev.';
+          errEl.textContent = (err && err.userMessage) || 'Could not send right now. Please try again or email hello@spotto.dev.';
         });
     });
   });

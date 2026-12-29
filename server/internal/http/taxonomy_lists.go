@@ -149,6 +149,7 @@ func taxonomyListsResponse(items []taxonomy.OverlayItem) adminTaxonomyListsRespo
 	vibe, chips := taxonomy.Lists(items)
 	tx, _, err := taxonomy.Build(items)
 	if err != nil {
+		log.Printf("taxonomy lists: stored edits don't build, showing the current tag options: %v", err)
 		tx = taxonomy.Get()
 	}
 	return adminTaxonomyListsResponse{

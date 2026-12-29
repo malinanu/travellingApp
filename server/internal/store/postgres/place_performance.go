@@ -56,7 +56,7 @@ func (s *Store) PlaceEventTotalsBetween(ctx context.Context, placeID string, fro
 		FROM place_events WHERE place_id = $1 AND counted AND created_at >= $2 AND created_at < $3`,
 		placeID, from, to).Scan(&t.Impressions, &t.ProfileViews, &t.UniqueVisitors, &t.Directions,
 		&t.Calls, &t.Websites, &t.Socials, &t.OfferViews)
-	return t, err
+	return t, wrapErr("PlaceEventTotalsBetween: query row", err)
 }
 
 // PlaceDailySeries returns one zero-filled row per Colombo day in
@@ -82,7 +82,7 @@ func (s *Store) PlaceDailySeries(ctx context.Context, placeID string, from, to t
 		FROM days LEFT JOIN ev ON ev.day = days.day
 		ORDER BY days.day`, placeID, from, to)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PlaceDailySeries: query", err)
 	}
 	defer rows.Close()
 	out := []PlaceDay{}
@@ -90,7 +90,7 @@ func (s *Store) PlaceDailySeries(ctx context.Context, placeID string, from, to t
 		var d PlaceDay
 		if err := rows.Scan(&d.Day, &d.Impressions, &d.ProfileViews, &d.UniqueVisitors, &d.Directions,
 			&d.Calls, &d.Websites, &d.Socials, &d.OfferViews); err != nil {
-			return nil, err
+			return nil, wrapErr("PlaceDailySeries: read row", err)
 		}
 		out = append(out, d)
 	}
@@ -155,7 +155,7 @@ func (s *Store) PlacePeerComparison(ctx context.Context, placeID string, lat, ln
 			placeID, lat, lng, category, radius, from, to, views, actions).
 			Scan(&c.Peers, &c.MedianViews, &c.MedianActions, &beatsViews, &beatsActions)
 		if err != nil {
-			return c, err
+			return c, wrapErr("PlacePeerComparison: query peers", err)
 		}
 		if c.Peers >= MinBenchmarkCohort {
 			c.Available = true
@@ -215,7 +215,7 @@ func (s *Store) PlaceAreaAudience(ctx context.Context, lat, lng float64, fromDay
 		lat, lng, AreaAudienceRadiusKm, fromDay.Format("2006-01-02"), toDay.Format("2006-01-02")).
 		Scan(&a.People, &a.PersonDays)
 	if err != nil {
-		return a, err
+		return a, wrapErr("PlaceAreaAudience: query near", err)
 	}
 	if a.People < MinAreaAudience {
 		a.Hidden, a.People, a.PersonDays = true, 0, 0
@@ -240,7 +240,7 @@ func (s *Store) PlaceVendor(ctx context.Context, vendorID string) (PlaceVendorIn
 		return v, false, nil
 	}
 	if err != nil {
-		return v, false, err
+		return v, false, wrapErr("PlaceVendor: select from vendors", err)
 	}
 	return v, true, nil
 }

@@ -11,7 +11,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Icons from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { FieldError, fieldErrorId, requiredRule, useRequiredFields } from '@spotto/shared';
+import { FieldError, fieldErrorId, requiredRule, useRequiredFields, errorMessage } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
@@ -246,7 +246,7 @@ function TagModal({ tag, data, onClose, onSaved }: { tag?: CoreTag; data: Payloa
       >
         {mutation.isError && (
           <div className="bg-red-500/10 text-red-500 p-3 rounded text-sm font-semibold">
-            Couldn&apos;t save: {(mutation.error as Error)?.message || 'try again.'}
+            Couldn&apos;t save: {errorMessage(mutation.error, 'try again.')}
           </div>
         )}
 
@@ -348,7 +348,7 @@ function MergeModal({ tag, data, onClose, onSaved }: { tag: CoreTag; data: Paylo
       <div className="flex flex-col p-5 gap-5">
         {mutation.isError && (
           <div className="bg-red-500/10 text-red-500 p-3 rounded text-sm font-semibold">
-            Couldn&apos;t merge: {(mutation.error as Error)?.message || 'try again.'}
+            Couldn&apos;t merge: {errorMessage(mutation.error, 'try again.')}
           </div>
         )}
         <div className="flex flex-col gap-1.5">

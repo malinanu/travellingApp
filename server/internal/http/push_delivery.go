@@ -221,7 +221,7 @@ func (s *Server) sendPushBatch(ctx context.Context, client pushSender, batch []d
 	}
 	n, delErr := s.Store.DeleteDeadPushTokens(ctx, deadTokens)
 	if delErr != nil {
-		log.Printf("push %s: delete %d dead tokens: %v", meta.Kind, len(deadTokens), delErr)
+		log.Printf("push %s: delete %d dead device tokens failed (vendor_id=%s): %v", meta.Kind, len(deadTokens), orDash(meta.VendorID), delErr)
 	} else if n > 0 {
 		log.Printf("push %s: removed %d dead device tokens", meta.Kind, n)
 	}
@@ -247,7 +247,7 @@ func (s *Server) writePushLog(ctx context.Context, entries []domain.PushDelivery
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	if err := s.Store.WritePushDeliveryLog(wctx, entries); err != nil {
-		log.Printf("push: write delivery log (%d rows): %v", len(entries), err)
+		log.Printf("push: write delivery log failed (%d rows): %v", len(entries), err)
 	}
 }
 
@@ -271,7 +271,7 @@ func (s *Server) sendUserPush(ctx context.Context, userID, vendorID string, msg 
 		return fmt.Errorf("push: user=%s: no device reached: %w", userID, res.LastErr)
 	}
 	if res.Retryable > 0 {
-		log.Printf("push: user=%s: %d sent, %d failed: %v", userID, res.Sent, res.Failed, res.LastErr)
+		log.Printf("push: some devices failed (user_id=%s sent=%d failed=%d): %v", userID, res.Sent, res.Failed, res.LastErr)
 	}
 	return nil
 }
@@ -282,7 +282,7 @@ func (s *Server) sendUserPush(ctx context.Context, userID, vendorID string, msg 
 func (s *Server) travellerPushAllowed(ctx context.Context, userID, category string) bool {
 	p, err := s.Store.UserPushSettings(ctx, userID)
 	if err != nil {
-		log.Printf("push: settings user=%s: %v (using defaults)", userID, err)
+		log.Printf("push: load push settings failed, using defaults (user_id=%s): %v", userID, err)
 	}
 	return p.Allows(category)
 }

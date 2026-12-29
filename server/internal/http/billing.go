@@ -139,7 +139,7 @@ func (s *Server) handleVendorCheckout(w http.ResponseWriter, r *http.Request) {
 		req.Interval = domain.IntervalMonthly
 	}
 	if !domain.ValidInterval(req.Interval) {
-		writeErr(w, http.StatusBadRequest, "interval must be monthly, six_month or yearly")
+		writeErr(w, http.StatusBadRequest, "The billing interval must be monthly, six_month or yearly.")
 		return
 	}
 	ctx := r.Context()
@@ -163,7 +163,7 @@ func (s *Server) handleVendorCheckout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !pkg.Offers(req.Interval) {
-		writeErr(w, http.StatusBadRequest, "this package has no price for that interval")
+		writeErr(w, http.StatusBadRequest, "This plan can't be paid for that interval. Please pick another one.")
 		return
 	}
 	price := pkg.Price(req.Interval)
@@ -178,7 +178,7 @@ func (s *Server) handleVendorCheckout(w http.ResponseWriter, r *http.Request) {
 		AmountCents: int64(price) * 100, Currency: domain.PackageCurrency,
 	}
 	if err := s.Store.CreatePaymentOrder(ctx, order); err != nil {
-		storeErr(w, err)
+		storeErr(w, fmt.Errorf("billing checkout vendor=%s: create order %s: %w", v.ID, order.OrderID, err))
 		return
 	}
 	first, last := splitName(owner.Name)
@@ -245,13 +245,12 @@ func (s *Server) handleVendorCancel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.PayHere.CancelSubscription(ctx, *cur.PayHereSubscriptionID); err != nil {
-			log.Printf("billing: cancel PayHere subscription vendor=%s: %v", v.ID, err)
-			writeErr(w, http.StatusBadGateway, "We couldn't reach PayHere to cancel. Please try again in a few minutes.")
+			writeUpstreamErr(w, http.StatusBadGateway, fmt.Errorf("cancel PayHere subscription vendor=%s: %w", v.ID, err), "billing cancel", "We couldn't reach PayHere to cancel. Please try again in a few minutes.")
 			return
 		}
 	}
 	if _, err := s.Store.ScheduleVendorDowngrade(ctx, v.ID); err != nil {
-		storeErr(w, err)
+		storeErr(w, fmt.Errorf("billing cancel vendor=%s: schedule downgrade: %w", v.ID, err))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "cancelled", "activeUntil": cur.CurrentPeriodEnd})
@@ -264,13 +263,14 @@ func (s *Server) handleVendorCancel(w http.ResponseWriter, r *http.Request) {
 // trust comes from the md5sig signed with our merchant secret.
 func (s *Server) handlePayHereNotify(w http.ResponseWriter, r *http.Request) {
 	if !s.PayHere.Configured() {
-		writeErr(w, http.StatusServiceUnavailable, "payments not configured")
+		log.Printf("billing: PayHere notification refused: PayHere isn't configured on this server")
+		writeErr(w, http.StatusServiceUnavailable, "Payments aren't set up on this server.")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxNotifyBody)
 	if err := r.ParseForm(); err != nil {
 		s.recordWebhookRejection(r, webhookBilling, "payhere", rejectBadRequest, "", err)
-		writeErr(w, http.StatusBadRequest, "bad form")
+		writeErr(w, http.StatusBadRequest, "The notification body couldn't be read.")
 		return
 	}
 	n, err := payhere.ParseNotification(r.PostForm)
@@ -278,12 +278,12 @@ func (s *Server) handlePayHereNotify(w http.ResponseWriter, r *http.Request) {
 		s.recordWebhookRejection(r, webhookBilling, "payhere", rejectBadRequest, notifyOrderRef(r), err)
 		// The parse error can echo the sender's input, so it goes to the
 		// webhook log, not the response.
-		writeErr(w, http.StatusBadRequest, "invalid notification")
+		writeErr(w, http.StatusBadRequest, "The notification is missing fields or has invalid ones.")
 		return
 	}
 	if err := s.PayHere.VerifyNotify(n); err != nil {
 		s.recordWebhookRejection(r, webhookBilling, "payhere", rejectBadSignature, n.OrderID, err)
-		writeErr(w, http.StatusForbidden, "invalid signature")
+		writeErr(w, http.StatusForbidden, "The notification couldn't be verified.")
 		return
 	}
 	noteWebhookVerified(r, n.OrderID, n.SubscriptionID, n.PaymentID)
@@ -328,8 +328,7 @@ func (s *Server) applyVendorPayment(ctx context.Context, w http.ResponseWriter, 
 	ev.Description = planItemName(ev.Order.PackageSlug, ev.Order.Interval)
 	out, err := s.Store.ApplySubscriptionPayment(ctx, ev, time.Now())
 	if err != nil {
-		log.Printf("billing: apply payment order=%s: %v", ev.Order.OrderID, err)
-		storeErr(w, err)
+		storeErr(w, fmt.Errorf("billing: apply payment order=%s: %w", ev.Order.OrderID, err))
 		return
 	}
 	vendorID := *ev.Order.VendorID
@@ -367,8 +366,7 @@ func (s *Server) applyCardPreapproval(ctx context.Context, w http.ResponseWriter
 	if ev.StatusCode == payhere.StatusSuccess && customerToken != "" && pm.UserID != "" {
 		enc, err := auth.EncryptSecret(s.TOTPKey, customerToken)
 		if err != nil {
-			log.Printf("billing: encrypt card token order=%s: %v", ev.Order.OrderID, err)
-			storeErr(w, err)
+			storeErr(w, fmt.Errorf("billing: encrypt card token order=%s: %w", ev.Order.OrderID, err))
 			return
 		}
 		pm.TokenEnc = enc
@@ -380,8 +378,7 @@ func (s *Server) applyCardPreapproval(ctx context.Context, w http.ResponseWriter
 	}
 	fresh, err := s.Store.ApplyCardPreapproval(ctx, ev, pm)
 	if err != nil {
-		log.Printf("billing: apply preapproval order=%s: %v", ev.Order.OrderID, err)
-		storeErr(w, err)
+		storeErr(w, fmt.Errorf("billing: apply preapproval order=%s: %w", ev.Order.OrderID, err))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "duplicate": !fresh})
@@ -552,7 +549,7 @@ func (s *Server) handleAdminGrantPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Days < 1 || req.Days > 366 {
-		writeErr(w, http.StatusBadRequest, "days must be between 1 and 366")
+		writeErr(w, http.StatusBadRequest, "The comp must last between 1 and 366 days.")
 		return
 	}
 	if cur, err := s.Store.VendorSubscription(ctx, vendorID); err == nil &&

@@ -28,6 +28,7 @@ import (
 	"github.com/spotto/server/internal/bgjobs"
 	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/mail"
+	"github.com/spotto/server/internal/observability"
 	"github.com/spotto/server/internal/store/postgres"
 )
 
@@ -167,14 +168,14 @@ func (s *Server) queueEmail(ctx context.Context, e outEmail) error {
 		return nil
 	}
 	if s.Store == nil || s.Store.Jobs == nil {
-		log.Printf("email: no job queue configured, dropping %s to=%q", e.Key, e.To)
+		log.Printf("email: no job queue configured, dropping %s to=%s user=%s", e.Key, observability.MaskEmail(e.To), orDash(e.ToUserID))
 		return postgres.ErrNoJobQueue
 	}
 	// The request may be finishing; the insert shouldn't fail with it.
 	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if _, _, err := s.Store.QueueEmail(qctx, s.emailRecord(e)); err != nil {
-		log.Printf("email: queue %s to=%q: %v", e.Key, e.To, err)
+		log.Printf("email: queue %s to=%s user=%s: %v", e.Key, observability.MaskEmail(e.To), orDash(e.ToUserID), err)
 		return err
 	}
 	return nil
@@ -193,36 +194,50 @@ func (s *Server) sendEmailNow(ctx context.Context, e outEmail) error {
 	rec := s.emailRecord(e)
 	id, err := s.Store.LogDirectEmail(ctx, rec)
 	if err != nil {
-		log.Printf("email: log %s: %v", e.Key, err)
+		log.Printf("email: record direct send %s user=%s in the email log: %v", e.Key, orDash(e.ToUserID), err)
 		return err
+	}
+	// The log row exists now; a failure to update it leaves it "queued" in
+	// the admin email log, so say so rather than drop it.
+	markNotSent := func(status, detail string) {
+		if err := s.Store.MarkEmailNotSent(context.WithoutCancel(ctx), id, status, detail); err != nil {
+			log.Printf("email: mark %s email_id=%s as %s: %v", e.Key, id, status, err)
+		}
 	}
 	reason, err := s.Store.EmailSuppression(ctx, e.To)
 	if err != nil {
-		return err
+		return fmt.Errorf("check suppression for %s email_id=%s: %w", e.Key, id, err)
 	}
 	if postgres.SuppressionBlocks(reason, rec.Category) {
-		_ = s.Store.MarkEmailNotSent(ctx, id, postgres.EmailSuppressed, "address suppressed: "+reason)
+		markNotSent(postgres.EmailSuppressed, "address suppressed: "+reason)
 		return errEmailSuppressed
 	}
 	if out, err := s.emailOptedOut(ctx, rec.ToUserID, rec.Key, rec.Category); err != nil {
-		return err
+		return fmt.Errorf("check opt-out for %s email_id=%s: %w", e.Key, id, err)
 	} else if out {
-		_ = s.Store.MarkEmailNotSent(ctx, id, postgres.EmailSuppressed, unsubscribedDetail(rec.Category))
+		markNotSent(postgres.EmailSuppressed, unsubscribedDetail(rec.Category))
 		return errEmailSuppressed
 	}
 	if !s.Mail.Enabled() {
-		_ = s.Store.MarkEmailNotSent(ctx, id, postgres.EmailSkipped, "no email provider configured")
+		markNotSent(postgres.EmailSkipped, "no email provider configured")
 		return mail.ErrNotConfigured
 	}
-	_ = s.Store.StartEmailAttempt(ctx, id)
+	if err := s.Store.StartEmailAttempt(ctx, id); err != nil {
+		log.Printf("email: start attempt %s email_id=%s: %v", e.Key, id, err)
+	}
 	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	pid, err := s.Mail.SendMessage(sctx, s.outgoingEmail(id, rec))
 	if err != nil {
-		_ = s.Store.MarkEmailFailed(context.WithoutCancel(ctx), id, s.Mail.Provider(), err.Error(), true)
-		return err
+		if merr := s.Store.MarkEmailFailed(context.WithoutCancel(ctx), id, s.Mail.Provider(), err.Error(), true); merr != nil {
+			log.Printf("email: record failed send %s email_id=%s: %v", e.Key, id, merr)
+		}
+		return fmt.Errorf("send %s email_id=%s via %s: %w", e.Key, id, s.Mail.Provider(), err)
 	}
-	return s.Store.MarkEmailSent(context.WithoutCancel(ctx), id, s.Mail.Provider(), pid)
+	if err := s.Store.MarkEmailSent(context.WithoutCancel(ctx), id, s.Mail.Provider(), pid); err != nil {
+		return fmt.Errorf("record sent %s email_id=%s: %w", e.Key, id, err)
+	}
+	return nil
 }
 
 func emailToMessage(id string, e postgres.NewEmail) mail.Message {
@@ -242,7 +257,7 @@ func (s *Server) emailVendorOwner(ctx context.Context, vendorID string, e outEma
 		return
 	}
 	if err != nil {
-		log.Printf("email: owner of vendor=%s: %v", vendorID, err)
+		log.Printf("email: load owner of vendor=%s for %s: %v", vendorID, e.Key, err)
 		return
 	}
 	e.To, e.ToUserID = owner.Email, owner.ID
@@ -287,7 +302,7 @@ func (w *emailMessageWorker) Work(ctx context.Context, job *river.Job[bgjobs.Ema
 		return nil // pruned
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("load email_id=%s: %w", job.Args.MessageID, err)
 	}
 	if m.Status != postgres.EmailQueued {
 		return nil // already sent, or settled by an earlier attempt
@@ -297,14 +312,14 @@ func (w *emailMessageWorker) Work(ctx context.Context, job *river.Job[bgjobs.Ema
 	}
 	reason, err := st.EmailSuppression(ctx, m.To)
 	if err != nil {
-		return err
+		return fmt.Errorf("check suppression for email_id=%s: %w", m.ID, err)
 	}
 	if postgres.SuppressionBlocks(reason, m.Category) {
 		return st.MarkEmailNotSent(ctx, m.ID, postgres.EmailSuppressed, "address suppressed: "+reason)
 	}
 	// The recipient used the List-Unsubscribe link for this category.
 	if out, err := w.s.emailOptedOut(ctx, m.ToUserID, m.Key, m.Category); err != nil {
-		return err
+		return fmt.Errorf("check opt-out for email_id=%s: %w", m.ID, err)
 	} else if out {
 		return st.MarkEmailNotSent(ctx, m.ID, postgres.EmailSuppressed, unsubscribedDetail(m.Category))
 	}
@@ -312,7 +327,7 @@ func (w *emailMessageWorker) Work(ctx context.Context, job *river.Job[bgjobs.Ema
 		return st.MarkEmailNotSent(ctx, m.ID, postgres.EmailSkipped, "no email provider configured")
 	}
 	if err := st.StartEmailAttempt(ctx, m.ID); err != nil {
-		return err
+		return fmt.Errorf("start attempt for email_id=%s: %w", m.ID, err)
 	}
 	pid, sendErr := w.s.Mail.SendMessage(ctx, w.s.outgoingEmail(m.ID, postgres.NewEmail{
 		Key: m.Key, Category: m.Category, To: m.To, ToUserID: m.ToUserID, Subject: m.Subject, HTML: m.HTML, Text: m.Text,
@@ -327,10 +342,10 @@ func (w *emailMessageWorker) Work(ctx context.Context, job *river.Job[bgjobs.Ema
 	permanent := mail.IsPermanent(sendErr)
 	final := permanent || job.Attempt >= job.MaxAttempts
 	if err := st.MarkEmailFailed(rctx, m.ID, w.s.Mail.Provider(), sendErr.Error(), final); err != nil {
-		log.Printf("email: record failure %s: %v", m.ID, err)
+		log.Printf("email: record failed send %s email_id=%s: %v", m.Key, m.ID, err)
 	}
 	if permanent {
 		return river.JobCancel(sendErr)
 	}
-	return fmt.Errorf("send %s: %w", m.Key, sendErr)
+	return fmt.Errorf("send %s email_id=%s (attempt %d of %d): %w", m.Key, m.ID, job.Attempt, job.MaxAttempts, sendErr)
 }

@@ -8,7 +8,7 @@
 // marketplace totals are counted live.
 
 import { useQuery } from '@tanstack/react-query';
-import { downloadAuthed, formatCurrency } from '@spotto/shared';
+import { downloadAuthed, formatCurrency, errorMessage } from '@spotto/shared';
 import type { MetricTile, MetricsCohorts, MetricsDay, MetricsFunnel, MetricsMarketplace, MetricsOverview } from '@spotto/shared';
 import { Download, Loader2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -103,8 +103,8 @@ export default function MetricsPage() {
       const p = toParams(shown);
       await downloadAuthed(api, `/admin/metrics/export?report=${report}${p ? `&${p}` : ''}`,
         `spotto-metrics-${report}-${shown.from}-to-${shown.to}.csv`);
-    } catch {
-      setExportError("Couldn't download the CSV. Try again.");
+    } catch (e) {
+      setExportError(errorMessage(e, "Couldn't download the CSV. Try again."));
     } finally {
       setExporting('');
     }
@@ -222,7 +222,7 @@ export default function MetricsPage() {
 }
 
 function errText(e: unknown, what: string): string {
-  const msg = e instanceof Error ? e.message : '';
+  const msg = errorMessage(e, '');
   return msg ? `Couldn't load ${what}: ${msg}` : `Couldn't load ${what}. Try refreshing.`;
 }
 

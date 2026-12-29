@@ -7,13 +7,13 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/storage/local_store.dart';
 import '../catalog/signup_options.dart';
 import 'repositories.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 const kSignupOptionsFreshFor = Duration(minutes: 30);
 
@@ -67,7 +67,7 @@ class SignupOptionsNotifier extends Notifier<SignupOptions> {
         await store.setString(StoreKeys.signupOptionsEtag, newEtag);
       }
     } catch (e) {
-      debugPrint('signupOptionsProvider refresh failed: $e');
+      logFailure('signupOptionsProvider refresh', e);
     }
   }
 }

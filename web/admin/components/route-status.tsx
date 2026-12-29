@@ -4,6 +4,7 @@
 // consistent look reused by every route's error.tsx/loading.tsx rather
 // than bespoke per-route content.
 
+import { errorMessage } from '@spotto/shared';
 import { AlertTriangle, RotateCw } from 'lucide-react';
 
 export function RouteError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
@@ -12,7 +13,7 @@ export function RouteError({ error, reset }: { error: Error & { digest?: string 
       <div className="panel p-8 max-w-sm text-center">
         <AlertTriangle size={28} className="mx-auto mb-3" style={{ color: '#e11d48' }} />
         <p className="font-bold text-[15px] mb-1.5">Something went wrong.</p>
-        <p className="text-[13px] text-muted font-medium mb-5">{error.message || 'This page failed to load.'}</p>
+        <p className="text-[13px] text-muted font-medium mb-5">{errorMessage(error, 'This page failed to load. Please try again.')}</p>
         <button className="btn btn-primary flex items-center gap-2 mx-auto" onClick={reset}>
           <RotateCw size={14} /> Try again
         </button>

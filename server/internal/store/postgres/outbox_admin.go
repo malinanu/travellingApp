@@ -25,14 +25,14 @@ func (s *Store) PruneOutbox(ctx context.Context, publishedCutoff, failedCutoff, 
 	tag, err := s.Pool.Exec(ctx,
 		`DELETE FROM outbox_events WHERE status = 'published' AND published_at < $1`, publishedCutoff)
 	if err != nil {
-		return res, err
+		return res, wrapErr("PruneOutbox: delete from outbox_events", err)
 	}
 	res.Published = tag.RowsAffected()
 
 	tag, err = s.Pool.Exec(ctx,
 		`DELETE FROM outbox_events WHERE status = 'failed' AND created_at < $1`, failedCutoff)
 	if err != nil {
-		return res, err
+		return res, wrapErr("PruneOutbox: delete from outbox_events", err)
 	}
 	res.Failed = tag.RowsAffected()
 
@@ -40,7 +40,7 @@ func (s *Store) PruneOutbox(ctx context.Context, publishedCutoff, failedCutoff, 
 		tag, err = s.Pool.Exec(ctx,
 			`DELETE FROM outbox_events WHERE status = 'pending' AND created_at < $1`, unrelayedCutoff)
 		if err != nil {
-			return res, err
+			return res, wrapErr("PruneOutbox: delete from outbox_events", err)
 		}
 		res.Unrelayed = tag.RowsAffected()
 	}
@@ -62,14 +62,14 @@ func (s *Store) OutboxStats(ctx context.Context) ([]OutboxStatusCount, error) {
 		GROUP BY status
 		ORDER BY status`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("OutboxStats: select from outbox_events", err)
 	}
 	defer rows.Close()
 	out := []OutboxStatusCount{}
 	for rows.Next() {
 		var c OutboxStatusCount
 		if err := rows.Scan(&c.Status, &c.Count, &c.Oldest); err != nil {
-			return nil, err
+			return nil, wrapErr("OutboxStats: read row", err)
 		}
 		out = append(out, c)
 	}
@@ -88,7 +88,7 @@ func (s *Store) FailedOutboxEvents(ctx context.Context, limit int) ([]domain.Out
 		ORDER BY created_at DESC
 		LIMIT $1`, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("FailedOutboxEvents: select from outbox_events", err)
 	}
 	defer rows.Close()
 	out := []domain.OutboxEvent{}
@@ -96,7 +96,7 @@ func (s *Store) FailedOutboxEvents(ctx context.Context, limit int) ([]domain.Out
 		var ev domain.OutboxEvent
 		if err := rows.Scan(&ev.ID, &ev.Topic, &ev.EventKey, &ev.Status, &ev.Attempts,
 			&ev.NextAttemptAt, &ev.CreatedAt, &ev.LastError); err != nil {
-			return nil, err
+			return nil, wrapErr("FailedOutboxEvents: read row", err)
 		}
 		out = append(out, ev)
 	}

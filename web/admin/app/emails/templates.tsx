@@ -13,7 +13,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, History, RotateCcw, Save, Send } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
-import { DataTable, Drawer, EmptyState, formatLocalDateTime, useConfirm } from '@spotto/shared';
+import { DataTable, Drawer, EmptyState, formatLocalDateTime, useConfirm, errorMessage } from '@spotto/shared';
 import { api } from '../../lib/api';
 import { Tabs } from '../../lib/money-ui';
 
@@ -140,7 +140,7 @@ function TemplateEditor({ emailKey, canEdit, onClose }: { emailKey: string; canE
     qc.invalidateQueries({ queryKey: ['admin-email-templates'] });
     setNote('');
   };
-  const fail = (e: unknown) => setMessage({ ok: false, text: (e as Error).message });
+  const fail = (e: unknown) => setMessage({ ok: false, text: errorMessage(e) });
 
   const save = useMutation({
     mutationFn: () => api.put<TemplateDetail>(`/admin/email-templates/${emailKey}`, { baseVersion: t?.version ?? 0, blocks: draft, note }),
@@ -281,7 +281,7 @@ function TemplateEditor({ emailKey, canEdit, onClose }: { emailKey: string; canE
               </span>
             </div>
             {preview.isError ? (
-              <p className="text-rose-600 text-[13px] font-semibold">{(preview.error as Error).message}</p>
+              <p className="text-rose-600 text-[13px] font-semibold">{errorMessage(preview.error)}</p>
             ) : !shown ? (
               <div className="h-[520px] rounded-lg bg-black/5 animate-pulse" />
             ) : (

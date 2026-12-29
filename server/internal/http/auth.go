@@ -17,6 +17,7 @@ import (
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/brand"
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/observability"
 	"github.com/spotto/server/internal/phone"
 	"github.com/spotto/server/internal/store/postgres"
 )
@@ -47,6 +48,17 @@ var commonPasswords = map[string]bool{
 	"iloveyou1": true, "welcome123": true, "admin1234": true,
 	"abc12345": true, "changeme1": true, "trustno1x": true,
 }
+
+// Password and account messages shared by sign-up, change password, reset
+// and the admin hand-over, so every form says the same thing.
+const (
+	msgPasswordTooShort = "Your password must be at least 10 characters."
+	msgPasswordTooWeak  = "That password is too easy to guess. Avoid all digits, one repeated character, or your email address."
+	msgEmailTaken       = "An account with this email already exists. Try signing in instead."
+	msgEmailInUse       = "Another account already uses this email address."
+	msgResetLinkBad     = "This reset link is wrong or has expired. Please ask for a new one."
+	msgNoVendorAccount  = "This account isn't linked to a business."
+)
 
 // isWeakPassword catches the most common trivially-guessable patterns
 // (length is already checked separately by the caller). Not a full
@@ -147,16 +159,19 @@ type authResp struct {
 // these on its first step instead of after the whole form is filled in.
 func (s *Server) registerCredentialsProblem(ctx context.Context, email, password string) (int, string) {
 	if email == "" || len(password) < 10 {
-		return http.StatusBadRequest, "email and a password of at least 10 characters are required"
+		return http.StatusBadRequest, "Please enter your email and a password of at least 10 characters."
 	}
 	if !looksLikeEmail(email) {
-		return http.StatusBadRequest, "enter a valid email address, like you@yourbusiness.lk"
+		return http.StatusBadRequest, "Please enter a valid email address, like you@yourbusiness.lk."
 	}
 	if isWeakPassword(password, email) {
-		return http.StatusBadRequest, "password is too weak: avoid all-digit, all-repeated, or email-derived passwords"
+		return http.StatusBadRequest, msgPasswordTooWeak
 	}
 	if _, err := s.Store.UserByEmail(ctx, email); err == nil {
-		return http.StatusConflict, "email already registered"
+		return http.StatusConflict, msgEmailTaken
+	} else if !errors.Is(err, postgres.ErrNotFound) {
+		// Let sign-up go on; a real clash still fails at CreateUser.
+		log.Printf("register: check email taken (email=%s): %v", observability.MaskEmail(email), err)
 	}
 	return 0, ""
 }
@@ -171,7 +186,7 @@ func looksLikeEmail(email string) bool {
 
 // handleRegisterCheck answers whether an email and password would pass
 // sign-up, without creating anything. Registration itself already says
-// "email already registered", so this reveals nothing new; it sits behind
+// that an email is taken, so this reveals nothing new; it sits behind
 // the same global rate limit as /auth/register.
 func (s *Server) handleRegisterCheck(w http.ResponseWriter, r *http.Request) {
 	var req struct {
@@ -213,7 +228,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	hash, err := auth.HashPassword(req.Password)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "register: hash password")
 		return
 	}
 
@@ -237,12 +252,15 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		// exists, isn't revoked/accepted/expired.
 		inv, err := s.Store.VendorInviteByCode(r.Context(), req.InviteCode)
 		if err != nil || inv.Revoked || inv.AcceptedAt != nil || time.Now().After(inv.ExpiresAt) {
-			writeErr(w, http.StatusBadRequest, "invalid or expired invite code")
+			if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+				log.Printf("register: look up invite code: %v", err)
+			}
+			writeErr(w, http.StatusBadRequest, "This invite code is wrong or has expired. Ask the business for a new invite.")
 			return
 		}
 		// An invite made out to an address only works for that address.
 		if inv.Email != "" && !strings.EqualFold(strings.TrimSpace(inv.Email), u.Email) {
-			writeErr(w, http.StatusBadRequest, "this invite was sent to a different email address")
+			writeErr(w, http.StatusBadRequest, "This invite was sent to a different email address. Please sign up with that address.")
 			return
 		}
 		invite = &inv
@@ -257,7 +275,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			req.Category = req.Categories[0]
 		}
 		if !domain.ValidCategoryID(req.Category) {
-			writeErr(w, http.StatusBadRequest, "unknown business category")
+			writeErr(w, http.StatusBadRequest, "Please pick a business category from the list.")
 			return
 		}
 		var validCategories []string
@@ -268,7 +286,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if !domain.ValidCategoryID(c) {
-				writeErr(w, http.StatusBadRequest, "unknown business category")
+				writeErr(w, http.StatusBadRequest, "Please pick a business category from the list.")
 				return
 			}
 			seenCats[c] = true
@@ -334,11 +352,12 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		if len(profile) > 0 {
 			if b, err := json.Marshal(profile); err == nil {
 				v.Profile = b
+			} else {
+				log.Printf("register: encode vendor profile vendor=%s: %v", v.ID, err)
 			}
 		}
 		if err := s.Store.UpsertVendor(r.Context(), v); err != nil {
-			log.Printf("register: create vendor: %v", err)
-			writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+			writeInternalErr(w, fmt.Errorf("create vendor %s: %w", v.ID, err), "register")
 			return
 		}
 		u.VendorID = &v.ID
@@ -355,16 +374,15 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		}
 		// Two sign-ups racing on the same email both pass the check above.
 		if postgres.IsUniqueViolation(err) {
-			writeErr(w, http.StatusConflict, "email already registered")
+			writeErr(w, http.StatusConflict, msgEmailTaken)
 			return
 		}
-		log.Printf("register: create user: %v", err)
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, fmt.Errorf("create user %s: %w", u.ID, err), "register")
 		return
 	}
 	if invite != nil {
 		if err := s.Store.AcceptVendorInvite(r.Context(), invite.ID, u.ID); err != nil {
-			writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+			writeInternalErr(w, fmt.Errorf("accept invite %s user=%s: %w", invite.ID, u.ID, err), "register")
 			return
 		}
 	} else if u.VendorID != nil {
@@ -377,7 +395,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	// what was actually just stored.
 	u, err = s.Store.UserByID(r.Context(), u.ID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, fmt.Errorf("reload new user %s: %w", u.ID, err), "register")
 		return
 	}
 	s.recordSignupAcceptance(r.Context(), u, req.AcceptedTermsVersion, req.SeenPrivacyVersion)
@@ -386,7 +404,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	s.emailWelcome(r.Context(), u) // email_lifecycle_send.go (travellers only)
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
-		s.writeSessionStartErr(w, err, "An unexpected error occurred. Please try again later.")
+		s.writeSessionStartErr(w, err, "Your account was created, but we couldn't sign you in. Please sign in now.")
 		return
 	}
 	u.AvatarURL = s.signMediaPath(u.AvatarURL)
@@ -410,8 +428,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	u, err := s.Store.UserByEmail(r.Context(), email)
 	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
 		// A lookup failure isn't a wrong password; don't report it as one.
-		log.Printf("login lookup email=%q: %v", email, err)
-		writeErr(w, http.StatusInternalServerError, "Sign-in is temporarily unavailable (account lookup failed). Please try again later.")
+		writeInternalErr(w, fmt.Errorf("look up account email=%s: %w", observability.MaskEmail(email), err), "login")
 		return
 	}
 	hash := dummyPasswordHash
@@ -421,14 +438,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	passwordOK := auth.CheckPassword(hash, req.Password)
 	if err != nil || !passwordOK {
 		s.loginLimit.recordFailure(limitKey)
-		writeErr(w, http.StatusUnauthorized, "invalid email or password")
+		writeErr(w, http.StatusUnauthorized, "Email or password is incorrect.")
 		return
 	}
 	s.loginLimit.reset(limitKey)
 	if u.TOTPEnabled {
 		pending, err := s.Tokens.IssueTwoFactorPending(u.ID)
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+			writeInternalErr(w, fmt.Errorf("issue two-step token user=%s: %w", u.ID, err), "login")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -439,7 +456,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
-		s.writeSessionStartErr(w, err, "An unexpected error occurred. Please try again later.")
+		s.writeSessionStartErr(w, err, "We couldn't sign you in just now. Please try again in a moment.")
 		return
 	}
 	u.AvatarURL = s.signMediaPath(u.AvatarURL)
@@ -477,10 +494,16 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	}
 	u.AvatarURL = s.signMediaPath(u.AvatarURL)
 	resp := meResp{User: u}
-	resp.AdultConfirmed, _ = s.Store.UserAdultConfirmed(r.Context(), u.ID)
+	adult, err := s.Store.UserAdultConfirmed(r.Context(), u.ID)
+	if err != nil {
+		log.Printf("me: load adult confirmation user=%s: %v", u.ID, err)
+	}
+	resp.AdultConfirmed = adult
 	if u.VendorID != nil {
 		if v, err := s.Store.VendorByID(r.Context(), *u.VendorID); err == nil {
 			resp.VendorStatus = &v.Status
+		} else {
+			log.Printf("me: load vendor status user=%s vendor=%s: %v", u.ID, *u.VendorID, err)
 		}
 	}
 	if u.Role == domain.RoleAdmin {
@@ -490,6 +513,8 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		resp.CanManageVendorLogins = s.hasAdminPermission(r.Context(), u.ID, u.Email, PermVendorLogins)
 		if perms, err := s.Store.AdminPermissions(r.Context(), u.ID); err == nil {
 			resp.AdminPermissions = perms
+		} else {
+			log.Printf("me: load admin permissions user=%s: %v", u.ID, err)
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -504,7 +529,7 @@ func (s *Server) handleUpdateDemoLocation(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if !u.DemoPrivilege && u.Role != domain.RoleAdmin {
-		writeErr(w, http.StatusForbidden, "demo privilege required")
+		writeErr(w, http.StatusForbidden, "Only developer demo accounts can change the demo location.")
 		return
 	}
 	var req struct {
@@ -561,7 +586,7 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		u.Interests = *req.Interests
 	}
 	if err := s.Store.UpdateUserProfile(r.Context(), u.ID, u.Name, u.Country, u.TravelStyle, u.Interests); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, fmt.Errorf("update profile user=%s: %w", u.ID, err), "update me")
 		return
 	}
 	u.AvatarURL = s.signMediaPath(u.AvatarURL)
@@ -587,24 +612,24 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !auth.CheckPassword(u.PasswordHash, req.CurrentPassword) {
-		writeErr(w, http.StatusUnauthorized, "current password is incorrect")
+		writeErr(w, http.StatusUnauthorized, "Your current password is incorrect.")
 		return
 	}
 	if len(req.NewPassword) < 10 {
-		writeErr(w, http.StatusBadRequest, "new password must be at least 10 characters")
+		writeErr(w, http.StatusBadRequest, msgPasswordTooShort)
 		return
 	}
 	if isWeakPassword(req.NewPassword, u.Email) {
-		writeErr(w, http.StatusBadRequest, "password is too weak: avoid all-digit, all-repeated, or email-derived passwords")
+		writeErr(w, http.StatusBadRequest, msgPasswordTooWeak)
 		return
 	}
 	hash, err := auth.HashPassword(req.NewPassword)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, fmt.Errorf("hash new password user=%s: %w", u.ID, err), "change password")
 		return
 	}
 	if err := s.Store.UpdateUserPassword(r.Context(), u.ID, hash); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, fmt.Errorf("save new password user=%s: %w", u.ID, err), "change password")
 		return
 	}
 	// UpdateUserPassword just bumped token_version in the DB â€” mirror that
@@ -616,7 +641,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	// every other device out.
 	token, err := s.keepOnlyThisSession(r, u)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, fmt.Errorf("re-issue session user=%s: %w", u.ID, err), "change password")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"token": token})
@@ -640,31 +665,31 @@ func (s *Server) handleUpdatePrivacy(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.ShareLocation != nil {
 		if err := s.Store.SetShareLocation(r.Context(), c.Subject, *req.ShareLocation); err != nil {
-			writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+			writeInternalErr(w, fmt.Errorf("set share location user=%s: %w", c.Subject, err), "update privacy")
 			return
 		}
 	}
 	if req.UsageAnalytics != nil {
 		if err := s.Store.SetUsageAnalytics(r.Context(), c.Subject, *req.UsageAnalytics); err != nil {
-			writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+			writeInternalErr(w, fmt.Errorf("set usage analytics user=%s: %w", c.Subject, err), "update privacy")
 			return
 		}
 	}
 	if req.VisibleToGroup != nil {
 		if err := s.Store.SetVisibleToGroup(r.Context(), c.Subject, *req.VisibleToGroup); err != nil {
-			writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+			writeInternalErr(w, fmt.Errorf("set visible to group user=%s: %w", c.Subject, err), "update privacy")
 			return
 		}
 	}
 	if req.CountVibeVotes != nil {
 		if err := s.Store.SetCountVibeVotes(r.Context(), c.Subject, *req.CountVibeVotes); err != nil {
-			writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+			writeInternalErr(w, fmt.Errorf("set count vibe votes user=%s: %w", c.Subject, err), "update privacy")
 			return
 		}
 	}
 	if req.PersonalisedOffers != nil {
 		if err := s.Store.SetPersonalisedOffers(r.Context(), c.Subject, *req.PersonalisedOffers); err != nil {
-			writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+			writeInternalErr(w, fmt.Errorf("set personalised offers user=%s: %w", c.Subject, err), "update privacy")
 			return
 		}
 	}
@@ -702,19 +727,19 @@ func (s *Server) handleUpdateMyContact(w http.ResponseWriter, r *http.Request) {
 	}
 	email := strings.TrimSpace(strings.ToLower(req.Email))
 	if email == "" {
-		writeErr(w, http.StatusBadRequest, "email is required")
+		writeErr(w, http.StatusBadRequest, "Please enter your email address.")
 		return
 	}
 	if email != u.Email {
 		// The email is the login, so changing it needs the password; that
 		// lives in PUT /me/email.
-		writeErr(w, http.StatusBadRequest, "to change your login email, use Change email (it needs your password)")
+		writeErr(w, http.StatusBadRequest, "To change your login email, use Change email. It asks for your password.")
 		return
 	}
 	newPhone := phone.Normalize(req.Phone)
 	phoneChanged := phone.Key(newPhone) != phone.Key(u.Phone)
 	if err := s.Store.UpdateUserContact(r.Context(), u.ID, req.Name, email, newPhone, phoneChanged); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, fmt.Errorf("update contact user=%s: %w", u.ID, err), "update my contact")
 		return
 	}
 	u.Name, u.Email, u.Phone = req.Name, email, newPhone
@@ -744,11 +769,11 @@ func (s *Server) handleChangeMyEmail(w http.ResponseWriter, r *http.Request) {
 	}
 	email := strings.TrimSpace(strings.ToLower(req.Email))
 	if email == "" || !strings.Contains(email, "@") || len(email) > 254 {
-		writeErr(w, http.StatusBadRequest, "enter a valid email address")
+		writeErr(w, http.StatusBadRequest, "Please enter a valid email address.")
 		return
 	}
 	if !auth.CheckPassword(u.PasswordHash, req.CurrentPassword) {
-		writeErr(w, http.StatusUnauthorized, "current password is incorrect (if you sign in with Google or Apple, set a password with \"Forgot password\" first)")
+		writeErr(w, http.StatusUnauthorized, "Your current password is incorrect. If you sign in with Google or Apple, set a password with \"Forgot password\" first.")
 		return
 	}
 	if email == u.Email {
@@ -758,11 +783,11 @@ func (s *Server) handleChangeMyEmail(w http.ResponseWriter, r *http.Request) {
 	// Super-admin status is configured by email; an account must never be
 	// able to move onto one of those addresses.
 	if s.isSuperAdmin(email) {
-		writeErr(w, http.StatusConflict, "email already registered")
+		writeErr(w, http.StatusConflict, msgEmailInUse)
 		return
 	}
 	if _, err := s.Store.UserByEmail(r.Context(), email); err == nil {
-		writeErr(w, http.StatusConflict, "email already registered")
+		writeErr(w, http.StatusConflict, msgEmailInUse)
 		return
 	} else if !errors.Is(err, postgres.ErrNotFound) {
 		storeErr(w, err)
@@ -770,7 +795,7 @@ func (s *Server) handleChangeMyEmail(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.Store.UpdateUserEmail(r.Context(), u.ID, email); err != nil {
 		if postgres.IsUniqueViolation(err) {
-			writeErr(w, http.StatusConflict, "email already registered")
+			writeErr(w, http.StatusConflict, msgEmailInUse)
 			return
 		}
 		storeErr(w, err)
@@ -781,7 +806,7 @@ func (s *Server) handleChangeMyEmail(w http.ResponseWriter, r *http.Request) {
 	}
 	token, err := s.keepOnlyThisSession(r, u)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, fmt.Errorf("re-issue session after email change user=%s: %w", u.ID, err), "change email")
 		return
 	}
 	if old := u.Email; !strings.HasSuffix(old, "@spotto.dev") {
@@ -813,7 +838,7 @@ func (s *Server) handleUpdateNotificationPrefs(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if err := s.Store.UpdateNotificationPrefs(r.Context(), c.Subject, req.Redemptions, req.Reviews, req.Payouts, req.GrowthTips, req.WeeklyReport); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, fmt.Errorf("save notification prefs user=%s: %w", c.Subject, err), "update notification prefs")
 		return
 	}
 	writeJSON(w, http.StatusOK, req)
@@ -856,9 +881,16 @@ func (s *Server) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	s.resetLimit.recordFailure(limitKey) // bounds requests per key; never reset â€” resends should stay rate-limited too
 
-	if u, err := s.Store.UserByEmail(r.Context(), email); err == nil {
+	// Failures are logged, never shown: the answer is the same either way.
+	u, err := s.Store.UserByEmail(r.Context(), email)
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		log.Printf("forgot password: look up account email=%s: %v", observability.MaskEmail(email), err)
+	}
+	if err == nil {
 		raw := newResetToken()
-		if err := s.Store.CreatePasswordResetToken(r.Context(), newID("prt"), u.ID, hashResetToken(raw), time.Now().Add(1*time.Hour)); err == nil {
+		if err := s.Store.CreatePasswordResetToken(r.Context(), newID("prt"), u.ID, hashResetToken(raw), time.Now().Add(1*time.Hour)); err != nil {
+			log.Printf("forgot password: store reset link user=%s: %v", u.ID, err)
+		} else {
 			link := s.VendorAppURL + "/login?resetToken=" + raw
 			switch {
 			case u.Role == domain.RoleAdmin:
@@ -869,9 +901,11 @@ func (s *Server) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 				log.Printf("forgot password: PUBLIC_API_URL unset, sending traveller %s the vendor-app reset link", u.ID)
 			}
 			to, body := u.Email, resetEmailHTML(link)
-			_ = s.queueEmail(r.Context(), outEmail{Key: emailPasswordReset, To: to, ToUserID: u.ID,
-				Subject: "Reset your " + brand.Name + " password", HTML: body})
-			log.Printf("forgot password mail queued user=%s", u.ID)
+			// queueEmail logs its own failure.
+			if err := s.queueEmail(r.Context(), outEmail{Key: emailPasswordReset, To: to, ToUserID: u.ID,
+				Subject: "Reset your " + brand.Name + " password", HTML: body}); err == nil {
+				log.Printf("forgot password: reset mail queued user=%s", u.ID)
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -885,12 +919,16 @@ func (s *Server) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleVerifyResetToken(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Query().Get("token")
 	if token == "" {
-		writeErr(w, http.StatusBadRequest, "invalid or expired reset link")
+		writeErr(w, http.StatusBadRequest, msgResetLinkBad)
 		return
 	}
 	rt, err := s.Store.PasswordResetTokenByHash(r.Context(), hashResetToken(token))
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		writeInternalErr(w, err, "verify reset link: look up token")
+		return
+	}
 	if err != nil || rt.UsedAt != nil || time.Now().After(rt.ExpiresAt) {
-		writeErr(w, http.StatusBadRequest, "invalid or expired reset link")
+		writeErr(w, http.StatusBadRequest, msgResetLinkBad)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"valid": true})
@@ -915,28 +953,32 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 // otherwise the status and user-facing message to report. Shared by the
 // JSON endpoint and the traveller reset page (reset_page.go).
 func (s *Server) resetPassword(ctx context.Context, token, newPassword string) (int, string) {
-	const unexpected = "An unexpected error occurred. Please try again later."
+	const unexpected = msgInternal
 	if token == "" {
-		return http.StatusBadRequest, "invalid or expired reset link"
+		return http.StatusBadRequest, msgResetLinkBad
 	}
 	rt, err := s.Store.PasswordResetTokenByHash(ctx, hashResetToken(token))
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		log.Printf("reset password: look up token: %v", err)
+		return http.StatusInternalServerError, unexpected
+	}
 	if err != nil || rt.UsedAt != nil || time.Now().After(rt.ExpiresAt) {
-		return http.StatusBadRequest, "invalid or expired reset link"
+		return http.StatusBadRequest, msgResetLinkBad
 	}
 	u, err := s.Store.UserByID(ctx, rt.UserID)
 	if err != nil {
-		log.Printf("reset password user=%s: %v", rt.UserID, err)
+		log.Printf("reset password: load user=%s: %v", rt.UserID, err)
 		return http.StatusInternalServerError, unexpected
 	}
 	if len(newPassword) < 10 {
-		return http.StatusBadRequest, "new password must be at least 10 characters"
+		return http.StatusBadRequest, msgPasswordTooShort
 	}
 	if isWeakPassword(newPassword, u.Email) {
-		return http.StatusBadRequest, "password is too weak — avoid all-digit, all-repeated, or email-derived passwords"
+		return http.StatusBadRequest, msgPasswordTooWeak
 	}
 	hash, err := auth.HashPassword(newPassword)
 	if err != nil {
-		log.Printf("reset password hash user=%s: %v", u.ID, err)
+		log.Printf("reset password: hash user=%s: %v", u.ID, err)
 		return http.StatusInternalServerError, unexpected
 	}
 	// One transaction: consume the token (a concurrent use loses), set the
@@ -944,9 +986,9 @@ func (s *Server) resetPassword(ctx context.Context, token, newPassword string) (
 	// refresh token can't outlive the reset.
 	if err := s.Store.ResetPasswordWithToken(ctx, rt.ID, u.ID, hash); err != nil {
 		if errors.Is(err, postgres.ErrNotFound) {
-			return http.StatusBadRequest, "invalid or expired reset link"
+			return http.StatusBadRequest, msgResetLinkBad
 		}
-		log.Printf("reset password update user=%s: %v", u.ID, err)
+		log.Printf("reset password: save user=%s: %v", u.ID, err)
 		return http.StatusInternalServerError, unexpected
 	}
 	return http.StatusOK, ""
@@ -956,13 +998,13 @@ func (s *Server) resetPassword(ctx context.Context, token, newPassword string) (
 func (s *Server) requireVendor(w http.ResponseWriter, r *http.Request) (domain.Vendor, bool) {
 	c := auth.FromContext(r.Context())
 	if c.VendorID == "" {
-		writeErr(w, http.StatusForbidden, "no vendor account")
+		writeErr(w, http.StatusForbidden, msgNoVendorAccount)
 		return domain.Vendor{}, false
 	}
 	v, err := s.Store.VendorByID(r.Context(), c.VendorID)
 	if err != nil {
-		if err == postgres.ErrNotFound {
-			writeErr(w, http.StatusForbidden, "no vendor account")
+		if errors.Is(err, postgres.ErrNotFound) {
+			writeErr(w, http.StatusForbidden, msgNoVendorAccount)
 		} else {
 			storeErr(w, err)
 		}
@@ -1023,6 +1065,9 @@ func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	// Read the address first: it's gone once the account is.
 	gone, lookupErr := s.Store.UserByID(r.Context(), c.Subject)
+	if lookupErr != nil {
+		log.Printf("delete account: load user=%s for the goodbye email: %v", c.Subject, lookupErr)
+	}
 	if err := s.Store.DeleteUser(r.Context(), c.Subject); err != nil {
 		storeErr(w, err)
 		return
@@ -1048,47 +1093,59 @@ func (s *Server) handleExportData(w http.ResponseWriter, r *http.Request) {
 
 	savedPlaces, err := s.Store.SavedPlaces(ctx, c.Subject)
 	if err != nil {
+		log.Printf("export data: load savedPlaces user=%s: %v (exported as empty)", c.Subject, err)
 		savedPlaces = []domain.SavedPlace{}
 	}
 	inspirationLinks, err := s.Store.InspirationLinks(ctx, c.Subject)
 	if err != nil {
+		log.Printf("export data: load inspirationLinks user=%s: %v (exported as empty)", c.Subject, err)
 		inspirationLinks = []domain.InspirationLink{}
 	}
 	trips, err := s.Store.TripsByOwner(ctx, c.Subject)
 	if err != nil {
+		log.Printf("export data: load trips user=%s: %v (exported as empty)", c.Subject, err)
 		trips = []domain.Trip{}
 	}
 	reviews, err := s.Store.ReviewsByTraveller(ctx, c.Subject)
 	if err != nil {
+		log.Printf("export data: load reviews user=%s: %v (exported as empty)", c.Subject, err)
 		reviews = []domain.Review{}
 	}
 	checkins, err := s.Store.CheckinsByTraveller(ctx, c.Subject)
 	if err != nil {
+		log.Printf("export data: load checkins user=%s: %v (exported as empty)", c.Subject, err)
 		checkins = []domain.Checkin{}
 	}
 	vibeCheckins, err := s.Store.VibeCheckinsByTraveller(ctx, c.Subject)
 	if err != nil {
+		log.Printf("export data: load vibeCheckins user=%s: %v (exported as empty)", c.Subject, err)
 		vibeCheckins = []domain.VibeCheckin{}
 	}
 	questCompletions, err := s.Store.ListQuestCompletions(ctx, domain.QuestCompletionFilter{TravellerID: c.Subject, Limit: 1000})
 	if err != nil {
+		log.Printf("export data: load questCompletions user=%s: %v (exported as empty)", c.Subject, err)
 		questCompletions = []domain.QuestCompletion{}
 	}
 	claims, err := s.Store.ClaimsByTraveller(ctx, c.Subject)
 	if err != nil {
+		log.Printf("export data: load claims user=%s: %v (exported as empty)", c.Subject, err)
 		claims = []domain.Claim{}
 	}
 	guideConversations, err := s.Store.GuideConversationsByTraveller(ctx, c.Subject)
 	if err != nil {
+		log.Printf("export data: load guideConversations user=%s: %v (exported as empty)", c.Subject, err)
 		guideConversations = []domain.GuideConversation{}
 	}
 	userSessions, err := s.Store.AllUserSessions(ctx, c.Subject)
 	if err != nil {
+		log.Printf("export data: load userSessions user=%s: %v (exported as empty)", c.Subject, err)
 		userSessions = []domain.Session{}
 	}
 	var matchProfile any
 	if mp, err := s.Store.MatchProfile(ctx, c.Subject); err == nil {
 		matchProfile = newMatchProfileResponse(mp.Profile, true, mp.OnboardingCompletedAt, &mp.UpdatedAt)
+	} else if !errors.Is(err, postgres.ErrNotFound) {
+		log.Printf("export data: load match profile user=%s: %v (exported as empty)", c.Subject, err)
 	}
 
 	now := time.Now().UTC()
@@ -1133,12 +1190,13 @@ func (s *Server) handleAppleAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.IdentityToken == "" {
-		writeErr(w, http.StatusBadRequest, "identityToken required")
+		writeErr(w, http.StatusBadRequest, "Apple didn't send a sign-in token. Please try signing in with Apple again.")
 		return
 	}
 	identity, err := s.AppleAuth.Verify(r.Context(), req.IdentityToken)
 	if err != nil {
-		writeErr(w, http.StatusUnauthorized, "invalid Apple sign-in")
+		log.Printf("apple sign-in: verify identity token: %v", err)
+		writeErr(w, http.StatusUnauthorized, "We couldn't confirm your Apple sign-in. Please try again.")
 		return
 	}
 	appleID := identity.Subject
@@ -1150,7 +1208,7 @@ func (s *Server) handleAppleAuth(w http.ResponseWriter, r *http.Request) {
 	// accounts; vendor/admin accounts must use the normal login flow.
 	travellerOnly := func(u domain.User) bool {
 		if u.Role != domain.RoleTraveller {
-			writeErr(w, http.StatusForbidden, "this account must sign in with email and password")
+			writeErr(w, http.StatusForbidden, "This account signs in with email and password. Please use that instead.")
 			return false
 		}
 		return true
@@ -1165,7 +1223,7 @@ func (s *Server) handleAppleAuth(w http.ResponseWriter, r *http.Request) {
 		s.trustProviderEmail(r.Context(), &u, verifiedEmail)
 		token, refresh, err := s.startSession(r, u)
 		if err != nil {
-			s.writeSessionStartErr(w, err, "token generation failed")
+			s.writeSessionStartErr(w, err, "We couldn't sign you in just now. Please try again in a moment.")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"token": token, "refreshToken": refresh, "user": u})
@@ -1179,11 +1237,13 @@ func (s *Server) handleAppleAuth(w http.ResponseWriter, r *http.Request) {
 			if !travellerOnly(existing) {
 				return
 			}
-			_ = s.Store.LinkUserAppleID(r.Context(), existing.ID, appleID)
+			if err := s.Store.LinkUserAppleID(r.Context(), existing.ID, appleID); err != nil {
+				log.Printf("apple sign-in: link Apple ID to existing user=%s: %v", existing.ID, err)
+			}
 			s.trustProviderEmail(r.Context(), &existing, verifiedEmail)
 			token, refresh, err := s.startSession(r, existing)
 			if err != nil {
-				s.writeSessionStartErr(w, err, "token generation failed")
+				s.writeSessionStartErr(w, err, "We couldn't sign you in just now. Please try again in a moment.")
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"token": token, "refreshToken": refresh, "user": existing})
@@ -1213,22 +1273,24 @@ func (s *Server) handleAppleAuth(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.Store.CreateUser(r.Context(), newUser); err != nil {
-		writeErr(w, http.StatusInternalServerError, "could not create user account")
+		writeInternalErr(w, fmt.Errorf("create Apple user %s: %w", newUser.ID, err), "apple sign-in")
 		return
 	}
 
-	_ = s.Store.LinkUserAppleID(r.Context(), newUser.ID, appleID)
+	if err := s.Store.LinkUserAppleID(r.Context(), newUser.ID, appleID); err != nil {
+		log.Printf("apple sign-in: link Apple ID to new user=%s: %v", newUser.ID, err)
+	}
 
 	u, err = s.Store.UserByID(r.Context(), newUser.ID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, fmt.Errorf("reload Apple user %s: %w", newUser.ID, err), "apple sign-in")
 		return
 	}
 	s.emailWelcome(r.Context(), u) // email_lifecycle_send.go
 
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
-		s.writeSessionStartErr(w, err, "token generation failed")
+		s.writeSessionStartErr(w, err, "We couldn't sign you in just now. Please try again in a moment.")
 		return
 	}
 

@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -10,6 +12,7 @@ import (
 
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/store/postgres"
 )
 
 // RequireAdminTwoFactor keeps admins who haven't turned on two-step sign-in
@@ -24,19 +27,20 @@ func (s *Server) RequireAdminTwoFactor(next http.Handler) http.Handler {
 		}
 		c := auth.FromContext(r.Context())
 		if c == nil {
-			writeErr(w, http.StatusForbidden, "you don't have permission to do this")
+			writeErr(w, http.StatusForbidden, "You don't have permission to do this.")
 			return
 		}
 		u, err := s.Store.UserByID(r.Context(), c.Subject)
+		if errors.Is(err, postgres.ErrNotFound) {
+			writeErr(w, http.StatusForbidden, "You don't have permission to do this.")
+			return
+		}
 		if err != nil {
-			writeErr(w, http.StatusForbidden, "you don't have permission to do this")
+			writeInternalErr(w, fmt.Errorf("load admin user=%s for the two-step check: %w", c.Subject, err), "admin 2FA gate")
 			return
 		}
 		if !u.TOTPEnabled {
-			writeJSON(w, http.StatusForbidden, map[string]string{
-				"error": "Turn on two-step sign-in on your Profile page to use the Command Center.",
-				"code":  "admin_2fa_required",
-			})
+			writeErrCode(w, http.StatusForbidden, "admin_2fa_required", "Turn on two-step sign-in on your Profile page to use the Command Center.")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -135,11 +139,11 @@ func (s *Server) handleAdminResetTwoFactor(w http.ResponseWriter, r *http.Reques
 	}
 	reason := sanitizeText(req.Reason, 500)
 	if reason == "" {
-		writeErr(w, http.StatusBadRequest, "reason is required")
+		writeErr(w, http.StatusBadRequest, "Please give a reason. It is saved in the audit log.")
 		return
 	}
 	if c := auth.FromContext(r.Context()); c != nil && c.Subject == id {
-		writeErr(w, http.StatusConflict, "ask another super-admin to reset your own two-step sign-in")
+		writeErr(w, http.StatusConflict, "You can't reset your own two-step sign-in. Ask another super-admin to do it.")
 		return
 	}
 	u, err := s.Store.UserByID(r.Context(), id)
@@ -148,7 +152,7 @@ func (s *Server) handleAdminResetTwoFactor(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if u.Role != domain.RoleAdmin {
-		writeErr(w, http.StatusBadRequest, "only admin accounts can be reset here")
+		writeErr(w, http.StatusBadRequest, "Only admin accounts can be reset here.")
 		return
 	}
 	if err := s.Store.DisableUserTOTP(r.Context(), u.ID); err != nil {

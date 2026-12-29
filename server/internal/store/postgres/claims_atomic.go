@@ -41,14 +41,14 @@ var (
 func (s *Store) ClaimOnce(ctx context.Context, c domain.Claim, offerLimit int) (domain.Claim, bool, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return domain.Claim{}, false, err
+		return domain.Claim{}, false, wrapErr("ClaimOnce: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 
 	if _, err := tx.Exec(ctx,
 		`SELECT pg_advisory_xact_lock(hashtextextended('claim:' || $1 || ':' || $2, 0))`,
 		c.TravellerID, c.PlaceID); err != nil {
-		return domain.Claim{}, false, err
+		return domain.Claim{}, false, wrapErr("ClaimOnce: select", err)
 	}
 
 	if c.OfferID != nil {
@@ -89,7 +89,7 @@ func (s *Store) ClaimOnce(ctx context.Context, c domain.Claim, offerLimit int) (
 
 	if c.OfferID != nil && offerLimit > 0 {
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM offers WHERE id=$1 FOR UPDATE`, *c.OfferID); err != nil {
-			return domain.Claim{}, false, err
+			return domain.Claim{}, false, wrapErr("ClaimOnce: select from offers", err)
 		}
 		var n int
 		if err := tx.QueryRow(ctx, `
@@ -97,7 +97,7 @@ func (s *Store) ClaimOnce(ctx context.Context, c domain.Claim, offerLimit int) (
 			WHERE offer_id=$1 AND `+couponInUse+`
 			  AND ($3::timestamptz IS NULL OR period_start = $3)`,
 			*c.OfferID, c.ClaimedAt, c.PeriodStart).Scan(&n); err != nil {
-			return domain.Claim{}, false, err
+			return domain.Claim{}, false, wrapErr("ClaimOnce: query row", err)
 		}
 		if n >= offerLimit {
 			return domain.Claim{}, false, ErrOfferLimitReached
@@ -105,10 +105,10 @@ func (s *Store) ClaimOnce(ctx context.Context, c domain.Claim, offerLimit int) (
 	}
 
 	if _, err := tx.Exec(ctx, insertClaimSQL, insertClaimArgs(c)...); err != nil {
-		return domain.Claim{}, false, err
+		return domain.Claim{}, false, wrapErr("ClaimOnce: exec", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return domain.Claim{}, false, err
+		return domain.Claim{}, false, wrapErr("ClaimOnce: commit", err)
 	}
 	return c, true, nil
 }
@@ -152,21 +152,21 @@ func (s *Store) FillCouponsLeft(ctx context.Context, offers []domain.Offer, now 
 		  AND (c.status = 'redeemed' OR (c.status = 'claimed' AND (c.expires_at IS NULL OR c.expires_at > $2)))
 		GROUP BY t.id`, ids, now, periods)
 	if err != nil {
-		return err
+		return wrapErr("FillCouponsLeft: select", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id string
 		var n int
 		if err := rows.Scan(&id, &n); err != nil {
-			return err
+			return wrapErr("FillCouponsLeft: read row", err)
 		}
 		if i, ok := idx[id]; ok {
 			left := max(offers[i].Limit-n, 0)
 			offers[i].CouponsLeft = &left
 		}
 	}
-	return rows.Err()
+	return wrapErr("FillCouponsLeft: read rows", rows.Err())
 }
 
 // ExpireCoupons marks unused coupons expired once their window has ended
@@ -178,7 +178,7 @@ func (s *Store) ExpireCoupons(ctx context.Context, now time.Time) (int64, error)
 		UPDATE claims SET status = 'expired'
 		WHERE status = 'claimed' AND expires_at IS NOT NULL AND expires_at <= $1`, now)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("ExpireCoupons: update claims", err)
 	}
 	n := tag.RowsAffected()
 	tag, err = s.Pool.Exec(ctx, `
@@ -187,7 +187,7 @@ func (s *Store) ExpireCoupons(ctx context.Context, now time.Time) (int64, error)
 		WHERE c.offer_id = o.id AND c.status = 'claimed' AND o.status = 'ended'
 		  AND NOT EXISTS (SELECT 1 FROM booking_offers b WHERE b.claim_id = c.id)`)
 	if err != nil {
-		return n, err
+		return n, wrapErr("ExpireCoupons: update claims", err)
 	}
 	return n + tag.RowsAffected(), nil
 }

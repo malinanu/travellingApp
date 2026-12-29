@@ -26,7 +26,7 @@ func scanGeoPlace(row pgx.Row) (domain.GeoPlace, error) {
 		return p, ErrNotFound
 	}
 	if err != nil {
-		return p, err
+		return p, wrapErr("scanGeoPlace: read row", err)
 	}
 	_ = json.Unmarshal(types, &p.Types)
 	if p.Types == nil {
@@ -48,7 +48,7 @@ func (s *Store) GeoPlacesByIDs(ctx context.Context, ids []string) (map[string]do
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT `+geoPlaceCols+` FROM geo_places WHERE id = ANY($1)`, ids)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("GeoPlacesByIDs: query", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -81,7 +81,7 @@ func (s *Store) UpsertGeoPlace(ctx context.Context, p domain.GeoPlace) (string, 
 		RETURNING id`,
 		p.ID, p.GooglePlaceID, p.Name, p.Lat, p.Lng, p.Address, p.City, p.CountryCode, p.Kind,
 		p.Rating, p.RatingCount, p.PhotoName, p.MapsURL, types).Scan(&id)
-	return id, err
+	return id, wrapErr("UpsertGeoPlace: insert into geo_places", err)
 }
 
 // GeoPlaceQuery returns the cached result of a text search: found reports
@@ -93,7 +93,7 @@ func (s *Store) GeoPlaceQuery(ctx context.Context, key string) (geoPlaceID strin
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, err
+		return "", false, wrapErr("GeoPlaceQuery: select from geo_place_queries", err)
 	}
 	if id != nil {
 		geoPlaceID = *id
@@ -110,7 +110,7 @@ func (s *Store) SaveGeoPlaceQuery(ctx context.Context, key, geoPlaceID string) e
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO geo_place_queries (query_key, geo_place_id) VALUES ($1,$2)
 		ON CONFLICT (query_key) DO UPDATE SET geo_place_id=EXCLUDED.geo_place_id, created_at=now()`, key, id)
-	return err
+	return wrapErr("SaveGeoPlaceQuery: insert into geo_place_queries", err)
 }
 
 // CatalogPlace is the location of a Spotto catalog place.
@@ -131,14 +131,14 @@ func (s *Store) CatalogPlacesInBox(ctx context.Context, minLat, maxLat, minLng, 
 		  AND (data->>'lat')::float8 BETWEEN $1 AND $2
 		  AND (data->>'lng')::float8 BETWEEN $3 AND $4`, minLat, maxLat, minLng, maxLng)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("CatalogPlacesInBox: select from places", err)
 	}
 	defer rows.Close()
 	var out []CatalogPlace
 	for rows.Next() {
 		var p CatalogPlace
 		if err := rows.Scan(&p.ID, &p.Name, &p.Lat, &p.Lng); err != nil {
-			return nil, err
+			return nil, wrapErr("CatalogPlacesInBox: read row", err)
 		}
 		out = append(out, p)
 	}
@@ -157,7 +157,7 @@ func scanLinkExtraction(row pgx.Row) (domain.LinkExtraction, error) {
 		return e, ErrNotFound
 	}
 	if err != nil {
-		return e, err
+		return e, wrapErr("scanLinkExtraction: read row", err)
 	}
 	_ = json.Unmarshal(results, &e.Results)
 	if e.Results == nil {
@@ -171,7 +171,7 @@ func (s *Store) EnsureLinkExtraction(ctx context.Context, canonicalURL, platform
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO link_extractions (canonical_url, platform) VALUES ($1,$2)
 		ON CONFLICT (canonical_url) DO NOTHING`, canonicalURL, platform)
-	return err
+	return wrapErr("EnsureLinkExtraction: insert into link_extractions", err)
 }
 
 func (s *Store) LinkExtraction(ctx context.Context, canonicalURL string) (domain.LinkExtraction, error) {
@@ -187,7 +187,7 @@ func (s *Store) LinkExtractionsByURLs(ctx context.Context, urls []string) (map[s
 	rows, err := s.Pool.Query(ctx,
 		`SELECT `+linkExtractionCols+` FROM link_extractions WHERE canonical_url = ANY($1)`, urls)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("LinkExtractionsByURLs: query", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -225,7 +225,7 @@ func (s *Store) ResetStuckExtractions(ctx context.Context, olderThan time.Durati
 	tag, err := s.Pool.Exec(ctx, `
 		UPDATE link_extractions SET status='pending', next_attempt_at=now()
 		WHERE status='processing' AND updated_at < now() - make_interval(secs => $1)`, olderThan.Seconds())
-	return tag.RowsAffected(), err
+	return tag.RowsAffected(), wrapErr("ResetStuckExtractions: update link_extractions", err)
 }
 
 // FinishExtraction stores a finished job's outcome.
@@ -240,7 +240,7 @@ func (s *Store) FinishExtraction(ctx context.Context, e domain.LinkExtraction) e
 		WHERE canonical_url=$1`,
 		e.CanonicalURL, e.Status, e.Error, e.Caption, e.Author, e.ThumbnailURL, results, e.Model,
 		e.VideoBytes, e.VideoSecs, e.ProcessingMs, clipDetail(e.ErrorDetail))
-	return err
+	return wrapErr("FinishExtraction: update link_extractions", err)
 }
 
 // RetryExtractionLater puts a failed attempt back in the queue after delay.
@@ -255,7 +255,7 @@ func (s *Store) RetryExtractionLaterDetail(ctx context.Context, canonicalURL, er
 		UPDATE link_extractions SET status='pending', error=$2, error_detail=$4,
 			next_attempt_at=now() + make_interval(secs => $3), updated_at=now()
 		WHERE canonical_url=$1`, canonicalURL, errMsg, delay.Seconds(), clipDetail(detail))
-	return err
+	return wrapErr("RetryExtractionLaterDetail: update link_extractions", err)
 }
 
 // RequeueExtraction starts a link over (a traveller's "Retry").
@@ -263,7 +263,7 @@ func (s *Store) RequeueExtraction(ctx context.Context, canonicalURL string) erro
 	_, err := s.Pool.Exec(ctx, `
 		UPDATE link_extractions SET status='pending', error='', error_detail='', attempts=0, next_attempt_at=now(), updated_at=now()
 		WHERE canonical_url=$1 AND status IN ('failed','partial')`, canonicalURL)
-	return err
+	return wrapErr("RequeueExtraction: update link_extractions", err)
 }
 
 const inspirationLinkCols = `id, user_id, url, canonical_url, note, created_at`
@@ -274,7 +274,7 @@ func scanInspirationLink(row pgx.Row) (domain.InspirationLink, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return l, ErrNotFound
 	}
-	return l, err
+	return l, wrapErr("scanInspirationLink: read row", err)
 }
 
 // CreateInspirationLink saves a link for a user. Saving the same link again
@@ -300,7 +300,7 @@ func (s *Store) InspirationLinks(ctx context.Context, userID string) ([]domain.I
 	rows, err := s.Pool.Query(ctx,
 		`SELECT `+inspirationLinkCols+` FROM inspiration_links WHERE user_id=$1 ORDER BY created_at DESC`, userID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("InspirationLinks: query", err)
 	}
 	defer rows.Close()
 	out := []domain.InspirationLink{}
@@ -324,7 +324,7 @@ func (s *Store) DeleteInspirationLink(ctx context.Context, userID, id string) er
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("DeleteInspirationLink: delete from inspiration_links", err)
 }
 
 // CountInspirationLinksSince counts links a user saved since t (the daily limit).
@@ -332,7 +332,7 @@ func (s *Store) CountInspirationLinksSince(ctx context.Context, userID string, t
 	var n int
 	err := s.Pool.QueryRow(ctx,
 		`SELECT count(*) FROM inspiration_links WHERE user_id=$1 AND created_at >= $2`, userID, t).Scan(&n)
-	return n, err
+	return n, wrapErr("CountInspirationLinksSince: select from inspiration_links", err)
 }
 
 // LinksForExtraction lists every user link waiting on one extraction.
@@ -340,7 +340,7 @@ func (s *Store) LinksForExtraction(ctx context.Context, canonicalURL string) ([]
 	rows, err := s.Pool.Query(ctx,
 		`SELECT `+inspirationLinkCols+` FROM inspiration_links WHERE canonical_url=$1`, canonicalURL)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("LinksForExtraction: query", err)
 	}
 	defer rows.Close()
 	var out []domain.InspirationLink
@@ -362,7 +362,7 @@ func scanSavedPlace(row pgx.Row) (domain.SavedPlace, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, ErrNotFound
 	}
-	return p, err
+	return p, wrapErr("scanSavedPlace: read row", err)
 }
 
 func nullable(s string) *string {
@@ -393,7 +393,7 @@ func (s *Store) SavedPlaces(ctx context.Context, userID string) ([]domain.SavedP
 	rows, err := s.Pool.Query(ctx,
 		`SELECT `+savedPlaceCols+` FROM saved_places WHERE user_id=$1 ORDER BY created_at DESC`, userID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("SavedPlaces: query", err)
 	}
 	defer rows.Close()
 	out := []domain.SavedPlace{}
@@ -412,5 +412,5 @@ func (s *Store) DeleteSavedPlace(ctx context.Context, userID, id string) error {
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("DeleteSavedPlace: delete from saved_places", err)
 }

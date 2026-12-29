@@ -20,6 +20,7 @@ package httpapi
 
 import (
 	"encoding/csv"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -72,14 +73,14 @@ func leadFilterFrom(r *http.Request, valid func(string) bool) (postgres.LeadFilt
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > leadsPageMax() {
-			return f, "limit must be between 1 and " + strconv.Itoa(leadsPageMax())
+			return f, "The page size (limit) must be between 1 and " + strconv.Itoa(leadsPageMax()) + "."
 		}
 		f.Limit = n
 	}
 	if v := q.Get("offset"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 {
-			return f, "offset must be 0 or more"
+			return f, "The offset must be 0 or more."
 		}
 		f.Offset = n
 	}
@@ -121,7 +122,7 @@ func (s *Server) handleAdminUpdateContactLead(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if !postgres.ValidLeadStatus(in.Status) {
-		writeErr(w, http.StatusBadRequest, "status must be new, replied or closed")
+		writeErr(w, http.StatusBadRequest, "The status must be new, replied or closed.")
 		return
 	}
 	prevStatus, prevNote, err := s.Store.ContactLeadStatus(r.Context(), id)
@@ -133,7 +134,7 @@ func (s *Server) handleAdminUpdateContactLead(w http.ResponseWriter, r *http.Req
 	if in.Note != nil {
 		note = strings.TrimSpace(*in.Note)
 		if len(note) > leadsNoteMax {
-			writeErr(w, http.StatusBadRequest, "keep the note under "+strconv.Itoa(leadsNoteMax)+" characters")
+			writeErr(w, http.StatusBadRequest, "Please keep the note under "+strconv.Itoa(leadsNoteMax)+" characters.")
 			return
 		}
 	}
@@ -221,6 +222,9 @@ func (s *Server) handleAdminContactLeadsExport(w http.ResponseWriter, r *http.Re
 			c.Status, csvTime(c.StatusChangedAt), csvSafe(c.StatusChangedByEmail), csvSafe(c.Note), csvSafe(c.Message)})
 	}
 	cw.Flush()
+	if err := cw.Error(); err != nil {
+		log.Printf("admin leads export: write contact CSV (%d rows): %v", len(items), err)
+	}
 }
 
 func (s *Server) handleAdminNewsletterLeadsExport(w http.ResponseWriter, r *http.Request) {
@@ -243,4 +247,7 @@ func (s *Server) handleAdminNewsletterLeadsExport(w http.ResponseWriter, r *http
 			csvTime(n.ConfirmedAt), csvTime(n.UnsubscribedAt), n.UnsubscribeSource})
 	}
 	cw.Flush()
+	if err := cw.Error(); err != nil {
+		log.Printf("admin leads export: write newsletter CSV (%d rows): %v", len(items), err)
+	}
 }

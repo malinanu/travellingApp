@@ -115,7 +115,7 @@ func (s *Server) handlePostEngineEvents(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if limit := engineEventsMaxBatch(); len(req.Events) > limit {
-		writeErr(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("at most %d events per request", limit))
+		writeErr(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("Send at most %d events per request.", limit))
 		return
 	}
 	now := time.Now()
@@ -147,7 +147,7 @@ func (s *Server) logEngineEvents(ctx context.Context, userID string, events ...d
 		}
 	}
 	if _, err := s.Store.InsertEngineEvents(context.WithoutCancel(ctx), userID, events); err != nil {
-		log.Printf("engine events: %s for %s: %v", events[0].Kind, userID, err)
+		log.Printf("engine events: save %d event(s) kind=%s user=%s: %v", len(events), events[0].Kind, userID, err)
 	}
 }
 
@@ -212,7 +212,7 @@ func (s *Server) applyGuestVibe(ctx context.Context, cands []matching.Candidate)
 	}
 	stats, err := s.Store.GuestVibeStats(ctx, vendorIDs)
 	if err != nil {
-		log.Printf("match: guest vibe: %v (using vendor values)", err)
+		log.Printf("match: load guest vibe stats for %d vendors, using vendor values: %v", len(vendorIDs), err)
 		return
 	}
 	if len(stats) == 0 {
@@ -220,6 +220,7 @@ func (s *Server) applyGuestVibe(ctx context.Context, cands []matching.Candidate)
 	}
 	cfg, err := s.Store.MatchSettings(ctx)
 	if err != nil {
+		log.Printf("match: load match settings for guest vibe, using defaults: %v", err)
 		cfg = matching.Defaults()
 	}
 	g := cfg.GuestVibe

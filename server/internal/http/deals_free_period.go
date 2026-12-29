@@ -27,7 +27,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -35,6 +34,7 @@ import (
 	"github.com/spotto/server/internal/bgjobs"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/mail"
+	"github.com/spotto/server/internal/observability"
 	"github.com/spotto/server/internal/store/postgres"
 )
 
@@ -55,7 +55,7 @@ const (
 func (s *Server) dealsSettings(ctx context.Context) domain.DealsSettings {
 	cfg, err := s.Store.DealsSettings(ctx)
 	if err != nil {
-		log.Printf("deals settings: %v", err)
+		log.Printf("deals settings: load failed, using the defaults: %v", err)
 		return domain.DealsSettingsDefaults()
 	}
 	return cfg
@@ -214,6 +214,7 @@ func (s *Server) freePeriodHeadsUp(ctx context.Context, vendorID string, a domai
 	}
 	v, err := s.Store.VendorByID(ctx, vendorID)
 	if err != nil {
+		log.Printf("free period heads-up: load vendor=%s: %v (heads-up not sent)", vendorID, err)
 		return
 	}
 	vars := freeEndingVars(v.Name, a)
@@ -255,8 +256,10 @@ func (s *Server) notifyFreePeriodEnded(ctx context.Context, vendorID string, a d
 	body := renderEmail(opsFreeEndedMail(liveEmailCopy, v.Name, a, s.AdminAppURL+"/vendors"))
 	subject := copyOf(defaultCopy{}, emailOpsDealsFreeEnded, copyVars{"business": v.Name}).T("subject")
 	for _, to := range s.opsInboxRecipients() {
-		_ = s.queueEmail(ctx, outEmail{Key: emailOpsDealsFreeEnded, To: to, Subject: subject, HTML: body,
-			IdempotencyKey: emailOpsDealsFreeEnded + ":" + vendorID + ":" + to})
+		if err := s.queueEmail(ctx, outEmail{Key: emailOpsDealsFreeEnded, To: to, Subject: subject, HTML: body,
+			IdempotencyKey: emailOpsDealsFreeEnded + ":" + vendorID + ":" + to}); err != nil {
+			log.Printf("free period ended: queue ops email vendor=%s to=%s: %v", vendorID, observability.MaskEmail(to), err)
+		}
 	}
 }
 
@@ -371,8 +374,7 @@ func (s *Server) handleAdminPutDealsSettings(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if err := cfg.Validate(); err != nil {
-		msg := err.Error()
-		writeErr(w, http.StatusBadRequest, strings.ToUpper(msg[:1])+msg[1:]+".")
+		writeErr(w, http.StatusBadRequest, sentence(err.Error()))
 		return
 	}
 	before, err := s.Store.DealsSettings(r.Context())

@@ -13,7 +13,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
-import { ApiError, isAnyBookableCategory, isBookableCategory, normalizeCategories, resolveMediaUrl, type User, type Vendor, type VendorNotification, BRAND_NAME, BRAND_PARTNERS_EMAIL } from '@spotto/shared';
+import { ApiError, isAnyBookableCategory, isBookableCategory, normalizeCategories, resolveMediaUrl, type User, type Vendor, type VendorNotification, BRAND_NAME, BRAND_PARTNERS_EMAIL, errorMessage } from '@spotto/shared';
 import { api } from '../lib/api';
 import LegalAcceptPrompt from './legal-accept-prompt';
 
@@ -443,7 +443,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 <div>
                   <p className="font-extrabold text-[13.5px]">Couldn’t load your business</p>
                   <p className="text-muted font-semibold text-[12.5px] leading-relaxed mt-0.5">
-                    {businessError.message}. Refresh to try again.
+                    {errorMessage(businessError)} Refresh to try again.
                   </p>
                 </div>
               </div>

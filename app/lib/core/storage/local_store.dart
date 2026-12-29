@@ -7,8 +7,11 @@
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../api/api_error.dart';
 
 abstract final class StoreKeys {
   static const auth = 'spotto_auth';
@@ -111,7 +114,8 @@ class LocalStore {
     String? token;
     try {
       token = await secure.read(key: StoreKeys.token);
-    } catch (_) {
+    } catch (e) {
+      debugPrint('storage: saved session unreadable, starting signed out: ${describeError(e)}');
       // Corrupted/undecryptable secure storage (e.g. the Android Keystore
       // key changed since this value was written, such as after a debug
       // reinstall) — can't be recovered, so drop it and continue logged-out
@@ -130,7 +134,8 @@ class LocalStore {
     if (token == null && legacy != null) {
       try {
         await secure.write(key: StoreKeys.token, value: legacy);
-      } catch (_) {
+      } catch (e) {
+        debugPrint('storage: moving the old session to secure storage failed: ${describeError(e)}');
         migrated = false; // keychain unusable: keep the legacy copy
       }
       token = legacy;
@@ -141,7 +146,8 @@ class LocalStore {
     String? refresh;
     try {
       refresh = await secure.read(key: StoreKeys.refreshToken);
-    } catch (_) {
+    } catch (e) {
+      debugPrint('storage: saved refresh token unreadable: ${describeError(e)}');
       // Same unrecoverable-keystore case as the token above; without it the
       // app just signs in again once the access token expires.
     }

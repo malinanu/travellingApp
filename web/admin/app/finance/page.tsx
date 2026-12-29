@@ -9,7 +9,8 @@ import { useEffect, useState } from 'react';
 
 import {
   DataTable, Drawer, EmptyState, Money, StatusPill, downloadAuthed, formatLocalDateTime, formatMinor, parseMajorToMinor, useConfirm,
-  formatFxRate, type FinanceSummary, type FxRatesResponse, type LedgerEntry, type PaymentIssue, type Refund, type WebhookRejectionsResponse, BRAND_NAME } from '@spotto/shared';
+  formatFxRate, type FinanceSummary, type FxRatesResponse, type LedgerEntry, type PaymentIssue, type Refund, type WebhookRejectionsResponse, BRAND_NAME, errorMessage,
+} from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
 import { InlineErrorBanner } from '../../components/route-status';
@@ -167,7 +168,7 @@ function Ledger({ from, to, canAdjust }: { from: string; to: string; canAdjust: 
     <>
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <input className="input !w-64" placeholder="Filter by vendor id" value={vendorId} onChange={(e) => setVendorId(e.target.value.trim())} />
-        <button className="btn ml-auto" onClick={() => downloadAuthed(api, `/admin/ledger?${q}&format=csv`, `spotto-ledger-${from}-${to}.csv`)}>
+        <button className="btn ml-auto" onClick={() => downloadAuthed(api, `/admin/ledger?${q}&format=csv`, `spotto-ledger-${from}-${to}.csv`).catch((e) => window.alert(errorMessage(e, 'Couldn’t download the file. Please try again.')))}>
           <Download size={14} /> CSV
         </button>
         {canAdjust && <button className="btn btn-primary" onClick={() => setAdjusting(true)}><Plus size={14} /> Adjustment</button>}
@@ -203,7 +204,7 @@ function AdjustmentDrawer({ onClose, onDone }: { onClose: () => void; onDone: ()
       vendorId: form.vendorId.trim(), amountMinor: (minor ?? 0) * (form.direction === 'credit' ? 1 : -1), memo: form.memo,
     }),
     onSuccess: onDone,
-    onError: (e) => setError(e instanceof Error ? e.message : 'Couldn’t save'),
+    onError: (e) => setError(errorMessage(e, 'Couldn’t save. Please try again.')),
   });
   return (
     <Drawer open onClose={onClose} title="Ledger adjustment" subtitle="A manual correction, kept in the audit log."
@@ -251,7 +252,7 @@ function ExchangeRates({ canEdit }: { canEdit: boolean }) {
       setError('');
       qc.invalidateQueries({ queryKey: ['fx-rates'] });
     },
-    onError: (e: unknown) => setError(e instanceof Error ? e.message : 'Could not save the rate.'),
+    onError: (e: unknown) => setError(errorMessage(e, 'Could not save the rate.')),
   });
   const maxDays = Math.round((data?.maxAgeHours ?? 168) / 24);
   const margin = ((data?.marginBps ?? 0) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });

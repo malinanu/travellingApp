@@ -124,14 +124,12 @@ func (s *Server) handleListInspirations(w http.ResponseWriter, r *http.Request) 
 	c := auth.FromContext(r.Context())
 	links, err := s.Store.InspirationLinks(r.Context(), c.Subject)
 	if err != nil {
-		log.Printf("list inspirations user=%s: %v", c.Subject, err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "list inspiration links user="+c.Subject)
 		return
 	}
 	views, err := s.inspirationViews(r.Context(), links)
 	if err != nil {
-		log.Printf("list inspirations views user=%s: %v", c.Subject, err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "build inspiration views user="+c.Subject)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"links": views})
@@ -155,8 +153,7 @@ func (s *Server) handleAddInspiration(w http.ResponseWriter, r *http.Request) {
 	since := time.Now().Add(-24 * time.Hour)
 	n, err := s.Store.CountInspirationLinksSince(r.Context(), c.Subject, since)
 	if err != nil {
-		log.Printf("add inspiration count user=%s: %v", c.Subject, err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "count today's inspiration links user="+c.Subject)
 		return
 	}
 	if limit := s.inspirationDailyLimit(r.Context()); n >= limit {
@@ -166,8 +163,7 @@ func (s *Server) handleAddInspiration(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.Store.EnsureLinkExtraction(r.Context(), canonical, platform); err != nil {
-		log.Printf("add inspiration extraction %s: %v", canonical, err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "queue extraction for "+canonical)
 		return
 	}
 	link, created, err := s.Store.CreateInspirationLink(r.Context(), domain.InspirationLink{
@@ -175,8 +171,7 @@ func (s *Server) handleAddInspiration(w http.ResponseWriter, r *http.Request) {
 		CanonicalURL: canonical, Note: sanitizeText(req.Note, 500),
 	})
 	if err != nil {
-		log.Printf("add inspiration user=%s: %v", c.Subject, err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "save inspiration link user="+c.Subject)
 		return
 	}
 	view, err := s.inspirationView(r.Context(), link)
@@ -223,8 +218,7 @@ func (s *Server) handleRetryInspiration(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err := s.Store.RequeueExtraction(r.Context(), link.CanonicalURL); err != nil {
-		log.Printf("retry inspiration %s: %v", link.CanonicalURL, err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "requeue extraction for "+link.CanonicalURL)
 		return
 	}
 	view, err := s.inspirationView(r.Context(), link)
@@ -301,14 +295,12 @@ func (s *Server) handleListSavedPlaces(w http.ResponseWriter, r *http.Request) {
 	c := auth.FromContext(r.Context())
 	saved, err := s.Store.SavedPlaces(r.Context(), c.Subject)
 	if err != nil {
-		log.Printf("list saved places user=%s: %v", c.Subject, err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "list saved places user="+c.Subject)
 		return
 	}
 	views, err := s.savedPlaceViews(r.Context(), saved)
 	if err != nil {
-		log.Printf("list saved places views user=%s: %v", c.Subject, err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "build saved place views user="+c.Subject)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"places": views})
@@ -325,7 +317,7 @@ func (s *Server) handleAddSavedPlace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if (req.PlaceID == "") == (req.GeoPlaceID == "") {
-		writeErr(w, http.StatusBadRequest, "send exactly one of placeId or geoPlaceId")
+		writeErr(w, http.StatusBadRequest, "Send exactly one of placeId or geoPlaceId.")
 		return
 	}
 	if req.PlaceID != "" {
@@ -339,6 +331,9 @@ func (s *Server) handleAddSavedPlace(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.SourceLinkID != "" {
 		if _, err := s.Store.InspirationLink(r.Context(), c.Subject, req.SourceLinkID); err != nil {
+			if !errors.Is(err, postgres.ErrNotFound) {
+				log.Printf("saved places: check source link %s user=%s (not recorded): %v", req.SourceLinkID, c.Subject, err)
+			}
 			req.SourceLinkID = "" // not this traveller's link; don't record it
 		}
 	}
@@ -347,16 +342,18 @@ func (s *Server) handleAddSavedPlace(w http.ResponseWriter, r *http.Request) {
 		GeoPlaceID: req.GeoPlaceID, SourceLinkID: req.SourceLinkID,
 	})
 	if err != nil {
-		log.Printf("add saved place user=%s: %v", c.Subject, err)
-		storeErr(w, err)
+		writeInternalErr(w, err, "save place user="+c.Subject)
 		return
 	}
 	if req.PlaceID != "" {
 		s.logEngineEvents(r.Context(), c.Subject, domain.EngineEvent{Kind: domain.EngineSave, PlaceID: req.PlaceID})
 	}
 	views, err := s.savedPlaceViews(r.Context(), []domain.SavedPlace{sp})
-	if err != nil || len(views) == 0 {
-		storeErr(w, err)
+	if err == nil && len(views) == 0 {
+		err = fmt.Errorf("saved place %s has no view", sp.ID)
+	}
+	if err != nil {
+		writeInternalErr(w, err, "build saved place view user="+c.Subject)
 		return
 	}
 	writeJSON(w, http.StatusCreated, views[0])
@@ -419,7 +416,7 @@ func (s *Server) handleGeoPlacePhoto(w http.ResponseWriter, r *http.Request) {
 	photo, ok := geoPhotoCache.get(id)
 	if !ok {
 		if s.Places == nil {
-			writeErr(w, http.StatusNotFound, "no photo")
+			writeErr(w, http.StatusNotFound, "This place has no photo.")
 			return
 		}
 		gp, err := s.Store.GeoPlaceByID(r.Context(), id)
@@ -428,13 +425,12 @@ func (s *Server) handleGeoPlacePhoto(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if gp.PhotoName == "" {
-			writeErr(w, http.StatusNotFound, "no photo")
+			writeErr(w, http.StatusNotFound, "This place has no photo.")
 			return
 		}
 		data, ct, err := s.Places.Photo(r.Context(), gp.PhotoName, 800)
 		if err != nil {
-			log.Printf("geo place photo %s: %v", id, err)
-			writeErr(w, http.StatusBadGateway, "couldn't load this photo right now")
+			writeUpstreamErr(w, http.StatusBadGateway, err, "load Google photo for geo place "+id, "We couldn't load this photo right now. Please try again later.")
 			return
 		}
 		if ct == "" {

@@ -10,7 +10,8 @@ import { useState } from 'react';
 
 import {
   DataTable, EmptyState, Money, StatusPill, downloadAuthed, formatLocalDate, formatLocalDateTime, formatMinor,
-  type LedgerEntry, type PayoutAccount, type VendorEarnings, BRAND_NAME } from '@spotto/shared';
+  type LedgerEntry, type PayoutAccount, type VendorEarnings, BRAND_NAME, errorMessage,
+} from '@spotto/shared';
 import { LoadError } from '../../components/load-error';
 import Shell, { RoleLockedCard, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
@@ -87,7 +88,7 @@ export default function EarningsPage() {
               <input type="date" className="input !py-1.5 !w-auto" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} />
               <button className="btn btn-secondary" disabled={downloading} onClick={async () => {
                 setDownloading(true);
-                try { await downloadAuthed(api, `/vendor/statement?from=${from}&to=${to}&format=csv`, `spotto-statement-${from}-${to}.csv`); } finally { setDownloading(false); }
+                try { await downloadAuthed(api, `/vendor/statement?from=${from}&to=${to}&format=csv`, `spotto-statement-${from}-${to}.csv`); } catch (e) { window.alert(errorMessage(e, 'Couldn’t download the statement. Please try again.')); } finally { setDownloading(false); }
               }}>
                 <Download size={15} /> CSV
               </button>
@@ -163,7 +164,7 @@ function BankDetails({ canEdit }: { canEdit: boolean }) {
       qc.invalidateQueries({ queryKey: ['payout-account'] });
       qc.invalidateQueries({ queryKey: ['vendor-earnings'] });
     },
-    onError: (e) => setError(e instanceof Error ? e.message : 'Couldn’t save'),
+    onError: (e) => setError(errorMessage(e, 'Couldn’t save. Please try again.')),
   });
 
   return (

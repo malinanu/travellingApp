@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -147,11 +148,17 @@ func (s *Server) supportAttachment(ctx context.Context, userID, mediaID string) 
 		return "", nil
 	}
 	m, err := s.Store.MediaByID(ctx, mediaID)
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		log.Printf("support: load screenshot failed (user_id=%s media_id=%s): %v", userID, mediaID, err)
+	}
 	if err != nil || m.OwnerType != "user" || m.OwnerID != userID || m.Role != "support" || m.Kind != media.KindImage {
-		return "", errors.New("That screenshot couldn't be attached. Please upload it again.")
+		return "", errSupportAttachment
 	}
 	return m.URL, nil
 }
+
+// errSupportAttachment's text is shown to the traveller as is.
+var errSupportAttachment = errors.New("That screenshot couldn't be attached. Please upload it again.")
 
 func (s *Server) handleMySupportList(w http.ResponseWriter, r *http.Request) {
 	c, ok := requireTravellerSupport(w, r)
@@ -241,7 +248,7 @@ func (s *Server) handleMySupportCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	attachment, err := s.supportAttachment(ctx, c.Subject, req.AttachmentMediaID)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, errSupportAttachment.Error())
 		return
 	}
 	tkt, err := s.Store.CreateSupportTicketThread(ctx, t, attachment)
@@ -307,7 +314,7 @@ func (s *Server) handleMySupportReply(w http.ResponseWriter, r *http.Request) {
 	}
 	attachment, err := s.supportAttachment(r.Context(), c.Subject, req.AttachmentMediaID)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, errSupportAttachment.Error())
 		return
 	}
 	m, err := s.Store.AddSupportUserMessage(r.Context(), chi.URLParam(r, "id"), c.Subject, domain.SupportAudienceTraveller, message, attachment)
@@ -330,15 +337,15 @@ func (s *Server) handleAdminSupportInbox(w http.ResponseWriter, r *http.Request)
 		Limit:    100,
 	}
 	if f.Audience != "" && f.Audience != domain.SupportAudienceTraveller && f.Audience != domain.SupportAudienceVendor {
-		writeErr(w, http.StatusBadRequest, "invalid audience filter")
+		writeErr(w, http.StatusBadRequest, "Pick an audience filter from the list (traveller or vendor).")
 		return
 	}
 	if f.Category != "" && !domain.ValidSupportCategory(f.Category) {
-		writeErr(w, http.StatusBadRequest, "invalid category filter")
+		writeErr(w, http.StatusBadRequest, "Pick a category filter from the list.")
 		return
 	}
 	if f.Status != "" && !domain.ValidSupportStatus(f.Status) {
-		writeErr(w, http.StatusBadRequest, "invalid status filter")
+		writeErr(w, http.StatusBadRequest, "Pick a status filter from the list.")
 		return
 	}
 	if f.Assignee == "me" {
@@ -394,6 +401,8 @@ func (s *Server) handleAdminSupportTicket(w http.ResponseWriter, r *http.Request
 	if t.BookingID != nil {
 		if b, err := s.Store.SupportBooking(ctx, *t.BookingID); err == nil {
 			out["booking"] = b
+		} else if !errors.Is(err, postgres.ErrNotFound) {
+			log.Printf("support: load ticket booking failed, ticket shown without it (ticket_id=%s booking_id=%s): %v", t.ID, *t.BookingID, err)
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -417,7 +426,7 @@ func (s *Server) handleAdminSupportPost(w http.ResponseWriter, r *http.Request) 
 	}
 	body = sanitizeText(body, supportMessageMax)
 	if body == "" {
-		writeErr(w, http.StatusBadRequest, "reply is required")
+		writeErr(w, http.StatusBadRequest, "Write a reply first.")
 		return
 	}
 	ctx := r.Context()
@@ -448,7 +457,7 @@ func (s *Server) handleAdminSupportUpdate(w http.ResponseWriter, r *http.Request
 	}
 	ctx := r.Context()
 	if req.Status != nil && !domain.ValidSupportStatus(*req.Status) {
-		writeErr(w, http.StatusBadRequest, "invalid status")
+		writeErr(w, http.StatusBadRequest, "Pick a status from the list.")
 		return
 	}
 	if req.AssigneeID != nil && *req.AssigneeID != "" {
@@ -463,7 +472,7 @@ func (s *Server) handleAdminSupportUpdate(w http.ResponseWriter, r *http.Request
 		}
 	}
 	if req.Status == nil && req.AssigneeID == nil {
-		writeErr(w, http.StatusBadRequest, "nothing to change")
+		writeErr(w, http.StatusBadRequest, "Choose a new status or assignee first.")
 		return
 	}
 	t, err := s.Store.UpdateSupportTicket(ctx, chi.URLParam(r, "id"), postgres.SupportTicketUpdate{Status: req.Status, AssigneeID: req.AssigneeID})

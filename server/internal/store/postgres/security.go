@@ -24,13 +24,13 @@ type PendingUpload struct {
 func (s *Store) InsertPendingUpload(ctx context.Context, p PendingUpload) error {
 	if _, err := s.Pool.Exec(ctx,
 		`DELETE FROM pending_uploads WHERE uploaded_by=$1 AND expires_at < now()`, p.UploadedBy); err != nil {
-		return err
+		return wrapErr("InsertPendingUpload: delete from pending_uploads", err)
 	}
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO pending_uploads (object_key, uploaded_by, owner_type, owner_id, role, expires_at)
 		VALUES ($1,$2,$3,$4,$5,$6)`,
 		p.ObjectKey, p.UploadedBy, p.OwnerType, p.OwnerID, p.Role, p.ExpiresAt)
-	return err
+	return wrapErr("InsertPendingUpload: insert into pending_uploads", err)
 }
 
 // ConsumePendingUpload atomically removes and returns the unexpired pending
@@ -46,14 +46,14 @@ func (s *Store) ConsumePendingUpload(ctx context.Context, key, userID string) (P
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, ErrNotFound
 	}
-	return p, err
+	return p, wrapErr("ConsumePendingUpload: delete from pending_uploads", err)
 }
 
 // MediaKeyExists reports whether a media row already points at key.
 func (s *Store) MediaKeyExists(ctx context.Context, key string) (bool, error) {
 	var ok bool
 	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM media WHERE object_key=$1)`, key).Scan(&ok)
-	return ok, err
+	return ok, wrapErr("MediaKeyExists: select", err)
 }
 
 // SetPaymentFailed marks a still-open payment failed (e.g. a declined
@@ -61,7 +61,7 @@ func (s *Store) MediaKeyExists(ctx context.Context, key string) (bool, error) {
 func (s *Store) SetPaymentFailed(ctx context.Context, id string) error {
 	_, err := s.Pool.Exec(ctx,
 		`UPDATE payments SET status='failed', updated_at=now() WHERE id=$1 AND status='created'`, id)
-	return err
+	return wrapErr("SetPaymentFailed: update payments", err)
 }
 
 // ResetPasswordWithToken applies a password reset in one transaction:
@@ -72,14 +72,14 @@ func (s *Store) SetPaymentFailed(ctx context.Context, id string) error {
 func (s *Store) ResetPasswordWithToken(ctx context.Context, tokenID, userID, passwordHash string) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("ResetPasswordWithToken: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	tag, err := tx.Exec(ctx,
 		`DELETE FROM password_reset_tokens WHERE id=$1 AND user_id=$2 AND used_at IS NULL AND expires_at > now()`,
 		tokenID, userID)
 	if err != nil {
-		return err
+		return wrapErr("ResetPasswordWithToken: delete from password_reset_tokens", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -87,7 +87,7 @@ func (s *Store) ResetPasswordWithToken(ctx context.Context, tokenID, userID, pas
 	if err := revokeUserTx(ctx, tx, userID, passwordHash); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return wrapErr("ResetPasswordWithToken: commit", tx.Commit(ctx))
 }
 
 // SetPasswordAndSignOut sets a password and ends every session and reset
@@ -95,20 +95,20 @@ func (s *Store) ResetPasswordWithToken(ctx context.Context, tokenID, userID, pas
 func (s *Store) SetPasswordAndSignOut(ctx context.Context, userID, passwordHash string) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("SetPasswordAndSignOut: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if err := revokeUserTx(ctx, tx, userID, passwordHash); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return wrapErr("SetPasswordAndSignOut: commit", tx.Commit(ctx))
 }
 
 func revokeUserTx(ctx context.Context, tx pgx.Tx, userID, passwordHash string) error {
 	tag, err := tx.Exec(ctx,
 		`UPDATE users SET password_hash=$2, token_version=token_version+1 WHERE id=$1`, userID, passwordHash)
 	if err != nil {
-		return err
+		return wrapErr("revokeUserTx: update users", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -119,7 +119,7 @@ func revokeUserTx(ctx context.Context, tx pgx.Tx, userID, passwordHash string) e
 		`DELETE FROM user_push_tokens WHERE user_id = $1`,
 	} {
 		if _, err := tx.Exec(ctx, q, userID); err != nil {
-			return err
+			return wrapErr("revokeUserTx: exec", err)
 		}
 	}
 	return nil
@@ -137,13 +137,13 @@ func (s *Store) GroupMutualMembers(ctx context.Context, ownerID string, memberID
 		SELECT owner_id FROM groups
 		WHERE owner_id = ANY($1) AND member_ids ? $2`, memberIDs, ownerID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("GroupMutualMembers: select from groups", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, err
+			return nil, wrapErr("GroupMutualMembers: read row", err)
 		}
 		out[id] = true
 	}
@@ -162,5 +162,5 @@ func (s *Store) TokenState(ctx context.Context, userID, sessionID string) (versi
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, false, ErrNotFound
 	}
-	return version, sessionLive, err
+	return version, sessionLive, wrapErr("TokenState: select from users", err)
 }

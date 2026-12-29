@@ -1,11 +1,18 @@
 ﻿package httpapi
 
 import (
+	"errors"
+	"log"
 	"net/http"
 
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/store/postgres"
 )
+
+// msgWrongTOTPCode is the one answer for any failed two-step code, so it
+// never says whether the code, the setup or the server was the problem.
+const msgWrongTOTPCode = "That code is wrong or has expired. Check your authenticator app and try again."
 
 // handleTwoFactorLoginVerify completes a login that returned
 // {twoFactorRequired: true}: verifies the code against the pending user's
@@ -20,7 +27,7 @@ func (s *Server) handleTwoFactorLoginVerify(w http.ResponseWriter, r *http.Reque
 	}
 	userID, err := s.Tokens.VerifyTwoFactorPending(req.TwoFactorToken)
 	if err != nil {
-		writeErr(w, http.StatusUnauthorized, "invalid or expired login")
+		writeErr(w, http.StatusUnauthorized, "That sign-in has expired. Please sign in again.")
 		return
 	}
 	limitKey := clientIP(r) + ":" + userID
@@ -29,20 +36,31 @@ func (s *Server) handleTwoFactorLoginVerify(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	u, err := s.Store.UserByID(r.Context(), userID)
+	if errors.Is(err, postgres.ErrNotFound) {
+		// The account was removed after the password step; say only that
+		// the sign-in is over.
+		writeErr(w, http.StatusUnauthorized, "That sign-in has expired. Please sign in again.")
+		return
+	}
 	if err != nil {
-		storeErr(w, err)
+		writeInternalErr(w, err, "2fa login: load user "+userID)
 		return
 	}
 	secret, err := auth.DecryptSecret(s.TOTPKey, u.TOTPSecret)
+	if err != nil {
+		// A secret we can't decrypt is a server problem (wrong or rotated
+		// TOTP key), not a wrong code: log it so it can be found.
+		log.Printf("2fa login: decrypt stored secret user=%s: %v", u.ID, err)
+	}
 	if err != nil || !auth.ValidateTOTP(secret, req.Code) {
 		s.totpLimit.recordFailure(limitKey)
-		writeErr(w, http.StatusUnauthorized, "invalid code")
+		writeErr(w, http.StatusUnauthorized, msgWrongTOTPCode)
 		return
 	}
 	s.totpLimit.reset(limitKey)
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
-		s.writeSessionStartErr(w, err, "An unexpected error occurred. Please try again later.")
+		s.writeSessionStartErr(w, err, "Couldn't finish signing you in. Please try again.")
 		return
 	}
 	u.AvatarURL = s.signMediaPath(u.AvatarURL)
@@ -60,16 +78,16 @@ func (s *Server) handleTwoFactorSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	secret, otpauthURL, err := auth.GenerateTOTPSecret(u.Email)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "2fa setup: generate secret user="+u.ID)
 		return
 	}
 	encrypted, err := auth.EncryptSecret(s.TOTPKey, secret)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "2fa setup: encrypt secret user="+u.ID)
 		return
 	}
 	if err := s.Store.SetUserTOTPPending(r.Context(), u.ID, encrypted); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "2fa setup: save pending secret user="+u.ID)
 		return
 	}
 	// The client only ever sees the plaintext secret/otpauthUrl for QR
@@ -93,18 +111,21 @@ func (s *Server) handleTwoFactorEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u.TOTPPendingSecret == "" {
-		writeErr(w, http.StatusBadRequest, "no pending 2FA setup — call /auth/2fa/setup first")
+		writeErr(w, http.StatusBadRequest, "Start two-step sign-in setup first, then enter the code from your authenticator app.")
 		return
 	}
 	pendingSecret, err := auth.DecryptSecret(s.TOTPKey, u.TOTPPendingSecret)
+	if err != nil {
+		log.Printf("2fa enable: decrypt pending secret user=%s: %v", u.ID, err)
+	}
 	if err != nil || !auth.ValidateTOTP(pendingSecret, req.Code) {
-		writeErr(w, http.StatusUnauthorized, "invalid code")
+		writeErr(w, http.StatusUnauthorized, msgWrongTOTPCode)
 		return
 	}
 	// u.TOTPPendingSecret is already encrypted â€” EnableUserTOTP just moves
 	// it from the pending column to the active one, no re-encryption needed.
 	if err := s.Store.EnableUserTOTP(r.Context(), u.ID, u.TOTPPendingSecret); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "2fa enable: save user="+u.ID)
 		return
 	}
 	if u.Role == domain.RoleAdmin {
@@ -140,14 +161,17 @@ func (s *Server) handleTwoFactorDisable(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	secret, err := auth.DecryptSecret(s.TOTPKey, u.TOTPSecret)
+	if u.TOTPEnabled && err != nil {
+		log.Printf("2fa disable: decrypt stored secret user=%s: %v", u.ID, err)
+	}
 	if !u.TOTPEnabled || err != nil || !auth.ValidateTOTP(secret, req.Code) {
 		s.totpLimit.recordFailure(limitKey)
-		writeErr(w, http.StatusUnauthorized, "invalid code")
+		writeErr(w, http.StatusUnauthorized, msgWrongTOTPCode)
 		return
 	}
 	s.totpLimit.reset(limitKey)
 	if err := s.Store.DisableUserTOTP(r.Context(), u.ID); err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "2fa disable: save user="+u.ID)
 		return
 	}
 	// DisableUserTOTP just bumped token_version â€” mirror that locally and
@@ -160,7 +184,7 @@ func (s *Server) handleTwoFactorDisable(w http.ResponseWriter, r *http.Request) 
 	u.TokenVersion++
 	token, err := s.keepOnlyThisSession(r, u)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "2fa disable: end other sessions user="+u.ID)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"enabled": false, "token": token})

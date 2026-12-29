@@ -84,6 +84,7 @@ func (f fcmPushSender) SendPush(ctx context.Context, tokens []string, msg PushMe
 		Android:      &messaging.AndroidConfig{Priority: "normal"},
 	})
 	if err != nil {
+		// Not wrapped: fcmErrorCode reads FCM's error type directly.
 		return PushBatchResult{}, err
 	}
 	out := PushBatchResult{Sent: resp.SuccessCount, Failed: resp.FailureCount, Outcomes: make([]PushTokenOutcome, len(tokens))}
@@ -119,6 +120,25 @@ func (s *Server) pushSender(ctx context.Context) (PushSender, error) {
 		return nil, fmt.Errorf("firebase messaging: %w", err)
 	}
 	return fcmPushSender{client: client}, nil
+}
+
+// pushSenderProblem is the admin-facing sentence for a pushSender error:
+// "not set up" says so by name; anything else is Firebase's own trouble,
+// which goes to the log, not the page.
+func pushSenderProblem(err error) string {
+	if errors.Is(err, errPushNotConfigured) {
+		return "Push notifications aren't set up on this server (Firebase credentials missing)."
+	}
+	return "Couldn't connect to Firebase. Try again in a minute."
+}
+
+// writePushSenderErr answers a request that needs a sender but has none.
+func writePushSenderErr(w http.ResponseWriter, err error, op string) {
+	if errors.Is(err, errPushNotConfigured) {
+		writeErr(w, http.StatusServiceUnavailable, pushSenderProblem(err))
+		return
+	}
+	writeUpstreamErr(w, http.StatusServiceUnavailable, err, op, pushSenderProblem(err))
 }
 
 // pushCampaignInput is the admin's draft as sent from the composer.
@@ -292,8 +312,12 @@ func (s *Server) handleAdminTestPushCampaign(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	u, err := s.Store.UserByEmail(r.Context(), strings.TrimSpace(req.Email))
-	if err != nil {
+	if errors.Is(err, postgres.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, "No account uses that email.")
+		return
+	}
+	if err != nil {
+		writeInternalErr(w, err, "push test: look up test account campaign="+c.ID)
 		return
 	}
 	devices, err := s.Store.UserPushDevices(r.Context(), u.ID)
@@ -307,7 +331,7 @@ func (s *Server) handleAdminTestPushCampaign(w http.ResponseWriter, r *http.Requ
 	}
 	sender, err := s.pushSender(r.Context())
 	if err != nil {
-		writeErr(w, http.StatusServiceUnavailable, err.Error())
+		writePushSenderErr(w, err, "push test: get sender campaign="+c.ID)
 		return
 	}
 	msg := pushCampaignMessage(c)
@@ -320,8 +344,7 @@ func (s *Server) handleAdminTestPushCampaign(w http.ResponseWriter, r *http.Requ
 	res, err := sender.SendPush(r.Context(), tokens, msg)
 	if err != nil {
 		s.writePushLog(r.Context(), campaignDeliveryLog(targets, res, err, false, "campaign_test"))
-		log.Printf("push test %s: %v", c.ID, err)
-		writeErr(w, http.StatusBadGateway, "Firebase didn't accept the test. Try again in a minute.")
+		writeUpstreamErr(w, http.StatusBadGateway, err, "push test: send campaign="+c.ID+" user="+u.ID, "Firebase didn't accept the test. Try again in a minute.")
 		return
 	}
 	removed := true
@@ -348,7 +371,7 @@ func (s *Server) handleAdminSendPushCampaign(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if _, err := s.pushSender(r.Context()); err != nil {
-		writeErr(w, http.StatusServiceUnavailable, err.Error())
+		writePushSenderErr(w, err, "push send: get sender campaign="+chi.URLParam(r, "id"))
 		return
 	}
 	c, err := s.Store.ClaimPushCampaign(r.Context(), chi.URLParam(r, "id"))
@@ -426,17 +449,18 @@ func (s *Server) deliverPushCampaign(ctx context.Context, c domain.PushCampaign)
 	finish := func(status, msg string) {
 		c.Status, c.Error = status, msg
 		if err := s.Store.FinishPushCampaign(ctx, c); err != nil {
-			log.Printf("push %s: save result: %v", c.ID, err)
+			log.Printf("push campaign: save result failed (campaign_id=%s status=%s): %v", c.ID, status, err)
 		}
 	}
 	sender, err := s.pushSender(ctx)
 	if err != nil {
-		finish(domain.PushFailed, err.Error())
+		log.Printf("push campaign: no sender, campaign failed (campaign_id=%s): %v", c.ID, err)
+		finish(domain.PushFailed, pushSenderProblem(err))
 		return
 	}
 	targets, err := s.Store.PushAudienceTargets(ctx, c.Audience)
 	if err != nil {
-		log.Printf("push %s: audience: %v", c.ID, err)
+		log.Printf("push campaign: load audience failed (campaign_id=%s): %v", c.ID, err)
 		finish(domain.PushFailed, "Couldn't load the audience.")
 		return
 	}
@@ -455,7 +479,7 @@ func (s *Server) deliverPushCampaign(ctx context.Context, c domain.PushCampaign)
 		if err != nil {
 			// A whole batch refused (auth, quota): count it and keep going,
 			// the next batch may get through.
-			log.Printf("push %s: batch %d-%d: %v", c.ID, start, end, err)
+			log.Printf("push campaign: batch refused (campaign_id=%s devices=%d-%d): %v", c.ID, start, end, err)
 			batchErr = err
 			c.FailedCount += end - start
 			s.writePushLog(ctx, campaignDeliveryLog(targets[start:end], res, err, false, "campaign"))
@@ -469,7 +493,7 @@ func (s *Server) deliverPushCampaign(ctx context.Context, c domain.PushCampaign)
 			s.writePushLog(ctx, campaignDeliveryLog(targets[start:end], res, nil, delErr == nil, "campaign"))
 		}
 		if err := s.Store.UpdatePushCampaignProgress(ctx, c); err != nil {
-			log.Printf("push %s: progress: %v", c.ID, err)
+			log.Printf("push campaign: save progress failed (campaign_id=%s): %v", c.ID, err)
 		}
 	}
 	switch {
@@ -484,18 +508,18 @@ func (s *Server) deliverPushCampaign(ctx context.Context, c domain.PushCampaign)
 // and fails ones stuck mid-send. Safe to run from several processes.
 func (s *Server) RunDuePushCampaigns(ctx context.Context) (int, error) {
 	if n, err := s.Store.FailStalePushCampaigns(ctx, pushStaleAfter); err != nil {
-		log.Printf("push scheduler: stale sweep: %v", err)
+		log.Printf("push scheduler: mark stuck campaigns failed: %v", err)
 	} else if n > 0 {
 		log.Printf("push scheduler: %d campaign(s) stopped mid-send marked failed", n)
 	}
 	ids, err := s.Store.ClaimDuePushCampaigns(ctx, time.Now())
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("claim due campaigns: %w", err)
 	}
 	for _, id := range ids {
 		c, err := s.Store.PushCampaign(ctx, id)
 		if err != nil {
-			log.Printf("push scheduler: load %s: %v", id, err)
+			log.Printf("push scheduler: load claimed campaign failed (campaign_id=%s): %v", id, err)
 			continue
 		}
 		s.deliverPushCampaign(ctx, c)

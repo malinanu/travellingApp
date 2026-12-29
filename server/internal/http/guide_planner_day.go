@@ -163,16 +163,18 @@ func (s *Server) fillPlanFromDayPlanner(ctx context.Context, turn *guideTurn, pl
 	}
 	cfg, err := s.Store.MatchSettings(ctx)
 	if err != nil {
+		log.Printf("guide: day planner, load match settings (using defaults): %v", err)
 		cfg = matching.Defaults()
 	}
 	vcfg, err := s.Store.MatchVisitorSettings(ctx)
 	if err != nil {
+		log.Printf("guide: day planner, load visitor settings (using defaults): %v", err)
 		vcfg = matching.VisitorDefaults()
 	}
 	vcfg = vcfg.Normalize()
 	profile, _, err := s.tripPlanProfile(ctx, turn.travellerID)
 	if err != nil {
-		log.Printf("guide: day planner profile: %v", err)
+		log.Printf("guide: day planner, load trip profile user=%s (plan left as the model made it): %v", orDash(turn.travellerID), err)
 		return
 	}
 	var dest domain.Destination
@@ -226,7 +228,7 @@ func (s *Server) fillPlanFromDayPlanner(ctx context.Context, turn *guideTurn, pl
 		}
 		dp, err := s.runTripDayPlan(ctx, in, nil, matchingProfile(profile), cfg, vcfg, today)
 		if err != nil {
-			log.Printf("guide: day planner: %v", err)
+			log.Printf("guide: day planner, plan day %d user=%s (keeping the model's stops): %v", i+1, orDash(turn.travellerID), err)
 			day.Stops = mergeDayPicks(day.Stops, nil, nil, used, nil)
 			continue
 		}

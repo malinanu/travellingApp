@@ -9,7 +9,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { BellRing, Search, Smartphone } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
-import { DataTable, DetailList, Drawer, EmptyState, formatLocalDateTime, useConfirm } from '@spotto/shared';
+import { DataTable, DetailList, Drawer, EmptyState, formatLocalDateTime, useConfirm, errorMessage } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../../components/shell';
 import { InlineErrorBanner } from '../../../components/route-status';
 import { api } from '../../../lib/api';
@@ -96,7 +96,7 @@ const ERRORS: Record<string, string> = {
 
 const kindLabel = (k: string) => KINDS[k] ?? (k ? k.replace(/_/g, ' ') : '—');
 const platformLabel = (p: string) => (p === 'ios' ? 'iPhone' : p === 'android' ? 'Android' : p || '—');
-const errText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
+const errText = (e: unknown) => (errorMessage(e, 'Something went wrong. Try again.'));
 
 function StatusText({ status }: { status: Status }) {
   const s = STATUS_STYLE[status] ?? { label: status, color: 'var(--muted)' };

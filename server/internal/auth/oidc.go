@@ -99,7 +99,8 @@ func (v *OIDCVerifier) Verify(ctx context.Context, rawToken string) (OIDCIdentit
 	}
 	iss, _ := claims["iss"].(string)
 	if !slices.Contains(v.issuers, iss) {
-		return OIDCIdentity{}, errors.New("identity token has an unexpected issuer")
+		// The issuer is a public URL, safe to name for whoever debugs this.
+		return OIDCIdentity{}, fmt.Errorf("identity token has an unexpected issuer %q (want one of %v)", iss, v.issuers)
 	}
 	sub, _ := claims["sub"].(string)
 	if sub == "" {
@@ -138,13 +139,13 @@ func (v *OIDCVerifier) key(ctx context.Context, kid string) (*rsa.PublicKey, err
 	if k, ok := v.keys[kid]; ok {
 		return k, nil
 	}
-	return nil, errors.New("unknown signing key")
+	return nil, fmt.Errorf("unknown signing key id %q (not in %s)", kid, v.keysURL)
 }
 
 func (v *OIDCVerifier) fetchKeys(ctx context.Context) (map[string]*rsa.PublicKey, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, v.keysURL, nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("fetch signing keys: build request: %w", err)
 	}
 	res, err := v.client.Do(req)
 	if err != nil {
@@ -152,7 +153,7 @@ func (v *OIDCVerifier) fetchKeys(ctx context.Context) (map[string]*rsa.PublicKey
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("fetch signing keys: status %d", res.StatusCode)
+		return nil, fmt.Errorf("fetch signing keys from %s: status %d", v.keysURL, res.StatusCode)
 	}
 	var set struct {
 		Keys []struct {
@@ -178,7 +179,7 @@ func (v *OIDCVerifier) fetchKeys(ctx context.Context) (map[string]*rsa.PublicKey
 		keys[k.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(new(big.Int).SetBytes(e).Int64())}
 	}
 	if len(keys) == 0 {
-		return nil, errors.New("no usable signing keys returned")
+		return nil, fmt.Errorf("no usable RSA signing keys at %s", v.keysURL)
 	}
 	return keys, nil
 }

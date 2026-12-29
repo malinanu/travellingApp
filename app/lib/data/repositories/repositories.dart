@@ -225,7 +225,7 @@ final FutureProvider<Map<String, dynamic>?> appConfigProvider = FutureProvider<M
     }
     return data;
   } catch (e) {
-    debugPrint('appConfigProvider fetch failed: $e');
+    logFailure('appConfigProvider fetch', e);
     return null;
   }
 });
@@ -339,13 +339,14 @@ class AuthNotifier extends Notifier<bool> {
       }
       await _adoptSession(data);
       return null;
-    } catch (e) {
+    } catch (e, st) {
+      logFailure('auth: email sign-in', e, stack: st);
       return ApiClient.errorMessage(e);
     }
   }
 
   Future<String?> verifyTwoFactorLogin(String code) async {
-    if (_pendingTwoFactorToken == null) return 'No two-factor login pending';
+    if (_pendingTwoFactorToken == null) return 'That sign-in has expired. Please sign in again.';
     final cleanCode = code.replaceAll(RegExp(r'\s+|-'), '');
     try {
       final res = await ref.read(apiProvider).dio.post('/auth/2fa/login-verify', data: {
@@ -355,7 +356,8 @@ class AuthNotifier extends Notifier<bool> {
       _pendingTwoFactorToken = null;
       await _adoptSession(res.data as Map<String, dynamic>);
       return null;
-    } catch (e) {
+    } catch (e, st) {
+      logFailure('auth: two-factor sign-in', e, stack: st);
       return ApiClient.errorMessage(e);
     }
   }
@@ -372,7 +374,8 @@ class AuthNotifier extends Notifier<bool> {
       });
       await _adoptSession(res.data as Map<String, dynamic>);
       return null;
-    } catch (e) {
+    } catch (e, st) {
+      logFailure('auth: create account', e, stack: st);
       return ApiClient.errorMessage(e);
     }
   }
@@ -388,7 +391,8 @@ class AuthNotifier extends Notifier<bool> {
           .post('/auth/apple', data: {'identityToken': identityToken, 'name': ?name});
       await _adoptSession(res.data as Map<String, dynamic>);
       return null;
-    } catch (e) {
+    } catch (e, st) {
+      logFailure('auth: Sign in with Apple (server)', e, stack: st);
       return ApiClient.errorMessage(e);
     }
   }
@@ -400,7 +404,8 @@ class AuthNotifier extends Notifier<bool> {
       final res = await ref.read(apiProvider).dio.post('/auth/google/mobile', data: {'idToken': idToken});
       await _adoptSession(res.data as Map<String, dynamic>);
       return null;
-    } catch (e) {
+    } catch (e, st) {
+      logFailure('auth: Google sign-in (server)', e, stack: st);
       return ApiClient.errorMessage(e);
     }
   }
@@ -409,7 +414,8 @@ class AuthNotifier extends Notifier<bool> {
     try {
       await ref.read(apiProvider).dio.post('/auth/forgot-password', data: {'email': email});
       return null;
-    } catch (e) {
+    } catch (e, st) {
+      logFailure('auth: forgot password', e, stack: st);
       return ApiClient.errorMessage(e);
     }
   }
@@ -418,7 +424,8 @@ class AuthNotifier extends Notifier<bool> {
     try {
       await ref.read(apiProvider).dio.post('/auth/reset-password', data: {'token': token, 'newPassword': newPassword});
       return null;
-    } catch (e) {
+    } catch (e, st) {
+      logFailure('auth: reset password', e, stack: st);
       return ApiClient.errorMessage(e);
     }
   }
@@ -544,7 +551,7 @@ class MeNotifier extends Notifier<Map<String, dynamic>?> {
     try {
       seed.me = Traveler.fromMe(cached);
     } catch (e) {
-      debugPrint('meProvider: ignoring unparseable cached /me: $e');
+      debugPrint('meProvider: ignoring unparseable cached /me: ${describeError(e)}');
       return null;
     }
     return cached;
@@ -588,7 +595,8 @@ class MeNotifier extends Notifier<Map<String, dynamic>?> {
         final interests = (data['interests'] as List?)?.cast<String>() ?? const [];
         ref.read(prefsProvider.notifier).saveLocal(UserPrefs(styles: styles, interests: interests));
       }
-    } catch (_) {
+    } catch (e) {
+      logFailure('meProvider: refresh /me', e);
       // Offline — leave the previous state (or null) as-is.
     }
   }
@@ -675,7 +683,7 @@ List<Place> _parsePlaces(List raw) {
     try {
       places.add(Place.fromJson((p as Map).cast<String, dynamic>()));
     } catch (e) {
-      debugPrint('placesProvider: skipping unparseable place: $e');
+      debugPrint('placesProvider: skipping unparseable place: ${describeError(e)}');
     }
   }
   return places;
@@ -727,7 +735,7 @@ class PlacesNotifier extends Notifier<List<Place>> {
         await _fetch(saved);
         fetchedSaved = true;
       } catch (e) {
-        debugPrint('placesProvider fetch from saved position failed: $e');
+        logFailure('placesProvider fetch from saved position', e);
       }
     }
     final pos = await freshPos;
@@ -748,7 +756,7 @@ class PlacesNotifier extends Notifier<List<Place>> {
     } catch (e) {
       if (!ref.mounted) return;
       ref.read(placesLocationStatusProvider.notifier).state = PlacesLocationStatus.unavailable;
-      debugPrint('placesProvider refresh failed: $e');
+      logFailure('placesProvider refresh', e);
     }
   }
 
@@ -817,7 +825,7 @@ class PlacesNotifier extends Notifier<List<Place>> {
         ref.read(placesHasMoreProvider.notifier).state = false;
       }
     } catch (e) {
-      debugPrint('placesProvider loadMore failed: $e');
+      logFailure('placesProvider loadMore', e);
     } finally {
       _loadingMore = false;
     }
@@ -879,7 +887,7 @@ class CategoriesNotifier extends Notifier<List<VendorCategory>> {
             categories.add(cat);
           }
         } catch (e) {
-          debugPrint('CategoriesNotifier: skipping unparseable category: $e');
+          debugPrint('CategoriesNotifier: skipping unparseable category: ${describeError(e)}');
         }
       }
       if (categories.isNotEmpty) {
@@ -922,7 +930,7 @@ class CategoriesNotifier extends Notifier<List<VendorCategory>> {
             categories.add(cat);
           }
         } catch (e) {
-          debugPrint('CategoriesNotifier: skipping unparseable category: $e');
+          debugPrint('CategoriesNotifier: skipping unparseable category: ${describeError(e)}');
         }
       }
       if (categories.isEmpty) return;
@@ -935,7 +943,7 @@ class CategoriesNotifier extends Notifier<List<VendorCategory>> {
         await store.setString(StoreKeys.categoriesEtag, etag);
       }
     } catch (e) {
-      debugPrint('categoriesProvider refresh failed: $e');
+      logFailure('categoriesProvider refresh', e);
     }
   }
 }
@@ -971,7 +979,9 @@ class GroupNotifier extends Notifier<Group> {
         await ref.read(localStoreProvider).setJson(StoreKeys.group, state.toJson());
         _syncKnownTravelers();
       }
-    } catch (_) {}
+    } catch (e) {
+      logFailure('group: pull', e);
+    }
   }
 
   /// Keeps tripWho()'s lookup pool (trip_common.dart) current — trip
@@ -1000,7 +1010,9 @@ class GroupNotifier extends Notifier<Group> {
         state = state.copyWith(code: code);
         await ref.read(localStoreProvider).setJson(StoreKeys.group, state.toJson());
       }
-    } catch (_) {}
+    } catch (e) {
+      logFailure('group: push', e);
+    }
   }
 
   void addMember(String id) {
@@ -1052,7 +1064,8 @@ class NearbyTravellersNotifier extends Notifier<List<NearbyTraveller>> {
         for (final t in state)
           if (!knownIds.contains(t.id)) Traveler.fromNearby(t),
       ];
-    } catch (_) {
+    } catch (e) {
+      logFailure('nearby travellers: refresh', e);
       // Offline, permission denied, or not opted in server-side — leave
       // the last-known state rather than clearing it on a transient error.
     }
@@ -1113,7 +1126,9 @@ class TripNotifier extends Notifier<Trip> {
       } else if (!adopt) {
         _schedulePush(); // server empty, local exists — push ours up
       }
-    } catch (_) {}
+    } catch (e) {
+      logFailure('trip: pull', e);
+    }
   }
 
   /// Edits made while the last push couldn't reach the server (offline):
@@ -1135,6 +1150,7 @@ class TripNotifier extends Notifier<Trip> {
     } catch (e) {
       // Only when the server couldn't be reached; one that answered with an
       // error would refuse the same copy again on every start.
+      logFailure('trip: push', e);
       if (e is DioException && e.response == null) await store.setBool(StoreKeys.tripPushPending, true);
     }
   }
@@ -1705,7 +1721,7 @@ class SavedTripsNotifier extends Notifier<List<Trip>> {
         if (!ref.mounted) return;
       }
     } catch (e) {
-      debugPrint('trips sync failed: $e');
+      logFailure('trips sync', e);
     } finally {
       _syncing = false;
     }
@@ -1736,7 +1752,7 @@ class SavedTripsNotifier extends Notifier<List<Trip>> {
       }
     } catch (e) {
       // Offline or refused: stays marked, sent on the next sync.
-      debugPrint('trip push failed: $e');
+      logFailure('trip push', e);
     }
   }
 
@@ -1813,7 +1829,9 @@ class ClaimsNotifier extends Notifier<Map<String, String>> {
       state = {for (final e in coupons.entries) e.key: e.value.code};
       await ref.read(localStoreProvider).setJson(StoreKeys.claims, state);
       ref.read(couponsProvider.notifier).replaceAll(coupons);
-    } catch (_) {}
+    } catch (e) {
+      logFailure('claims: pull', e);
+    }
   }
 
   void removeClaim(String placeId) {
@@ -1971,7 +1989,7 @@ class BookingsNotifier extends Notifier<List<Booking>> {
       try {
         out.add(Booking.fromJson((b as Map).cast<String, dynamic>()));
       } catch (e) {
-        debugPrint('BookingsNotifier: skipping unparseable booking: $e');
+        debugPrint('BookingsNotifier: skipping unparseable booking: ${describeError(e)}');
       }
     }
     return out;
@@ -1983,7 +2001,9 @@ class BookingsNotifier extends Notifier<List<Booking>> {
       final res = await ref.read(apiProvider).dio.get('/me/bookings');
       state = _parseBookings(res.data as List);
       _persist();
-    } catch (_) {}
+    } catch (e) {
+      logFailure('bookings: pull', e);
+    }
   }
 
   void _persist() => ref.read(localStoreProvider).setJsonList(StoreKeys.bookings, [for (final b in state) b.toJson()]);
@@ -2161,7 +2181,8 @@ final savedCardChargingProvider = FutureProvider.autoDispose<bool>((ref) async {
   try {
     final res = await ref.read(apiProvider).dio.get('/payments/options', queryParameters: {'amountMinor': 100});
     return (res.data as Map)['savedCards'] as bool? ?? false;
-  } catch (_) {
+  } catch (e) {
+    logFailure('payments: saved-card options', e);
     return false;
   }
 });
@@ -2194,11 +2215,17 @@ final eventsFeedProvider = FutureProvider.autoDispose.family<List<ExperienceList
       if (args.lat != null) 'radiusKm': 150,
     };
     final results = await Future.wait([
-      dio.get('/events', queryParameters: qp).then((r) => r.data as List).catchError((_) => const <dynamic>[]),
+      dio.get('/events', queryParameters: qp).then((r) => r.data as List).catchError((Object e) {
+        logFailure('events: load events feed', e);
+        return const <dynamic>[];
+      }),
       dio
           .get('/experiences', queryParameters: {'type': 'event', ...qp})
           .then((r) => r.data as List)
-          .catchError((_) => const <dynamic>[]),
+          .catchError((Object e) {
+            logFailure('events: load event experiences', e);
+            return const <dynamic>[];
+          }),
     ]);
     final out = <ExperienceListing>[];
     final seen = <String>{};
@@ -2219,7 +2246,8 @@ final placeEventsListProvider = FutureProvider.family<List<ExperienceListing>, S
   try {
     final res = await ref.read(apiProvider).dio.get('/places/$placeId/events');
     return [for (final e in (res.data as List)) ExperienceListing.fromEventJson((e as Map).cast<String, dynamic>())];
-  } catch (_) {
+  } catch (e) {
+    logFailure('events: load place events (place=$placeId)', e);
     return const [];
   }
 });
@@ -2271,7 +2299,7 @@ final currentWeatherProvider = FutureProvider<WeatherSnapshot>((ref) async {
   } catch (e) {
     final delay = kWeatherRetryDelays[_weatherFailures.clamp(0, kWeatherRetryDelays.length - 1)];
     _weatherFailures++;
-    debugPrint('currentWeatherProvider: /weather failed (try $_weatherFailures), retrying in ${delay.inSeconds}s: $e');
+    debugPrint('currentWeatherProvider: /weather failed (try $_weatherFailures), retrying in ${delay.inSeconds}s: ${describeError(e)}');
     final retry = Timer(delay, () {
       ref.invalidate(_weatherJsonProvider(at));
       ref.invalidateSelf();
@@ -2304,7 +2332,7 @@ final cachedWeatherProvider = Provider<WeatherSnapshot?>((ref) {
   try {
     return WeatherSnapshot.fromJson(data.cast<String, dynamic>());
   } catch (e) {
-    debugPrint('cachedWeatherProvider: ignoring unparseable snapshot: $e');
+    debugPrint('cachedWeatherProvider: ignoring unparseable snapshot: ${describeError(e)}');
     return null;
   }
 });
@@ -2332,7 +2360,8 @@ final batchedWeatherDeckProvider = FutureProvider<Map<String, WeatherSnapshot>>(
       }
     }
     return out;
-  } catch (_) {
+  } catch (e) {
+    logFailure('weather: batch', e);
     final out = <String, WeatherSnapshot>{};
     final curSnap = await ref.read(weatherSnapshotProvider(currentAt).future);
     out['current'] = curSnap;
@@ -2358,7 +2387,9 @@ final paymentMethodsProvider = FutureProvider<List<PaymentCard>>((ref) async {
     if (res.data is List) {
       return (res.data as List).map((e) => PaymentCard.fromJson((e as Map).cast<String, dynamic>())).toList();
     }
-  } catch (_) {}
+  } catch (e) {
+    logFailure('payments: load saved cards', e);
+  }
   return const [];
 });
 
@@ -2541,7 +2572,7 @@ class CheckInsNotifier extends Notifier<Set<String>> {
     } catch (e) {
       // Roll back so the button can be tapped again instead of claiming
       // progress the server never recorded.
-      debugPrint('check-in failed place=$placeId: $e');
+      debugPrint('check-in failed place=$placeId: ${describeError(e)}');
       _save({...state}..remove(key));
       return CheckInResult.failed;
     }
@@ -2588,7 +2619,7 @@ DailyQuest? _savedQuest(LocalStore store) {
   try {
     return DailyQuest.fromJson(data.cast<String, dynamic>());
   } catch (e) {
-    debugPrint('cachedQuestProvider: ignoring unparseable quest: $e');
+    debugPrint('cachedQuestProvider: ignoring unparseable quest: ${describeError(e)}');
     return null;
   }
 }
@@ -2606,7 +2637,7 @@ final dailyQuestProvider = FutureProvider<DailyQuest>((ref) async {
     if (store.getToken() == token) _saveQuest(store, data);
     return quest;
   } catch (e) {
-    debugPrint('dailyQuestProvider refresh failed: $e');
+    logFailure('dailyQuestProvider refresh', e);
     return _savedQuest(store) ?? kDefaultQuest;
   }
 });
@@ -2635,7 +2666,7 @@ class FavoritesNotifier extends Notifier<Set<String>> {
       }
     } catch (e) {
       _write(wasSaved ? {...state, placeId} : state.where((id) => id != placeId).toSet());
-      debugPrint('favorite toggle failed: ${ApiClient.errorMessage(e)}');
+      debugPrint('favorite toggle failed: ${describeError(e)}');
     }
   }
 

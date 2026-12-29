@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"fmt"
+	"log"
 	"net/http"
 
 	"github.com/spotto/server/internal/domain"
@@ -40,7 +41,7 @@ func (s *Server) handleAdminSavePackages(w http.ResponseWriter, r *http.Request)
 	}
 
 	if len(req.Packages) == 0 {
-		writeErr(w, http.StatusBadRequest, "at least one package is required")
+		writeErr(w, http.StatusBadRequest, "Add at least one package.")
 		return
 	}
 
@@ -49,29 +50,29 @@ func (s *Server) handleAdminSavePackages(w http.ResponseWriter, r *http.Request)
 	for i := range req.Packages {
 		pkg := &req.Packages[i]
 		if pkg.Slug == "" || pkg.Name == "" {
-			writeErr(w, http.StatusBadRequest, "package slug and name are required")
+			writeErr(w, http.StatusBadRequest, "Every package needs a slug and a name.")
 			return
 		}
 		if seenSlugs[pkg.Slug] {
-			writeErr(w, http.StatusBadRequest, "duplicate package slug: "+pkg.Slug)
+			writeErr(w, http.StatusBadRequest, "Two packages use the slug \""+pkg.Slug+"\". Each slug must be unique.")
 			return
 		}
 		seenSlugs[pkg.Slug] = true
 
 		if pkg.MonthlyPrice < 0 || pkg.YearlyPrice < 0 || pkg.SixMonthPrice < 0 {
-			writeErr(w, http.StatusBadRequest, "package prices cannot be negative")
+			writeErr(w, http.StatusBadRequest, "Package prices can't be negative.")
 			return
 		}
 		pkg.Currency = domain.PackageCurrency
 		// Every package is a vendor tier, and the tier sets what the vendor
 		// pays, so each needs a price.
 		if pkg.MonthlyPrice == 0 && pkg.YearlyPrice == 0 && pkg.SixMonthPrice == 0 {
-			writeErr(w, http.StatusBadRequest, "each tier needs a price: "+pkg.Name+" has none")
+			writeErr(w, http.StatusBadRequest, "Each tier needs a price, and "+pkg.Name+" has none.")
 			return
 		}
 		for _, f := range pkg.Features {
 			if domain.SellsRanking(f) {
-				writeErr(w, http.StatusBadRequest, "no tier can offer better ranking: remove \""+f.Name+"\" from "+pkg.Name+". Paying never changes where a place ranks; use the sponsored slot instead.")
+				writeErr(w, http.StatusBadRequest, "No tier can offer better ranking. Remove \""+f.Name+"\" from "+pkg.Name+". Paying never changes where a place ranks; use the sponsored slot instead.")
 				return
 			}
 		}
@@ -88,7 +89,7 @@ func (s *Server) handleAdminSavePackages(w http.ResponseWriter, r *http.Request)
 			pkg.IncludedPromotionsPerMonth = -1
 		}
 		if pkg.IncludedPromotionsPerMonth > domain.MaxIncludedPromotionsPlan {
-			writeErr(w, http.StatusBadRequest, "a package can include at most 100 promotions a month (or unlimited)")
+			writeErr(w, http.StatusBadRequest, "A package can include at most 100 promotions a month, or unlimited.")
 			return
 		}
 		if pkg.ID == "" {
@@ -114,7 +115,7 @@ func (s *Server) handleAdminSavePackages(w http.ResponseWriter, r *http.Request)
 	}
 
 	if !seenSlugs[domain.DefaultTierSlug] {
-		writeErr(w, http.StatusBadRequest, "the "+domain.DefaultTierSlug+" tier can't be removed: new vendors start on it")
+		writeErr(w, http.StatusBadRequest, "The "+domain.DefaultTierSlug+" tier can't be removed because new vendors start on it.")
 		return
 	}
 	// Every vendor has exactly one tier, so a tier with vendors on it stays
@@ -124,7 +125,12 @@ func (s *Server) handleAdminSavePackages(w http.ResponseWriter, r *http.Request)
 		storeErr(w, err)
 		return
 	}
-	if cur, err := s.Store.GetVendorPackages(r.Context()); err == nil {
+	if cur, err := s.Store.GetVendorPackages(r.Context()); err != nil {
+		// Without the current catalogue the "tier still has vendors" check
+		// can't run, so don't save blind.
+		writeInternalErr(w, err, "load current package catalogue before saving")
+		return
+	} else {
 		for _, p := range cur.Packages {
 			if !seenSlugs[p.Slug] && counts[p.Slug] > 0 {
 				writeErr(w, http.StatusConflict, fmt.Sprintf("%d vendors are on the %s tier. Move them to another tier before removing it.", counts[p.Slug], p.Name))
@@ -151,11 +157,12 @@ func (s *Server) handleAdminSavePackages(w http.ResponseWriter, r *http.Request)
 		if cur, err := s.Store.GetVendorPackages(r.Context()); err == nil {
 			req.Promotions = cur.Promotions
 		} else {
+			log.Printf("packages: load saved promotion settings (saving the defaults): %v", err)
 			req.Promotions = domain.DefaultPromotionSettings()
 		}
 	}
 	if msg := req.Promotions.Validate(); msg != "" {
-		writeErr(w, http.StatusBadRequest, msg)
+		writeErr(w, http.StatusBadRequest, asSentence(msg))
 		return
 	}
 	req.CatalogueVersion = domain.CurrentCatalogueVersion

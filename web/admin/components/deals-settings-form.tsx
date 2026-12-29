@@ -13,6 +13,7 @@ import type { DealsSettings } from '@spotto/shared';
 import { InlineErrorBanner } from './route-status';
 import { hasAdminPerm, useMe } from './shell';
 import { api } from '../lib/api';
+import { errorMessage } from '@spotto/shared';
 
 const panel = 'rounded-[14px] border border-line bg-surface';
 
@@ -38,7 +39,7 @@ export default function DealsSettingsForm() {
       setMsg('Saved. Vendors see the new limits straight away; free periods that now pass them end within the hour.');
       q.refetch();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Could not save.');
+      setMsg(errorMessage(e, 'Could not save.'));
     } finally {
       setBusy(false);
     }

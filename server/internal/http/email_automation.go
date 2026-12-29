@@ -266,7 +266,9 @@ func (s *Server) emailTiming(ctx context.Context, key, name string) int {
 
 func (s *Server) invalidateEmailAutomation(ctx context.Context) {
 	if s.Cache != nil {
-		_ = s.Cache.Del(ctx, emailAutomationCacheKey())
+		if err := s.Cache.Del(ctx, emailAutomationCacheKey()); err != nil {
+			log.Printf("email automation: clear settings cache (old settings may apply until it expires): %v", err)
+		}
 	}
 }
 

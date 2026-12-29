@@ -295,7 +295,7 @@ func DecryptSecret(key []byte, encoded string) (string, error) {
 		return "", err
 	}
 	if len(sealed) < gcm.NonceSize() {
-		return "", errors.New("ciphertext too short")
+		return "", errors.New("decrypt secret: ciphertext too short")
 	}
 	nonce, ciphertext := sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():]
 	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
@@ -335,10 +335,17 @@ func WithClaims(ctx context.Context, c *Claims) context.Context {
 	return context.WithValue(ctx, ctxKey{}, c)
 }
 
+// writeErr writes the API's standard error body ({"error", "code",
+// "requestId"}; see internal/http/apierr.go). The request id is the one
+// the request-id middleware already put on the response header.
 func writeErr(w http.ResponseWriter, status int, msg string) {
+	body := map[string]string{"error": msg, "code": "forbidden"}
+	if id := w.Header().Get("X-Request-Id"); id != "" {
+		body["requestId"] = id
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]string{"error": msg})
+	_ = json.NewEncoder(w).Encode(body) // the client hung up; nothing to do
 }
 
 // ParseBearer extracts and verifies a session token (rejecting pending-2FA
@@ -366,7 +373,7 @@ func RequireRole(role domain.Role) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			c := FromContext(r.Context())
 			if c == nil || c.Role != role {
-				writeErr(w, http.StatusForbidden, "forbidden")
+				writeErr(w, http.StatusForbidden, "You don't have access to this.")
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -385,7 +392,7 @@ func RequireVendorOwner(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := FromContext(r.Context())
 		if c == nil || c.VendorRole == domain.VendorRoleStaff || c.VendorRole == domain.VendorRoleManager {
-			writeErr(w, http.StatusForbidden, "owner only")
+			writeErr(w, http.StatusForbidden, "Only the business owner can do this.")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -400,7 +407,7 @@ func RequireVendorManagerOrAbove(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := FromContext(r.Context())
 		if c == nil || c.VendorRole == domain.VendorRoleStaff {
-			writeErr(w, http.StatusForbidden, "manager or owner only")
+			writeErr(w, http.StatusForbidden, "Only the business owner or a manager can do this.")
 			return
 		}
 		next.ServeHTTP(w, r)

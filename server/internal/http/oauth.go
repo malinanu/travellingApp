@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -11,6 +13,8 @@ import (
 	"time"
 
 	"github.com/spotto/server/internal/domain"
+	"github.com/spotto/server/internal/observability"
+	"github.com/spotto/server/internal/store/postgres"
 )
 
 // handleGoogleLogin redirects the browser to Google's consent screen.
@@ -18,7 +22,7 @@ import (
 // the frontend can hide the button instead of it silently failing.
 func (s *Server) handleGoogleLogin(w http.ResponseWriter, r *http.Request) {
 	if s.GoogleOAuth == nil {
-		writeErr(w, http.StatusNotImplemented, "google sign-in is not configured")
+		writeErr(w, http.StatusNotImplemented, "Sign in with Google isn't available right now.")
 		return
 	}
 	state := newID("st")
@@ -42,37 +46,49 @@ func (s *Server) handleGoogleLogin(w http.ResponseWriter, r *http.Request) {
 // registration still needs business type/town Google can't supply.
 func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	if s.GoogleOAuth == nil {
-		writeErr(w, http.StatusNotImplemented, "google sign-in is not configured")
+		writeErr(w, http.StatusNotImplemented, "Sign in with Google isn't available right now.")
 		return
 	}
 	cookie, err := r.Cookie("google_oauth_state")
 	if err != nil || r.URL.Query().Get("state") == "" || r.URL.Query().Get("state") != cookie.Value {
-		writeErr(w, http.StatusBadRequest, "invalid oauth state")
+		writeErr(w, http.StatusBadRequest, "This Google sign-in has expired or was started in another browser. Please try again.")
 		return
 	}
 	code := r.URL.Query().Get("code")
 	if code == "" {
-		writeErr(w, http.StatusBadRequest, "missing code")
+		writeErr(w, http.StatusBadRequest, "Google didn't complete the sign-in. Please try again.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	tok, err := s.GoogleOAuth.Exchange(ctx, code)
 	if err != nil {
-		writeErr(w, http.StatusUnauthorized, "google sign-in failed")
+		log.Printf("oauth: google exchange auth code: %v", err)
+		writeErr(w, http.StatusUnauthorized, "Google sign-in didn't work. Please try again.")
 		return
 	}
 	info, err := fetchGoogleUserInfo(ctx, s.GoogleOAuth.Client(ctx, tok))
 	// An unverified Google email proves nothing about who owns the address,
 	// so it must never sign in to (or link with) the account using it.
 	if err != nil || info.Email == "" || !info.EmailVerified {
-		writeErr(w, http.StatusUnauthorized, "google sign-in failed")
+		if err != nil {
+			log.Printf("oauth: google user info: %v", err)
+		} else {
+			log.Printf("oauth: google user info has no verified email (has_email=%v verified=%v)", info.Email != "", info.EmailVerified)
+		}
+		writeErr(w, http.StatusUnauthorized, "Google sign-in didn't work. Please try again.")
 		return
 	}
 
 	u, err := s.Store.UserByGoogleID(ctx, info.Sub)
 	if err != nil {
+		if !errors.Is(err, postgres.ErrNotFound) {
+			log.Printf("oauth: look up user by Google id: %v", err)
+		}
 		u, err = s.Store.UserByEmail(ctx, strings.ToLower(info.Email))
+		if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+			log.Printf("oauth: look up user by Google email %s: %v", observability.MaskEmail(info.Email), err)
+		}
 		// A locked account (demo, imported, or waiting for its owner to set
 		// a password) is never opened by linking a new Google identity to it.
 		if err == nil && u.PasswordHash == "!locked" {
@@ -95,7 +111,9 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u.GoogleID == nil {
-		s.Store.LinkUserGoogleID(ctx, u.ID, info.Sub)
+		if err := s.Store.LinkUserGoogleID(ctx, u.ID, info.Sub); err != nil {
+			log.Printf("oauth: link Google id to user=%s: %v", u.ID, err)
+		}
 	}
 	s.trustProviderEmail(ctx, &u, strings.ToLower(info.Email))
 
@@ -103,27 +121,26 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	if u.TOTPEnabled {
 		pending, err := s.Tokens.IssueTwoFactorPending(u.ID)
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+			writeInternalErr(w, err, "issue 2FA pending token after Google sign-in user="+u.ID)
 			return
 		}
 		payload = map[string]any{"twoFactorRequired": true, "twoFactorToken": pending}
 	} else {
 		token, refresh, err := s.startSession(r, u)
 		if err != nil {
-			s.writeSessionStartErr(w, err, "An unexpected error occurred. Please try again later.")
+			s.writeSessionStartErr(w, err, msgInternal)
 			return
 		}
 		payload = authResp{Token: token, RefreshToken: refresh, User: u}
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "encode Google sign-in payload user="+u.ID)
 		return
 	}
 	exchangeCode := newAuthCode()
 	if err := s.oauthCodes.put(r.Context(), exchangeCode, b); err != nil {
-		log.Printf("oauth: store exchange code: %v", err)
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "store Google sign-in exchange code user="+u.ID)
 		return
 	}
 	http.Redirect(w, r, s.VendorAppURL+"/login?authCode="+exchangeCode, http.StatusFound)
@@ -135,7 +152,7 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 // skips password and 2FA, so it only opens traveller accounts.
 func (s *Server) handleGoogleMobileAuth(w http.ResponseWriter, r *http.Request) {
 	if s.GoogleMobileAuth == nil {
-		writeErr(w, http.StatusNotImplemented, "google sign-in is not configured")
+		writeErr(w, http.StatusNotImplemented, "Sign in with Google isn't available right now.")
 		return
 	}
 	var req struct {
@@ -145,23 +162,39 @@ func (s *Server) handleGoogleMobileAuth(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if req.IdentityToken == "" {
-		writeErr(w, http.StatusBadRequest, "idToken required")
+		writeErr(w, http.StatusBadRequest, "The Google sign-in token is missing. Please try again.")
 		return
 	}
 	identity, err := s.GoogleMobileAuth.Verify(r.Context(), req.IdentityToken)
 	if err != nil || !identity.EmailVerified || identity.Email == "" {
-		writeErr(w, http.StatusUnauthorized, "invalid Google sign-in")
+		if err != nil {
+			log.Printf("oauth: verify Google ID token from the app: %v", err)
+		} else {
+			log.Printf("oauth: Google ID token has no verified email (has_email=%v verified=%v)", identity.Email != "", identity.EmailVerified)
+		}
+		writeErr(w, http.StatusUnauthorized, "Google sign-in didn't work. Please try again.")
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(identity.Email))
 
 	u, err := s.Store.UserByGoogleID(r.Context(), identity.Subject)
 	status := http.StatusOK
+	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+		writeInternalErr(w, err, "look up user by Google id")
+		return
+	}
 	if err != nil {
-		if existing, emailErr := s.Store.UserByEmail(r.Context(), email); emailErr == nil {
+		existing, emailErr := s.Store.UserByEmail(r.Context(), email)
+		if emailErr != nil && !errors.Is(emailErr, postgres.ErrNotFound) {
+			writeInternalErr(w, emailErr, "look up user by Google email")
+			return
+		}
+		if emailErr == nil {
 			u = existing
 			if u.Role == domain.RoleTraveller {
-				_ = s.Store.LinkUserGoogleID(r.Context(), u.ID, identity.Subject)
+				if err := s.Store.LinkUserGoogleID(r.Context(), u.ID, identity.Subject); err != nil {
+					log.Printf("oauth: link Google id to user=%s: %v", u.ID, err)
+				}
 			}
 		} else {
 			name := sanitizeText(identity.Name, 100)
@@ -180,13 +213,15 @@ func (s *Server) handleGoogleMobileAuth(w http.ResponseWriter, r *http.Request) 
 				EmailVerified: true,
 			}
 			if err := s.Store.CreateUser(r.Context(), newUser); err != nil {
-				writeErr(w, http.StatusInternalServerError, "could not create user account")
+				writeInternalErr(w, err, "create traveller account from Google sign-in")
 				return
 			}
-			_ = s.Store.LinkUserGoogleID(r.Context(), newUser.ID, sub)
+			if err := s.Store.LinkUserGoogleID(r.Context(), newUser.ID, sub); err != nil {
+				log.Printf("oauth: link Google id to new user=%s: %v", newUser.ID, err)
+			}
 			u, err = s.Store.UserByID(r.Context(), newUser.ID)
 			if err != nil {
-				writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+				writeInternalErr(w, err, "load new Google user="+newUser.ID)
 				return
 			}
 			status = http.StatusCreated
@@ -194,13 +229,13 @@ func (s *Server) handleGoogleMobileAuth(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	if u.Role != domain.RoleTraveller {
-		writeErr(w, http.StatusForbidden, "this account must sign in with email and password")
+		writeErr(w, http.StatusForbidden, "This account signs in with email and password. Please use those instead.")
 		return
 	}
 	s.trustProviderEmail(r.Context(), &u, email)
 	token, refresh, err := s.startSession(r, u)
 	if err != nil {
-		s.writeSessionStartErr(w, err, "token generation failed")
+		s.writeSessionStartErr(w, err, msgInternal)
 		return
 	}
 	writeJSON(w, status, map[string]any{"token": token, "refreshToken": refresh, "user": u})
@@ -218,7 +253,7 @@ func (s *Server) handleAuthExchange(w http.ResponseWriter, r *http.Request) {
 	}
 	payload, ok := s.oauthCodes.take(r.Context(), req.Code)
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "invalid or expired code")
+		writeErr(w, http.StatusBadRequest, "This sign-in link has expired or was already used. Please sign in again.")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -236,20 +271,23 @@ type googleUserInfo struct {
 func fetchGoogleUserInfo(ctx context.Context, client *http.Client) (googleUserInfo, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://www.googleapis.com/oauth2/v3/userinfo", nil)
 	if err != nil {
-		return googleUserInfo{}, err
+		return googleUserInfo{}, fmt.Errorf("build userinfo request: %w", err)
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		return googleUserInfo{}, err
+		return googleUserInfo{}, fmt.Errorf("call userinfo: %w", err)
 	}
 	defer res.Body.Close()
-	body, err := io.ReadAll(res.Body)
+	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if err != nil {
-		return googleUserInfo{}, err
+		return googleUserInfo{}, fmt.Errorf("read userinfo: %w", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		return googleUserInfo{}, fmt.Errorf("userinfo answered HTTP %d", res.StatusCode)
 	}
 	var info googleUserInfo
 	if err := json.Unmarshal(body, &info); err != nil {
-		return googleUserInfo{}, err
+		return googleUserInfo{}, fmt.Errorf("decode userinfo: %w", err)
 	}
 	return info, nil
 }

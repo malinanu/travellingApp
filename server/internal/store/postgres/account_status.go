@@ -32,7 +32,7 @@ func (s *Store) UserAccountStanding(ctx context.Context, userID string) (domain.
 	if errors.Is(err, pgx.ErrNoRows) {
 		return a, ErrNotFound
 	}
-	return a, err
+	return a, wrapErr("UserAccountStanding: query users", err)
 }
 
 // SetUserAccountStatus moves userID to status. Suspending or banning also
@@ -46,7 +46,7 @@ func (s *Store) SetUserAccountStatus(ctx context.Context, userID string, status 
 	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("SetUserAccountStatus: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	tag, err := tx.Exec(ctx, `
@@ -54,23 +54,23 @@ func (s *Store) SetUserAccountStatus(ctx context.Context, userID string, status 
 		       status_by = NULLIF($5, ''), status_changed_at = now()
 		WHERE id = $1`, userID, string(status), until, reason, byAdminID)
 	if err != nil {
-		return err
+		return wrapErr("SetUserAccountStatus: update users", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
 	if status != domain.AccountActive {
 		if _, err := tx.Exec(ctx, `UPDATE users SET token_version = token_version + 1 WHERE id = $1`, userID); err != nil {
-			return err
+			return wrapErr("SetUserAccountStatus: update users", err)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE user_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
-			return err
+			return wrapErr("SetUserAccountStatus: update user_sessions", err)
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM user_push_tokens WHERE user_id = $1`, userID); err != nil {
-			return err
+			return wrapErr("SetUserAccountStatus: delete from user_push_tokens", err)
 		}
 	}
-	return tx.Commit(ctx)
+	return wrapErr("SetUserAccountStatus: commit", tx.Commit(ctx))
 }
 
 // SetUserContentHidden hides (or shows again) everything userID has posted
@@ -79,7 +79,7 @@ func (s *Store) SetUserAccountStatus(ctx context.Context, userID string, status 
 func (s *Store) SetUserContentHidden(ctx context.Context, userID string, hidden bool) (reviews, photos int64, err error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, wrapErr("SetUserContentHidden: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	reviewSQL := `UPDATE reviews SET hidden_at = now() WHERE traveller_id = $1 AND hidden_at IS NULL`
@@ -90,11 +90,11 @@ func (s *Store) SetUserContentHidden(ctx context.Context, userID string, hidden 
 	}
 	rt, err := tx.Exec(ctx, reviewSQL, userID)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, wrapErr("SetUserContentHidden: exec", err)
 	}
 	pt, err := tx.Exec(ctx, photoSQL, userID)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, wrapErr("SetUserContentHidden: exec", err)
 	}
 	return rt.RowsAffected(), pt.RowsAffected(), tx.Commit(ctx)
 }

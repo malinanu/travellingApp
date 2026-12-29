@@ -10,7 +10,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { DataTable, EmptyState, Money, formatLocalDateTime, useConfirm } from '@spotto/shared';
+import { DataTable, EmptyState, Money, formatLocalDateTime, useConfirm, errorMessage } from '@spotto/shared';
 import { InlineErrorBanner } from '../../components/route-status';
 import { api } from '../../lib/api';
 
@@ -72,7 +72,7 @@ export default function PaymentReconciliation({ canAct }: { canAct: boolean }) {
       qc.invalidateQueries({ queryKey: ['payment-issues'] });
       qc.invalidateQueries({ queryKey: ['admin-refunds'] });
     },
-    onError: (e: unknown) => setError(e instanceof Error ? e.message : 'That didn’t work. Try again.'),
+    onError: (e: unknown) => setError(errorMessage(e, 'That didn’t work. Try again.')),
   });
   const open = data.filter((f) => !f.resolvedAt);
   const resolved = data.filter((f) => !!f.resolvedAt);

@@ -3,11 +3,14 @@
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/spotto/server/internal/cache"
 	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/rkeys"
@@ -17,8 +20,11 @@ const categoriesCacheTTL = 60 * time.Second
 
 func (s *Server) invalidateCategoriesCache(ctx context.Context) {
 	if s.Cache != nil {
-		_ = s.Cache.Del(ctx, rkeys.K("categories", "all"))
-		_ = s.Cache.Del(ctx, rkeys.K("categories", "meta"))
+		for _, k := range []string{rkeys.K("categories", "all"), rkeys.K("categories", "meta")} {
+			if err := s.Cache.Del(ctx, k); err != nil {
+				log.Printf("categories: drop cache key=%s (apps may see the old list for up to %s): %v", k, categoriesCacheTTL, err)
+			}
+		}
 	}
 }
 
@@ -62,13 +68,13 @@ func (s *Server) handleAdminCategories(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAdminCreateCategory(w http.ResponseWriter, r *http.Request) {
 	var req domain.VendorCategory
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeErr(w, http.StatusBadRequest, "The request body isn't valid JSON.")
 		return
 	}
 
 	req.ID = strings.TrimSpace(req.ID)
 	if req.ID == "" || req.Label == "" || req.Segment == "" || req.Icon == "" {
-		writeErr(w, http.StatusBadRequest, "missing required fields (id, label, segment, icon)")
+		writeErr(w, http.StatusBadRequest, "Please fill in the category's ID, label, segment and icon.")
 		return
 	}
 	if msg := validateCategoryBookingTypes(req); msg != "" {
@@ -105,13 +111,13 @@ func (s *Server) handleAdminUpdateCategory(w http.ResponseWriter, r *http.Reques
 	id := chi.URLParam(r, "id")
 	var req domain.VendorCategory
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeErr(w, http.StatusBadRequest, "The request body isn't valid JSON.")
 		return
 	}
 
 	req.ID = id // ensure ID matches URL
 	if req.Label == "" || req.Segment == "" || req.Icon == "" {
-		writeErr(w, http.StatusBadRequest, "missing required fields (label, segment, icon)")
+		writeErr(w, http.StatusBadRequest, "Please fill in the category's label, segment and icon.")
 		return
 	}
 	if msg := validateCategoryBookingTypes(req); msg != "" {
@@ -150,8 +156,13 @@ func (s *Server) handleAdminUpdateCategory(w http.ResponseWriter, r *http.Reques
 func (s *Server) handleAdminDeleteCategory(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := s.Store.DeleteVendorCategory(r.Context(), id); err != nil {
-		// If it fails due to FK constraint (vendors depend on it), storeErr will return a generic error or 500,
-		// but ideally we could check for pq.Error with code 23503. For simplicity, storeErr is fine.
+		// Something still points at the category (foreign key, SQLSTATE 23503).
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			log.Printf("delete category %s: still in use: %v", id, err)
+			writeErr(w, http.StatusConflict, "This category is still in use. Move its businesses to another category first.")
+			return
+		}
 		storeErr(w, err)
 		return
 	}
@@ -167,15 +178,15 @@ func (s *Server) handleAdminDeleteCategory(w http.ResponseWriter, r *http.Reques
 // and that its main type is among those it allows.
 func validateCategoryBookingTypes(c domain.VendorCategory) string {
 	if c.BookingType != "" && !domain.ValidBookingType(c.BookingType) {
-		return "unknown bookingType"
+		return "Please pick a main booking type from the list."
 	}
 	for _, t := range c.AllowedBookingTypes {
 		if !domain.ValidBookingType(t) {
-			return "unknown booking type in allowedBookingTypes"
+			return "One of the allowed booking types isn't one we know. Please pick them from the list."
 		}
 	}
 	if c.BookingType == "" && len(c.AllowedBookingTypes) > 0 {
-		return "set a main bookingType for a bookable category"
+		return "Please set a main booking type for a bookable category."
 	}
 	return ""
 }

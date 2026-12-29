@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"os"
 	"sort"
@@ -78,7 +79,8 @@ const MaxPoolConns = 1000
 func PoolConfig(url string, maxConns int32) (*pgxpool.Config, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
-		return nil, err
+		// pgconn masks the password in its parse error.
+		return nil, fmt.Errorf("parse database URL: %w", err)
 	}
 	if !strings.Contains(url, "pool_max_conns") {
 		if maxConns <= 0 {
@@ -117,10 +119,11 @@ func poolConfigFromEnv(url string) (*pgxpool.Config, error) {
 func connectPool(ctx context.Context, cfg *pgxpool.Config) (*Store, error) {
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open database pool (host=%s db=%s): %w", cfg.ConnConfig.Host, cfg.ConnConfig.Database, err)
 	}
 	if err := pool.Ping(ctx); err != nil {
-		return nil, err
+		pool.Close()
+		return nil, fmt.Errorf("reach database (host=%s db=%s): %w", cfg.ConnConfig.Host, cfg.ConnConfig.Database, err)
 	}
 	return &Store{Pool: pool}, nil
 }
@@ -142,7 +145,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 	// on a big table, can take longer than statement_timeout.
 	mp, err := migrationPool(ctx, s.Pool)
 	if err != nil {
-		return err
+		return fmt.Errorf("open migration pool: %w", err)
 	}
 	defer mp.Close()
 	m := &Store{Pool: mp}
@@ -152,7 +155,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 func (s *Store) migrate(ctx context.Context) error {
 	conn, err := s.Pool.Acquire(ctx)
 	if err != nil {
-		return err
+		return wrapErr("migrate: acquire connection", err)
 	}
 	defer conn.Release()
 	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, migrateLockKey); err != nil {
@@ -161,7 +164,7 @@ func (s *Store) migrate(ctx context.Context) error {
 	defer conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, migrateLockKey)
 
 	if err := s.migrateApp(ctx); err != nil {
-		return err
+		return fmt.Errorf("app migrations: %w", err)
 	}
 	migrator, err := rivermigrate.New(riverpgxv5.New(s.Pool), nil)
 	if err != nil {
@@ -176,11 +179,11 @@ func (s *Store) migrate(ctx context.Context) error {
 func (s *Store) migrateApp(ctx context.Context) error {
 	if _, err := s.Pool.Exec(ctx,
 		`CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
-		return err
+		return wrapErr("create schema_migrations", err)
 	}
 	entries, err := migrations.ReadDir("migrations")
 	if err != nil {
-		return err
+		return fmt.Errorf("read embedded migrations: %w", err)
 	}
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
@@ -191,18 +194,18 @@ func (s *Store) migrateApp(ctx context.Context) error {
 		var done bool
 		if err := s.Pool.QueryRow(ctx,
 			`SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name=$1)`, name).Scan(&done); err != nil {
-			return err
+			return wrapErr(fmt.Sprintf("check migration %s", name), err)
 		}
 		if done {
 			continue
 		}
 		sql, err := migrations.ReadFile("migrations/" + name)
 		if err != nil {
-			return err
+			return fmt.Errorf("read migration %s: %w", name, err)
 		}
 		tx, err := s.Pool.Begin(ctx)
 		if err != nil {
-			return err
+			return wrapErr(fmt.Sprintf("migration %s: begin transaction", name), err)
 		}
 		if _, err := tx.Exec(ctx, string(sql)); err != nil {
 			tx.Rollback(ctx)
@@ -210,10 +213,10 @@ func (s *Store) migrateApp(ctx context.Context) error {
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (name) VALUES ($1)`, name); err != nil {
 			tx.Rollback(ctx)
-			return err
+			return wrapErr(fmt.Sprintf("migration %s: record in schema_migrations", name), err)
 		}
 		if err := tx.Commit(ctx); err != nil {
-			return err
+			return wrapErr(fmt.Sprintf("migration %s: commit", name), err)
 		}
 	}
 	return nil
@@ -244,7 +247,7 @@ func (s *Store) CreateUser(ctx context.Context, u domain.User) error {
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, CASE WHEN $19 THEN now() END)`,
 		u.ID, u.Email, u.PasswordHash, u.Role, u.Name, u.Country, jsonb(u.TravelStyle),
 		jsonb(u.Interests), u.VendorID, u.Extra, u.CreatedAt, vendorRole, u.Phone, u.AdminGroupID, u.DemoPrivilege, u.DemoLocation, u.DemoLat, u.DemoLng, u.EmailVerified)
-	return err
+	return wrapErr("CreateUser: insert into users", err)
 }
 
 // IsUniqueViolation reports whether err is Postgres refusing a write that
@@ -269,7 +272,7 @@ func scanUser(row pgx.Row) (domain.User, error) {
 		return u, ErrNotFound
 	}
 	if err != nil {
-		return u, err
+		return u, wrapErr("scanUser: read row", err)
 	}
 	json.Unmarshal(travelStyle, &u.TravelStyle)
 	json.Unmarshal(interests, &u.Interests)
@@ -296,7 +299,7 @@ func (s *Store) UserByGoogleID(ctx context.Context, googleID string) (domain.Use
 // (matched by email) the first time it signs in with Google.
 func (s *Store) LinkUserGoogleID(ctx context.Context, userID, googleID string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE users SET google_id=$2 WHERE id=$1`, userID, googleID)
-	return err
+	return wrapErr("LinkUserGoogleID: update users", err)
 }
 
 func (s *Store) GetUserByAppleID(ctx context.Context, appleID string) (domain.User, error) {
@@ -306,7 +309,7 @@ func (s *Store) GetUserByAppleID(ctx context.Context, appleID string) (domain.Us
 
 func (s *Store) LinkUserAppleID(ctx context.Context, userID, appleID string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE users SET apple_id=$2 WHERE id=$1`, userID, appleID)
-	return err
+	return wrapErr("LinkUserAppleID: update users", err)
 }
 
 // UsersByIDs resolves group member IDs to full profiles (used to show real
@@ -319,7 +322,7 @@ func (s *Store) UsersByIDs(ctx context.Context, ids []string) ([]domain.User, er
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT `+userCols+` FROM users WHERE id = ANY($1)`, ids)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("UsersByIDs: query", err)
 	}
 	defer rows.Close()
 	var out []domain.User
@@ -337,7 +340,7 @@ func (s *Store) UpdateUserProfile(ctx context.Context, id, name, country string,
 	_, err := s.Pool.Exec(ctx,
 		`UPDATE users SET name=$2, country=$3, travel_style=$4, interests=$5 WHERE id=$1`,
 		id, name, country, jsonb(style), jsonb(interests))
-	return err
+	return wrapErr("UpdateUserProfile: update users", err)
 }
 
 // UpdateUserPassword sets a new password hash and bumps token_version, since
@@ -347,7 +350,7 @@ func (s *Store) UpdateUserPassword(ctx context.Context, id, passwordHash string)
 	_, err := s.Pool.Exec(ctx,
 		`UPDATE users SET password_hash=$2, token_version=token_version+1 WHERE id=$1`,
 		id, passwordHash)
-	return err
+	return wrapErr("UpdateUserPassword: update users", err)
 }
 
 // SetUserRole changes a user's role and bumps token_version, so tokens
@@ -355,7 +358,7 @@ func (s *Store) UpdateUserPassword(ctx context.Context, id, passwordHash string)
 func (s *Store) SetUserRole(ctx context.Context, id string, role domain.Role) error {
 	_, err := s.Pool.Exec(ctx,
 		`UPDATE users SET role=$2, token_version=token_version+1 WHERE id=$1`, id, role)
-	return err
+	return wrapErr("SetUserRole: update users", err)
 }
 
 // LockUsersByEmail makes every account whose email matches the LIKE
@@ -366,7 +369,7 @@ func (s *Store) SetUserRole(ctx context.Context, id string, role domain.Role) er
 func (s *Store) LockUsersByEmail(ctx context.Context, pattern, keepEmail string) (int64, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("LockUsersByEmail: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	tag, err := tx.Exec(ctx,
@@ -374,13 +377,13 @@ func (s *Store) LockUsersByEmail(ctx context.Context, pattern, keepEmail string)
 		WHERE email LIKE $1 AND lower(email) <> lower($2) AND password_hash <> '!locked'`,
 		pattern, keepEmail)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("LockUsersByEmail: update users", err)
 	}
 	if _, err := tx.Exec(ctx,
 		`UPDATE user_sessions SET revoked_at=now() WHERE revoked_at IS NULL
 		AND user_id IN (SELECT id FROM users WHERE email LIKE $1 AND lower(email) <> lower($2))`,
 		pattern, keepEmail); err != nil {
-		return 0, err
+		return 0, wrapErr("LockUsersByEmail: update user_sessions", err)
 	}
 	return tag.RowsAffected(), tx.Commit(ctx)
 }
@@ -394,7 +397,7 @@ func (s *Store) UpdateUserEmail(ctx context.Context, id, email string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE users SET email=$2,
 		email_verified_at = CASE WHEN lower(email) = lower($2) THEN email_verified_at END
 		WHERE id=$1`, id, email)
-	return err
+	return wrapErr("UpdateUserEmail: update users", err)
 }
 
 // LockUserPassword makes the account impossible to log into with any
@@ -403,7 +406,7 @@ func (s *Store) UpdateUserEmail(ctx context.Context, id, email string) error {
 func (s *Store) LockUserPassword(ctx context.Context, id string) error {
 	_, err := s.Pool.Exec(ctx,
 		`UPDATE users SET password_hash='!locked', token_version=token_version+1 WHERE id=$1`, id)
-	return err
+	return wrapErr("LockUserPassword: update users", err)
 }
 
 // AdminPermissions lists the extra powers granted to an admin (see
@@ -421,7 +424,7 @@ func (s *Store) AdminPermissions(ctx context.Context, userID string) ([]string, 
 		return nil, ErrNotFound
 	}
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("AdminPermissions: select from users", err)
 	}
 	merged := make([]string, 0, len(userPerms)+len(groupPerms))
 	seen := make(map[string]bool)
@@ -450,7 +453,7 @@ func (s *Store) SetAdminPermission(ctx context.Context, userID, perm string, on 
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("SetAdminPermission: exec", err)
 }
 
 // SetAdminPermissions replaces all permissions for an admin account.
@@ -462,7 +465,7 @@ func (s *Store) SetAdminPermissions(ctx context.Context, userID string, perms []
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("SetAdminPermissions: update users", err)
 }
 
 // ListAdminUsers returns all admin accounts, their groups, permissions, and activity.
@@ -481,7 +484,7 @@ func (s *Store) ListAdminUsers(ctx context.Context) ([]domain.AdminAccessUser, e
 		WHERE u.role = 'admin'
 		ORDER BY u.created_at ASC`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListAdminUsers: select from users", err)
 	}
 	defer rows.Close()
 	out := []domain.AdminAccessUser{}
@@ -489,7 +492,7 @@ func (s *Store) ListAdminUsers(ctx context.Context) ([]domain.AdminAccessUser, e
 		var u domain.AdminAccessUser
 		var perms []string
 		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &perms, &u.ActiveSessions, &u.LastActiveAt, &u.CreatedAt, &u.AdminGroupID, &u.AdminGroupName, &u.TOTPEnabled); err != nil {
-			return nil, err
+			return nil, wrapErr("ListAdminUsers: read row", err)
 		}
 		if perms == nil {
 			perms = []string{}
@@ -510,7 +513,7 @@ func (s *Store) ListAdminGroups(ctx context.Context) ([]domain.AdminGroup, error
 		GROUP BY g.id
 		ORDER BY g.is_system DESC, g.name ASC`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListAdminGroups: select from admin_groups", err)
 	}
 	defer rows.Close()
 	out := []domain.AdminGroup{}
@@ -518,7 +521,7 @@ func (s *Store) ListAdminGroups(ctx context.Context) ([]domain.AdminGroup, error
 		var g domain.AdminGroup
 		var perms []string
 		if err := rows.Scan(&g.ID, &g.Name, &g.Description, &g.Icon, &g.IsSystem, &perms, &g.CreatedAt, &g.UpdatedAt, &g.MemberCount); err != nil {
-			return nil, err
+			return nil, wrapErr("ListAdminGroups: read row", err)
 		}
 		if perms == nil {
 			perms = []string{}
@@ -541,7 +544,7 @@ func (s *Store) AdminGroupByID(ctx context.Context, id string) (domain.AdminGrou
 		return g, ErrNotFound
 	}
 	if err != nil {
-		return g, err
+		return g, wrapErr("AdminGroupByID: select from admin_groups", err)
 	}
 	if perms == nil {
 		perms = []string{}
@@ -559,7 +562,7 @@ func (s *Store) CreateAdminGroup(ctx context.Context, g domain.AdminGroup) error
 		INSERT INTO admin_groups (id, name, description, icon, is_system, permissions, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 		g.ID, g.Name, g.Description, g.Icon, g.IsSystem, g.Permissions, g.CreatedAt, g.UpdatedAt)
-	return err
+	return wrapErr("CreateAdminGroup: insert into admin_groups", err)
 }
 
 // UpdateAdminGroup updates a custom access control group's details and permissions.
@@ -575,7 +578,7 @@ func (s *Store) UpdateAdminGroup(ctx context.Context, g domain.AdminGroup) error
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("UpdateAdminGroup: update admin_groups", err)
 }
 
 // DeleteAdminGroup deletes a custom group if it is not a system group.
@@ -584,7 +587,7 @@ func (s *Store) DeleteAdminGroup(ctx context.Context, id string) error {
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("DeleteAdminGroup: delete from admin_groups", err)
 }
 
 // SetUserAdminGroup reassigns an admin user to an access control group.
@@ -593,7 +596,7 @@ func (s *Store) SetUserAdminGroup(ctx context.Context, userID string, groupID *s
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("SetUserAdminGroup: update users", err)
 }
 
 // SetUserPublisher lets the account write travel content in the Command
@@ -603,7 +606,7 @@ func (s *Store) SetUserPublisher(ctx context.Context, userID string, on bool) er
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("SetUserPublisher: update users", err)
 }
 
 // SetUserDemoPrivilege toggles demo privilege and optional location name and coordinates.
@@ -612,7 +615,7 @@ func (s *Store) SetUserDemoPrivilege(ctx context.Context, userID string, on bool
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("SetUserDemoPrivilege: update users", err)
 }
 
 // SetShareLocation toggles the traveller's nearby-travellers consent. When
@@ -625,7 +628,7 @@ func (s *Store) SetShareLocation(ctx context.Context, id string, share bool) err
 			location_updated_at=CASE WHEN $2 THEN location_updated_at ELSE NULL END
 		WHERE id=$1`,
 		id, share)
-	return err
+	return wrapErr("SetShareLocation: update users", err)
 }
 
 // SetUsageAnalytics saves the traveller's "Usage analytics" switch. Turning
@@ -634,40 +637,40 @@ func (s *Store) SetShareLocation(ctx context.Context, id string, share bool) err
 func (s *Store) SetUsageAnalytics(ctx context.Context, id string, on bool) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("SetUsageAnalytics: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `UPDATE users SET usage_analytics=$2 WHERE id=$1`, id, on); err != nil {
-		return err
+		return wrapErr("SetUsageAnalytics: update users", err)
 	}
 	if !on {
 		if _, err := tx.Exec(ctx, `DELETE FROM traveller_presence WHERE user_id=$1`, id); err != nil {
-			return err
+			return wrapErr("SetUsageAnalytics: delete from traveller_presence", err)
 		}
 		// And their matching activity log (engine_events.go).
 		if _, err := tx.Exec(ctx, `DELETE FROM engine_events WHERE user_id=$1`, id); err != nil {
-			return err
+			return wrapErr("SetUsageAnalytics: delete from engine_events", err)
 		}
 	}
-	return tx.Commit(ctx)
+	return wrapErr("SetUsageAnalytics: commit", tx.Commit(ctx))
 }
 
 // SetVisibleToGroup toggles whether the traveller appears in group member lists.
 func (s *Store) SetVisibleToGroup(ctx context.Context, id string, visible bool) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE users SET visible_to_group=$2 WHERE id=$1`, id, visible)
-	return err
+	return wrapErr("SetVisibleToGroup: update users", err)
 }
 
 // SetCountVibeVotes toggles whether the traveller's vibe votes count in public stats.
 func (s *Store) SetCountVibeVotes(ctx context.Context, id string, count bool) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE users SET count_vibe_votes=$2 WHERE id=$1`, id, count)
-	return err
+	return wrapErr("SetCountVibeVotes: update users", err)
 }
 
 // SetPersonalisedOffers toggles personalised offers/marketing.
 func (s *Store) SetPersonalisedOffers(ctx context.Context, id string, personalised bool) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE users SET personalised_offers=$2 WHERE id=$1`, id, personalised)
-	return err
+	return wrapErr("SetPersonalisedOffers: update users", err)
 }
 
 // RecordTravellerPresence notes the rough area (a cell of degrees x 100,
@@ -680,14 +683,14 @@ func (s *Store) RecordTravellerPresence(ctx context.Context, userID string, lat,
 		SELECT id, (now() AT TIME ZONE 'UTC')::date, round($2::float8 * 100)::int, round($3::float8 * 100)::int
 		FROM users WHERE id=$1 AND role='traveller' AND usage_analytics
 		ON CONFLICT DO NOTHING`, userID, lat, lng)
-	return err
+	return wrapErr("RecordTravellerPresence: insert into traveller_presence", err)
 }
 
 // PruneTravellerPresence deletes recorded areas from before the given day.
 func (s *Store) PruneTravellerPresence(ctx context.Context, before time.Time) (int64, error) {
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM traveller_presence WHERE day < $1::date`, before.UTC().Format("2006-01-02"))
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("PruneTravellerPresence: delete from traveller_presence", err)
 	}
 	return tag.RowsAffected(), nil
 }
@@ -699,14 +702,14 @@ func (s *Store) UpdateUserLocation(ctx context.Context, id string, lat, lng floa
 	_, err := s.Pool.Exec(ctx,
 		`UPDATE users SET lat=$2, lng=$3, location_updated_at=now() WHERE id=$1`,
 		id, lat, lng)
-	return err
+	return wrapErr("UpdateUserLocation: update users", err)
 }
 
 // DeleteUser deletes a user record by ID.
 func (s *Store) DeleteUser(ctx context.Context, id string) error {
 	res, err := s.Pool.Exec(ctx, `DELETE FROM users WHERE id=$1`, id)
 	if err != nil {
-		return err
+		return wrapErr("DeleteUser: delete from users", err)
 	}
 	if res.RowsAffected() == 0 {
 		return ErrNotFound
@@ -746,7 +749,7 @@ func (s *Store) NearbyTravellers(ctx context.Context, callerID string, lat, lng,
 		ORDER BY distance_km ASC`,
 		lat, lng, callerID, radiusKm)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("NearbyTravellers: select", err)
 	}
 	defer rows.Close()
 	out := []NearbyTraveller{}
@@ -754,7 +757,7 @@ func (s *Store) NearbyTravellers(ctx context.Context, callerID string, lat, lng,
 		var t NearbyTraveller
 		var travelStyle []byte
 		if err := rows.Scan(&t.ID, &t.Name, &travelStyle, &t.DistanceKm); err != nil {
-			return nil, err
+			return nil, wrapErr("NearbyTravellers: read row", err)
 		}
 		json.Unmarshal(travelStyle, &t.TravelStyle)
 		out = append(out, t)
@@ -769,7 +772,7 @@ func (s *Store) NearbyTravellers(ctx context.Context, callerID string, lat, lng,
 func (s *Store) UpdateUserContact(ctx context.Context, id, name, email, phone string, phoneChanged bool) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("UpdateUserContact: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx,
@@ -777,14 +780,14 @@ func (s *Store) UpdateUserContact(ctx context.Context, id, name, email, phone st
 			phone_verified_at = CASE WHEN $5 THEN NULL ELSE phone_verified_at END
 		WHERE id=$1`,
 		id, name, email, phone, phoneChanged); err != nil {
-		return err
+		return wrapErr("UpdateUserContact: update users", err)
 	}
 	if phoneChanged {
 		if _, err := tx.Exec(ctx, `DELETE FROM phone_verifications WHERE user_id=$1`, id); err != nil {
-			return err
+			return wrapErr("UpdateUserContact: delete from phone_verifications", err)
 		}
 	}
-	return tx.Commit(ctx)
+	return wrapErr("UpdateUserContact: commit", tx.Commit(ctx))
 }
 
 // UpdateNotificationPrefs saves the account page's notification toggles.
@@ -795,7 +798,7 @@ func (s *Store) UpdateNotificationPrefs(ctx context.Context, id string, redempti
 		`UPDATE users SET notify_redemptions=$2, notify_reviews=$3, notify_payouts=$4, notify_growth_tips=$5,
 			notify_weekly_report=COALESCE($6, notify_weekly_report) WHERE id=$1`,
 		id, redemptions, reviews, payouts, growthTips, weeklyReport)
-	return err
+	return wrapErr("UpdateNotificationPrefs: update users", err)
 }
 
 // VendorTeamMembers lists everyone (owner + staff) currently attached to a
@@ -804,7 +807,7 @@ func (s *Store) UpdateNotificationPrefs(ctx context.Context, id string, redempti
 func (s *Store) VendorTeamMembers(ctx context.Context, vendorID string) ([]domain.User, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT `+userCols+` FROM users WHERE vendor_id=$1 ORDER BY created_at ASC`, vendorID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorTeamMembers: query", err)
 	}
 	defer rows.Close()
 	var out []domain.User
@@ -825,7 +828,7 @@ func (s *Store) VendorTeamMembers(ctx context.Context, vendorID string) ([]domai
 func (s *Store) RemoveVendorTeamMember(ctx context.Context, vendorID, userID string) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("RemoveVendorTeamMember: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	// token_version bump and ended sessions: the removed member's tokens
@@ -835,16 +838,16 @@ func (s *Store) RemoveVendorTeamMember(ctx context.Context, vendorID, userID str
 		 WHERE id=$1 AND vendor_id=$2 AND vendor_role<>$3`,
 		userID, vendorID, domain.VendorRoleOwner)
 	if err != nil {
-		return err
+		return wrapErr("RemoveVendorTeamMember: update users", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
 	if _, err := tx.Exec(ctx,
 		`UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL`, userID); err != nil {
-		return err
+		return wrapErr("RemoveVendorTeamMember: update user_sessions", err)
 	}
-	return tx.Commit(ctx)
+	return wrapErr("RemoveVendorTeamMember: commit", tx.Commit(ctx))
 }
 
 // ErrSeatLimit is returned when a vendor's plan has no free team seat.
@@ -862,7 +865,7 @@ const seatsInUseSQL = `
 func (s *Store) VendorSeatsInUse(ctx context.Context, vendorID string) (int, error) {
 	var n int
 	err := s.Pool.QueryRow(ctx, seatsInUseSQL, vendorID).Scan(&n)
-	return n, err
+	return n, wrapErr("VendorSeatsInUse: query row", err)
 }
 
 // CreateVendorInviteWithinSeats stores an invite if the vendor has a free
@@ -871,16 +874,16 @@ func (s *Store) VendorSeatsInUse(ctx context.Context, vendorID string) (int, err
 func (s *Store) CreateVendorInviteWithinSeats(ctx context.Context, inv domain.VendorInvite, seats int) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("CreateVendorInviteWithinSeats: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('team_seats:' || $1))`, inv.VendorID); err != nil {
-		return err
+		return wrapErr("CreateVendorInviteWithinSeats: select", err)
 	}
 	if seats >= 0 {
 		var used int
 		if err := tx.QueryRow(ctx, seatsInUseSQL, inv.VendorID).Scan(&used); err != nil {
-			return err
+			return wrapErr("CreateVendorInviteWithinSeats: query row", err)
 		}
 		if used >= seats {
 			return ErrSeatLimit
@@ -890,9 +893,9 @@ func (s *Store) CreateVendorInviteWithinSeats(ctx context.Context, inv domain.Ve
 		INSERT INTO vendor_invites (id, vendor_id, code, email, role, created_by, created_at, expires_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
 		inv.ID, inv.VendorID, inv.Code, inv.Email, inv.Role, inv.CreatedBy, inv.CreatedAt, inv.ExpiresAt); err != nil {
-		return err
+		return wrapErr("CreateVendorInviteWithinSeats: insert into vendor_invites", err)
 	}
-	return tx.Commit(ctx)
+	return wrapErr("CreateVendorInviteWithinSeats: commit", tx.Commit(ctx))
 }
 
 // CreateVendorInvite stores a freshly generated invite code.
@@ -901,7 +904,7 @@ func (s *Store) CreateVendorInvite(ctx context.Context, inv domain.VendorInvite)
 		INSERT INTO vendor_invites (id, vendor_id, code, email, role, created_by, created_at, expires_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
 		inv.ID, inv.VendorID, inv.Code, inv.Email, inv.Role, inv.CreatedBy, inv.CreatedAt, inv.ExpiresAt)
-	return err
+	return wrapErr("CreateVendorInvite: insert into vendor_invites", err)
 }
 
 func scanVendorInvite(row pgx.Row) (domain.VendorInvite, error) {
@@ -911,7 +914,7 @@ func scanVendorInvite(row pgx.Row) (domain.VendorInvite, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return inv, ErrNotFound
 	}
-	return inv, err
+	return inv, wrapErr("scanVendorInvite: read row", err)
 }
 
 const vendorInviteCols = `id, vendor_id, code, email, role, created_by, created_at, expires_at, accepted_at, accepted_user_id, revoked`
@@ -928,7 +931,7 @@ func (s *Store) VendorInvites(ctx context.Context, vendorID string) ([]domain.Ve
 		`SELECT `+vendorInviteCols+` FROM vendor_invites WHERE vendor_id=$1 AND accepted_at IS NULL AND revoked=false ORDER BY created_at DESC`,
 		vendorID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorInvites: query", err)
 	}
 	defer rows.Close()
 	var out []domain.VendorInvite
@@ -945,7 +948,7 @@ func (s *Store) VendorInvites(ctx context.Context, vendorID string) ([]domain.Ve
 func (s *Store) AcceptVendorInvite(ctx context.Context, id, userID string) error {
 	_, err := s.Pool.Exec(ctx,
 		`UPDATE vendor_invites SET accepted_at=now(), accepted_user_id=$2 WHERE id=$1`, id, userID)
-	return err
+	return wrapErr("AcceptVendorInvite: update vendor_invites", err)
 }
 
 // RevokeVendorInvite is scoped to vendorID so one vendor's owner can't
@@ -956,7 +959,7 @@ func (s *Store) RevokeVendorInvite(ctx context.Context, id, vendorID string) err
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("RevokeVendorInvite: update vendor_invites", err)
 }
 
 // CreateVendorProfileGrant stores a freshly generated PIN grant (hash only —
@@ -966,7 +969,7 @@ func (s *Store) CreateVendorProfileGrant(ctx context.Context, g domain.VendorPro
 		INSERT INTO vendor_profile_grants (id, vendor_id, grantee_id, created_by, pin_hash, duration_mins, created_at, pin_expires_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
 		g.ID, g.VendorID, g.GranteeID, g.CreatedBy, g.PinHash, g.DurationMins, g.CreatedAt, g.PinExpiresAt)
-	return err
+	return wrapErr("CreateVendorProfileGrant: insert into vendor_profile_grants", err)
 }
 
 const vendorProfileGrantCols = `id, vendor_id, grantee_id, created_by, pin_hash, duration_mins, created_at, pin_expires_at, redeemed_at, access_expires_at, revoked_at, revoked_by`
@@ -982,7 +985,7 @@ func scanVendorProfileGrant(row pgx.Row) (domain.VendorProfileGrant, error) {
 	if revokedBy != nil {
 		g.RevokedBy = *revokedBy
 	}
-	return g, err
+	return g, wrapErr("scanVendorProfileGrant: read row", err)
 }
 
 func (s *Store) VendorProfileGrantByID(ctx context.Context, id string) (domain.VendorProfileGrant, error) {
@@ -1000,7 +1003,7 @@ func (s *Store) RedeemVendorProfileGrant(ctx context.Context, id string) error {
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("RedeemVendorProfileGrant: update vendor_profile_grants", err)
 }
 
 // ActiveVendorProfileGrant reports whether granteeID currently has a
@@ -1014,7 +1017,7 @@ func (s *Store) ActiveVendorProfileGrant(ctx context.Context, vendorID, granteeI
 			WHERE vendor_id=$1 AND grantee_id=$2 AND revoked_at IS NULL
 			  AND access_expires_at IS NOT NULL AND access_expires_at > now()
 		)`, vendorID, granteeID).Scan(&exists)
-	return exists, err
+	return exists, wrapErr("ActiveVendorProfileGrant: select", err)
 }
 
 // LatestVendorProfileGrantForUser returns the most recent non-revoked grant
@@ -1032,7 +1035,7 @@ func (s *Store) LatestVendorProfileGrantForUser(ctx context.Context, vendorID, g
 func (s *Store) VendorProfileGrants(ctx context.Context, vendorID string) ([]domain.VendorProfileGrant, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT `+vendorProfileGrantCols+` FROM vendor_profile_grants WHERE vendor_id=$1 ORDER BY created_at DESC`, vendorID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorProfileGrants: query", err)
 	}
 	defer rows.Close()
 	var out []domain.VendorProfileGrant
@@ -1054,7 +1057,7 @@ func (s *Store) RevokeVendorProfileGrant(ctx context.Context, id, vendorID, revo
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("RevokeVendorProfileGrant: update vendor_profile_grants", err)
 }
 
 // AdminVendorGrantView is a joined, display-ready row for the platform
@@ -1082,7 +1085,7 @@ func (s *Store) AdminListVendorProfileGrants(ctx context.Context, status string)
 		JOIN users owner ON owner.id = g.created_by
 		ORDER BY g.created_at DESC`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("AdminListVendorProfileGrants: select from vendor_profile_grants", err)
 	}
 	defer rows.Close()
 	// Initialised (not nil) so an empty result serialises to JSON [] rather
@@ -1095,7 +1098,7 @@ func (s *Store) AdminListVendorProfileGrants(ctx context.Context, status string)
 		if err := rows.Scan(&v.ID, &v.VendorID, &v.GranteeID, &v.CreatedBy, &v.PinHash, &v.DurationMins, &v.CreatedAt,
 			&v.PinExpiresAt, &v.RedeemedAt, &v.AccessExpiresAt, &v.RevokedAt, &revokedBy,
 			&v.VendorName, &v.GranteeName, &v.OwnerName); err != nil {
-			return nil, err
+			return nil, wrapErr("AdminListVendorProfileGrants: read row", err)
 		}
 		if revokedBy != nil {
 			v.RevokedBy = *revokedBy
@@ -1138,7 +1141,7 @@ func (s *Store) AdminAdjustVendorProfileGrant(ctx context.Context, id string, mi
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("AdminAdjustVendorProfileGrant: update vendor_profile_grants", err)
 }
 
 // ---- password reset ----
@@ -1155,13 +1158,17 @@ type ResetToken struct {
 func (s *Store) CreatePasswordResetToken(ctx context.Context, id, userID, tokenHash string, expiresAt time.Time) error {
 	// Purge any existing tokens for this user and any globally expired tokens
 	// so only the latest valid reset link exists in the database.
-	_, _ = s.Pool.Exec(ctx,
+	if _, err := s.Pool.Exec(ctx,
 		`DELETE FROM password_reset_tokens WHERE user_id=$1 OR expires_at < now()`,
-		userID)
+		userID); err != nil {
+		// Best effort: the new link still goes out, but older links stay
+		// valid until they expire, so say so.
+		log.Printf("store: purge old password reset links failed, earlier links stay valid until they expire (user_id=%s): %v", userID, err)
+	}
 	_, err := s.Pool.Exec(ctx,
 		`INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at) VALUES ($1,$2,$3,$4)`,
 		id, userID, tokenHash, expiresAt)
-	return err
+	return wrapErr("CreatePasswordResetToken: insert into password_reset_tokens", err)
 }
 
 // InvalidatePasswordResetTokens purges every reset link for the user.
@@ -1170,7 +1177,7 @@ func (s *Store) CreatePasswordResetToken(ctx context.Context, id, userID, tokenH
 func (s *Store) InvalidatePasswordResetTokens(ctx context.Context, userID string) error {
 	_, err := s.Pool.Exec(ctx,
 		`DELETE FROM password_reset_tokens WHERE user_id=$1`, userID)
-	return err
+	return wrapErr("InvalidatePasswordResetTokens: delete from password_reset_tokens", err)
 }
 
 func (s *Store) PasswordResetTokenByHash(ctx context.Context, tokenHash string) (ResetToken, error) {
@@ -1188,7 +1195,7 @@ func (s *Store) PasswordResetTokenByHash(ctx context.Context, tokenHash string) 
 func (s *Store) MarkPasswordResetTokenUsed(ctx context.Context, id string) error {
 	// Delete the token immediately upon usage to prevent token reuse or retention.
 	_, err := s.Pool.Exec(ctx, `DELETE FROM password_reset_tokens WHERE id=$1`, id)
-	return err
+	return wrapErr("MarkPasswordResetTokenUsed: delete from password_reset_tokens", err)
 }
 
 func (s *Store) checkAndPurgeResetToken(ctx context.Context, t *ResetToken, err error) error {
@@ -1196,10 +1203,13 @@ func (s *Store) checkAndPurgeResetToken(ctx context.Context, t *ResetToken, err 
 		return ErrNotFound
 	}
 	if err != nil {
-		return err
+		return wrapErr("PasswordResetTokenByHash: select from password_reset_tokens", err)
 	}
 	if t.UsedAt != nil || time.Now().After(t.ExpiresAt) {
-		_, _ = s.Pool.Exec(ctx, `DELETE FROM password_reset_tokens WHERE id=$1`, t.ID)
+		if _, err := s.Pool.Exec(ctx, `DELETE FROM password_reset_tokens WHERE id=$1`, t.ID); err != nil {
+			// The token is refused either way; the row is only left behind.
+			log.Printf("store: delete used or expired password reset token failed (token_id=%s user_id=%s): %v", t.ID, t.UserID, err)
+		}
 		return ErrNotFound
 	}
 	return nil
@@ -1208,7 +1218,7 @@ func (s *Store) checkAndPurgeResetToken(ctx context.Context, t *ResetToken, err 
 // SetUserTOTPPending stores a freshly generated (not yet active) secret.
 func (s *Store) SetUserTOTPPending(ctx context.Context, id, pendingSecret string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE users SET totp_pending_secret=$2 WHERE id=$1`, id, pendingSecret)
-	return err
+	return wrapErr("SetUserTOTPPending: update users", err)
 }
 
 // EnableUserTOTP promotes the pending secret to active and clears it.
@@ -1216,7 +1226,7 @@ func (s *Store) EnableUserTOTP(ctx context.Context, id, secret string) error {
 	_, err := s.Pool.Exec(ctx,
 		`UPDATE users SET totp_secret=$2, totp_pending_secret='', totp_enabled=true WHERE id=$1`,
 		id, secret)
-	return err
+	return wrapErr("EnableUserTOTP: update users", err)
 }
 
 // DisableUserTOTP clears both secrets, turns 2FA off, and bumps
@@ -1225,7 +1235,7 @@ func (s *Store) EnableUserTOTP(ctx context.Context, id, secret string) error {
 func (s *Store) DisableUserTOTP(ctx context.Context, id string) error {
 	_, err := s.Pool.Exec(ctx,
 		`UPDATE users SET totp_secret='', totp_pending_secret='', totp_enabled=false, token_version=token_version+1 WHERE id=$1`, id)
-	return err
+	return wrapErr("DisableUserTOTP: update users", err)
 }
 
 // UserTokenVersion fetches just the token_version column, for cheap
@@ -1236,7 +1246,7 @@ func (s *Store) UserTokenVersion(ctx context.Context, id string) (int, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrNotFound
 	}
-	return v, err
+	return v, wrapErr("UserTokenVersion: select from users", err)
 }
 
 // ---- vendors ----
@@ -1255,7 +1265,7 @@ func scanVendor(row pgx.Row) (domain.Vendor, error) {
 		return v, ErrNotFound
 	}
 	if err != nil {
-		return v, err
+		return v, wrapErr("scanVendor: read row", err)
 	}
 	json.Unmarshal(flags, &v.Flags)
 	return v, nil
@@ -1305,7 +1315,7 @@ func upsertVendor(ctx context.Context, q execer, v domain.Vendor) error {
 		orEmptyObj(v.Profile), orEmptyObj(v.Menu), v.SubmittedAt, v.Lat, v.Lng,
 		v.BRCertNumber, v.BRCertOCRStatus, v.BRCertVerifyStatus, v.BRCertCompanyName,
 		v.BRCertMessage, v.BRCertAttempts, v.BRCertVerifiedAt, v.GooglePlaceID, vendorKind(v.Kind))
-	return err
+	return wrapErr("upsertVendor: insert into vendors", err)
 }
 
 // vendorKind defaults an unset kind to venue.
@@ -1332,7 +1342,7 @@ func (s *Store) VendorsForMap(ctx context.Context) ([]domain.Vendor, error) {
 		WHERE v.lat != 0 OR v.lng != 0
 		ORDER BY v.name`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorsForMap: query", err)
 	}
 	defer rows.Close()
 	var out []domain.Vendor
@@ -1362,7 +1372,7 @@ func scanVendorWithBadCount(row pgx.Row) (domain.Vendor, int, error) {
 		&v.BRCertNumber, &v.BRCertOCRStatus, &v.BRCertVerifyStatus, &v.BRCertCompanyName,
 		&v.BRCertMessage, &v.BRCertAttempts, &v.BRCertVerifiedAt, &v.GooglePlaceID, &badCount)
 	if err != nil {
-		return v, 0, err
+		return v, 0, wrapErr("scanVendorWithBadCount: read row", err)
 	}
 	json.Unmarshal(flags, &v.Flags)
 	return v, badCount, nil
@@ -1389,7 +1399,7 @@ func (s *Store) VendorByGooglePlaceID(ctx context.Context, placeID string) (doma
 // whose user insert failed, before anything else can reference the vendor.
 func (s *Store) DeleteVendor(ctx context.Context, id string) error {
 	_, err := s.Pool.Exec(ctx, `DELETE FROM vendors WHERE id=$1`, id)
-	return err
+	return wrapErr("DeleteVendor: delete from vendors", err)
 }
 
 func (s *Store) Vendors(ctx context.Context, status string) ([]domain.Vendor, error) {
@@ -1425,7 +1435,7 @@ func (s *Store) vendorsWithCols(ctx context.Context, cols, status string) ([]dom
 	q += ` ORDER BY submitted_at DESC`
 	rows, err := s.Pool.Query(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("vendorsWithCols: query", err)
 	}
 	defer rows.Close()
 	var out []domain.Vendor
@@ -1518,7 +1528,7 @@ func (s *Store) VendorStats(ctx context.Context, vendorID string) (AdminVendorSt
 		return st, ErrNotFound
 	}
 	if err != nil {
-		return st, err
+		return st, wrapErr("VendorStats: select from vendors", err)
 	}
 	// Same threshold the geo map flags on, so the two views agree.
 	st.Flagged = st.BadReviews >= BadReviewFlagThreshold
@@ -1599,7 +1609,7 @@ func (s *Store) VendorSummary(ctx context.Context) (AdminVendorSummary, error) {
 		&sm.Offers, &sm.OffersLive, &sm.OffersDraft,
 		&sm.ActiveSubs, &sm.MRR)
 	if err != nil {
-		return sm, err
+		return sm, wrapErr("VendorSummary: select", err)
 	}
 	return sm, nil
 }
@@ -1609,12 +1619,12 @@ func (s *Store) SetVendorStatus(ctx context.Context, id string, status domain.Ve
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("SetVendorStatus: update vendors", err)
 }
 
 func (s *Store) UpdateVendorProfile(ctx context.Context, id string, profile json.RawMessage) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE vendors SET profile=$2 WHERE id=$1`, id, profile)
-	return err
+	return wrapErr("UpdateVendorProfile: update vendors", err)
 }
 
 // UpdateVendorCategory changes the business type shown on the map pin and
@@ -1622,7 +1632,7 @@ func (s *Store) UpdateVendorProfile(ctx context.Context, id string, profile json
 // a top-level vendors.category column, not part of the profile JSON blob.
 func (s *Store) UpdateVendorCategory(ctx context.Context, id, category string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE vendors SET category=$2 WHERE id=$1`, id, category)
-	return err
+	return wrapErr("UpdateVendorCategory: update vendors", err)
 }
 
 // UpdateVendorIdentity corrects business name/town/map-pin location —
@@ -1631,12 +1641,12 @@ func (s *Store) UpdateVendorCategory(ctx context.Context, id, category string) e
 func (s *Store) UpdateVendorIdentity(ctx context.Context, id, name, town string, lat, lng float64) error {
 	_, err := s.Pool.Exec(ctx,
 		`UPDATE vendors SET name=$2, town=$3, lat=$4, lng=$5 WHERE id=$1`, id, name, town, lat, lng)
-	return err
+	return wrapErr("UpdateVendorIdentity: update vendors", err)
 }
 
 func (s *Store) UpdateVendorMenu(ctx context.Context, id string, menu json.RawMessage) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE vendors SET menu=$2 WHERE id=$1`, id, menu)
-	return err
+	return wrapErr("UpdateVendorMenu: update vendors", err)
 }
 
 // ---- media (R2 uploads) ----
@@ -1650,7 +1660,7 @@ func scanMedia(row pgx.Row) (domain.Media, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, ErrNotFound
 	}
-	return m, err
+	return m, wrapErr("scanMedia: read row", err)
 }
 
 func (s *Store) InsertMedia(ctx context.Context, m domain.Media) error {
@@ -1659,7 +1669,7 @@ func (s *Store) InsertMedia(ctx context.Context, m domain.Media) error {
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
 		m.ID, m.OwnerType, m.OwnerID, m.Kind, m.Role, m.ObjectKey, m.URL, m.ThumbKey, m.MicroThumb, m.ThumbStatus,
 		m.ContentType, m.Size, m.Width, m.Height, m.UploadedBy, m.Status, m.Sort, m.CreatedAt)
-	return err
+	return wrapErr("InsertMedia: exec", err)
 }
 
 // MediaPendingThumbnails lists the oldest images still awaiting background
@@ -1680,7 +1690,7 @@ func (s *Store) MediaPendingThumbnails(ctx context.Context, limit int) ([]domain
 			FOR UPDATE SKIP LOCKED)
 		RETURNING `+mediaCols, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("MediaPendingThumbnails: query", err)
 	}
 	defer rows.Close()
 	var out []domain.Media
@@ -1699,7 +1709,7 @@ func (s *Store) SetMediaThumbnails(ctx context.Context, id, thumbKey, microThumb
 	_, err := s.Pool.Exec(ctx,
 		`UPDATE media SET thumb_key=$2, micro_thumb=$3, thumb_status='done', thumb_error='' WHERE id=$1`,
 		id, thumbKey, microThumb)
-	return err
+	return wrapErr("SetMediaThumbnails: update media", err)
 }
 
 // SetMediaThumbnailError records a failed thumbnail pass (bad/undecodable
@@ -1708,7 +1718,7 @@ func (s *Store) SetMediaThumbnails(ctx context.Context, id, thumbKey, microThumb
 // admin Processing queues page (cut to 500 characters).
 func (s *Store) SetMediaThumbnailError(ctx context.Context, id, message string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE media SET thumb_status='error', thumb_error=left($2, 500) WHERE id=$1`, id, message)
-	return err
+	return wrapErr("SetMediaThumbnailError: update media", err)
 }
 
 func (s *Store) MediaByID(ctx context.Context, id string) (domain.Media, error) {
@@ -1723,7 +1733,7 @@ func (s *Store) MediaByOwner(ctx context.Context, ownerType, ownerID string) ([]
 		WHERE owner_type=$1 AND owner_id=$2 AND status='ready'
 		ORDER BY (role='cover') DESC, sort ASC, created_at DESC`, ownerType, ownerID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("MediaByOwner: query", err)
 	}
 	defer rows.Close()
 	out := []domain.Media{}
@@ -1742,7 +1752,7 @@ func (s *Store) DeleteMedia(ctx context.Context, id string) error {
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("DeleteMedia: delete from media", err)
 }
 
 // ClearOwnerRole removes existing media for an owner+role, used to enforce
@@ -1754,7 +1764,7 @@ func (s *Store) ClearOwnerRole(ctx context.Context, ownerType, ownerID, role str
 		`DELETE FROM media WHERE owner_type=$1 AND owner_id=$2 AND role=$3 RETURNING `+mediaCols,
 		ownerType, ownerID, role)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ClearOwnerRole: query", err)
 	}
 	defer rows.Close()
 	out := []domain.Media{}
@@ -1770,14 +1780,14 @@ func (s *Store) ClearOwnerRole(ctx context.Context, ownerType, ownerID, role str
 
 func (s *Store) SetUserAvatar(ctx context.Context, userID, url string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE users SET avatar_url=$2 WHERE id=$1`, userID, url)
-	return err
+	return wrapErr("SetUserAvatar: update users", err)
 }
 
 // SetVendorDocs flips the vendor's "has verification documents" flag, kept in
 // sync as docs are uploaded/removed so the admin's docs indicator is honest.
 func (s *Store) SetVendorDocs(ctx context.Context, vendorID string, has bool) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE vendors SET docs=$2 WHERE id=$1`, vendorID, has)
-	return err
+	return wrapErr("SetVendorDocs: update vendors", err)
 }
 
 // ---- BR certificate OCR pre-fill + eROC verification (see
@@ -1795,7 +1805,7 @@ func (s *Store) SetVendorBRCertNumber(ctx context.Context, vendorID, certNo stri
 		UPDATE vendors SET br_cert_number=$2, br_cert_verify_status=$3,
 			br_cert_company_name='', br_cert_message='', br_cert_attempts=0, br_cert_verified_at=NULL
 		WHERE id=$1`, vendorID, certNo, verifyStatus)
-	return err
+	return wrapErr("SetVendorBRCertNumber: update vendors", err)
 }
 
 // StartVendorBRCertOCR queues a freshly-uploaded br_cert doc for the
@@ -1803,7 +1813,7 @@ func (s *Store) SetVendorBRCertNumber(ctx context.Context, vendorID, certNo stri
 // untouched (a re-upload doesn't clobber a confirmed number).
 func (s *Store) StartVendorBRCertOCR(ctx context.Context, vendorID string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE vendors SET br_cert_ocr_status=$2, br_cert_ocr_error='' WHERE id=$1`, vendorID, domain.BRCertOCRPending)
-	return err
+	return wrapErr("StartVendorBRCertOCR: update vendors", err)
 }
 
 // ResetVendorBRCertOCR clears OCR status when the br_cert doc is deleted —
@@ -1811,7 +1821,7 @@ func (s *Store) StartVendorBRCertOCR(ctx context.Context, vendorID string) error
 // is preserved.
 func (s *Store) ResetVendorBRCertOCR(ctx context.Context, vendorID string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE vendors SET br_cert_ocr_status=$2, br_cert_ocr_error='' WHERE id=$1`, vendorID, domain.BRCertOCRNone)
-	return err
+	return wrapErr("ResetVendorBRCertOCR: update vendors", err)
 }
 
 // SetVendorBRCertOCRResult records a completed OCR pass. candidate may be
@@ -1825,7 +1835,7 @@ func (s *Store) SetVendorBRCertOCRResult(ctx context.Context, vendorID, candidat
 			br_cert_number = CASE WHEN br_cert_number = '' AND $3 <> '' THEN $3 ELSE br_cert_number END,
 			br_cert_verify_status = CASE WHEN br_cert_number = '' AND $3 <> '' THEN $4 ELSE br_cert_verify_status END
 		WHERE id = $1`, vendorID, domain.BRCertOCRDone, candidate, domain.BRCertVerifyPending)
-	return err
+	return wrapErr("SetVendorBRCertOCRResult: update vendors", err)
 }
 
 // SetVendorBRCertOCRError records that the OCR pipeline itself failed
@@ -1834,7 +1844,7 @@ func (s *Store) SetVendorBRCertOCRResult(ctx context.Context, vendorID, candidat
 // shown on the admin Processing queues page (cut to 500 characters).
 func (s *Store) SetVendorBRCertOCRError(ctx context.Context, vendorID, message string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE vendors SET br_cert_ocr_status=$2, br_cert_ocr_error=left($3, 500) WHERE id=$1`, vendorID, domain.BRCertOCRError, message)
-	return err
+	return wrapErr("SetVendorBRCertOCRError: update vendors", err)
 }
 
 // SetVendorBRCertVerifyResult records a definitive eROC outcome
@@ -1846,12 +1856,12 @@ func (s *Store) SetVendorBRCertVerifyResult(ctx context.Context, vendorID string
 			UPDATE vendors SET br_cert_verify_status=$2, br_cert_company_name=$3, br_cert_message=$4,
 				br_cert_attempts=0, br_cert_verified_at=now()
 			WHERE id=$1`, vendorID, status, companyName, message)
-		return err
+		return wrapErr("SetVendorBRCertVerifyResult: update vendors", err)
 	}
 	_, err := s.Pool.Exec(ctx, `
 		UPDATE vendors SET br_cert_verify_status=$2, br_cert_company_name=$3, br_cert_message=$4, br_cert_attempts=0
 		WHERE id=$1`, vendorID, status, companyName, message)
-	return err
+	return wrapErr("SetVendorBRCertVerifyResult: update vendors", err)
 }
 
 // SetVendorBRCertVerifyAttempt records a transient verify failure —
@@ -1859,7 +1869,7 @@ func (s *Store) SetVendorBRCertVerifyResult(ctx context.Context, vendorID string
 // up to br_cert_scheduler.go's brCertMaxVerifyAttempts cap.
 func (s *Store) SetVendorBRCertVerifyAttempt(ctx context.Context, vendorID string, attempts int, message string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE vendors SET br_cert_attempts=$2, br_cert_message=$3 WHERE id=$1`, vendorID, attempts, message)
-	return err
+	return wrapErr("SetVendorBRCertVerifyAttempt: update vendors", err)
 }
 
 // VendorsPendingBRCertOCR lists vendors whose uploaded br_cert doc hasn't
@@ -1867,7 +1877,7 @@ func (s *Store) SetVendorBRCertVerifyAttempt(ctx context.Context, vendorID strin
 func (s *Store) VendorsPendingBRCertOCR(ctx context.Context) ([]domain.Vendor, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT `+vendorCols+` FROM vendors WHERE br_cert_ocr_status=$1`, domain.BRCertOCRPending)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorsPendingBRCertOCR: query", err)
 	}
 	defer rows.Close()
 	var out []domain.Vendor
@@ -1886,7 +1896,7 @@ func (s *Store) VendorsPendingBRCertOCR(ctx context.Context) ([]domain.Vendor, e
 func (s *Store) VendorsPendingBRCertVerify(ctx context.Context) ([]domain.Vendor, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT `+vendorCols+` FROM vendors WHERE br_cert_verify_status=$1`, domain.BRCertVerifyPending)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorsPendingBRCertVerify: query", err)
 	}
 	defer rows.Close()
 	var out []domain.Vendor
@@ -1915,7 +1925,7 @@ func scanOffer(row pgx.Row) (domain.Offer, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return o, ErrNotFound
 	}
-	return o, err
+	return o, wrapErr("scanOffer: read row", err)
 }
 
 // UpsertOffer never writes Claimed/Redeemed (live-computed, not stored) or
@@ -1939,7 +1949,7 @@ func (s *Store) UpsertOffer(ctx context.Context, o domain.Offer) error {
 		o.ID, o.VendorID, o.Title, o.Type, o.Value, o.Status, o.StartAt, o.EndAt,
 		o.StartsAt, o.EndsAt, o.Terms, o.Category, o.ReservationRequired, o.Limit, o.ServiceID,
 		o.DailyStart, o.DailyEnd, limitPerOrTotal(o.LimitPer))
-	return err
+	return wrapErr("UpsertOffer: insert into offers", err)
 }
 
 // limitPerOrTotal stores an unset LimitPer as the default, "total".
@@ -1972,7 +1982,7 @@ func (s *Store) ClaimCountsByOfferIDs(ctx context.Context, offerIDs []string) (m
 			count(*) FILTER (WHERE confirmed_by_customer)
 		FROM claims WHERE offer_id = ANY($1) GROUP BY offer_id`, offerIDs)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ClaimCountsByOfferIDs: select from claims", err)
 	}
 	defer rows.Close()
 	out := map[string]OfferCounts{}
@@ -1980,7 +1990,7 @@ func (s *Store) ClaimCountsByOfferIDs(ctx context.Context, offerIDs []string) (m
 		var id string
 		var c OfferCounts
 		if err := rows.Scan(&id, &c.Claimed, &c.Redeemed, &c.CustomerUsed); err != nil {
-			return nil, err
+			return nil, wrapErr("ClaimCountsByOfferIDs: read row", err)
 		}
 		out[id] = c
 	}
@@ -1991,7 +2001,7 @@ func (s *Store) OffersByVendor(ctx context.Context, vendorID string) ([]domain.O
 	rows, err := s.Pool.Query(ctx,
 		`SELECT `+offerCols+` FROM offers WHERE vendor_id=$1 ORDER BY id`, vendorID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("OffersByVendor: query", err)
 	}
 	defer rows.Close()
 	var out []domain.Offer
@@ -2003,7 +2013,7 @@ func (s *Store) OffersByVendor(ctx context.Context, vendorID string) ([]domain.O
 		out = append(out, o)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, wrapErr("OffersByVendor: read rows", err)
 	}
 	ids := make([]string, len(out))
 	for i, o := range out {
@@ -2040,7 +2050,7 @@ func (s *Store) IncrementOfferViews(ctx context.Context, offerID string) error {
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("IncrementOfferViews: update offers", err)
 }
 
 func (s *Store) SetOfferStatus(ctx context.Context, id, vendorID string, status domain.OfferStatus) error {
@@ -2049,7 +2059,7 @@ func (s *Store) SetOfferStatus(ctx context.Context, id, vendorID string, status 
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("SetOfferStatus: update offers", err)
 }
 
 // TakeDownOffer ends an offer by admin decision. taken_down_at stops the
@@ -2060,7 +2070,7 @@ func (s *Store) TakeDownOffer(ctx context.Context, id string) error {
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("TakeDownOffer: update offers", err)
 }
 
 func (s *Store) DeleteOffer(ctx context.Context, id, vendorID string) error {
@@ -2068,7 +2078,7 @@ func (s *Store) DeleteOffer(ctx context.Context, id, vendorID string) error {
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	return wrapErr("DeleteOffer: delete from offers", err)
 }
 
 // ---- places ----
@@ -2078,7 +2088,7 @@ func (s *Store) UpsertPlace(ctx context.Context, p domain.Place) error {
 		INSERT INTO places (id, name, vendor_id, data) VALUES ($1,$2,$3,$4)
 		ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, vendor_id=EXCLUDED.vendor_id, data=EXCLUDED.data`,
 		p.ID, p.Name, p.VendorID, orEmptyObj(p.Data))
-	return err
+	return wrapErr("UpsertPlace: insert into places", err)
 }
 
 // placeVisibleWhere hides a vendor's traveller-facing place while that vendor
@@ -2093,7 +2103,7 @@ func (s *Store) Places(ctx context.Context) ([]domain.Place, error) {
 	rows, err := s.Pool.Query(ctx,
 		`SELECT p.id, p.name, p.vendor_id, p.data, p.embedding FROM places p WHERE `+placeVisibleWhere+` ORDER BY p.id`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("Places: query", err)
 	}
 	defer rows.Close()
 	var out []domain.Place
@@ -2101,7 +2111,7 @@ func (s *Store) Places(ctx context.Context) ([]domain.Place, error) {
 		var p domain.Place
 		var embedding []byte
 		if err := rows.Scan(&p.ID, &p.Name, &p.VendorID, &p.Data, &embedding); err != nil {
-			return nil, err
+			return nil, wrapErr("Places: read row", err)
 		}
 		_ = json.Unmarshal(embedding, &p.Embedding)
 		out = append(out, p)
@@ -2119,7 +2129,7 @@ func (s *Store) PlaceByID(ctx context.Context, id string) (domain.Place, error) 
 		return p, ErrNotFound
 	}
 	if err != nil {
-		return p, err
+		return p, wrapErr("PlaceByID: query row", err)
 	}
 	_ = json.Unmarshal(embedding, &p.Embedding)
 	return p, nil
@@ -2145,7 +2155,7 @@ func (s *Store) PlaceByName(ctx context.Context, name string) (domain.Place, err
 		return p, ErrNotFound
 	}
 	if err != nil {
-		return p, err
+		return p, wrapErr("PlaceByName: query row", err)
 	}
 	_ = json.Unmarshal(embedding, &p.Embedding)
 	return p, nil
@@ -2166,14 +2176,14 @@ func (s *Store) PlacesMissingEmbedding(ctx context.Context, model string, limit 
 		 WHERE `+where+`
 		 LIMIT $2`, model, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PlacesMissingEmbedding: query", err)
 	}
 	defer rows.Close()
 	var out []domain.Place
 	for rows.Next() {
 		var p domain.Place
 		if err := rows.Scan(&p.ID, &p.Name, &p.VendorID, &p.Data); err != nil {
-			return nil, err
+			return nil, wrapErr("PlacesMissingEmbedding: read row", err)
 		}
 		out = append(out, p)
 	}
@@ -2207,26 +2217,26 @@ func FormatVectorLiteral(vec []float64) string {
 func (s *Store) SetPlaceEmbedding(ctx context.Context, id string, embedding []float64, model string) error {
 	b, err := json.Marshal(embedding)
 	if err != nil {
-		return err
+		return wrapErr("SetPlaceEmbedding: encode json", err)
 	}
 	if !s.hasEmbeddingVec(ctx) {
 		_, err = s.Pool.Exec(ctx,
 			`UPDATE places SET embedding=$2, embedding_model=$3 WHERE id=$1`,
 			id, b, model)
-		return err
+		return wrapErr("SetPlaceEmbedding: update places", err)
 	}
 	if len(embedding) == 768 {
 		if vecLit := FormatVectorLiteral(embedding); vecLit != "" {
 			_, err = s.Pool.Exec(ctx,
 				`UPDATE places SET embedding=$2, embedding_model=$3, embedding_vec=$4::vector WHERE id=$1`,
 				id, b, model, vecLit)
-			return err
+			return wrapErr("SetPlaceEmbedding: update places", err)
 		}
 	}
 	_, err = s.Pool.Exec(ctx,
 		`UPDATE places SET embedding=$2, embedding_model=$3, embedding_vec=NULL WHERE id=$1`,
 		id, b, model)
-	return err
+	return wrapErr("SetPlaceEmbedding: update places", err)
 }
 
 // NearestPlaces returns up to limit visible places ordered by pgvector cosine
@@ -2262,7 +2272,7 @@ func (s *Store) NearestPlaces(ctx context.Context, queryEmbedding []float64, lat
 		where + ` ORDER BY p.embedding_vec <=> $1::vector LIMIT $2`
 	rows, err := s.Pool.Query(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("NearestPlaces: query", err)
 	}
 	defer rows.Close()
 	var out []domain.Place
@@ -2270,13 +2280,13 @@ func (s *Store) NearestPlaces(ctx context.Context, queryEmbedding []float64, lat
 		var p domain.Place
 		var embedding []byte
 		if err := rows.Scan(&p.ID, &p.Name, &p.VendorID, &p.Data, &embedding); err != nil {
-			return nil, err
+			return nil, wrapErr("NearestPlaces: read row", err)
 		}
 		_ = json.Unmarshal(embedding, &p.Embedding)
 		out = append(out, p)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, wrapErr("NearestPlaces: read rows", err)
 	}
 	if len(out) == 0 {
 		// No spot has a vector yet, or none is inside the distance: fall
@@ -2306,7 +2316,7 @@ func (s *Store) PlaceByVendorID(ctx context.Context, vendorID string) (domain.Pl
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, ErrNotFound
 	}
-	return p, err
+	return p, wrapErr("PlaceByVendorID: select from places", err)
 }
 
 // ---- claims ----
@@ -2331,7 +2341,7 @@ func scanClaim(row pgx.Row) (domain.Claim, error) {
 		return c, ErrNotFound
 	}
 	if err != nil {
-		return c, err
+		return c, wrapErr("scanClaim: read row", err)
 	}
 	json.Unmarshal(travelStyle, &c.TravellerStyle)
 	return c, nil
@@ -2350,7 +2360,7 @@ func insertClaimArgs(c domain.Claim) []any {
 
 func (s *Store) CreateClaim(ctx context.Context, c domain.Claim) error {
 	_, err := s.Pool.Exec(ctx, insertClaimSQL, insertClaimArgs(c)...)
-	return err
+	return wrapErr("CreateClaim: exec", err)
 }
 
 // ClaimsByOfferID lists claims linked to one vendor Offer, most recent
@@ -2412,7 +2422,7 @@ func (s *Store) LogDealScan(ctx context.Context, d DealScan) error {
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO deal_scans (vendor_id, scanned_by, claim_id, result, via) VALUES ($1,$2,$3,$4,$5)`,
 		d.VendorID, d.ScannedBy, d.ClaimID, d.Result, d.Via)
-	return err
+	return wrapErr("LogDealScan: insert into deal_scans", err)
 }
 
 func (s *Store) RedemptionsByVendor(ctx context.Context, vendorID string, after *string) ([]domain.Claim, error) {
@@ -2429,7 +2439,7 @@ func (s *Store) RedemptionsByVendor(ctx context.Context, vendorID string, after 
 func (s *Store) claimList(ctx context.Context, q string, args ...any) ([]domain.Claim, error) {
 	rows, err := s.Pool.Query(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("claimList: query", err)
 	}
 	defer rows.Close()
 	var out []domain.Claim
@@ -2475,7 +2485,7 @@ func scanBookableService(row pgx.Row) (domain.BookableService, error) {
 		return svc, ErrNotFound
 	}
 	if err != nil {
-		return svc, err
+		return svc, wrapErr("scanBookableService: read row", err)
 	}
 	if len(availability) > 0 {
 		var doc domain.ServiceAvailabilityDoc
@@ -2529,7 +2539,7 @@ func (s *Store) UpsertBookableService(ctx context.Context, svc domain.BookableSe
 		svc.PartySizeMin, svc.PartySizeMax, svc.GuestsPerRoom, svc.PriceLabel, availability, svc.Active, capacityUnit(svc.CapacityUnit),
 		svc.PriceMinor, currencyOrLKR(svc.Currency), pricingMode(svc.PricingMode), svc.FreeCancelHours, svc.LateCancelRefundPct,
 		scheduling(svc.Scheduling), orEmptyStrings(svc.BlackoutDates), meetingPoint)
-	return err
+	return wrapErr("UpsertBookableService: insert into bookable_services", err)
 }
 
 func (s *Store) BookableServicesByVendor(ctx context.Context, vendorID string, activeOnly bool) ([]domain.BookableService, error) {
@@ -2540,7 +2550,7 @@ func (s *Store) BookableServicesByVendor(ctx context.Context, vendorID string, a
 	q += ` ORDER BY name`
 	rows, err := s.Pool.Query(ctx, q, vendorID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("BookableServicesByVendor: query", err)
 	}
 	defer rows.Close()
 	var out []domain.BookableService
@@ -2567,7 +2577,7 @@ func (s *Store) DeleteBookableService(ctx context.Context, id, vendorID string) 
 		WHERE id=$1 AND vendor_id=$2 AND archived_at IS NULL
 		  AND EXISTS (SELECT 1 FROM bookings WHERE service_id=$1)`, id, vendorID)
 	if err != nil {
-		return false, err
+		return false, wrapErr("DeleteBookableService: update bookable_services", err)
 	}
 	if tag.RowsAffected() > 0 {
 		return true, nil
@@ -2578,7 +2588,7 @@ func (s *Store) DeleteBookableService(ctx context.Context, id, vendorID string) 
 	if err == nil && tag.RowsAffected() == 0 {
 		return false, ErrNotFound
 	}
-	return false, err
+	return false, wrapErr("DeleteBookableService: delete from bookable_services", err)
 }
 
 // scheduling defaults an unset scheduling to weekly windows.
@@ -2644,7 +2654,7 @@ const heldOccurrenceCapacitySQL = `
 func (s *Store) VendorBookingCount(ctx context.Context, vendorID string) (int, error) {
 	var n int
 	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM bookings WHERE vendor_id=$1`, vendorID).Scan(&n)
-	return n, err
+	return n, wrapErr("VendorBookingCount: select from bookings", err)
 }
 
 // ---- bookings ----
@@ -2673,13 +2683,13 @@ func scanBooking(row pgx.Row) (domain.Booking, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return b, ErrNotFound
 	}
-	return b, err
+	return b, wrapErr("scanBooking: read row", err)
 }
 
 func (s *Store) bookingList(ctx context.Context, q string, args ...any) ([]domain.Booking, error) {
 	rows, err := s.Pool.Query(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("bookingList: query", err)
 	}
 	defer rows.Close()
 	var out []domain.Booking
@@ -2700,7 +2710,7 @@ func (s *Store) bookingList(ctx context.Context, q string, args ...any) ([]domai
 func (s *Store) HeldCapacity(ctx context.Context, svc domain.BookableService, startAt, endAt time.Time) (int, error) {
 	var n int
 	err := s.Pool.QueryRow(ctx, heldCapacitySQL, svc.ID, startAt, endAt, string(capacityUnit(svc.CapacityUnit))).Scan(&n)
-	return n, err
+	return n, wrapErr("HeldCapacity: query row", err)
 }
 
 // CreateBooking atomically checks capacity and inserts. A capacity check
@@ -2715,7 +2725,7 @@ func (s *Store) HeldCapacity(ctx context.Context, svc domain.BookableService, st
 func (s *Store) CreateBooking(ctx context.Context, b domain.Booking) (domain.Booking, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return b, err
+		return b, wrapErr("CreateBooking: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 
@@ -2728,7 +2738,7 @@ func (s *Store) CreateBooking(ctx context.Context, b domain.Booking) (domain.Boo
 		return b, ErrNotFound
 	}
 	if err != nil {
-		return b, err
+		return b, wrapErr("CreateBooking: select from bookable_services", err)
 	}
 	if !active {
 		return b, ErrServiceInactive
@@ -2745,7 +2755,7 @@ func (s *Store) CreateBooking(ctx context.Context, b domain.Booking) (domain.Boo
 			return b, ErrNotFound
 		}
 		if err != nil {
-			return b, err
+			return b, wrapErr("CreateBooking: select from service_occurrences", err)
 		}
 		if occStatus != "scheduled" {
 			return b, ErrServiceInactive
@@ -2754,7 +2764,7 @@ func (s *Store) CreateBooking(ctx context.Context, b domain.Booking) (domain.Boo
 			capacity = *occCapacity
 		}
 		if err := tx.QueryRow(ctx, heldOccurrenceCapacitySQL, *b.OccurrenceID, unit).Scan(&existing); err != nil {
-			return b, err
+			return b, wrapErr("CreateBooking: query row", err)
 		}
 	} else if err := tx.QueryRow(ctx, heldCapacitySQL, b.ServiceID, b.StartAt, b.EndAt, unit).Scan(&existing); err != nil {
 		return b, err
@@ -2786,7 +2796,7 @@ func (s *Store) CreateBooking(ctx context.Context, b domain.Booking) (domain.Boo
 		b.ID, b.Code, b.VendorID, b.ServiceID, b.Type, b.PlaceID, b.TravellerID, b.StartAt, b.EndAt, b.PartySize, b.Status, b.Note,
 		b.HoldExpiresAt, b.AmountMinor, b.Currency, b.PaymentStatus, b.CommissionMode, b.CommissionRateBps,
 		b.FeePerGuestMinor, b.CommissionMinor, b.VendorNetMinor, b.FreeCancelHours, b.LateCancelRefundPct, b.OccurrenceID); err != nil {
-		return b, err
+		return b, wrapErr("CreateBooking: insert into bookings", err)
 	}
 	if _, err := insertOutboxEvent(ctx, tx, domain.TopicBookings, b.ID, "booking.created", map[string]any{
 		"bookingId":     b.ID,
@@ -2805,7 +2815,7 @@ func (s *Store) CreateBooking(ctx context.Context, b domain.Booking) (domain.Boo
 		return b, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return b, err
+		return b, wrapErr("CreateBooking: commit", err)
 	}
 	b.CreatedAt = time.Now()
 	return b, nil
@@ -2830,14 +2840,14 @@ func (s *Store) BookingByCode(ctx context.Context, code string) (domain.Booking,
 func (s *Store) CancelBookingAsTraveller(ctx context.Context, id, travellerID string) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("CancelBookingAsTraveller: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	tag, err := tx.Exec(ctx, `
 		UPDATE bookings SET status='cancelled', cancelled_at=now(), cancelled_by='traveller'
 		WHERE id=$1 AND traveller_id=$2 AND status IN ('confirmed','awaiting_payment')`, id, travellerID)
 	if err != nil {
-		return err
+		return wrapErr("CancelBookingAsTraveller: update bookings", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -2849,20 +2859,20 @@ func (s *Store) CancelBookingAsTraveller(ctx context.Context, id, travellerID st
 	}); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return wrapErr("CancelBookingAsTraveller: commit", tx.Commit(ctx))
 }
 
 func (s *Store) CancelBookingAsVendor(ctx context.Context, id, vendorID string) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("CancelBookingAsVendor: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	tag, err := tx.Exec(ctx, `
 		UPDATE bookings SET status='cancelled', cancelled_at=now(), cancelled_by='vendor'
 		WHERE id=$1 AND vendor_id=$2 AND status IN ('confirmed','awaiting_payment')`, id, vendorID)
 	if err != nil {
-		return err
+		return wrapErr("CancelBookingAsVendor: update bookings", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -2874,7 +2884,7 @@ func (s *Store) CancelBookingAsVendor(ctx context.Context, id, vendorID string) 
 	}); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return wrapErr("CancelBookingAsVendor: commit", tx.Commit(ctx))
 }
 
 // SetBookingStatus lets a vendor mark a booking no_show/completed by hand —
@@ -2900,7 +2910,7 @@ func (s *Store) SetBookingStatus(ctx context.Context, id, vendorID string, statu
 	fromStrs, correctionStrs := toStrs(normal), toStrs(corrections)
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("SetBookingStatus: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	tag, err := tx.Exec(ctx, `
@@ -2910,12 +2920,12 @@ func (s *Store) SetBookingStatus(ctx context.Context, id, vendorID string, statu
 			OR (status = ANY($5) AND end_at > now() - make_interval(secs => $6)))`,
 		id, vendorID, status, fromStrs, correctionStrs, domain.VendorCorrectionWindow.Seconds())
 	if err != nil {
-		return err
+		return wrapErr("SetBookingStatus: update bookings", err)
 	}
 	if tag.RowsAffected() == 0 {
 		var exists bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM bookings WHERE id=$1 AND vendor_id=$2)`, id, vendorID).Scan(&exists); err != nil {
-			return err
+			return wrapErr("SetBookingStatus: select", err)
 		}
 		if exists {
 			return ErrInvalidTransition
@@ -2938,7 +2948,7 @@ func (s *Store) SetBookingStatus(ctx context.Context, id, vendorID string, statu
 	}); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return wrapErr("SetBookingStatus: commit", tx.Commit(ctx))
 }
 
 // CheckInBooking marks a confirmed booking completed when its code is
@@ -2948,12 +2958,12 @@ func (s *Store) SetBookingStatus(ctx context.Context, id, vendorID string, statu
 func (s *Store) CheckInBooking(ctx context.Context, id string) (domain.Booking, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return domain.Booking{}, err
+		return domain.Booking{}, wrapErr("CheckInBooking: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	tag, err := tx.Exec(ctx, `UPDATE bookings SET checked_in_at=now(), status='completed' WHERE id=$1 AND status='confirmed'`, id)
 	if err != nil {
-		return domain.Booking{}, err
+		return domain.Booking{}, wrapErr("CheckInBooking: update bookings", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return domain.Booking{}, ErrNotFound
@@ -2975,7 +2985,7 @@ func (s *Store) CheckInBooking(ctx context.Context, id string) (domain.Booking, 
 		return b, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return b, err
+		return b, wrapErr("CheckInBooking: commit", err)
 	}
 	return s.BookingByID(ctx, id)
 }
@@ -2993,7 +3003,7 @@ func (s *Store) BookingsForReminder(ctx context.Context, windowStart, windowEnd 
 
 func (s *Store) MarkBookingReminderSent(ctx context.Context, id string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE bookings SET reminder_sent_at=now() WHERE id=$1`, id)
-	return err
+	return wrapErr("MarkBookingReminderSent: update bookings", err)
 }
 
 // ---- trips / groups ----
@@ -3006,7 +3016,7 @@ func (s *Store) UpsertTrip(ctx context.Context, t domain.Trip) error {
 			name=EXCLUDED.name, code=EXCLUDED.code, start_date=EXCLUDED.start_date,
 			collab=EXCLUDED.collab, days=EXCLUDED.days, updated_at=now()`,
 		t.OwnerID, t.Name, t.Code, t.StartDate, jsonb(t.Collab), orEmptyArr(t.Days))
-	return err
+	return wrapErr("UpsertTrip: insert into trips", err)
 }
 
 func orEmptyArr(m json.RawMessage) json.RawMessage {
@@ -3026,7 +3036,7 @@ func (s *Store) TripByOwner(ctx context.Context, ownerID string) (domain.Trip, e
 		return t, ErrNotFound
 	}
 	if err != nil {
-		return t, err
+		return t, wrapErr("TripByOwner: select from trips", err)
 	}
 	json.Unmarshal(collab, &t.Collab)
 	return t, nil
@@ -3038,7 +3048,7 @@ func (s *Store) UpsertGroup(ctx context.Context, g domain.Group) error {
 		ON CONFLICT (owner_id) DO UPDATE SET
 			name=EXCLUDED.name, code=EXCLUDED.code, member_ids=EXCLUDED.member_ids`,
 		g.OwnerID, g.Name, g.Code, jsonb(g.MemberIDs))
-	return err
+	return wrapErr("UpsertGroup: insert into groups", err)
 }
 
 // GroupCodeTaken reports whether a group other than ownerID's already uses
@@ -3048,7 +3058,7 @@ func (s *Store) GroupCodeTaken(ctx context.Context, code, ownerID string) (bool,
 	err := s.Pool.QueryRow(ctx,
 		`SELECT EXISTS(SELECT 1 FROM groups WHERE code=$1 AND owner_id<>$2)`,
 		code, ownerID).Scan(&taken)
-	return taken, err
+	return taken, wrapErr("GroupCodeTaken: select", err)
 }
 
 // IsGroupParticipant reports whether userID owns, or is listed as a member
@@ -3058,7 +3068,7 @@ func (s *Store) IsGroupParticipant(ctx context.Context, code, userID string) (bo
 	err := s.Pool.QueryRow(ctx,
 		`SELECT EXISTS(SELECT 1 FROM groups WHERE code=$1 AND (owner_id=$2 OR member_ids ? $2))`,
 		code, userID).Scan(&ok)
-	return ok, err
+	return ok, wrapErr("IsGroupParticipant: select", err)
 }
 
 func (s *Store) GroupByOwner(ctx context.Context, ownerID string) (domain.Group, error) {
@@ -3071,7 +3081,7 @@ func (s *Store) GroupByOwner(ctx context.Context, ownerID string) (domain.Group,
 		return g, ErrNotFound
 	}
 	if err != nil {
-		return g, err
+		return g, wrapErr("GroupByOwner: select from groups", err)
 	}
 	json.Unmarshal(members, &g.MemberIDs)
 	return g, nil
@@ -3086,20 +3096,20 @@ func (s *Store) UpsertRegion(ctx context.Context, r domain.Region) error {
 			lat=EXCLUDED.lat, lng=EXCLUDED.lng,
 			travelers=EXCLUDED.travelers, vendors=EXCLUDED.vendors`,
 		r.ID, r.Name, r.X, r.Y, r.Lat, r.Lng, r.Travelers, r.Vendors)
-	return err
+	return wrapErr("UpsertRegion: insert into regions", err)
 }
 
 func (s *Store) Regions(ctx context.Context) ([]domain.Region, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT id, name, x, y, lat, lng, travelers, vendors FROM regions ORDER BY id`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("Regions: select from regions", err)
 	}
 	defer rows.Close()
 	var out []domain.Region
 	for rows.Next() {
 		var r domain.Region
 		if err := rows.Scan(&r.ID, &r.Name, &r.X, &r.Y, &r.Lat, &r.Lng, &r.Travelers, &r.Vendors); err != nil {
-			return nil, err
+			return nil, wrapErr("Regions: read row", err)
 		}
 		out = append(out, r)
 	}
@@ -3120,7 +3130,7 @@ func scanReview(row pgx.Row) (domain.Review, error) {
 		return rv, ErrNotFound
 	}
 	if err != nil {
-		return rv, err
+		return rv, wrapErr("scanReview: read row", err)
 	}
 	if len(subRaw) > 0 && string(subRaw) != "{}" {
 		var m map[string]int
@@ -3141,7 +3151,7 @@ func (s *Store) ReviewIDForTravellerPlace(ctx context.Context, travellerID, plac
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrNotFound
 	}
-	return id, err
+	return id, wrapErr("ReviewIDForTravellerPlace: select from reviews", err)
 }
 
 // ReviewPhotos batch-loads the attached photos (url + thumb key) for a set
@@ -3159,14 +3169,14 @@ func (s *Store) ReviewPhotos(ctx context.Context, reviewIDs []string) (map[strin
 		 WHERE owner_type='review' AND role='review' AND status='ready' AND owner_id = ANY($1)
 		 ORDER BY created_at ASC`, reviewIDs)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ReviewPhotos: select from media", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var ownerID string
 		var p domain.ReviewPhoto
 		if err := rows.Scan(&ownerID, &p.URL, &p.ThumbKey, &p.MicroThumb); err != nil {
-			return nil, err
+			return nil, wrapErr("ReviewPhotos: read row", err)
 		}
 		out[ownerID] = append(out[ownerID], p)
 	}
@@ -3185,7 +3195,7 @@ func (s *Store) UpsertReview(ctx context.Context, rv domain.Review) error {
 		ON CONFLICT (place_id, traveller_id) DO UPDATE SET
 			rating=EXCLUDED.rating, sub_ratings=EXCLUDED.sub_ratings, text=EXCLUDED.text, created_at=EXCLUDED.created_at`,
 		rv.ID, rv.PlaceID, rv.VendorID, rv.TravellerID, rv.Rating, subJSON, rv.Text, rv.CreatedAt)
-	return err
+	return wrapErr("UpsertReview: insert into reviews", err)
 }
 
 // VendorSubRatings returns per-dimension average sub-ratings for a vendor
@@ -3228,14 +3238,14 @@ func (s *Store) VendorSubRatings(ctx context.Context, vendorID, category string)
 		ORDER BY vs.vendor_avg ASC, vs.dim ASC`,
 		vendorID, category)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorSubRatings: query vendor_scores", err)
 	}
 	defer rows.Close()
 	out := []domain.SubRatingBreakdown{}
 	for rows.Next() {
 		var b domain.SubRatingBreakdown
 		if err := rows.Scan(&b.Dimension, &b.VendorAvg, &b.CategoryMedian, &b.Count); err != nil {
-			return nil, err
+			return nil, wrapErr("VendorSubRatings: read row", err)
 		}
 		b.Low = b.VendorAvg < 3.5 || (b.CategoryMedian != nil && b.VendorAvg < *b.CategoryMedian)
 		out = append(out, b)
@@ -3258,14 +3268,14 @@ func (s *Store) PlaceSubRatings(ctx context.Context, placeID string) ([]domain.P
 		ORDER BY cnt DESC, dim ASC`,
 		placeID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PlaceSubRatings: select from reviews", err)
 	}
 	defer rows.Close()
 	var out []domain.PlaceSubRating
 	for rows.Next() {
 		var sr domain.PlaceSubRating
 		if err := rows.Scan(&sr.Dimension, &sr.Avg, &sr.Count); err != nil {
-			return nil, err
+			return nil, wrapErr("PlaceSubRatings: read row", err)
 		}
 		out = append(out, sr)
 	}
@@ -3276,7 +3286,7 @@ func (s *Store) PlaceSubRatings(ctx context.Context, placeID string) ([]domain.P
 func (s *Store) DeleteReview(ctx context.Context, id string) error {
 	res, err := s.Pool.Exec(ctx, `DELETE FROM reviews WHERE id=$1`, id)
 	if err != nil {
-		return err
+		return wrapErr("DeleteReview: delete from reviews", err)
 	}
 	if res.RowsAffected() == 0 {
 		return ErrNotFound
@@ -3288,7 +3298,7 @@ func (s *Store) ReviewsByPlace(ctx context.Context, placeID string) ([]domain.Re
 	rows, err := s.Pool.Query(ctx,
 		`SELECT `+reviewCols+reviewFrom+`WHERE r.place_id=$1 AND r.hidden_at IS NULL ORDER BY r.created_at DESC`, placeID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ReviewsByPlace: query", err)
 	}
 	defer rows.Close()
 	var out []domain.Review
@@ -3308,7 +3318,7 @@ func (s *Store) ReviewsByVendorBad(ctx context.Context, vendorID string) ([]doma
 	rows, err := s.Pool.Query(ctx,
 		`SELECT `+reviewCols+reviewFrom+`WHERE r.vendor_id=$1 AND r.rating <= 2 ORDER BY r.created_at DESC`, vendorID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ReviewsByVendorBad: query", err)
 	}
 	defer rows.Close()
 	var out []domain.Review
@@ -3335,7 +3345,7 @@ func (s *Store) ReviewsByVendor(ctx context.Context, vendorID string) ([]domain.
 	rows, err := s.Pool.Query(ctx,
 		`SELECT `+reviewCols+reviewFrom+`WHERE r.vendor_id=$1 ORDER BY r.created_at DESC`, vendorID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ReviewsByVendor: query", err)
 	}
 	defer rows.Close()
 	var out []domain.Review
@@ -3355,7 +3365,7 @@ func (s *Store) ReviewsByTraveller(ctx context.Context, travellerID string) ([]d
 	rows, err := s.Pool.Query(ctx,
 		`SELECT `+reviewCols+reviewFrom+`WHERE r.traveller_id=$1 ORDER BY r.created_at DESC LIMIT 50`, travellerID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ReviewsByTraveller: query", err)
 	}
 	defer rows.Close()
 	var out []domain.Review
@@ -3372,7 +3382,7 @@ func (s *Store) ReviewsByTraveller(ctx context.Context, travellerID string) ([]d
 func (s *Store) VoidClaim(ctx context.Context, claimID string) error {
 	res, err := s.Pool.Exec(ctx, `DELETE FROM claims WHERE id=$1`, claimID)
 	if err != nil {
-		return err
+		return wrapErr("VoidClaim: delete from claims", err)
 	}
 	if res.RowsAffected() == 0 {
 		return ErrNotFound
@@ -3385,7 +3395,7 @@ func (s *Store) TripsByOwner(ctx context.Context, ownerID string) ([]domain.Trip
 	rows, err := s.Pool.Query(ctx, `
 		SELECT name, code, start_date, collab, days FROM trips WHERE owner_id=$1 ORDER BY updated_at DESC`, ownerID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("TripsByOwner: select from trips", err)
 	}
 	defer rows.Close()
 	out := []domain.Trip{}
@@ -3393,7 +3403,7 @@ func (s *Store) TripsByOwner(ctx context.Context, ownerID string) ([]domain.Trip
 		var t domain.Trip
 		t.OwnerID = ownerID
 		if err := rows.Scan(&t.Name, &t.Code, &t.StartDate, &t.Collab, &t.Days); err != nil {
-			return nil, err
+			return nil, wrapErr("TripsByOwner: read row", err)
 		}
 		out = append(out, t)
 	}
@@ -3409,7 +3419,7 @@ func (s *Store) AddVibeCheckin(ctx context.Context, placeID, travellerID string,
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO vibe_checkins (place_id, traveller_id, productive, loud, crowded)
 		VALUES ($1,$2,$3,$4,$5)`, placeID, travellerID, productive, loud, crowded)
-	return err
+	return wrapErr("AddVibeCheckin: insert into vibe_checkins", err)
 }
 
 // UpsertVibeCheckin updates the traveller's check-in for placeID if one was created
@@ -3440,7 +3450,7 @@ func (s *Store) UpsertVibeCheckin(ctx context.Context, placeID, travellerID stri
 			return c, nil
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
-			return c, err
+			return c, wrapErr("UpsertVibeCheckin: update vibe_checkins", err)
 		}
 	}
 
@@ -3450,7 +3460,7 @@ func (s *Store) UpsertVibeCheckin(ctx context.Context, placeID, travellerID stri
 		RETURNING place_id, traveller_id, productive, loud, crowded, created_at`,
 		placeID, travellerID, productive, loud, crowded,
 	).Scan(&c.PlaceID, &c.TravellerID, &c.Productive, &c.Loud, &c.Crowded, &c.CreatedAt)
-	return c, err
+	return c, wrapErr("UpsertVibeCheckin: insert into vibe_checkins", err)
 }
 
 // VibeAggregate averages each traveller's most recent check-in at placeID
@@ -3474,19 +3484,19 @@ func (s *Store) VibeAggregates(ctx context.Context, placeIDs []string) (map[stri
 		) latest
 		GROUP BY place_id`, placeIDs)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VibeAggregates: select", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id string
 		var agg domain.VibeAggregate
 		if err := rows.Scan(&id, &agg.Productive, &agg.Loud, &agg.Crowded, &agg.SampleSize); err != nil {
-			return nil, err
+			return nil, wrapErr("VibeAggregates: read row", err)
 		}
 		out[id] = agg
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, wrapErr("VibeAggregates: read rows", err)
 	}
 	for _, id := range placeIDs {
 		if _, ok := out[id]; !ok {
@@ -3506,7 +3516,7 @@ func (s *Store) VibeAggregate(ctx context.Context, placeID string) (domain.VibeA
 			WHERE place_id=$1 AND created_at > now() - interval '30 days'
 			ORDER BY traveller_id, created_at DESC
 		) latest`, placeID).Scan(&agg.Productive, &agg.Loud, &agg.Crowded, &agg.SampleSize)
-	return agg, err
+	return agg, wrapErr("VibeAggregate: select", err)
 }
 
 // MyLatestVibeCheckin returns one traveller's most recent check-in at a
@@ -3522,7 +3532,7 @@ func (s *Store) MyLatestVibeCheckin(ctx context.Context, placeID, travellerID st
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
 	}
-	return c, err
+	return c, wrapErr("MyLatestVibeCheckin: select from vibe_checkins", err)
 }
 
 // VibeCheckinsByTraveller returns all vibe checkins for a traveller, newest first.
@@ -3533,14 +3543,14 @@ func (s *Store) VibeCheckinsByTraveller(ctx context.Context, travellerID string)
 		WHERE traveller_id=$1
 		ORDER BY created_at DESC`, travellerID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VibeCheckinsByTraveller: select from vibe_checkins", err)
 	}
 	defer rows.Close()
 	out := []domain.VibeCheckin{}
 	for rows.Next() {
 		var c domain.VibeCheckin
 		if err := rows.Scan(&c.PlaceID, &c.TravellerID, &c.Productive, &c.Loud, &c.Crowded, &c.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("VibeCheckinsByTraveller: read row", err)
 		}
 		out = append(out, c)
 	}
@@ -3555,14 +3565,14 @@ func (s *Store) GuideConversationsByTraveller(ctx context.Context, travellerID s
 		WHERE traveller_id=$1
 		ORDER BY updated_at DESC`, travellerID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("GuideConversationsByTraveller: select from guide_conversations", err)
 	}
 	defer rows.Close()
 	out := []domain.GuideConversation{}
 	for rows.Next() {
 		var c domain.GuideConversation
 		if err := rows.Scan(&c.ID, &c.CreatedAt, &c.UpdatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("GuideConversationsByTraveller: read row", err)
 		}
 		out = append(out, c)
 	}
@@ -3576,7 +3586,7 @@ func (s *Store) GuideConversationsByTraveller(ctx context.Context, travellerID s
 func (s *Store) CreateGuideConversation(ctx context.Context, id, travellerID string) error {
 	_, err := s.Pool.Exec(ctx,
 		`INSERT INTO guide_conversations (id, traveller_id) VALUES ($1,$2)`, id, travellerID)
-	return err
+	return wrapErr("CreateGuideConversation: insert into guide_conversations", err)
 }
 
 // LatestGuideConversation returns the traveller's most recently updated
@@ -3590,7 +3600,7 @@ func (s *Store) LatestGuideConversation(ctx context.Context, travellerID string)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
 	}
-	return c, err
+	return c, wrapErr("LatestGuideConversation: select from guide_conversations", err)
 }
 
 // GuideConversationOwner returns the traveller_id a conversation belongs
@@ -3602,7 +3612,7 @@ func (s *Store) GuideConversationOwner(ctx context.Context, conversationID strin
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrNotFound
 	}
-	return travellerID, err
+	return travellerID, wrapErr("GuideConversationOwner: select from guide_conversations", err)
 }
 
 // InsertGuideMessage appends one turn and bumps the conversation's
@@ -3611,33 +3621,33 @@ func (s *Store) GuideConversationOwner(ctx context.Context, conversationID strin
 func (s *Store) ClearGuideConversation(ctx context.Context, conversationID, travellerID string) error {
 	_, err := s.Pool.Exec(ctx,
 		`DELETE FROM guide_conversations WHERE id=$1 AND traveller_id=$2`, conversationID, travellerID)
-	return err
+	return wrapErr("ClearGuideConversation: delete from guide_conversations", err)
 }
 
 // ClearLatestGuideConversation deletes all guide conversations for a traveller.
 func (s *Store) ClearLatestGuideConversation(ctx context.Context, travellerID string) error {
 	_, err := s.Pool.Exec(ctx,
 		`DELETE FROM guide_conversations WHERE traveller_id=$1`, travellerID)
-	return err
+	return wrapErr("ClearLatestGuideConversation: delete from guide_conversations", err)
 }
 
 func (s *Store) InsertGuideMessage(ctx context.Context, m domain.GuideMessage) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("InsertGuideMessage: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO guide_messages (conversation_id, role, content, place_ids, payload)
 		VALUES ($1,$2,$3,$4,$5)`,
 		m.ConversationID, m.Role, m.Content, jsonb(m.PlaceIDs), nullJSON(m.Payload)); err != nil {
-		return err
+		return wrapErr("InsertGuideMessage: insert into guide_messages", err)
 	}
 	if _, err := tx.Exec(ctx,
 		`UPDATE guide_conversations SET updated_at=now() WHERE id=$1`, m.ConversationID); err != nil {
-		return err
+		return wrapErr("InsertGuideMessage: update guide_conversations", err)
 	}
-	return tx.Commit(ctx)
+	return wrapErr("InsertGuideMessage: commit", tx.Commit(ctx))
 }
 
 // GuideMessagesByConversation lists a conversation's turns oldest-first,
@@ -3647,7 +3657,7 @@ func (s *Store) GuideMessagesByConversation(ctx context.Context, conversationID 
 		SELECT role, content, place_ids, payload, created_at FROM guide_messages
 		WHERE conversation_id=$1 ORDER BY created_at ASC`, conversationID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("GuideMessagesByConversation: select from guide_messages", err)
 	}
 	defer rows.Close()
 	out := []domain.GuideMessage{}
@@ -3655,7 +3665,7 @@ func (s *Store) GuideMessagesByConversation(ctx context.Context, conversationID 
 		var m domain.GuideMessage
 		var placeIDs []byte
 		if err := rows.Scan(&m.Role, &m.Content, &placeIDs, &m.Payload, &m.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("GuideMessagesByConversation: read row", err)
 		}
 		m.ConversationID = conversationID
 		json.Unmarshal(placeIDs, &m.PlaceIDs)
@@ -3673,7 +3683,7 @@ func (s *Store) GuideMessagesByTraveller(ctx context.Context, travellerID string
 		WHERE c.traveller_id = $1
 		ORDER BY m.created_at ASC`, travellerID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("GuideMessagesByTraveller: select from guide_messages", err)
 	}
 	defer rows.Close()
 	out := []domain.GuideMessage{}
@@ -3681,7 +3691,7 @@ func (s *Store) GuideMessagesByTraveller(ctx context.Context, travellerID string
 		var m domain.GuideMessage
 		var placeIDs []byte
 		if err := rows.Scan(&m.ConversationID, &m.Role, &m.Content, &placeIDs, &m.Payload, &m.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("GuideMessagesByTraveller: read row", err)
 		}
 		json.Unmarshal(placeIDs, &m.PlaceIDs)
 		out = append(out, m)
@@ -3698,7 +3708,7 @@ func (s *Store) InsertGuideRequest(ctx context.Context, r domain.GuideRequest) e
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
 		r.ConversationID, r.TravellerID, r.Status, r.ErrorMessage, r.LatencyMs,
 		jsonb(r.ToolsUsed), r.UsedSemanticQuery, r.InputTokens, r.OutputTokens)
-	return err
+	return wrapErr("InsertGuideRequest: insert into guide_requests", err)
 }
 
 // GuideStats aggregates Local Guide usage/reliability for the admin
@@ -3723,7 +3733,7 @@ func (s *Store) GuideStats(ctx context.Context) (domain.GuideStats, error) {
 		&st.Requests7d, &st.OkCount7d, &st.RateLimitedCount7d, &st.ErrorCount7d,
 		&st.AvgLatencyMs7d, &st.SemanticQueryCount7d, &st.PlacesEmbedded, &st.PlacesTotal,
 	)
-	return st, err
+	return st, wrapErr("GuideStats: select", err)
 }
 
 // GuideToolUsage breaks down tool-call counts over the trailing 7 days —
@@ -3735,14 +3745,14 @@ func (s *Store) GuideToolUsage(ctx context.Context) ([]domain.ToolUsageCount, er
 		WHERE created_at >= now() - interval '7 days'
 		GROUP BY tool ORDER BY count(*) DESC`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("GuideToolUsage: select from guide_requests", err)
 	}
 	defer rows.Close()
 	out := []domain.ToolUsageCount{}
 	for rows.Next() {
 		var t domain.ToolUsageCount
 		if err := rows.Scan(&t.Tool, &t.Count); err != nil {
-			return nil, err
+			return nil, wrapErr("GuideToolUsage: read row", err)
 		}
 		out = append(out, t)
 	}
@@ -3773,14 +3783,14 @@ func (s *Store) RecentGuideUsers(ctx context.Context, limit int) ([]domain.Guide
 		WHERE EXISTS (SELECT 1 FROM guide_requests r WHERE r.traveller_id = u.id)
 		ORDER BY last_active_at DESC LIMIT $1`, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("RecentGuideUsers: select from users", err)
 	}
 	defer rows.Close()
 	out := []domain.GuideUserSummary{}
 	for rows.Next() {
 		var g domain.GuideUserSummary
 		if err := rows.Scan(&g.TravellerID, &g.TravellerName, &g.TotalMessages, &g.ErrorCount, &g.InputTokens, &g.OutputTokens, &g.TripsPlanned, &g.LastActiveAt); err != nil {
-			return nil, err
+			return nil, wrapErr("RecentGuideUsers: read row", err)
 		}
 		out = append(out, g)
 	}
@@ -3800,14 +3810,14 @@ func (s *Store) RecentGuideConversations(ctx context.Context, limit int) ([]doma
 		LEFT JOIN users u ON u.id = c.traveller_id
 		ORDER BY c.updated_at DESC LIMIT $1`, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("RecentGuideConversations: select from guide_conversations", err)
 	}
 	defer rows.Close()
 	out := []domain.GuideConversationSummary{}
 	for rows.Next() {
 		var g domain.GuideConversationSummary
 		if err := rows.Scan(&g.ID, &g.TravellerName, &g.MessageCount, &g.LastMessage, &g.UpdatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("RecentGuideConversations: read row", err)
 		}
 		out = append(out, g)
 	}
@@ -3817,7 +3827,7 @@ func (s *Store) RecentGuideConversations(ctx context.Context, limit int) ([]doma
 func (s *Store) AddCheckin(ctx context.Context, placeID, travellerID string) error {
 	_, err := s.Pool.Exec(ctx,
 		`INSERT INTO checkins (place_id, traveller_id) VALUES ($1,$2)`, placeID, travellerID)
-	return err
+	return wrapErr("AddCheckin: insert into checkins", err)
 }
 
 // CheckinsByTraveller returns all checkins for a traveller, newest first.
@@ -3828,14 +3838,14 @@ func (s *Store) CheckinsByTraveller(ctx context.Context, travellerID string) ([]
 		WHERE traveller_id=$1
 		ORDER BY created_at DESC`, travellerID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("CheckinsByTraveller: select from checkins", err)
 	}
 	defer rows.Close()
 	out := []domain.Checkin{}
 	for rows.Next() {
 		var c domain.Checkin
 		if err := rows.Scan(&c.ID, &c.PlaceID, &c.TravellerID, &c.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("CheckinsByTraveller: read row", err)
 		}
 		out = append(out, c)
 	}
@@ -3853,7 +3863,7 @@ func (s *Store) GetDailyQuestProgress(ctx context.Context, travellerID string, d
 		 FROM checkins
 		 WHERE traveller_id = $1
 		 AND created_at >= $2`, travellerID, dayStart).Scan(&count)
-	return count, err
+	return count, wrapErr("GetDailyQuestProgress: select from checkins", err)
 }
 
 // RecordQuestCompletion saves that a traveller finished a day's quest, once
@@ -3868,7 +3878,7 @@ func (s *Store) RecordQuestCompletion(ctx context.Context, c domain.QuestComplet
 		ON CONFLICT (traveller_id, date) DO UPDATE SET traveller_id = quest_completions.traveller_id
 		RETURNING completed_at`,
 		c.TravellerID, c.Date, c.VendorID, c.Goal, c.RewardDescription).Scan(&at)
-	return at, err
+	return at, wrapErr("RecordQuestCompletion: insert into quest_completions", err)
 }
 
 // QuestClaimedAt is when a traveller's reward for date was scanned, or nil.
@@ -3880,7 +3890,7 @@ func (s *Store) QuestClaimedAt(ctx context.Context, travellerID, date string) (*
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("QuestClaimedAt: select from quest_claims", err)
 	}
 	return &at, nil
 }
@@ -3909,7 +3919,7 @@ func (s *Store) ListQuestCompletions(ctx context.Context, f domain.QuestCompleti
 		LIMIT $6`,
 		f.Date, f.Since, f.VendorID, f.TravellerID, f.Before, limit, brand.Name)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListQuestCompletions: select from quest_completions", err)
 	}
 	defer rows.Close()
 	out := []domain.QuestCompletion{}
@@ -3917,7 +3927,7 @@ func (s *Store) ListQuestCompletions(ctx context.Context, f domain.QuestCompleti
 		var c domain.QuestCompletion
 		if err := rows.Scan(&c.TravellerID, &c.TravellerName, &c.TravellerEmail, &c.Date, &c.VendorID,
 			&c.SponsorName, &c.Goal, &c.RewardDescription, &c.CompletedAt, &c.RedeemedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("ListQuestCompletions: read row", err)
 		}
 		out = append(out, c)
 	}
@@ -3929,7 +3939,7 @@ func (s *Store) QuestCompletionsCount(ctx context.Context, vendorID, date string
 	var count int
 	err := s.Pool.QueryRow(ctx,
 		`SELECT COUNT(*) FROM quest_completions WHERE vendor_id = $1 AND date = $2`, vendorID, date).Scan(&count)
-	return count, err
+	return count, wrapErr("QuestCompletionsCount: select from quest_completions", err)
 }
 
 // ---- vendor notifications ----
@@ -3947,7 +3957,7 @@ func (s *Store) UpsertVendorNotification(ctx context.Context, vendorID string, n
 		ON CONFLICT (id) DO UPDATE SET icon=EXCLUDED.icon, tone=EXCLUDED.tone,
 			title=EXCLUDED.title, sub=EXCLUDED.sub, t=EXCLUDED.t, unread=EXCLUDED.unread`,
 		n.ID, vendorID, n.Icon, n.Tone, n.Title, n.Sub, n.Time, n.Unread, createdAt)
-	return err
+	return wrapErr("UpsertVendorNotification: insert into vendor_notifications", err)
 }
 
 // vendorNotificationLimit caps the vendor's notification list.
@@ -3962,14 +3972,14 @@ func (s *Store) VendorNotifications(ctx context.Context, vendorID string) ([]dom
 		 ORDER BY created_at DESC NULLS LAST, id LIMIT $2`,
 		vendorID, vendorNotificationLimit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorNotifications: select from vendor_notifications", err)
 	}
 	defer rows.Close()
 	var out []domain.VendorNotification
 	for rows.Next() {
 		var n domain.VendorNotification
 		if err := rows.Scan(&n.ID, &n.Icon, &n.Tone, &n.Title, &n.Sub, &n.Time, &n.Unread, &n.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("VendorNotifications: read row", err)
 		}
 		out = append(out, n)
 	}
@@ -3979,7 +3989,7 @@ func (s *Store) VendorNotifications(ctx context.Context, vendorID string) ([]dom
 func (s *Store) MarkVendorNotificationsRead(ctx context.Context, vendorID string) error {
 	_, err := s.Pool.Exec(ctx,
 		`UPDATE vendor_notifications SET unread=false WHERE vendor_id=$1`, vendorID)
-	return err
+	return wrapErr("MarkVendorNotificationsRead: update vendor_notifications", err)
 }
 
 // ---- admin audit log ----
@@ -3989,7 +3999,7 @@ func (s *Store) InsertAdminAuditLog(ctx context.Context, e domain.AdminAuditLog)
 		INSERT INTO admin_audit_log (actor_id, actor_email, actor_name, action, target_type, target_id, metadata, created_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
 		e.ActorID, e.ActorEmail, e.ActorName, e.Action, e.TargetType, e.TargetID, e.Metadata, e.CreatedAt)
-	return err
+	return wrapErr("InsertAdminAuditLog: insert into admin_audit_log", err)
 }
 
 // AdminAuditLogs lists entries most-recent-first, optionally filtered by
@@ -4010,7 +4020,7 @@ func (s *Store) AdminAuditLogs(ctx context.Context, beforeID int64, targetType, 
 	q += fmt.Sprintf(` ORDER BY id DESC LIMIT %d`, limit)
 	rows, err := s.Pool.Query(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("AdminAuditLogs: query", err)
 	}
 	defer rows.Close()
 	var out []domain.AdminAuditLog
@@ -4018,7 +4028,7 @@ func (s *Store) AdminAuditLogs(ctx context.Context, beforeID int64, targetType, 
 		var e domain.AdminAuditLog
 		if err := rows.Scan(&e.ID, &e.ActorID, &e.ActorEmail, &e.ActorName, &e.Action,
 			&e.TargetType, &e.TargetID, &e.Metadata, &e.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("AdminAuditLogs: read row", err)
 		}
 		out = append(out, e)
 	}
@@ -4035,7 +4045,7 @@ func (s *Store) AuditLogsByTarget(ctx context.Context, targetType, targetID stri
 		WHERE target_type=$1 AND target_id=$2
 		ORDER BY id DESC LIMIT $3`, targetType, targetID, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("AuditLogsByTarget: select from admin_audit_log", err)
 	}
 	defer rows.Close()
 	out := []domain.AdminAuditLog{}
@@ -4043,7 +4053,7 @@ func (s *Store) AuditLogsByTarget(ctx context.Context, targetType, targetID stri
 		var e domain.AdminAuditLog
 		if err := rows.Scan(&e.ID, &e.ActorID, &e.ActorEmail, &e.ActorName, &e.Action,
 			&e.TargetType, &e.TargetID, &e.Metadata, &e.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("AuditLogsByTarget: read row", err)
 		}
 		out = append(out, e)
 	}
@@ -4068,7 +4078,7 @@ func (s *Store) AdminSearch(ctx context.Context, q string, limit int) (AdminSear
 	vendorRows, err := s.Pool.Query(ctx,
 		`SELECT `+vendorCols+` FROM vendors WHERE name ILIKE $1 ORDER BY name LIMIT $2`, pattern, limit)
 	if err != nil {
-		return out, err
+		return out, wrapErr("AdminSearch: query", err)
 	}
 	for vendorRows.Next() {
 		v, err := scanVendor(vendorRows)
@@ -4080,7 +4090,7 @@ func (s *Store) AdminSearch(ctx context.Context, q string, limit int) (AdminSear
 	}
 	vendorRows.Close()
 	if err := vendorRows.Err(); err != nil {
-		return out, err
+		return out, wrapErr("AdminSearch: read rows", err)
 	}
 
 	subs, err := s.adminSubscriptions(ctx, `WHERE v.name ILIKE $1 ORDER BY v.name LIMIT $2`, pattern, limit)
@@ -4097,7 +4107,7 @@ func (s *Store) MarkAdminNotificationsRead(ctx context.Context, adminID string) 
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO admin_notification_reads (admin_id, last_read_at) VALUES ($1, now())
 		ON CONFLICT (admin_id) DO UPDATE SET last_read_at = EXCLUDED.last_read_at`, adminID)
-	return err
+	return wrapErr("MarkAdminNotificationsRead: insert into admin_notification_reads", err)
 }
 
 // pluralSuffix is a tiny English-only helper for the notification copy
@@ -4120,7 +4130,7 @@ func (s *Store) AdminNotifications(ctx context.Context, adminID string) ([]domai
 	if err := s.Pool.QueryRow(ctx,
 		`SELECT COALESCE((SELECT last_read_at FROM admin_notification_reads WHERE admin_id=$1), '1970-01-01')`, adminID,
 	).Scan(&lastRead); err != nil {
-		return nil, err
+		return nil, wrapErr("AdminNotifications: select", err)
 	}
 
 	out := []domain.AdminNotification{}
@@ -4130,7 +4140,7 @@ func (s *Store) AdminNotifications(ctx context.Context, adminID string) ([]domai
 	if err := s.Pool.QueryRow(ctx,
 		`SELECT count(*), COALESCE(max(submitted_at), '1970-01-01') FROM vendors WHERE status='pending'`,
 	).Scan(&pendingCount, &pendingLatest); err != nil {
-		return nil, err
+		return nil, wrapErr("AdminNotifications: select from vendors", err)
 	}
 	if pendingCount > 0 {
 		out = append(out, domain.AdminNotification{
@@ -4159,7 +4169,7 @@ func (s *Store) AdminNotifications(ctx context.Context, adminID string) ([]domai
 			HAVING count(*) >= $1
 		) r`, BadReviewFlagThreshold,
 	).Scan(&badVendorCount, &badLatest); err != nil {
-		return nil, err
+		return nil, wrapErr("AdminNotifications: select", err)
 	}
 	if badVendorCount > 0 {
 		out = append(out, domain.AdminNotification{
@@ -4221,13 +4231,13 @@ func (s *Store) Wipe(ctx context.Context) error {
 			regions, vendor_subscriptions, payment_orders, payment_transactions, payment_methods, content_items, vibe_checkins, checkins,
 			vendor_notifications, reviews, vendor_invites, admin_audit_log,
 			admin_notification_reads CASCADE`)
-	return err
+	return wrapErr("Wipe: truncate", err)
 }
 
 func (s *Store) CountPendingVendors(ctx context.Context) (int, error) {
 	var n int
 	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM vendors WHERE status='pending'`).Scan(&n)
-	return n, err
+	return n, wrapErr("CountPendingVendors: select from vendors", err)
 }
 
 // ---- push notification tokens ----
@@ -4239,13 +4249,13 @@ func (s *Store) CountPendingVendors(ctx context.Context) (int, error) {
 func (s *Store) UpsertUserPushToken(ctx context.Context, token domain.UserPushToken) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("UpsertUserPushToken: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx,
 		`DELETE FROM user_push_tokens WHERE device_token = $1 AND user_id <> $2`,
 		token.DeviceToken, token.UserID); err != nil {
-		return err
+		return wrapErr("UpsertUserPushToken: delete from user_push_tokens", err)
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO user_push_tokens (id, user_id, device_token, platform, updated_at)
@@ -4254,9 +4264,9 @@ func (s *Store) UpsertUserPushToken(ctx context.Context, token domain.UserPushTo
 			platform = EXCLUDED.platform, updated_at = now()`,
 		token.ID, token.UserID, token.DeviceToken, token.Platform,
 	); err != nil {
-		return err
+		return wrapErr("UpsertUserPushToken: insert into user_push_tokens", err)
 	}
-	return tx.Commit(ctx)
+	return wrapErr("UpsertUserPushToken: commit", tx.Commit(ctx))
 }
 
 // DeleteDeadPushTokens removes device tokens FCM reported as no longer
@@ -4267,7 +4277,7 @@ func (s *Store) DeleteDeadPushTokens(ctx context.Context, deviceTokens []string)
 	}
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM user_push_tokens WHERE device_token = ANY($1)`, deviceTokens)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("DeleteDeadPushTokens: delete from user_push_tokens", err)
 	}
 	return tag.RowsAffected(), nil
 }
@@ -4278,20 +4288,20 @@ func (s *Store) DeleteDeadPushTokens(ctx context.Context, deviceTokens []string)
 func (s *Store) PruneStalePushTokens(ctx context.Context, cutoff time.Time) (int64, error) {
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM user_push_tokens WHERE updated_at < $1`, cutoff)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("PruneStalePushTokens: delete from user_push_tokens", err)
 	}
 	return tag.RowsAffected(), nil
 }
 
 func (s *Store) DeleteUserPushToken(ctx context.Context, userID, deviceToken string) error {
 	_, err := s.Pool.Exec(ctx, `DELETE FROM user_push_tokens WHERE user_id = $1 AND device_token = $2`, userID, deviceToken)
-	return err
+	return wrapErr("DeleteUserPushToken: delete from user_push_tokens", err)
 }
 
 func (s *Store) UserPushTokens(ctx context.Context, userID string) ([]string, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT device_token FROM user_push_tokens WHERE user_id = $1`, userID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("UserPushTokens: select from user_push_tokens", err)
 	}
 	defer rows.Close()
 
@@ -4299,7 +4309,7 @@ func (s *Store) UserPushTokens(ctx context.Context, userID string) ([]string, er
 	for rows.Next() {
 		var tok string
 		if err := rows.Scan(&tok); err != nil {
-			return nil, err
+			return nil, wrapErr("UserPushTokens: read row", err)
 		}
 		tokens = append(tokens, tok)
 	}
@@ -4321,7 +4331,7 @@ func (s *Store) GetVendorSponsorship(ctx context.Context, idOrVendorID string) (
 	if err == pgx.ErrNoRows {
 		return domain.VendorSponsorship{}, ErrNotFound
 	}
-	return v, err
+	return v, wrapErr("GetVendorSponsorship: select from vendor_sponsorships", err)
 }
 
 func (s *Store) ListVendorSponsorships(ctx context.Context, vendorID string) ([]domain.VendorSponsorship, error) {
@@ -4333,7 +4343,7 @@ func (s *Store) ListVendorSponsorships(ctx context.Context, vendorID string) ([]
 		WHERE vs.vendor_id = $1
 		ORDER BY vs.created_at DESC`, vendorID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListVendorSponsorships: select from vendor_sponsorships", err)
 	}
 	defer rows.Close()
 	var res []domain.VendorSponsorship
@@ -4341,7 +4351,7 @@ func (s *Store) ListVendorSponsorships(ctx context.Context, vendorID string) ([]
 		var v domain.VendorSponsorship
 		if err := rows.Scan(&v.ID, &v.VendorID, &v.Title, &v.RewardDescription, &v.RewardLimit, &v.IsActive, &v.Status, &v.CreatedAt, &v.UpdatedAt,
 			&v.VendorName, &v.VendorCategory, &v.VendorTown); err != nil {
-			return nil, err
+			return nil, wrapErr("ListVendorSponsorships: read row", err)
 		}
 		res = append(res, v)
 	}
@@ -4356,7 +4366,7 @@ func (s *Store) CreateVendorSponsorship(ctx context.Context, v domain.VendorSpon
 		INSERT INTO vendor_sponsorships (id, vendor_id, title, reward_description, reward_limit, is_active, status, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, 'pending', now(), now())`,
 		v.ID, v.VendorID, v.Title, v.RewardDescription, v.RewardLimit, v.IsActive)
-	return err
+	return wrapErr("CreateVendorSponsorship: insert into vendor_sponsorships", err)
 }
 
 func (s *Store) UpdateVendorSponsorship(ctx context.Context, v domain.VendorSponsorship) error {
@@ -4374,18 +4384,23 @@ func (s *Store) UpdateVendorSponsorship(ctx context.Context, v domain.VendorSpon
 			updated_at = now()
 		WHERE id = $1 AND vendor_id = $6`,
 		v.ID, v.Title, v.RewardDescription, v.RewardLimit, v.IsActive, v.VendorID)
-	return err
+	return wrapErr("UpdateVendorSponsorship: update vendor_sponsorships", err)
 }
 
 func (s *Store) DeleteVendorSponsorship(ctx context.Context, id, vendorID string) error {
 	var count int
 	today := time.Now().UTC().Format("2006-01-02")
-	_ = s.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM daily_quests WHERE sponsorship_id = $1 AND date >= $2`, id, today).Scan(&count)
+	if err := s.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM daily_quests WHERE sponsorship_id = $1 AND date >= $2`, id, today).Scan(&count); err != nil {
+		// Without the count the scheduled-quest guard can't be checked, so
+		// don't delete.
+		return wrapErr(fmt.Sprintf("DeleteVendorSponsorship: count upcoming daily_quests (sponsorship_id=%s)", id), err)
+	}
 	if count > 0 {
-		return fmt.Errorf("reward is scheduled for an upcoming daily quest")
+		// Shown to the vendor as is (handleDeleteSponsorship matches "scheduled").
+		return errors.New("This reward is scheduled for an upcoming daily quest, so it can't be deleted yet.")
 	}
 	_, err := s.Pool.Exec(ctx, `DELETE FROM vendor_sponsorships WHERE id = $1 AND vendor_id = $2`, id, vendorID)
-	return err
+	return wrapErr("DeleteVendorSponsorship: delete from vendor_sponsorships", err)
 }
 
 func (s *Store) UpsertVendorSponsorship(ctx context.Context, v *domain.VendorSponsorship) error {
@@ -4414,7 +4429,7 @@ func (s *Store) CreateQuestClaim(ctx context.Context, claim domain.QuestClaim) e
 		INSERT INTO quest_claims (id, traveller_id, vendor_id, date, claimed_at)
 		VALUES ($1, $2, $3, $4, now())`,
 		claim.ID, claim.TravellerID, claim.VendorID, claim.Date)
-	return err
+	return wrapErr("CreateQuestClaim: insert into quest_claims", err)
 }
 
 func (s *Store) GetQuestClaimsCount(ctx context.Context, vendorID, date string) (int, error) {
@@ -4422,7 +4437,7 @@ func (s *Store) GetQuestClaimsCount(ctx context.Context, vendorID, date string) 
 	err := s.Pool.QueryRow(ctx, `
 		SELECT COUNT(*) FROM quest_claims WHERE vendor_id = $1 AND date = $2`,
 		vendorID, date).Scan(&count)
-	return count, err
+	return count, wrapErr("GetQuestClaimsCount: select from quest_claims", err)
 }
 
 func (s *Store) ListVendorSponsorshipsByStatus(ctx context.Context, status string) ([]domain.VendorSponsorship, error) {
@@ -4449,7 +4464,7 @@ func (s *Store) ListVendorSponsorshipsByStatus(ctx context.Context, status strin
 		var v domain.VendorSponsorship
 		if err := rows.Scan(&v.ID, &v.VendorID, &v.Title, &v.RewardDescription, &v.RewardLimit, &v.IsActive, &v.Status, &v.CreatedAt, &v.UpdatedAt,
 			&v.VendorName, &v.VendorCategory, &v.VendorTown); err != nil {
-			return nil, err
+			return nil, wrapErr("ListVendorSponsorshipsByStatus: read row", err)
 		}
 		res = append(res, v)
 	}
@@ -4459,7 +4474,7 @@ func (s *Store) ListVendorSponsorshipsByStatus(ctx context.Context, status strin
 func (s *Store) UpdateVendorSponsorshipStatus(ctx context.Context, idOrVendorID, status string) error {
 	tag, err := s.Pool.Exec(ctx, `UPDATE vendor_sponsorships SET status = $1, updated_at = now() WHERE id = $2`, status, idOrVendorID)
 	if err != nil {
-		return err
+		return wrapErr("UpdateVendorSponsorshipStatus: update vendor_sponsorships", err)
 	}
 	if tag.RowsAffected() == 0 {
 		_, err = s.Pool.Exec(ctx, `
@@ -4471,7 +4486,7 @@ func (s *Store) UpdateVendorSponsorshipStatus(ctx context.Context, idOrVendorID,
 				LIMIT 1
 			)`, status, idOrVendorID)
 	}
-	return err
+	return wrapErr("UpdateVendorSponsorshipStatus: update vendor_sponsorships", err)
 }
 
 func (s *Store) GetQuestSchedule(ctx context.Context, date string) (domain.QuestSchedule, error) {
@@ -4494,15 +4509,19 @@ func (s *Store) GetQuestSchedule(ctx context.Context, date string) (domain.Quest
 	if err == pgx.ErrNoRows {
 		return domain.QuestSchedule{}, ErrNotFound
 	}
-	return q, err
+	return q, wrapErr("GetQuestSchedule: select from daily_quests", err)
 }
 
 func (s *Store) SetQuestSchedule(ctx context.Context, q domain.QuestSchedule) error {
 	if q.SponsorshipID == "" {
-		_ = s.Pool.QueryRow(ctx, `
+		// No approved reward is fine (the quest runs without one); any
+		// other failure is a real error.
+		if err := s.Pool.QueryRow(ctx, `
 			SELECT id FROM vendor_sponsorships
 			WHERE vendor_id = $1 AND status = 'approved' AND is_active = true
-			ORDER BY created_at DESC LIMIT 1`, q.VendorID).Scan(&q.SponsorshipID)
+			ORDER BY created_at DESC LIMIT 1`, q.VendorID).Scan(&q.SponsorshipID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return wrapErr(fmt.Sprintf("SetQuestSchedule: find active sponsorship (vendor_id=%s)", q.VendorID), err)
+		}
 	}
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO daily_quests (date, vendor_id, sponsorship_id, goal, created_at)
@@ -4512,12 +4531,12 @@ func (s *Store) SetQuestSchedule(ctx context.Context, q domain.QuestSchedule) er
 			sponsorship_id = EXCLUDED.sponsorship_id,
 			goal = EXCLUDED.goal`,
 		q.Date, q.VendorID, q.SponsorshipID, q.Goal)
-	return err
+	return wrapErr("SetQuestSchedule: insert into daily_quests", err)
 }
 
 func (s *Store) DeleteQuestSchedule(ctx context.Context, date string) error {
 	_, err := s.Pool.Exec(ctx, `DELETE FROM daily_quests WHERE date = $1`, date)
-	return err
+	return wrapErr("DeleteQuestSchedule: delete from daily_quests", err)
 }
 
 func (s *Store) ListQuestSchedules(ctx context.Context) ([]domain.QuestSchedule, error) {
@@ -4537,7 +4556,7 @@ func (s *Store) ListQuestSchedules(ctx context.Context) ([]domain.QuestSchedule,
 		))
 		ORDER BY d.date DESC LIMIT 50`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListQuestSchedules: select from daily_quests", err)
 	}
 	defer rows.Close()
 	var res []domain.QuestSchedule
@@ -4545,7 +4564,7 @@ func (s *Store) ListQuestSchedules(ctx context.Context) ([]domain.QuestSchedule,
 		var q domain.QuestSchedule
 		if err := rows.Scan(&q.Date, &q.VendorID, &q.SponsorshipID, &q.Goal, &q.SponsorName,
 			&q.RewardTitle, &q.RewardDescription, &q.VendorCategory, &q.VendorTown, &q.Completions, &q.Redemptions); err != nil {
-			return nil, err
+			return nil, wrapErr("ListQuestSchedules: read row", err)
 		}
 		res = append(res, q)
 	}
@@ -4570,7 +4589,7 @@ func (s *Store) ListVendorQuestSchedules(ctx context.Context, vendorID string) (
 		WHERE d.vendor_id = $1
 		ORDER BY d.date DESC LIMIT 50`, vendorID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListVendorQuestSchedules: select from daily_quests", err)
 	}
 	defer rows.Close()
 	var res []domain.QuestSchedule
@@ -4578,7 +4597,7 @@ func (s *Store) ListVendorQuestSchedules(ctx context.Context, vendorID string) (
 		var q domain.QuestSchedule
 		if err := rows.Scan(&q.Date, &q.VendorID, &q.SponsorshipID, &q.Goal, &q.SponsorName,
 			&q.RewardTitle, &q.RewardDescription, &q.VendorCategory, &q.VendorTown, &q.Completions, &q.Redemptions); err != nil {
-			return nil, err
+			return nil, wrapErr("ListVendorQuestSchedules: read row", err)
 		}
 		res = append(res, q)
 	}
@@ -4607,7 +4626,7 @@ func (s *Store) PlatformAnalytics(ctx context.Context, cfg MetricsConfig) (domai
 			(SELECT COUNT(*) FROM claims),
 			(SELECT COUNT(*) FROM reviews)
 	`, cfg.emailPatterns(), cfg.userIDs()).Scan(&a.TotalUsers, &a.TotalVendors, &a.TotalClaims, &a.TotalReviews)
-	return a, err
+	return a, wrapErr("PlatformAnalytics: query row", err)
 }
 
 func (s *Store) GetRateLimitRPM(ctx context.Context) (int, error) {
@@ -4617,11 +4636,11 @@ func (s *Store) GetRateLimitRPM(ctx context.Context) (int, error) {
 	var val string
 	err := s.Pool.QueryRow(ctx, `SELECT value FROM platform_settings WHERE key = 'rate_limit_rpm'`).Scan(&val)
 	if err != nil {
-		return 200, err
+		return 200, wrapErr("GetRateLimitRPM: select from platform_settings", err)
 	}
 	var limit int
 	if err := json.Unmarshal([]byte(val), &limit); err != nil {
-		return 200, err
+		return 200, wrapErr("GetRateLimitRPM: decode json", err)
 	}
 	return limit, nil
 }
@@ -4635,7 +4654,7 @@ func (s *Store) SetRateLimitRPM(ctx context.Context, limit int) error {
 		INSERT INTO platform_settings (key, value) VALUES ('rate_limit_rpm', $1)
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
 	`, b)
-	return err
+	return wrapErr("SetRateLimitRPM: insert into platform_settings", err)
 }
 
 func (s *Store) GetGuideRateLimitRPM(ctx context.Context) (int, error) {
@@ -4648,11 +4667,11 @@ func (s *Store) GetGuideRateLimitRPM(ctx context.Context) (int, error) {
 		return 15, nil
 	}
 	if err != nil {
-		return 15, err
+		return 15, wrapErr("GetGuideRateLimitRPM: select from platform_settings", err)
 	}
 	var limit int
 	if err := json.Unmarshal([]byte(val), &limit); err != nil {
-		return 15, err
+		return 15, wrapErr("GetGuideRateLimitRPM: decode json", err)
 	}
 	return limit, nil
 }
@@ -4663,7 +4682,7 @@ func (s *Store) SetGuideRateLimitRPM(ctx context.Context, limit int) error {
 		INSERT INTO platform_settings (key, value) VALUES ('guide_rate_limit_rpm', $1)
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
 	`, b)
-	return err
+	return wrapErr("SetGuideRateLimitRPM: insert into platform_settings", err)
 }
 
 // PlacesNearQuery selects a page of visible places for GET /places, the
@@ -4800,7 +4819,7 @@ func (s *Store) PlacesInTile(ctx context.Context, minLat, minLng, maxLat, maxLng
 func (s *Store) scanPlaces(ctx context.Context, sql string, args ...any) ([]domain.Place, error) {
 	rows, err := s.Pool.Query(ctx, sql, args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("scanPlaces: query", err)
 	}
 	defer rows.Close()
 	var out []domain.Place
@@ -4808,7 +4827,7 @@ func (s *Store) scanPlaces(ctx context.Context, sql string, args ...any) ([]doma
 		var p domain.Place
 		var embedding []byte
 		if err := rows.Scan(&p.ID, &p.Name, &p.VendorID, &p.Data, &embedding); err != nil {
-			return nil, err
+			return nil, wrapErr("scanPlaces: read row", err)
 		}
 		if len(embedding) > 0 {
 			_ = json.Unmarshal(embedding, &p.Embedding)

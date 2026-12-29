@@ -112,7 +112,7 @@ func (s *Server) handleServiceAvailability(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if place.VendorID == nil || svc.VendorID != *place.VendorID {
-		writeErr(w, http.StatusNotFound, "The requested item could not be found.")
+		writeErr(w, http.StatusNotFound, "That service isn't offered at this place.")
 		return
 	}
 
@@ -134,7 +134,7 @@ func (s *Server) handleServiceAvailability(w http.ResponseWriter, r *http.Reques
 		checkIn, err1 := parseLocalDate(r.URL.Query().Get("checkIn"))
 		checkOut, err2 := parseLocalDate(r.URL.Query().Get("checkOut"))
 		if err1 != nil || err2 != nil || !checkOut.After(checkIn) {
-			writeErr(w, http.StatusBadRequest, "valid checkIn/checkOut required")
+			writeErr(w, http.StatusBadRequest, "Please pick a check-in date and a later check-out date.")
 			return
 		}
 		existing, err := s.Store.HeldCapacity(r.Context(), svc, checkIn, checkOut)
@@ -152,7 +152,7 @@ func (s *Server) handleServiceAvailability(w http.ResponseWriter, r *http.Reques
 
 	date, err := parseLocalDate(r.URL.Query().Get("date"))
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "valid date required")
+		writeErr(w, http.StatusBadRequest, "Please pick a valid date.")
 		return
 	}
 	if isBlackoutDate(svc, date) {
@@ -165,7 +165,11 @@ func (s *Server) handleServiceAvailability(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var profile vendorProfileDoc
-	json.Unmarshal(vendor.Profile, &profile)
+	if len(vendor.Profile) > 0 {
+		if err := json.Unmarshal(vendor.Profile, &profile); err != nil {
+			log.Printf("booking availability: read hours of vendor=%s (treated as no hours set): %v", vendor.ID, err)
+		}
+	}
 
 	duration := time.Duration(svc.DurationMins) * time.Minute
 	if duration <= 0 {
@@ -227,7 +231,7 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.ServiceID == "" {
-		writeErr(w, http.StatusBadRequest, "serviceId required")
+		writeErr(w, http.StatusBadRequest, "Please pick what you'd like to book.")
 		return
 	}
 	if req.PartySize < 1 {
@@ -252,24 +256,24 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if place.VendorID == nil {
-		writeErr(w, http.StatusBadRequest, "this place doesn't take bookings")
+		writeErr(w, http.StatusBadRequest, "This place doesn't take bookings.")
 		return
 	}
 	if svc.VendorID != *place.VendorID {
-		writeErr(w, http.StatusBadRequest, "service does not belong to this place")
+		writeErr(w, http.StatusBadRequest, "That service isn't offered at this place.")
 		return
 	}
 	if !svc.Active {
-		writeErr(w, http.StatusConflict, "this service is no longer bookable")
+		writeErr(w, http.StatusConflict, "This service can't be booked any more.")
 		return
 	}
 
 	if svc.PartySizeMin > 0 && req.PartySize < svc.PartySizeMin && svc.Type != domain.BookingTypeStay {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("minimum party size is %d", svc.PartySizeMin))
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("This needs at least %d people.", svc.PartySizeMin))
 		return
 	}
 	if svc.PartySizeMax > 0 && req.PartySize > svc.PartySizeMax && svc.Type != domain.BookingTypeStay {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("maximum party size is %d", svc.PartySizeMax))
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("This takes at most %d people.", svc.PartySizeMax))
 		return
 	}
 
@@ -277,16 +281,20 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
 	var occurrenceID *string
 	if svc.Scheduling == domain.SchedulingOccurrences {
 		if req.OccurrenceID == "" {
-			writeErr(w, http.StatusBadRequest, "occurrenceId required: pick a date")
+			writeErr(w, http.StatusBadRequest, "Please pick a date.")
 			return
 		}
 		occ, err := s.Store.OccurrenceByID(r.Context(), req.OccurrenceID)
+		if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+			writeInternalErr(w, fmt.Errorf("create booking: load occurrence %s: %w", req.OccurrenceID, err), "create booking")
+			return
+		}
 		if err != nil || occ.ServiceID != svc.ID {
-			writeErr(w, http.StatusNotFound, "that date isn't available")
+			writeErr(w, http.StatusNotFound, "That date isn't available. Please pick another one.")
 			return
 		}
 		if occ.Status != "scheduled" || !occ.StartAt.After(time.Now()) {
-			writeErr(w, http.StatusConflict, "that date is no longer bookable")
+			writeErr(w, http.StatusConflict, "That date can't be booked any more. Please pick another one.")
 			return
 		}
 		startAt, endAt, occurrenceID = occ.StartAt, occ.EndAt, &occ.ID
@@ -294,18 +302,18 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
 		checkIn, err1 := parseLocalDate(req.CheckIn)
 		checkOut, err2 := parseLocalDate(req.CheckOut)
 		if err1 != nil || err2 != nil || !checkOut.After(checkIn) {
-			writeErr(w, http.StatusBadRequest, "valid checkIn/checkOut dates required")
+			writeErr(w, http.StatusBadRequest, "Please pick a check-in date and a later check-out date.")
 			return
 		}
 		if today, _ := parseLocalDate(inSriLanka(time.Now()).Format("2006-01-02")); checkIn.Before(today) {
-			writeErr(w, http.StatusBadRequest, "check-in can't be in the past")
+			writeErr(w, http.StatusBadRequest, "Check-in can't be in the past.")
 			return
 		}
 		startAt, endAt = checkIn, checkOut
 	} else {
 		start, err := time.Parse(time.RFC3339, req.StartAt)
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, "valid startAt required")
+			writeErr(w, http.StatusBadRequest, "Please pick a valid start time.")
 			return
 		}
 		// Hours and service windows are Sri Lankan wall-clock times,
@@ -323,13 +331,17 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var profile vendorProfileDoc
-		json.Unmarshal(vendor.Profile, &profile)
+		if len(vendor.Profile) > 0 {
+			if err := json.Unmarshal(vendor.Profile, &profile); err != nil {
+				log.Printf("create booking: read hours of vendor=%s (treated as no hours set): %v", vendor.ID, err)
+			}
+		}
 		if !startAt.After(time.Now()) {
-			writeErr(w, http.StatusBadRequest, "that time has already passed")
+			writeErr(w, http.StatusBadRequest, "That time has already passed. Please pick a later one.")
 			return
 		}
 		if isBlackoutDate(svc, startAt) {
-			writeErr(w, http.StatusConflict, "not available that day")
+			writeErr(w, http.StatusConflict, "This service isn't available that day. Please pick another day.")
 			return
 		}
 		if usesVendorHours(svc) {
@@ -402,11 +414,11 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if errors.Is(err, postgres.ErrBookingFull) {
-		writeErr(w, http.StatusConflict, "no availability left for that time")
+		writeErr(w, http.StatusConflict, "That time is fully booked. Please pick another time.")
 		return
 	}
 	if errors.Is(err, postgres.ErrServiceInactive) {
-		writeErr(w, http.StatusConflict, "this service is no longer bookable")
+		writeErr(w, http.StatusConflict, "This service can't be booked any more.")
 		return
 	}
 	if err != nil {
@@ -419,9 +431,10 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
 		if err := s.Store.LinkBookingOffer(r.Context(), created.ID, dealOffer.ID); err != nil {
 			// Without the link the traveller would pay and get no deal, so
 			// give the seats back and say so.
-			log.Printf("booking deals: link %s to %s: %v", created.ID, dealOffer.ID, err)
-			s.Store.CancelBookingWithRefund(r.Context(), postgres.CancelRequest{BookingID: created.ID, By: "system", Actor: "system", Now: time.Now()})
-			writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+			if _, _, cerr := s.Store.CancelBookingWithRefund(r.Context(), postgres.CancelRequest{BookingID: created.ID, By: "system", Actor: "system", Now: time.Now()}); cerr != nil {
+				log.Printf("create booking: release booking=%s after the deal link failed: %v", created.ID, cerr)
+			}
+			writeInternalErr(w, fmt.Errorf("link booking %s to deal %s: %w", created.ID, dealOffer.ID, err), "create booking")
 			return
 		}
 	}
@@ -442,7 +455,9 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// Give the seats back rather than hold them for a payment that
 		// can't start.
-		s.Store.CancelBookingWithRefund(r.Context(), postgres.CancelRequest{BookingID: created.ID, By: "system", Actor: "system", Now: time.Now()})
+		if _, _, cerr := s.Store.CancelBookingWithRefund(r.Context(), postgres.CancelRequest{BookingID: created.ID, By: "system", Actor: "system", Now: time.Now()}); cerr != nil {
+			log.Printf("create booking: release booking=%s after checkout failed to start: %v", created.ID, cerr)
+		}
 		writePaymentStartErr(w, err)
 		return
 	}
@@ -457,22 +472,24 @@ func (s *Server) handleCreateBooking(w http.ResponseWriter, r *http.Request) {
 const maxLiveHolds = 3
 
 func vendorNameOf(ctx context.Context, s *Server, vendorID string) string {
-	if v, err := s.Store.VendorByID(ctx, vendorID); err == nil {
-		return v.Name
+	v, err := s.Store.VendorByID(ctx, vendorID)
+	if err != nil {
+		log.Printf("bookings: load vendor=%s name (shown blank): %v", vendorID, err)
+		return ""
 	}
-	return ""
+	return v.Name
 }
 
 // applyCommission snapshots the commission rule that applies to b now.
 func (s *Server) applyCommission(ctx context.Context, b *domain.Booking) error {
 	vendor, err := s.Store.VendorByID(ctx, b.VendorID)
 	if err != nil {
-		return err
+		return fmt.Errorf("commission: load vendor %s: %w", b.VendorID, err)
 	}
 	rule, err := s.Store.ResolveCommissionRule(ctx, domain.CommissionModeFor(b.AmountMinor),
 		b.VendorID, vendor.Category, b.Type, time.Now())
 	if err != nil {
-		return err
+		return fmt.Errorf("commission: resolve rule vendor=%s type=%s: %w", b.VendorID, b.Type, err)
 	}
 	domain.ApplyCommission(b, rule)
 	return nil

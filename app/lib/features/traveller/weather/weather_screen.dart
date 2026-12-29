@@ -21,6 +21,7 @@ import '../../../data/catalog/sri_lanka_locations.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/repositories.dart';
 import 'activity_rules.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 String _getWeatherLottie(String backendIcon, DateTime time, DateTime sunrise, DateTime sunset) {
   final bool isDay = time.isAfter(sunrise) && time.isBefore(sunset);
@@ -706,7 +707,8 @@ class _LocationSearchSheetState extends ConsumerState<_LocationSearchSheet> {
         _osmResults = mapped;
         _isSearchingOSM = false;
       });
-    } catch (_) {
+    } catch (e) {
+      logFailure('weather: place search', e);
       if (mounted) setState(() => _isSearchingOSM = false);
     }
   }

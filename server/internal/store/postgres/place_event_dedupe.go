@@ -44,7 +44,7 @@ func (s *Store) SetDedupeMinutes(ctx context.Context, minutes int) error {
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO platform_settings (key, value) VALUES ('analytics_dedupe_minutes', $1)
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, b)
-	return err
+	return wrapErr("SetDedupeMinutes: insert into platform_settings", err)
 }
 
 type queryRower interface {
@@ -58,7 +58,7 @@ func dedupeMinutes(ctx context.Context, q queryRower) (int, error) {
 		return DefaultDedupeMinutes, nil
 	}
 	if err != nil {
-		return DefaultDedupeMinutes, err
+		return DefaultDedupeMinutes, wrapErr("dedupeMinutes: select from platform_settings", err)
 	}
 	var m int
 	if err := json.Unmarshal(raw, &m); err != nil || m < 0 {
@@ -92,13 +92,13 @@ func placeEventActorKeys(ctx context.Context, tx pgx.Tx, events []domain.PlaceEv
 		FROM unnest($1::text[]) AS u
 		JOIN platform_settings s ON s.key = 'analytics_actor_salt'`, users)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("placeEventActorKeys: select", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var u, k string
 		if err := rows.Scan(&u, &k); err != nil {
-			return nil, err
+			return nil, wrapErr("placeEventActorKeys: read row", err)
 		}
 		out[u] = k
 	}
@@ -133,7 +133,7 @@ func markCountedTx(ctx context.Context, tx pgx.Tx, events []domain.PlaceEvent, a
 	sort.Strings(keys) // fixed lock order, so two batches can't deadlock
 	for _, k := range keys {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('place_events_actor:' || $1))`, k); err != nil {
-			return nil, err
+			return nil, wrapErr("markCountedTx: select", err)
 		}
 	}
 
@@ -158,7 +158,7 @@ func markCountedTx(ctx context.Context, tx pgx.Tx, events []domain.PlaceEvent, a
 		  AND created_at > $2 AND created_at < $3 AND place_id = ANY($4)`,
 		keys, minAt.Add(-window), maxAt.Add(window), places)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("markCountedTx: select from place_events", err)
 	}
 	prior := map[dedupeKey][]time.Time{}
 	for rows.Next() {
@@ -166,13 +166,13 @@ func markCountedTx(ctx context.Context, tx pgx.Tx, events []domain.PlaceEvent, a
 		var at time.Time
 		if err := rows.Scan(&k.Actor, &k.PlaceID, &k.Kind, &at); err != nil {
 			rows.Close()
-			return nil, err
+			return nil, wrapErr("markCountedTx: read row", err)
 		}
 		prior[k] = append(prior[k], at)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, wrapErr("markCountedTx: read rows", err)
 	}
 	return markCounted(events, actorKeys, prior, window), nil
 }

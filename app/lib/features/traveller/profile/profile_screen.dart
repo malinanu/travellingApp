@@ -92,7 +92,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         try {
           await api.put('/me', data: {'name': name});
         } catch (e) {
-          messenger.showSnackBar(SnackBar(content: Text("Couldn't save your name: ${ApiClient.errorMessage(e)}")));
+          messenger.showSnackBar(SnackBar(content: Text("Couldn't save your name. ${ApiClient.errorMessage(e)}")));
         }
       }();
       _filledName = name;
@@ -107,7 +107,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     if (_uploadingAvatar) return;
     final userId = ref.read(meProvider)?['id'] as String? ?? '';
     if (userId.isEmpty) return;
-    final XFile? file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1024, imageQuality: 85);
+    final XFile? file;
+    try {
+      file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1024, imageQuality: 85);
+    } catch (e, st) {
+      // Usually photo access turned off for the app in Settings.
+      logFailure('profile: open photo picker', e, stack: st);
+      _snack("Couldn't open your photos. Please allow photo access in Settings and try again.");
+      return;
+    }
     if (file == null) return;
     final contentType = mimeForUpload(file.mimeType, file.name);
     if (contentType == null) {
@@ -121,8 +129,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           .read(uploadServiceProvider)
           .upload(bytes: bytes, contentType: contentType, ownerType: 'user', ownerId: userId, role: 'avatar');
       await ref.read(meProvider.notifier).refresh();
-    } catch (_) {
-      _snack('Upload failed — try again.');
+    } catch (e, st) {
+      logFailure('profile: avatar upload', e, stack: st);
+      _snack("Couldn't upload your photo. ${userMessage(e)}");
     } finally {
       if (mounted) setState(() => _uploadingAvatar = false);
     }

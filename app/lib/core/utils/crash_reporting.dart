@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../firebase_options.dart';
 import 'analytics_service.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 const bool kCrashReportingFlag = bool.fromEnvironment('CRASH_REPORTING', defaultValue: true);
 
@@ -44,7 +45,7 @@ class CrashReporting {
         unawaited(crashlytics.recordError(error, stack, reason: context, fatal: fatal, printDetails: false));
       });
     } catch (e) {
-      developer.log('[CrashReporting] Crashlytics unavailable: $e');
+      developer.log('[CrashReporting] Crashlytics unavailable: ${describeError(e)}');
     }
   }
 }

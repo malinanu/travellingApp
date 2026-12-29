@@ -23,7 +23,7 @@ func (s *Store) GetPlaceDetailsCache(ctx context.Context, googlePlaceID string) 
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, false, wrapErr("GetPlaceDetailsCache: select from place_details_cache", err)
 	}
 	if time.Now().After(expiresAt) {
 		return nil, false, nil
@@ -38,5 +38,5 @@ func (s *Store) SetPlaceDetailsCache(ctx context.Context, googlePlaceID string, 
 		INSERT INTO place_details_cache (place_id, details, expires_at) VALUES ($1,$2,$3)
 		ON CONFLICT (place_id) DO UPDATE SET details=EXCLUDED.details, expires_at=EXCLUDED.expires_at`,
 		googlePlaceID, details, expiresAt)
-	return err
+	return wrapErr("SetPlaceDetailsCache: insert into place_details_cache", err)
 }

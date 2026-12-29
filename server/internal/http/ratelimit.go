@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/spotto/server/internal/cache"
@@ -92,13 +93,13 @@ func (l *loginLimiter) allow(key string) bool {
 			n, perr := strconv.Atoi(strings.TrimSpace(string(b)))
 			return perr != nil || n < l.max
 		}
-		log.Printf("ratelimit %s: redis read: %v", l.name, err)
+		log.Printf("ratelimit %s: redis read failed, using in-memory count: %v", l.name, err)
 	} else if l.db != nil {
 		n, err := l.db.AuthAttemptCount(ctx, l.hashKey(key))
 		if err == nil {
 			return n < l.max
 		}
-		log.Printf("ratelimit %s: postgres read: %v", l.name, err)
+		log.Printf("ratelimit %s: postgres read failed, using in-memory count: %v", l.name, err)
 	}
 	return l.memAllow(key)
 }
@@ -113,13 +114,13 @@ func (l *loginLimiter) recordFailure(key string) {
 		if err == nil {
 			return
 		}
-		log.Printf("ratelimit %s: redis incr: %v", l.name, err)
+		log.Printf("ratelimit %s: redis increment failed, counting in memory: %v", l.name, err)
 	} else if l.db != nil {
 		_, err := l.db.AuthAttemptRecord(ctx, l.hashKey(key), l.window)
 		if err == nil {
 			return
 		}
-		log.Printf("ratelimit %s: postgres record: %v", l.name, err)
+		log.Printf("ratelimit %s: postgres record failed, counting in memory: %v", l.name, err)
 	}
 	l.memRecord(key)
 }
@@ -130,11 +131,11 @@ func (l *loginLimiter) reset(key string) {
 	defer cancel()
 	if l.cache != nil {
 		if err := l.cache.Del(ctx, l.redisKey(key)); err != nil {
-			log.Printf("ratelimit %s: redis del: %v", l.name, err)
+			log.Printf("ratelimit %s: redis reset failed: %v", l.name, err)
 		}
 	} else if l.db != nil {
 		if err := l.db.AuthAttemptReset(ctx, l.hashKey(key)); err != nil {
-			log.Printf("ratelimit %s: postgres reset: %v", l.name, err)
+			log.Printf("ratelimit %s: postgres reset failed: %v", l.name, err)
 		}
 	}
 	l.mu.Lock()
@@ -256,7 +257,23 @@ func clientIP(r *http.Request) string {
 }
 
 func writeTooManyRequests(w http.ResponseWriter) {
-	writeErr(w, http.StatusTooManyRequests, "too many attempts — try again later")
+	writeErr(w, http.StatusTooManyRequests, "Too many attempts. Please wait a few minutes and try again.")
+}
+
+// rateLimitFallbackLogged is when (unix nanos) a shared-store fallback was
+// last logged, so a Redis outage logs about once a minute, not once per
+// request.
+var rateLimitFallbackLogged atomic.Int64
+
+// logRateLimitFallback notes that a limiter fell back to its in-memory
+// window because the shared store failed.
+func logRateLimitFallback(bucket string, err error) {
+	now := time.Now().UnixNano()
+	last := rateLimitFallbackLogged.Load()
+	if now-last < int64(time.Minute) || !rateLimitFallbackLogged.CompareAndSwap(last, now) {
+		return
+	}
+	log.Printf("ratelimit %s: shared store failed, using this instance's in-memory limit (logged at most once a minute): %v", orDash(bucket), err)
 }
 
 type rateLimiter struct {
@@ -295,6 +312,7 @@ func (l *rateLimiter) allowInc(key string) bool {
 		if err == nil {
 			return count <= int64(l.max)
 		}
+		logRateLimitFallback(l.bucket, err)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -378,6 +396,7 @@ func (l *dynamicRateLimiter) allowInc(key string) bool {
 		if err == nil {
 			return count <= int64(max)
 		}
+		logRateLimitFallback(l.bucket, err)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/spotto/server/internal/payments"
+	"github.com/spotto/server/internal/upstream"
 )
 
 // CanLookup reports whether the Business App credentials the Retrieval
@@ -31,25 +32,25 @@ func (c *Client) CanLookup() bool { return c.CanManageSubscriptions() }
 // the response in the sandbox before relying on it.
 func (c *Client) LookupOrder(ctx context.Context, orderID string) (payments.LookupResult, error) {
 	if !c.CanLookup() {
-		return payments.LookupResult{}, fmt.Errorf("%w: PAYHERE_APP_ID/PAYHERE_APP_SECRET not set", payments.ErrLookupUnavailable)
+		return payments.LookupResult{}, fmt.Errorf("%w: payhere: Business App credentials not configured (PAYHERE_APP_ID/PAYHERE_APP_SECRET)", payments.ErrLookupUnavailable)
 	}
 	if orderID == "" {
 		return payments.LookupResult{}, errors.New("payhere: empty order id")
 	}
 	token, err := c.accessToken(ctx)
 	if err != nil {
-		return payments.LookupResult{}, fmt.Errorf("%w: %v", payments.ErrLookupUnavailable, err)
+		return payments.LookupResult{}, fmt.Errorf("%w: payhere lookup order %s: %w", payments.ErrLookupUnavailable, orderID, err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		c.baseURL()+"/merchant/v1/payment/search?"+url.Values{"order_id": {orderID}}.Encode(), nil)
 	if err != nil {
-		return payments.LookupResult{}, err
+		return payments.LookupResult{}, fmt.Errorf("payhere retrieval %s: build request: %w", orderID, err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := c.httpClient.Do(req)
 	if err != nil {
-		return payments.LookupResult{}, err
+		return payments.LookupResult{}, fmt.Errorf("payhere retrieval %s: request: %w", orderID, err)
 	}
 	defer res.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
@@ -58,13 +59,18 @@ func (c *Client) LookupOrder(ctx context.Context, orderID string) (payments.Look
 		c.mu.Lock()
 		c.token = ""
 		c.mu.Unlock()
-		return payments.LookupResult{}, fmt.Errorf("%w: payhere retrieval: %s", payments.ErrLookupUnavailable, res.Status)
+		// Usually the Business App lacks the "Payment Retrieval API" permission.
+		return payments.LookupResult{}, fmt.Errorf("%w: payhere retrieval %s: HTTP %d: %s", payments.ErrLookupUnavailable, orderID, res.StatusCode, upstream.Message(body))
 	case res.StatusCode == http.StatusNotFound:
 		return payments.LookupResult{Status: payments.LookupNotPaid, RawStatus: "NOT_FOUND"}, nil
 	case res.StatusCode != http.StatusOK:
-		return payments.LookupResult{}, fmt.Errorf("payhere retrieval %s: %s", orderID, res.Status)
+		return payments.LookupResult{}, fmt.Errorf("payhere retrieval %s: HTTP %d: %s", orderID, res.StatusCode, upstream.Message(body))
 	}
-	return parseRetrieval(body)
+	out, err := parseRetrieval(body)
+	if err != nil {
+		return out, fmt.Errorf("order %s: %w", orderID, err)
+	}
+	return out, nil
 }
 
 type retrievedPayment struct {
@@ -97,7 +103,7 @@ func parseRetrieval(body []byte) (payments.LookupResult, error) {
 		if strings.Contains(strings.ToLower(out.Msg), "no payment") {
 			return payments.LookupResult{Status: payments.LookupNotPaid, RawStatus: "NO_PAYMENTS"}, nil
 		}
-		return payments.LookupResult{}, fmt.Errorf("payhere retrieval: status %d: %s", out.Status, out.Msg)
+		return payments.LookupResult{}, fmt.Errorf("payhere retrieval: status %d: %s", out.Status, upstream.Message([]byte(out.Msg)))
 	}
 	res := payments.LookupResult{}
 	for _, p := range out.Data {

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"fmt"
+	"log"
 	"math"
 	"net/http"
 	"strconv"
@@ -100,6 +101,10 @@ func (s *Server) handlePlaces(w http.ResponseWriter, r *http.Request) {
 	paid, err := s.Store.PlacesNear(ctx, postgres.PlacesNearQuery{
 		HasLoc: hasLoc, Lat: lat, Lng: lng, MaxKm: maxDist, SponsoredOnly: true,
 	})
+	if err != nil {
+		// Best-effort: the page still shows, just without a sponsored slot.
+		log.Printf("places: load sponsored places failed, page sent without a sponsored slot: %v", err)
+	}
 	if err == nil && len(paid) > 0 {
 		paidMaps := s.placesJSON(ctx, paid)
 		if hasLoc {
@@ -151,12 +156,12 @@ func (s *Server) handlePlacesTile(w http.ResponseWriter, r *http.Request) {
 	x, errX := strconv.Atoi(q.Get("x"))
 	y, errY := strconv.Atoi(q.Get("y"))
 	if errZ != nil || errX != nil || errY != nil || z < 0 || z > 22 {
-		writeErr(w, http.StatusBadRequest, "z, x and y are required")
+		writeErr(w, http.StatusBadRequest, "Send the map tile as whole numbers z (0-22), x and y.")
 		return
 	}
 	n := 1 << z
 	if x < 0 || y < 0 || x >= n || y >= n {
-		writeErr(w, http.StatusBadRequest, "tile is outside the map")
+		writeErr(w, http.StatusBadRequest, "That map tile is outside the map.")
 		return
 	}
 	minLat, minLng, maxLat, maxLng := tileBounds(z, x, y)

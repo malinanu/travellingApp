@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"time"
 
@@ -89,7 +90,7 @@ func (s *Server) sendVendorReport(ctx context.Context, v domain.Vendor, weekStar
 			IdempotencyKey: emailVendorWeeklyReport + ":" + v.ID + ":" + weekStart.Format("2006-01-02")})
 	}
 	if err != nil {
-		log.Printf("vendor report scheduler: vendor=%s: %v", v.ID, err)
+		log.Printf("vendor report scheduler: weekly report not sent, will retry (vendor_id=%s week=%s): %v", v.ID, weekStart.Format("2006-01-02"), err)
 		// Let the next tick retry rather than silently skip the week.
 		if rerr := s.Store.ReleaseVendorReportWeek(ctx, v.ID, weekStart); rerr != nil {
 			log.Printf("vendor report scheduler: release week vendor=%s: %v", v.ID, rerr)
@@ -112,7 +113,7 @@ type weeklyReport struct {
 func (s *Server) buildWeeklyReport(ctx context.Context, v domain.Vendor, weekStart time.Time) (weeklyReport, error) {
 	days, err := s.Store.VendorDailySeries(ctx, v.ID, weekStart.AddDate(0, 0, -7), weekStart.AddDate(0, 0, 6))
 	if err != nil {
-		return weeklyReport{}, err
+		return weeklyReport{}, fmt.Errorf("load daily series: %w", err)
 	}
 	rep := weeklyReport{WeekStart: weekStart}
 	if len(days) == 14 {
@@ -120,11 +121,11 @@ func (s *Server) buildWeeklyReport(ctx context.Context, v domain.Vendor, weekSta
 	}
 	rep.TopOffer, rep.TopOfferN, err = s.Store.TopOfferSince(ctx, v.ID, weekStart)
 	if err != nil {
-		return rep, err
+		return rep, fmt.Errorf("load top offer: %w", err)
 	}
 	rep.LiveOffers, err = s.Store.ActiveOfferCount(ctx, v.ID)
 	if err != nil {
-		return rep, err
+		return rep, fmt.Errorf("count live offers: %w", err)
 	}
 	if !s.resolveVendorEntitlements(ctx, v).AtLeast(AnalyticsFull) {
 		// "What people look for" comes with full analytics only.

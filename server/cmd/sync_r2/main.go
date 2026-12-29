@@ -25,18 +25,23 @@ func main() {
 
 	data, err := os.ReadFile(jsonPath)
 	if err != nil {
-		log.Fatalf("failed to read json: %v", err)
+		log.Fatalf("read %s: %v", jsonPath, err)
 	}
 
 	var spots []Place
 	if err := json.Unmarshal(data, &spots); err != nil {
-		log.Fatalf("failed to parse json: %v", err)
+		log.Fatalf("parse %s as a list of places: %v", jsonPath, err)
 	}
 
 	r2AccountID := os.Getenv("R2_ACCOUNT_ID")
 	r2AccessKeyID := os.Getenv("R2_ACCESS_KEY_ID")
 	r2SecretAccessKey := os.Getenv("R2_SECRET_ACCESS_KEY")
 	r2Bucket := os.Getenv("R2_BUCKET")
+	for name, v := range map[string]string{"R2_ACCOUNT_ID": r2AccountID, "R2_ACCESS_KEY_ID": r2AccessKeyID, "R2_SECRET_ACCESS_KEY": r2SecretAccessKey, "R2_BUCKET": r2Bucket} {
+		if v == "" {
+			log.Fatalf("%s is not set", name)
+		}
+	}
 
 	r2 := media.NewR2(r2AccountID, r2AccessKeyID, r2SecretAccessKey, r2Bucket)
 	ctx := context.Background()
@@ -45,6 +50,7 @@ func main() {
 	for i := range spots {
 		var pd map[string]interface{}
 		if err := json.Unmarshal(spots[i].Data, &pd); err != nil {
+			log.Printf("skip place %s: its data isn't a JSON object: %v", spots[i].ID, err)
 			continue
 		}
 
@@ -59,11 +65,14 @@ func main() {
 		}
 
 		for j := 0; j < len(uploadedPhotosInterface) && j < len(sourcePhotosInterface); j++ {
-			uPhoto := uploadedPhotosInterface[j].(map[string]interface{})
-			sourceURL := sourcePhotosInterface[j].(string)
-
-			objectKey := uPhoto["object_key"].(string)
-			thumbKey := uPhoto["thumb_key"].(string)
+			uPhoto, _ := uploadedPhotosInterface[j].(map[string]interface{})
+			sourceURL, _ := sourcePhotosInterface[j].(string)
+			objectKey, _ := uPhoto["object_key"].(string)
+			thumbKey, _ := uPhoto["thumb_key"].(string)
+			if sourceURL == "" || objectKey == "" || thumbKey == "" {
+				log.Printf("skip photo %d of place %s: missing source path, object_key or thumb_key", j, spots[i].ID)
+				continue
+			}
 
 			if strings.HasPrefix(sourceURL, "/") {
 				sourceURL = sourceURL[1:]
@@ -71,7 +80,7 @@ func main() {
 			path := filepath.Join(baseDir, sourceURL)
 			body, err := os.ReadFile(path)
 			if err != nil {
-				log.Printf("Failed to read file %s: %v", path, err)
+				log.Printf("photo %d of place %s: read %s: %v", j, spots[i].ID, path, err)
 				continue
 			}
 
@@ -85,18 +94,18 @@ func main() {
 
 			thumbs, err := media.GenerateThumbnails(bytes.NewReader(body))
 			if err != nil {
-				log.Printf("Failed to generate thumbs for %s: %v", path, err)
+				log.Printf("photo %d of place %s: make thumbnails from %s: %v", j, spots[i].ID, path, err)
 				continue
 			}
 
 			err = r2.Put(ctx, objectKey, contentType, bytes.NewReader(body))
 			if err != nil {
-				log.Printf("Failed to upload main image %s: %v", objectKey, err)
+				log.Printf("photo %d of place %s: upload image %s to R2: %v", j, spots[i].ID, objectKey, err)
 			}
 
 			err = r2.Put(ctx, thumbKey, "image/jpeg", bytes.NewReader(thumbs.Thumb))
 			if err != nil {
-				log.Printf("Failed to upload thumb %s: %v", thumbKey, err)
+				log.Printf("photo %d of place %s: upload thumbnail %s to R2: %v", j, spots[i].ID, thumbKey, err)
 			}
 		}
 		log.Printf("Processed %d/%d: %s", i+1, len(spots), spots[i].ID)

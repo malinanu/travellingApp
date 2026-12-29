@@ -9,11 +9,11 @@
 
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:payhere_mobilesdk_flutter/payhere_mobilesdk_flutter.dart';
 
+import '../../../core/api/api_error.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/widgets/spotto_card.dart';
 import '../../../data/repositories/repositories.dart';
@@ -43,10 +43,10 @@ class _PaymentMethodsScreenState extends ConsumerState<PaymentMethodsScreen> {
     try {
       final res = await ref.read(apiProvider).dio.post('/me/payment-methods/preapprove');
       params = (res.data as Map).cast<String, dynamic>();
-    } on DioException catch (e) {
-      final msg = (e.response?.data is Map) ? (e.response!.data as Map)['error'] as String? : null;
+    } catch (e, st) {
+      logFailure('payments: start adding a card', e, stack: st);
       if (mounted) setState(() => _adding = false);
-      _snack(msg ?? "Couldn't start adding a card. Check your connection and try again.");
+      _snack("Couldn't start adding a card. ${userMessage(e)}");
       return;
     }
 
@@ -57,8 +57,10 @@ class _PaymentMethodsScreenState extends ConsumerState<PaymentMethodsScreen> {
         _waitForNewCard(before);
       },
       (error) {
+        // PayHere's own text is for developers; it never holds card details.
+        debugPrint('payments: PayHere add-card failed: $error');
         if (mounted) setState(() => _adding = false);
-        _snack('PayHere couldn\'t save the card: $error');
+        _snack("Couldn't save the card. Please try again.");
       },
       () {
         if (mounted) setState(() => _adding = false);
@@ -88,8 +90,9 @@ class _PaymentMethodsScreenState extends ConsumerState<PaymentMethodsScreen> {
   Future<void> _setDefault(String id) async {
     try {
       await ref.read(apiProvider).dio.post('/me/payment-methods/$id/default');
-    } catch (_) {
-      _snack("Couldn't change the default card. Try again.");
+    } catch (e, st) {
+      logFailure('payments: set default card (id=$id)', e, stack: st);
+      _snack("Couldn't change the default card. ${userMessage(e)}");
     }
     ref.invalidate(paymentMethodsProvider);
   }
@@ -112,8 +115,9 @@ class _PaymentMethodsScreenState extends ConsumerState<PaymentMethodsScreen> {
     if (ok != true) return;
     try {
       await ref.read(apiProvider).dio.delete('/me/payment-methods/$id');
-    } catch (_) {
-      _snack("Couldn't remove the card. Try again.");
+    } catch (e, st) {
+      logFailure('payments: remove card (id=$id)', e, stack: st);
+      _snack("Couldn't remove the card. ${userMessage(e)}");
     }
     ref.invalidate(paymentMethodsProvider);
   }

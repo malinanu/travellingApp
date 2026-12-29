@@ -46,19 +46,25 @@ type fxSourceDoc struct {
 func fetchFxRates(ctx context.Context, sourceURL string, currencies []string) (map[string]int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("fx source: build request for %s: %w", sourceHost(sourceURL), err)
 	}
 	resp, err := fxHTTPClient.Do(req)
 	if err != nil {
-		return nil, err
+		// A *url.Error repeats the whole URL, which can carry the source's
+		// API key in its path; keep only the host and the cause.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
+		return nil, fmt.Errorf("fx source: request to %s: %w", sourceHost(sourceURL), err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("fx source: HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("fx source: %s answered HTTP %d", sourceHost(sourceURL), resp.StatusCode)
 	}
 	var doc fxSourceDoc
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&doc); err != nil {
-		return nil, fmt.Errorf("fx source: %w", err)
+		return nil, fmt.Errorf("fx source: decode answer from %s: %w", sourceHost(sourceURL), err)
 	}
 	if doc.Result != "" && doc.Result != "success" {
 		return nil, fmt.Errorf("fx source: result %q", doc.Result)
@@ -154,7 +160,7 @@ func (s *Server) fxCurrencies(rates []domain.FxRate) []string {
 func (s *Server) runFxRefresh(ctx context.Context) error {
 	rates, err := s.Store.FxRates(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("fx refresh: load current rates: %w", err)
 	}
 	currencies := s.fxCurrencies(rates)
 	if len(currencies) == 0 {
@@ -180,7 +186,7 @@ func (s *Server) runFxRefresh(ctx context.Context) error {
 		sug := fetched[c]
 		if sug > 0 {
 			if err := s.Store.SetFxSuggestion(ctx, c, sug, sourceHost(source)); err != nil {
-				return err
+				return fmt.Errorf("fx refresh: save %s suggestion: %w", c, err)
 			}
 		}
 		var cur *domain.FxRate
@@ -190,7 +196,7 @@ func (s *Server) runFxRefresh(ctx context.Context) error {
 		switch decideFx(cur, sug, s.FxAutoApply, now) {
 		case fxApply:
 			if _, err := s.Store.SetFxRate(ctx, c, sug, setBy); err != nil {
-				return err
+				return fmt.Errorf("fx refresh: apply %s rate: %w", c, err)
 			}
 			log.Printf("fx refresh: %s rate refreshed from %s to %s LKR (%s)", c,
 				fmtRate(cur.LKRPerUnitMicros), fmtRate(sug), setBy)

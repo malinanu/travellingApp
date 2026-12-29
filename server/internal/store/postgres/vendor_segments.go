@@ -13,14 +13,14 @@ func (s *Store) GetVendorSegments(ctx context.Context) ([]domain.VendorSegmentIn
 		FROM vendor_segments
 		ORDER BY sort_order, label`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("GetVendorSegments: select from vendor_segments", err)
 	}
 	defer rows.Close()
 	out := []domain.VendorSegmentInfo{}
 	for rows.Next() {
 		var sg domain.VendorSegmentInfo
 		if err := rows.Scan(&sg.ID, &sg.Label, &sg.PinTone, &sg.Sort, &sg.Onboardable, &sg.Active); err != nil {
-			return nil, err
+			return nil, wrapErr("GetVendorSegments: read row", err)
 		}
 		out = append(out, sg)
 	}
@@ -33,7 +33,7 @@ func (s *Store) CreateVendorSegment(ctx context.Context, sg domain.VendorSegment
 		INSERT INTO vendor_segments (id, label, pin_tone, sort_order, onboardable, active)
 		VALUES ($1, $2, $3, $4, $5, $6)`,
 		string(sg.ID), sg.Label, sg.PinTone, sg.Sort, sg.Onboardable, sg.Active)
-	return err
+	return wrapErr("CreateVendorSegment: insert into vendor_segments", err)
 }
 
 // UpdateVendorSegment changes a segment's label, pin tone, sort and switches.
@@ -44,7 +44,7 @@ func (s *Store) UpdateVendorSegment(ctx context.Context, sg domain.VendorSegment
 		WHERE id = $1`,
 		string(sg.ID), sg.Label, sg.PinTone, sg.Sort, sg.Onboardable, sg.Active)
 	if err != nil {
-		return err
+		return wrapErr("UpdateVendorSegment: update vendor_segments", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -59,14 +59,14 @@ func (s *Store) GetReviewDimensions(ctx context.Context) ([]domain.ReviewDimensi
 		FROM review_dimensions
 		ORDER BY sort_order, label`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("GetReviewDimensions: select from review_dimensions", err)
 	}
 	defer rows.Close()
 	out := []domain.ReviewDimension{}
 	for rows.Next() {
 		var d domain.ReviewDimension
 		if err := rows.Scan(&d.ID, &d.Label, &d.Icon, &d.Sort, &d.Active); err != nil {
-			return nil, err
+			return nil, wrapErr("GetReviewDimensions: read row", err)
 		}
 		out = append(out, d)
 	}

@@ -3,6 +3,7 @@ package seed
 import (
 	"context"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/spotto/server/internal/auth"
@@ -103,7 +104,10 @@ func Run(ctx context.Context, s *postgres.Store) error {
 		},
 	}
 	for _, g := range systemGroups {
-		_ = s.CreateAdminGroup(ctx, g)
+		// Best effort: the group may already exist from an earlier seed.
+		if err := s.CreateAdminGroup(ctx, g); err != nil {
+			log.Printf("seed: create admin group %s skipped: %v", g.ID, err)
+		}
 	}
 
 	// ── Users ────────────────────────────────────────────────────────────

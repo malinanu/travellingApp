@@ -42,11 +42,12 @@ func (s *Store) GetVendorPackages(ctx context.Context) (domain.PackagesConfig, e
 		if pkgMemCfg != nil {
 			return domain.UpgradeCatalogue(*pkgMemCfg), nil
 		}
-		return domain.DefaultPackagesConfig(), err
+		return domain.DefaultPackagesConfig(), wrapErr("GetVendorPackages: select from platform_settings", err)
 	}
 
 	var cfg domain.PackagesConfig
 	if err := json.Unmarshal([]byte(val), &cfg); err != nil {
+		log.Printf("packages: saved vendor_packages setting isn't valid JSON, serving built-in packages until an admin re-saves: %v", err)
 		return domain.DefaultPackagesConfig(), nil
 	}
 
@@ -86,12 +87,12 @@ func (s *Store) SaveVendorPackages(ctx context.Context, cfg domain.PackagesConfi
 
 	b, err := json.Marshal(cfg)
 	if err != nil {
-		return err
+		return wrapErr("SaveVendorPackages: encode json", err)
 	}
 
 	_, err = s.Pool.Exec(ctx, `
 		INSERT INTO platform_settings (key, value) VALUES ('vendor_packages', $1)
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
 	`, b)
-	return err
+	return wrapErr("SaveVendorPackages: insert into platform_settings", err)
 }

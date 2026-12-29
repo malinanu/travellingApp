@@ -76,7 +76,7 @@ func (s *Server) handleAnswerDealCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Used == nil {
-		writeErr(w, http.StatusBadRequest, "used is required (true or false)")
+		writeErr(w, http.StatusBadRequest, "Say whether the deal was used (true or false).")
 		return
 	}
 	s.answerDealCheck(w, r, req.ClaimID, req.Used)
@@ -97,7 +97,7 @@ func (s *Server) handleDismissDealCheck(w http.ResponseWriter, r *http.Request) 
 func (s *Server) answerDealCheck(w http.ResponseWriter, r *http.Request, claimID string, used *bool) {
 	claimID = strings.TrimSpace(claimID)
 	if claimID == "" || len(claimID) > 64 {
-		writeErr(w, http.StatusBadRequest, "claimId is required")
+		writeErr(w, http.StatusBadRequest, "The coupon ID is missing or too long.")
 		return
 	}
 	c := auth.FromContext(r.Context())
@@ -105,8 +105,9 @@ func (s *Server) answerDealCheck(w http.ResponseWriter, r *http.Request, claimID
 	switch {
 	case errors.Is(err, postgres.ErrDealAsked):
 		writeJSON(w, http.StatusConflict, map[string]string{
-			"error": "You've already answered for this deal.",
-			"code":  "deal_check_done",
+			"error":     "You've already answered for this deal.",
+			"code":      "deal_check_done",
+			"requestId": w.Header().Get(requestIDHeader),
 		})
 		return
 	case errors.Is(err, postgres.ErrNotFound):
@@ -130,11 +131,15 @@ func (s *Server) answerDealCheck(w http.ResponseWriter, r *http.Request, claimID
 func (s *Server) answerCardDealCheck(ctx context.Context, fb domain.VisitFeedback, used *bool) {
 	ctx = context.WithoutCancel(ctx)
 	claimID, err := s.Store.VisitDealClaimID(ctx, fb.VisitKind, fb.VisitRef)
-	if err != nil || claimID == "" {
+	if err != nil {
+		log.Printf("deal check from card: find coupon for visit kind=%s ref=%s: %v", fb.VisitKind, fb.VisitRef, err)
+		return
+	}
+	if claimID == "" {
 		return
 	}
 	if _, err := s.Store.AnswerDealUsed(ctx, fb.UserID, claimID, used, time.Now()); err != nil &&
 		!errors.Is(err, postgres.ErrDealAsked) && !errors.Is(err, postgres.ErrNotFound) {
-		log.Printf("deal check from card claim=%s: %v", claimID, err)
+		log.Printf("deal check from card: save answer claim=%s: %v", claimID, err)
 	}
 }

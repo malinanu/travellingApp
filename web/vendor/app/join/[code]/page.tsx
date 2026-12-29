@@ -10,7 +10,8 @@ import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import {
-  FieldError, emailRule, fieldErrorId, minLengthRule, requiredRule, useRequiredFields, type AuthResponse, BRAND_NAME } from '@spotto/shared';
+  FieldError, emailRule, fieldErrorId, minLengthRule, requiredRule, useRequiredFields, type AuthResponse, BRAND_NAME, errorMessage,
+} from '@spotto/shared';
 import { api } from '../../../lib/api';
 
 const nameRule = (v: string) => requiredRule(v, 'Enter your name');
@@ -38,7 +39,7 @@ export default function JoinPage() {
       api.setToken(res.token, true, res.refreshToken);
       router.replace('/dashboard');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong');
+      setError(errorMessage(err, 'Something went wrong. Please try again.'));
     } finally {
       setBusy(false);
     }

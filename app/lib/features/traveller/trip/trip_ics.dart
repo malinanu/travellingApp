@@ -11,6 +11,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:spotto/core/brand.g.dart';
 
 import '../../../data/catalog/trip_catalog.dart';
+import 'package:spotto/core/api/api_error.dart';
 
 /// Stop times in a trip are Sri Lanka wall-clock times, so the calendar file
 /// pins them to Colombo time: the events land at the right hour whatever zone
@@ -148,7 +149,8 @@ Future<void> shareTripCalendar(BuildContext context, Trip trip) async {
       subject: trip.name,
       sharePositionOrigin: origin,
     ));
-  } catch (_) {
+  } catch (e, st) {
+    logFailure('trip: share calendar file', e, stack: st);
     messenger?.showSnackBar(const SnackBar(content: Text("Couldn't create the calendar file. Try again.")));
   }
 }

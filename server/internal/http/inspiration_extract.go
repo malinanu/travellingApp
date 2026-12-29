@@ -18,7 +18,9 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -44,11 +46,12 @@ const maxExtractedPlaceNames = 8
 
 func (s *Server) handleExtractPlacesFromLink(w http.ResponseWriter, r *http.Request) {
 	if s.GeminiAPIKey == "" {
-		writeErr(w, http.StatusNotImplemented, "place extraction is not configured")
+		writeErr(w, http.StatusNotImplemented, "Finding places from a link isn't available right now.")
 		return
 	}
 	if _, err := exec.LookPath("yt-dlp"); err != nil {
-		writeErr(w, http.StatusNotImplemented, "place extraction is not available in this environment")
+		log.Printf("inspiration extract: yt-dlp isn't installed on this server: %v", err)
+		writeErr(w, http.StatusNotImplemented, "Finding places from a link isn't available right now.")
 		return
 	}
 
@@ -56,18 +59,19 @@ func (s *Server) handleExtractPlacesFromLink(w http.ResponseWriter, r *http.Requ
 		URL string `json:"url"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeErr(w, http.StatusBadRequest, "The request body isn't valid JSON.")
 		return
 	}
 	u, err := url.Parse(strings.TrimSpace(body.URL))
 	if err != nil || !isInstagramHost(u.Host) {
-		writeErr(w, http.StatusBadRequest, "only instagram.com links are supported")
+		writeErr(w, http.StatusBadRequest, "Only instagram.com links are supported.")
 		return
 	}
 
 	caption, err := fetchInstagramCaption(r.Context(), u.String())
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, "couldn't read that link — it may be private or unavailable")
+		log.Printf("inspiration extract: read caption of %s: %v", u.String(), err)
+		writeErr(w, http.StatusBadGateway, "We couldn't read that link. It may be private or no longer available.")
 		return
 	}
 	if strings.TrimSpace(caption) == "" {
@@ -77,7 +81,7 @@ func (s *Server) handleExtractPlacesFromLink(w http.ResponseWriter, r *http.Requ
 
 	names, err := s.extractPlaceNames(r.Context(), caption)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "couldn't analyze that link right now")
+		writeUpstreamErr(w, http.StatusInternalServerError, err, "extract place names from caption", "We couldn't look at that link right now. Please try again in a moment.")
 		return
 	}
 	if len(names) > maxExtractedPlaceNames {
@@ -113,6 +117,14 @@ func fetchInstagramCaption(ctx context.Context, url string) (string, error) {
 	cmd := exec.CommandContext(ctx, "yt-dlp", "--dump-json", "--skip-download", "--no-warnings", url)
 	out, err := cmd.Output()
 	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
+			msg := strings.TrimSpace(string(ee.Stderr))
+			if len(msg) > 300 {
+				msg = msg[:300] + "..."
+			}
+			return "", fmt.Errorf("yt-dlp: %w: %s", err, msg)
+		}
 		return "", fmt.Errorf("yt-dlp: %w", err)
 	}
 

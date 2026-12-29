@@ -44,15 +44,15 @@ func main() {
 	ctx := context.Background()
 	store, err := postgres.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("database: %v", err)
+		log.Fatalf("startup: can't connect to the database (check DATABASE_URL): %v", err)
 	}
 	defer store.Close()
 	tokens := auth.NewTokens(cfg.JWTSecret)
 
-	pick := func(q string, n int) []account {
+	pick := func(group, q string, n int) []account {
 		rows, err := store.Pool.Query(ctx, q, n)
 		if err != nil {
-			log.Fatalf("query: %v", err)
+			log.Fatalf("query %s accounts: %v", group, err)
 		}
 		defer rows.Close()
 		var accts []account
@@ -61,12 +61,12 @@ func main() {
 			var vendorID *string
 			var lat, lng *float64
 			if err := rows.Scan(&u.ID, &u.Role, &u.TokenVersion, &vendorID, &u.VendorRole, &lat, &lng); err != nil {
-				log.Fatalf("scan: %v", err)
+				log.Fatalf("read %s account row: %v", group, err)
 			}
 			u.VendorID = vendorID
 			tok, err := tokens.IssueLegacy(u, "")
 			if err != nil {
-				log.Fatalf("sign: %v", err)
+				log.Fatalf("sign token for %s account %s: %v", group, u.ID, err)
 			}
 			a := account{ID: u.ID, Token: tok}
 			if vendorID != nil {
@@ -77,17 +77,23 @@ func main() {
 			}
 			accts = append(accts, a)
 		}
+		if err := rows.Err(); err != nil {
+			log.Fatalf("read %s accounts: %v", group, err)
+		}
 		return accts
 	}
 	const cols = `SELECT id, role, token_version, vendor_id, vendor_role, lat, lng FROM users`
 	result := map[string][]account{
-		"travellers": pick(cols+` WHERE role='traveller' AND id LIKE 'lt\_u\_%' ORDER BY random() LIMIT $1`, *travellers),
-		"vendors":    pick(cols+` WHERE role='vendor' AND id LIKE 'lt\_vu\_%' ORDER BY random() LIMIT $1`, *vendors),
-		"admins":     pick(cols+` WHERE role='admin' LIMIT $1`, 5),
+		"travellers": pick("traveller", cols+` WHERE role='traveller' AND id LIKE 'lt\_u\_%' ORDER BY random() LIMIT $1`, *travellers),
+		"vendors":    pick("vendor", cols+` WHERE role='vendor' AND id LIKE 'lt\_vu\_%' ORDER BY random() LIMIT $1`, *vendors),
+		"admins":     pick("admin", cols+` WHERE role='admin' LIMIT $1`, 5),
 	}
-	raw, _ := json.Marshal(result)
+	raw, err := json.Marshal(result)
+	if err != nil {
+		log.Fatalf("encode tokens: %v", err)
+	}
 	if err := os.WriteFile(*out, raw, 0o600); err != nil {
-		log.Fatalf("write: %v", err)
+		log.Fatalf("write tokens to %s: %v", *out, err)
 	}
 	log.Printf("wrote %d traveller, %d vendor, %d admin tokens to %s",
 		len(result["travellers"]), len(result["vendors"]), len(result["admins"]), *out)

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Flag, CheckCircle2, XCircle, Trash2, UserX } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import { useConfirm, type ContentReport } from '@spotto/shared';
+import { useConfirm, type ContentReport, errorMessage } from '@spotto/shared';
 import { InlineErrorBanner } from '../../components/route-status';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
@@ -66,7 +66,7 @@ export default function ReportsQueuePage() {
         </div>
 
         {act.isError && (
-          <InlineErrorBanner className="" message={`Couldn't save that action: ${act.error instanceof Error ? act.error.message : 'please try again.'}`} />
+          <InlineErrorBanner className="" message={`Couldn't save that action: ${errorMessage(act.error, 'please try again.')}`} />
         )}
 
         {isError ? <InlineErrorBanner className="" message="Couldn't load reports." onRetry={() => refetch()} /> : (

@@ -21,7 +21,7 @@ func scanCommissionRule(row pgx.Row) (domain.CommissionRule, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotFound
 	}
-	return r, err
+	return r, wrapErr("scanCommissionRule: read row", err)
 }
 
 // ResolveCommissionRule finds the rule of the given mode that applies to a
@@ -54,7 +54,7 @@ func (s *Store) CommissionRules(ctx context.Context) ([]domain.CommissionRule, e
 		ORDER BY CASE scope WHEN 'default' THEN 0 WHEN 'booking_type' THEN 1 WHEN 'category' THEN 2 ELSE 3 END,
 			scope_key, mode, active_from DESC`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("CommissionRules: query", err)
 	}
 	defer rows.Close()
 	out := []domain.CommissionRule{}
@@ -76,7 +76,7 @@ func (s *Store) CreateCommissionRule(ctx context.Context, r domain.CommissionRul
 		INSERT INTO commission_rules (id, scope, scope_key, mode, rate_bps, fee_per_guest_minor, active_from, note, created_by)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
 		r.ID, r.Scope, r.ScopeKey, r.Mode, r.RateBps, r.FeePerGuestMinor, r.ActiveFrom, r.Note, r.CreatedBy)
-	return err
+	return wrapErr("CreateCommissionRule: insert into commission_rules", err)
 }
 
 // DeleteCommissionRule removes a rule that hasn't taken effect yet. A rule
@@ -85,12 +85,12 @@ func (s *Store) CreateCommissionRule(ctx context.Context, r domain.CommissionRul
 func (s *Store) DeleteCommissionRule(ctx context.Context, id string) error {
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM commission_rules WHERE id=$1 AND active_from > now()`, id)
 	if err != nil {
-		return err
+		return wrapErr("DeleteCommissionRule: delete from commission_rules", err)
 	}
 	if tag.RowsAffected() == 0 {
 		var exists bool
 		if err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM commission_rules WHERE id=$1)`, id).Scan(&exists); err != nil {
-			return err
+			return wrapErr("DeleteCommissionRule: select", err)
 		}
 		if exists {
 			return ErrRuleInEffect
@@ -149,7 +149,7 @@ func insertLedgerEntry(ctx context.Context, tx pgx.Tx, e LedgerEntry) (inserted 
 		ON CONFLICT (booking_id, kind) WHERE booking_id IS NOT NULL DO NOTHING`,
 		e.ID, e.VendorID, e.BookingID, e.Kind, e.AmountMinor, e.Currency, e.PayableAt, e.Memo, e.CreatedBy)
 	if err != nil {
-		return false, err
+		return false, wrapErr("insertLedgerEntry: insert into ledger_entries", err)
 	}
 	return tag.RowsAffected() > 0, nil
 }
@@ -159,13 +159,13 @@ func (s *Store) AddLedgerAdjustment(ctx context.Context, e LedgerEntry) error {
 	e.Kind, e.BookingID = LedgerAdjustment, nil
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("AddLedgerAdjustment: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	if _, err := insertLedgerEntry(ctx, tx, e); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return wrapErr("AddLedgerAdjustment: commit", tx.Commit(ctx))
 }
 
 const ledgerCols = `l.id, l.vendor_id, l.booking_id, l.payout_id, l.kind, l.amount_minor, l.currency, l.payable_at,
@@ -179,7 +179,7 @@ func scanLedgerEntry(row pgx.Row) (LedgerEntry, error) {
 	var e LedgerEntry
 	err := row.Scan(&e.ID, &e.VendorID, &e.BookingID, &e.PayoutID, &e.Kind, &e.AmountMinor, &e.Currency,
 		&e.PayableAt, &e.Memo, &e.CreatedBy, &e.CreatedAt, &e.BookingCode, &e.ServiceName, &e.VendorName)
-	return e, err
+	return e, wrapErr("scanLedgerEntry: read row", err)
 }
 
 // LedgerFilter narrows a ledger listing. Zero values mean "any".
@@ -202,7 +202,7 @@ func (s *Store) LedgerEntries(ctx context.Context, f LedgerFilter) ([]LedgerEntr
 	}
 	rows, err := s.Pool.Query(ctx, q, f.VendorID, nullTime(f.From), nullTime(f.To), limit, f.BookingID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("LedgerEntries: query", err)
 	}
 	defer rows.Close()
 	out := []LedgerEntry{}
@@ -240,5 +240,5 @@ func (s *Store) VendorBalance(ctx context.Context, vendorID string) (VendorBalan
 		       COALESCE(sum(amount_minor) FILTER (WHERE payable_at > now()), 0)
 		FROM ledger_entries WHERE vendor_id=$1 AND payout_id IS NULL`, vendorID).
 		Scan(&b.PayableMinor, &b.PendingMinor)
-	return b, err
+	return b, wrapErr("VendorBalance: select from ledger_entries", err)
 }

@@ -82,7 +82,7 @@ func (s *Store) IssueDocument(ctx context.Context, nd NewDocument) (doc Document
 	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return Document{}, false, err
+		return Document{}, false, wrapErr("IssueDocument: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 
@@ -91,7 +91,7 @@ func (s *Store) IssueDocument(ctx context.Context, nd NewDocument) (doc Document
 		INSERT INTO document_counters (doc_type, last_number) VALUES ($1, 1)
 		ON CONFLICT (doc_type) DO UPDATE SET last_number = document_counters.last_number + 1
 		RETURNING last_number`, nd.Type).Scan(&seq); err != nil {
-		return Document{}, false, err
+		return Document{}, false, wrapErr("IssueDocument: insert into document_counters", err)
 	}
 	existing, err := scanDocument(tx.QueryRow(ctx, `SELECT `+documentCols+` FROM documents WHERE doc_type=$1 AND source_id=$2`, nd.Type, nd.SourceID))
 	if err == nil {
@@ -113,7 +113,7 @@ func (s *Store) IssueDocument(ctx context.Context, nd NewDocument) (doc Document
 		return Document{}, false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return Document{}, false, err
+		return Document{}, false, wrapErr("IssueDocument: commit", err)
 	}
 	return doc, true, nil
 }
@@ -132,7 +132,7 @@ func (s *Store) MarkDocumentStored(ctx context.Context, id, key string, size int
 	_, err := s.Pool.Exec(ctx, `
 		UPDATE documents SET pdf_object_key=$2, pdf_size=$3, stored_at=now()
 		WHERE id=$1 AND pdf_object_key=''`, id, key, size)
-	return err
+	return wrapErr("MarkDocumentStored: update documents", err)
 }
 
 // DocumentFilter selects one owner's documents: a user's or a vendor's.
@@ -158,7 +158,7 @@ func (s *Store) Documents(ctx context.Context, f DocumentFilter) ([]Document, er
 		WHERE ($1 = '' OR user_id = $1) AND ($2 = '' OR vendor_id = $2) AND ($3 = '' OR doc_type = $3)
 		ORDER BY issued_at DESC, seq DESC LIMIT $4`, f.UserID, f.VendorID, f.Type, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("Documents: query", err)
 	}
 	defer rows.Close()
 	for rows.Next() {

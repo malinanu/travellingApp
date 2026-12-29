@@ -108,7 +108,7 @@ func (s *Server) checkTextLKBalance(ctx context.Context, b textLKBalancer) (post
 	cfg := smsHealthConfigFromEnv(os.Getenv)
 	st, err := s.Store.MessagingSettings(ctx)
 	if err != nil {
-		log.Printf("textlk balance: messaging settings: %v", err)
+		log.Printf("textlk balance: load messaging settings failed, using the default low-balance threshold: %v", err)
 	}
 	threshold := textLKLowBalance(st, cfg)
 	configured := b.TextLKConfigured()
@@ -139,7 +139,7 @@ func evaluateTextLKBalance(configured bool, bal verifymsg.Balance, err error, th
 	h := postgres.SMSBalanceHealth{Provider: verifymsg.ProviderTextLK, Threshold: threshold}
 	switch {
 	case !configured:
-		h.State, h.Detail = smsBalanceNotConfigured, "TEXTLK_API_TOKEN and TEXTLK_SENDER_ID are not set"
+		h.State, h.Detail = smsBalanceNotConfigured, "text.lk isn't set up on this server (its API token and sender ID are missing)"
 	case err != nil:
 		h.State, h.Detail = smsBalanceError, "couldn't read the balance: "+err.Error()
 	case !bal.Known:
@@ -173,11 +173,11 @@ func (s *Server) smsJobProblems(ctx context.Context, now time.Time) []JobProblem
 	if h, err := s.Store.SMSBalanceHealth(ctx, verifymsg.ProviderTextLK); err == nil {
 		bal = &h
 	} else if !errors.Is(err, postgres.ErrNotFound) {
-		log.Printf("job health: sms balance: %v", err)
+		log.Printf("job health: load sms balance health failed: %v", err)
 	}
 	stats, err := s.Store.MessageProviderStats(ctx, now.Add(-cfg.failWindow))
 	if err != nil {
-		log.Printf("job health: message provider stats: %v", err)
+		log.Printf("job health: load message provider stats failed: %v", err)
 		stats = nil
 	}
 	return evaluateSMSProblems(now, bal, stats, cfg)
@@ -248,15 +248,15 @@ func (s *Server) messagingHealth(ctx context.Context, st messaging.Settings) (me
 	v := messagingHealthView{TextLKLowBalanceDefault: smsHealthConfigFromEnv(os.Getenv).lowBalance}
 	var err error
 	if v.Last24h, err = s.Store.MessageProviderStats(ctx, now.Add(-24*time.Hour)); err != nil {
-		return v, err
+		return v, fmt.Errorf("load message stats for the last 24h: %w", err)
 	}
 	if v.Last7d, err = s.Store.MessageProviderStats(ctx, now.Add(-7*24*time.Hour)); err != nil {
-		return v, err
+		return v, fmt.Errorf("load message stats for the last 7 days: %w", err)
 	}
 	if h, err := s.Store.SMSBalanceHealth(ctx, verifymsg.ProviderTextLK); err == nil {
 		v.TextLKBalance = &h
 	} else if !errors.Is(err, postgres.ErrNotFound) {
-		return v, err
+		return v, fmt.Errorf("load text.lk balance health: %w", err)
 	}
 	whatsAppUsable := false
 	if s.msgProviders != nil {
@@ -282,14 +282,14 @@ func (s *Server) handleAdminMessageSends(w http.ResponseWriter, r *http.Request)
 	}
 	for name, v := range map[string]string{"status": f.Status, "provider": f.Provider, "channel": f.Channel} {
 		if len(v) > 20 {
-			writeErr(w, http.StatusBadRequest, name+" is too long")
+			writeErr(w, http.StatusBadRequest, "The "+name+" filter is too long (20 characters at most).")
 			return
 		}
 	}
 	if raw := q.Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 {
-			writeErr(w, http.StatusBadRequest, "limit must be a positive number")
+			writeErr(w, http.StatusBadRequest, "The limit must be a whole number of 1 or more.")
 			return
 		}
 		f.Limit = min(n, messageSendsMaxLimit)
@@ -297,7 +297,7 @@ func (s *Server) handleAdminMessageSends(w http.ResponseWriter, r *http.Request)
 	if raw := q.Get("before"); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || n < 1 {
-			writeErr(w, http.StatusBadRequest, "before must be a send id")
+			writeErr(w, http.StatusBadRequest, "The \"before\" value must be a send id (a whole number).")
 			return
 		}
 		f.BeforeID = n

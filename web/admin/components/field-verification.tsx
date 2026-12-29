@@ -13,7 +13,7 @@ import { useEffect, useState } from 'react';
 
 import {
   formatCurrency, resolveMediaUrl, timeAgo, type FieldCheckMethod, type VendorFieldCheck,
-  type VendorFieldCheckFact, type VendorFieldCheckUpdate,
+  type VendorFieldCheckFact, type VendorFieldCheckUpdate, errorMessage,
 } from '@spotto/shared';
 import { api } from '../lib/api';
 
@@ -78,7 +78,7 @@ export function FieldVerificationTab({ vendorId, canEdit }: { vendorId: string; 
     qc.setQueryData(fieldCheckKey(vendorId), next);
     qc.invalidateQueries({ queryKey: ['admin-vendors'] });
   };
-  const onFail = (e: unknown) => setError(e instanceof Error ? e.message : 'Could not save. Try again.');
+  const onFail = (e: unknown) => setError(errorMessage(e, 'Could not save. Try again.'));
 
   const update = useMutation({
     mutationFn: (body: VendorFieldCheckUpdate) =>

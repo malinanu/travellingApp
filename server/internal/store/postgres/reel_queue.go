@@ -49,14 +49,14 @@ type ReelQueueStatusCount struct {
 func (s *Store) ReelQueueCounts(ctx context.Context) ([]ReelQueueStatusCount, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT status, count(*) FROM link_extractions GROUP BY status ORDER BY status`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ReelQueueCounts: select from link_extractions", err)
 	}
 	defer rows.Close()
 	out := []ReelQueueStatusCount{}
 	for rows.Next() {
 		var c ReelQueueStatusCount
 		if err := rows.Scan(&c.Status, &c.Count); err != nil {
-			return nil, err
+			return nil, wrapErr("ReelQueueCounts: read row", err)
 		}
 		out = append(out, c)
 	}
@@ -80,7 +80,7 @@ func (s *Store) ReelQueue(ctx context.Context, status string, limit int) ([]Reel
 		ORDER BY `+order+`
 		LIMIT $2`, status, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ReelQueue: query", err)
 	}
 	defer rows.Close()
 	out := []ReelQueueItem{}
@@ -89,7 +89,7 @@ func (s *Store) ReelQueue(ctx context.Context, status string, limit int) ([]Reel
 		if err := rows.Scan(&it.URL, &it.Platform, &it.Status, &it.Attempts, &it.Error, &it.ErrorDetail,
 			&it.CreatedAt, &it.UpdatedAt, &it.NextAttemptAt, &it.VideoBytes, &it.VideoSecs, &it.ProcessingMs,
 			&it.Places, &it.Savers); err != nil {
-			return nil, err
+			return nil, wrapErr("ReelQueue: read row", err)
 		}
 		it.Error = clipErr(it.Error, 500)
 		out = append(out, it)
@@ -115,7 +115,7 @@ func (s *Store) AdminRetryExtraction(ctx context.Context, canonicalURL string) (
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", s.extractionStateErr(ctx, canonicalURL)
 	}
-	return from, err
+	return from, wrapErr("AdminRetryExtraction: update link_extractions", err)
 }
 
 // AdminFailExtraction gives up on a queued or running link: it is marked
@@ -140,7 +140,7 @@ func (s *Store) extractionStateErr(ctx context.Context, canonicalURL string) err
 		return ErrNotFound
 	}
 	if err != nil {
-		return err
+		return wrapErr("extractionStateErr: select from link_extractions", err)
 	}
 	return ErrWrongState
 }
@@ -161,14 +161,14 @@ func (s *Store) RecentExtractionOutcomes(ctx context.Context, platform string, s
 		WHERE platform = $1 AND updated_at >= $2 AND status <> 'processing'
 		ORDER BY updated_at DESC LIMIT 500`, platform, since)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("RecentExtractionOutcomes: select from link_extractions", err)
 	}
 	defer rows.Close()
 	var out []ExtractionOutcome
 	for rows.Next() {
 		var o ExtractionOutcome
 		if err := rows.Scan(&o.Status, &o.ErrorDetail, &o.UpdatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("RecentExtractionOutcomes: read row", err)
 		}
 		out = append(out, o)
 	}
@@ -200,7 +200,7 @@ func (s *Store) SaveReelCookieHealth(ctx context.Context, h ReelCookieHealth) (R
 		RETURNING platform, state, detail, session_expires_at, file_modified_at, checked_at, state_since`,
 		h.Platform, h.State, clipErr(h.Detail, 500), h.SessionExpiresAt, h.FileModifiedAt).Scan(
 		&out.Platform, &out.State, &out.Detail, &out.SessionExpiresAt, &out.FileModifiedAt, &out.CheckedAt, &out.StateSince)
-	return out, err
+	return out, wrapErr("SaveReelCookieHealth: insert into reel_cookie_health", err)
 }
 
 // ReelCookieHealth returns the last check's result; ErrNotFound before the
@@ -214,7 +214,7 @@ func (s *Store) ReelCookieHealth(ctx context.Context, platform string) (ReelCook
 	if errors.Is(err, pgx.ErrNoRows) {
 		return h, ErrNotFound
 	}
-	return h, err
+	return h, wrapErr("ReelCookieHealth: select from reel_cookie_health", err)
 }
 
 // inspirationDailyLimitKey is the platform_settings key of the admin's
@@ -230,7 +230,7 @@ func (s *Store) InspirationDailyLimitOverride(ctx context.Context) (n int, ok bo
 		return 0, false, nil
 	}
 	if err != nil {
-		return 0, false, err
+		return 0, false, wrapErr("InspirationDailyLimitOverride: select from platform_settings", err)
 	}
 	if err := json.Unmarshal(raw, &n); err != nil {
 		return 0, false, nil // unreadable: behave as unset
@@ -243,10 +243,10 @@ func (s *Store) InspirationDailyLimitOverride(ctx context.Context) (n int, ok bo
 func (s *Store) SetInspirationDailyLimitOverride(ctx context.Context, n int) error {
 	if n <= 0 {
 		_, err := s.Pool.Exec(ctx, `DELETE FROM platform_settings WHERE key = $1`, inspirationDailyLimitKey)
-		return err
+		return wrapErr("SetInspirationDailyLimitOverride: delete from platform_settings", err)
 	}
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO platform_settings (key, value) VALUES ($1, $2::jsonb)
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, inspirationDailyLimitKey, strconv.Itoa(n))
-	return err
+	return wrapErr("SetInspirationDailyLimitOverride: insert into platform_settings", err)
 }

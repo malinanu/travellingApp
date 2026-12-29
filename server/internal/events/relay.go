@@ -2,6 +2,7 @@ package events
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"time"
 
@@ -71,7 +72,7 @@ func NewRelay(store RelayStore, pub Publisher, opts ...RelayOption) *Relay {
 func (r *Relay) RunOnce(ctx context.Context) (published int, failed int, err error) {
 	batch, err := r.store.ClaimPendingOutboxEvents(ctx, r.batchSize)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, fmt.Errorf("claim pending outbox events: %w", err)
 	}
 	for _, ev := range batch {
 		if ctx.Err() != nil {
@@ -80,12 +81,12 @@ func (r *Relay) RunOnce(ctx context.Context) (published int, failed int, err err
 		if err := r.pub.Publish(ctx, ev.Topic, ev.EventKey, ev.Payload); err != nil {
 			failed++
 			if markErr := r.store.MarkOutboxFailed(ctx, ev.ID, err.Error(), r.maxAttempts); markErr != nil {
-				log.Printf("outbox relay: mark failed %s: %v", ev.ID, markErr)
+				log.Printf("outbox relay: publish of event %s (topic=%s) failed (%v), and marking it failed also failed: %v", ev.ID, ev.Topic, err, markErr)
 			}
 			continue
 		}
 		if markErr := r.store.MarkOutboxPublished(ctx, ev.ID); markErr != nil {
-			log.Printf("outbox relay: mark published %s: %v", ev.ID, markErr)
+			log.Printf("outbox relay: event %s (topic=%s) published but marking it published failed (it may be sent again): %v", ev.ID, ev.Topic, markErr)
 			continue
 		}
 		published++

@@ -19,13 +19,18 @@ const placeHoursInterval = 5 * time.Minute
 func (s *Server) RefreshPlaceHours(ctx context.Context, now time.Time) int {
 	places, err := s.Store.VendorPlaceProfiles(ctx)
 	if err != nil {
-		log.Printf("place hours: list: %v", err)
+		log.Printf("place hours: list vendor places failed: %v", err)
 		return 0
 	}
-	updated := 0
+	updated, unreadable := 0, 0
+	firstBad := ""
 	for _, p := range places {
 		var profile vendorProfileDoc
 		if err := json.Unmarshal(orEmpty(p.Profile), &profile); err != nil {
+			if unreadable == 0 {
+				firstBad = p.PlaceID + ": " + err.Error()
+			}
+			unreadable++
 			continue
 		}
 		hours, open := todayHoursAndOpenNow(profile, now)
@@ -33,10 +38,14 @@ func (s *Server) RefreshPlaceHours(ctx context.Context, now time.Time) int {
 			continue
 		}
 		if err := s.Store.SetPlaceOpenState(ctx, p.PlaceID, hours, open); err != nil {
-			log.Printf("place hours: place=%s: %v", p.PlaceID, err)
+			log.Printf("place hours: save open state failed (place_id=%s): %v", p.PlaceID, err)
 			continue
 		}
 		updated++
+	}
+	if unreadable > 0 {
+		// One line per run, not one per place: this runs every few minutes.
+		log.Printf("place hours: skipped %d places whose vendor profile can't be read (first place_id=%s)", unreadable, firstBad)
 	}
 	return updated
 }

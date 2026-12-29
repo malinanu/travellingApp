@@ -194,6 +194,8 @@ export default function AddressSearchField({
         setActiveIndex(-1);
       } catch (err) {
         if ((err as { name?: string })?.name === 'AbortError') return;
+        // The query is what the vendor typed (an address), so it stays out of the log.
+        console.warn(`address search: OpenStreetMap lookup failed (${err instanceof Error ? `${err.name}: ${err.message}` : 'error'})`);
         setResults([]);
         setHasSearched(true);
         setDropdownOpen(false);

@@ -13,7 +13,7 @@ import { Ban, Download, Mail, RotateCcw, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import {
-  DataTable, DetailList, Drawer, EmptyState, StatusPill, downloadAuthed, formatLocalDateTime, statusLabel, useConfirm,
+  DataTable, DetailList, Drawer, EmptyState, StatusPill, downloadAuthed, formatLocalDateTime, statusLabel, useConfirm, errorMessage,
 } from '@spotto/shared';
 import Shell, { hasAdminPerm, useMe } from '../../components/shell';
 import { api } from '../../lib/api';
@@ -170,7 +170,7 @@ function EmailLog({ canManage }: { canManage: boolean }) {
         </select>
         <input type="date" className="input !w-auto" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
         <input type="date" className="input !w-auto" value={until} onChange={(e) => setUntil(e.target.value)} aria-label="Until" />
-        <button className="btn ml-auto" onClick={() => downloadAuthed(api, `/admin/emails/export.csv?${params}`, `spotto-emails-${from || 'all'}.csv`)}>
+        <button className="btn ml-auto" onClick={() => downloadAuthed(api, `/admin/emails/export.csv?${params}`, `spotto-emails-${from || 'all'}.csv`).catch((e) => window.alert(errorMessage(e, 'Couldn’t download the file. Please try again.')))}>
           <Download size={14} /> Export CSV
         </button>
       </div>
@@ -248,7 +248,7 @@ function EmailDrawer({ id, canManage, about, onClose, onOpen }: {
       footer={m && canManage ? (
         <div className="flex flex-col gap-1 w-full">
           {data?.resendBlocked && <p className="text-[12px] text-muted font-semibold">{data.resendBlocked}</p>}
-          {resend.isError && <p className="text-[12px] text-rose-600 font-semibold">{(resend.error as Error).message}</p>}
+          {resend.isError && <p className="text-[12px] text-rose-600 font-semibold">{errorMessage(resend.error)}</p>}
           <div>
             <button className="btn" disabled={!!data?.resendBlocked || resend.isPending} onClick={async () => {
               const ok = await confirm({
@@ -344,7 +344,7 @@ function Suppressions({ canManage }: { canManage: boolean }) {
             <input className="input" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
           </label>
           <button className="btn" type="submit" disabled={!address.trim() || add.isPending}><Ban size={14} /> Block address</button>
-          {add.isError && <p className="w-full text-[12px] text-rose-600 font-semibold">{(add.error as Error).message}</p>}
+          {add.isError && <p className="w-full text-[12px] text-rose-600 font-semibold">{errorMessage(add.error)}</p>}
         </form>
       )}
       <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -354,7 +354,7 @@ function Suppressions({ canManage }: { canManage: boolean }) {
         </label>
       </div>
       {isError && <p className="text-rose-600 text-[13px] font-semibold mb-2">Couldn’t load the suppression list.</p>}
-      {remove.isError && <p className="text-rose-600 text-[13px] font-semibold mb-2">{(remove.error as Error).message}</p>}
+      {remove.isError && <p className="text-rose-600 text-[13px] font-semibold mb-2">{errorMessage(remove.error)}</p>}
       <div className="panel overflow-hidden">
         <DataTable
           loading={isLoading}

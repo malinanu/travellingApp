@@ -69,7 +69,7 @@ func insertOutboxEvent(ctx context.Context, db outboxExecer, topic, eventKey, ev
 		VALUES ($1, $2, $3, $4, 'pending')`,
 		id, topic, eventKey, payload)
 	if err != nil {
-		return "", err
+		return "", wrapErr("insertOutboxEvent: insert into outbox_events", err)
 	}
 	return id, nil
 }
@@ -88,7 +88,7 @@ func (s *Store) ClaimPendingOutboxEvents(ctx context.Context, limit int) ([]doma
 	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ClaimPendingOutboxEvents: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 
@@ -109,7 +109,7 @@ func (s *Store) ClaimPendingOutboxEvents(ctx context.Context, limit int) ([]doma
 		          o.next_attempt_at, o.created_at, o.published_at, o.last_error`,
 		limit, outboxClaimLease.Seconds())
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ClaimPendingOutboxEvents: update outbox_events", err)
 	}
 	defer rows.Close()
 
@@ -120,15 +120,15 @@ func (s *Store) ClaimPendingOutboxEvents(ctx context.Context, limit int) ([]doma
 			&ev.ID, &ev.Topic, &ev.EventKey, &ev.Payload, &ev.Status,
 			&ev.Attempts, &ev.NextAttemptAt, &ev.CreatedAt, &ev.PublishedAt, &ev.LastError,
 		); err != nil {
-			return nil, err
+			return nil, wrapErr("ClaimPendingOutboxEvents: read row", err)
 		}
 		events = append(events, ev)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, wrapErr("ClaimPendingOutboxEvents: read rows", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return nil, err
+		return nil, wrapErr("ClaimPendingOutboxEvents: commit", err)
 	}
 	return events, nil
 }
@@ -140,7 +140,7 @@ func (s *Store) MarkOutboxPublished(ctx context.Context, id string) error {
 		SET status = 'published', published_at = now(), last_error = ''
 		WHERE id = $1`, id)
 	if err != nil {
-		return err
+		return wrapErr("MarkOutboxPublished: update outbox_events", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -166,7 +166,7 @@ func (s *Store) MarkOutboxFailed(ctx context.Context, id, errMsg string, maxAtte
 		WHERE id = $1`,
 		id, maxAttempts, errMsg)
 	if err != nil {
-		return err
+		return wrapErr("MarkOutboxFailed: update outbox_events", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound

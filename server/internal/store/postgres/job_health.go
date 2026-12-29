@@ -49,7 +49,7 @@ func (s *Store) RecordScheduledTaskRun(ctx context.Context, task string, started
 				last_duration_ms = EXCLUDED.last_duration_ms,
 				failures_in_row = 0`,
 			task, started, int(took.Milliseconds()))
-		return err
+		return wrapErr("RecordScheduledTaskRun: insert into scheduled_task_runs", err)
 	}
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO scheduled_task_runs (task, last_started_at, last_error_at, last_error, last_duration_ms, failures_in_row)
@@ -61,7 +61,7 @@ func (s *Store) RecordScheduledTaskRun(ctx context.Context, task string, started
 			last_duration_ms = EXCLUDED.last_duration_ms,
 			failures_in_row = scheduled_task_runs.failures_in_row + 1`,
 		task, started, clipErr(runErr.Error(), 1000), int(took.Milliseconds()))
-	return err
+	return wrapErr("RecordScheduledTaskRun: insert into scheduled_task_runs", err)
 }
 
 // ScheduledTaskRuns returns every task's last run, by task name.
@@ -70,7 +70,7 @@ func (s *Store) ScheduledTaskRuns(ctx context.Context) ([]ScheduledTaskRun, erro
 		SELECT task, last_started_at, last_ok_at, last_error_at, last_error, last_duration_ms, failures_in_row
 		FROM scheduled_task_runs ORDER BY task`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ScheduledTaskRuns: select from scheduled_task_runs", err)
 	}
 	defer rows.Close()
 	out := []ScheduledTaskRun{}
@@ -78,7 +78,7 @@ func (s *Store) ScheduledTaskRuns(ctx context.Context) ([]ScheduledTaskRun, erro
 		var r ScheduledTaskRun
 		if err := rows.Scan(&r.Task, &r.LastStartedAt, &r.LastOKAt, &r.LastErrorAt, &r.LastError,
 			&r.LastDurationMS, &r.FailuresInRow); err != nil {
-			return nil, err
+			return nil, wrapErr("ScheduledTaskRuns: read row", err)
 		}
 		out = append(out, r)
 	}
@@ -137,7 +137,7 @@ func (s *Store) JobQueueHealth(ctx context.Context) (JobQueueHealth, error) {
 	err := s.Pool.QueryRow(ctx,
 		`SELECT elected_at FROM river_leader WHERE expires_at > now() LIMIT 1`).Scan(&h.LeaderSince)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return h, err
+		return h, wrapErr("JobQueueHealth: select from river_leader", err)
 	}
 	h.WorkerAlive = h.LeaderSince != nil
 
@@ -145,20 +145,20 @@ func (s *Store) JobQueueHealth(ctx context.Context) (JobQueueHealth, error) {
 		SELECT kind, state::text, count(*)
 		FROM river_job GROUP BY kind, state ORDER BY kind, state`)
 	if err != nil {
-		return h, err
+		return h, wrapErr("JobQueueHealth: select from river_job", err)
 	}
 	h.Counts = []JobStateCount{}
 	for rows.Next() {
 		var c JobStateCount
 		if err := rows.Scan(&c.Kind, &c.State, &c.Count); err != nil {
 			rows.Close()
-			return h, err
+			return h, wrapErr("JobQueueHealth: read row", err)
 		}
 		h.Counts = append(h.Counts, c)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return h, err
+		return h, wrapErr("JobQueueHealth: read rows", err)
 	}
 
 	rows, err = s.Pool.Query(ctx, `
@@ -167,20 +167,20 @@ func (s *Store) JobQueueHealth(ctx context.Context) (JobQueueHealth, error) {
 		WHERE state = 'available' AND scheduled_at <= now()
 		GROUP BY queue ORDER BY queue`)
 	if err != nil {
-		return h, err
+		return h, wrapErr("JobQueueHealth: select from river_job", err)
 	}
 	h.OldestWaiting = []QueueWait{}
 	for rows.Next() {
 		var q QueueWait
 		if err := rows.Scan(&q.Queue, &q.Waiting, &q.OldestSecs); err != nil {
 			rows.Close()
-			return h, err
+			return h, wrapErr("JobQueueHealth: read row", err)
 		}
 		h.OldestWaiting = append(h.OldestWaiting, q)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return h, err
+		return h, wrapErr("JobQueueHealth: read rows", err)
 	}
 
 	rows, err = s.Pool.Query(ctx, `
@@ -193,7 +193,7 @@ func (s *Store) JobQueueHealth(ctx context.Context) (JobQueueHealth, error) {
 		ORDER BY COALESCE(finalized_at, attempted_at, created_at) DESC
 		LIMIT 50`)
 	if err != nil {
-		return h, err
+		return h, wrapErr("JobQueueHealth: select from river_job", err)
 	}
 	defer rows.Close()
 	h.Problems = []JobProblem{}
@@ -201,7 +201,7 @@ func (s *Store) JobQueueHealth(ctx context.Context) (JobQueueHealth, error) {
 		var p JobProblem
 		if err := rows.Scan(&p.ID, &p.Kind, &p.Task, &p.State, &p.Attempt, &p.MaxAttempts,
 			&p.At, &p.NextTry, &p.LastError); err != nil {
-			return h, err
+			return h, wrapErr("JobQueueHealth: read row", err)
 		}
 		p.LastError = clipErr(p.LastError, 500)
 		h.Problems = append(h.Problems, p)
@@ -254,31 +254,31 @@ func (s *Store) ExtractionHealth(ctx context.Context) (ExtractionHealth, error) 
 		WHERE updated_at > now() - interval '24 hours'
 		GROUP BY status ORDER BY status`)
 	if err != nil {
-		return h, err
+		return h, wrapErr("ExtractionHealth: select from link_extractions", err)
 	}
 	h.ByStatus24h = []ExtractionCount{}
 	for rows.Next() {
 		var c ExtractionCount
 		if err := rows.Scan(&c.Status, &c.Count); err != nil {
 			rows.Close()
-			return h, err
+			return h, wrapErr("ExtractionHealth: read row", err)
 		}
 		h.ByStatus24h = append(h.ByStatus24h, c)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return h, err
+		return h, wrapErr("ExtractionHealth: read rows", err)
 	}
 
 	if err := s.Pool.QueryRow(ctx, `
 		SELECT count(*), COALESCE(EXTRACT(EPOCH FROM now() - min(next_attempt_at))::float8, 0)
 		FROM link_extractions WHERE status = 'pending' AND next_attempt_at <= now()`).Scan(&h.Pending, &h.OldestDue); err != nil {
-		return h, err
+		return h, wrapErr("ExtractionHealth: select from link_extractions", err)
 	}
 	if err := s.Pool.QueryRow(ctx, `
 		SELECT count(*) FROM link_extractions
 		WHERE status = 'processing' AND updated_at < now() - interval '30 minutes'`).Scan(&h.Stuck); err != nil {
-		return h, err
+		return h, wrapErr("ExtractionHealth: select from link_extractions", err)
 	}
 
 	rows, err = s.Pool.Query(ctx, `
@@ -289,14 +289,14 @@ func (s *Store) ExtractionHealth(ctx context.Context) (ExtractionHealth, error) 
 		ORDER BY e.updated_at DESC
 		LIMIT 50`)
 	if err != nil {
-		return h, err
+		return h, wrapErr("ExtractionHealth: select from link_extractions", err)
 	}
 	defer rows.Close()
 	h.RecentFailed = []ExtractionFailure{}
 	for rows.Next() {
 		var f ExtractionFailure
 		if err := rows.Scan(&f.URL, &f.Platform, &f.Status, &f.Attempts, &f.Error, &f.UpdatedAt, &f.Savers); err != nil {
-			return h, err
+			return h, wrapErr("ExtractionHealth: read row", err)
 		}
 		f.Error = clipErr(f.Error, 500)
 		h.RecentFailed = append(h.RecentFailed, f)

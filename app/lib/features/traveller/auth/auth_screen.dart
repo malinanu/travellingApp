@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
+import '../../../core/api/api_error.dart';
 import '../../../core/l10n/l10n_provider.dart';
 import '../../../core/l10n/language_selector_sheet.dart';
 import '../../../core/theme/palette.dart';
@@ -238,17 +239,16 @@ class _AuthScreenState extends ConsumerState<AuthScreen> with RequiredFields {
         err = await ref.read(authProvider.notifier).googleAuth(idToken);
       }
     } on GoogleSignInException catch (e) {
-      debugPrint('Google sign-in: ${e.code.name} ${e.description ?? ''}');
+      // The code and Google's own description are for developers only.
+      debugPrint('auth: Google sign-in failed: code=${e.code.name} description=${e.description ?? '-'}');
       final detail = e.description?.trim() ?? '';
       if (e.code == GoogleSignInExceptionCode.canceled && detail.isEmpty) {
         cancelled = true;
       } else {
-        err = detail.isEmpty
-            ? 'Google sign-in failed (${e.code.name}).'
-            : 'Google sign-in failed (${e.code.name}): $detail';
+        err = "Google sign-in didn't work. Please try again, or sign in with your email.";
       }
-    } catch (e) {
-      debugPrint('Google sign-in: $e');
+    } catch (e, st) {
+      logFailure('auth: Google sign-in', e, stack: st);
       err = 'Google sign-in is not available right now.';
     }
     if (!mounted) return;
@@ -308,9 +308,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen> with RequiredFields {
       if (e.code == AuthorizationErrorCode.canceled) {
         cancelled = true;
       } else {
-        err = 'Sign in with Apple failed (${e.code.name}).';
+        debugPrint('auth: Sign in with Apple failed: code=${e.code.name}');
+        err = "Sign in with Apple didn't work. Please try again, or sign in with your email.";
       }
-    } catch (e) {
+    } catch (e, st) {
+      logFailure('auth: Sign in with Apple', e, stack: st);
       err = 'Sign in with Apple is not available right now.';
     }
     if (!mounted) return;

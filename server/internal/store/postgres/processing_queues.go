@@ -50,7 +50,7 @@ func (s *Store) ThumbnailQueue(ctx context.Context, limit int) (ThumbnailQueue, 
 		       count(*) FILTER (WHERE thumb_status = 'error')
 		FROM media WHERE kind = 'image' AND status = 'ready' AND thumb_status IN ('pending', 'error')`).
 		Scan(&q.Pending, &q.OldestPendingSecs, &q.Failed); err != nil {
-		return q, err
+		return q, wrapErr("ThumbnailQueue: select from media", err)
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT m.id, m.owner_type, m.owner_id, COALESCE(v.name, ''), m.role, m.content_type, m.size,
@@ -60,14 +60,14 @@ func (s *Store) ThumbnailQueue(ctx context.Context, limit int) (ThumbnailQueue, 
 		WHERE m.kind = 'image' AND m.status = 'ready' AND m.thumb_status = 'error'
 		ORDER BY m.created_at DESC LIMIT $1`, limit)
 	if err != nil {
-		return q, err
+		return q, wrapErr("ThumbnailQueue: select from media", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var f FailedThumbnail
 		if err := rows.Scan(&f.ID, &f.OwnerType, &f.OwnerID, &f.OwnerName, &f.Role, &f.ContentType, &f.Size,
 			&f.Attempts, &f.Error, &f.CreatedAt); err != nil {
-			return q, err
+			return q, wrapErr("ThumbnailQueue: read row", err)
 		}
 		q.FailedItems = append(q.FailedItems, f)
 	}
@@ -82,7 +82,7 @@ func (s *Store) RetryThumbnail(ctx context.Context, mediaID string) (ok bool, er
 		UPDATE media SET thumb_status = 'pending', thumb_attempts = 0, thumb_error = ''
 		WHERE id = $1 AND kind = 'image' AND status = 'ready' AND thumb_status = 'error'`, mediaID)
 	if err != nil {
-		return false, err
+		return false, wrapErr("RetryThumbnail: update media", err)
 	}
 	return tag.RowsAffected() > 0, nil
 }
@@ -130,7 +130,7 @@ func (s *Store) BRCertQueue(ctx context.Context, limit int) (BRCertQueue, error)
 		       count(*) FILTER (WHERE br_cert_verify_status = 'invalid')
 		FROM vendors WHERE `+brCertQueueWhere).
 		Scan(&q.OCRPending, &q.OCRFailed, &q.VerifyPending, &q.ManualReview, &q.Invalid); err != nil {
-		return q, err
+		return q, wrapErr("BRCertQueue: query row", err)
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT id, name, status, br_cert_number, br_cert_ocr_status, br_cert_ocr_error,
@@ -140,14 +140,14 @@ func (s *Store) BRCertQueue(ctx context.Context, limit int) (BRCertQueue, error)
 		         submitted_at DESC NULLS LAST, id
 		LIMIT $1`, limit)
 	if err != nil {
-		return q, err
+		return q, wrapErr("BRCertQueue: query", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var it BRCertQueueItem
 		if err := rows.Scan(&it.VendorID, &it.VendorName, &it.VendorStatus, &it.CertNumber, &it.OCRStatus, &it.OCRError,
 			&it.VerifyStatus, &it.Message, &it.Attempts); err != nil {
-			return q, err
+			return q, wrapErr("BRCertQueue: read row", err)
 		}
 		it.Retryable = brCertRetryable(it.OCRStatus, it.VerifyStatus, it.CertNumber)
 		q.Items = append(q.Items, it)
@@ -182,7 +182,7 @@ func (s *Store) RetryBRCert(ctx context.Context, vendorID string) (BRCertRetry, 
 	var out BRCertRetry
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return out, err
+		return out, wrapErr("RetryBRCert: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	var ocrStatus, verifyStatus, number string
@@ -196,12 +196,12 @@ func (s *Store) RetryBRCert(ctx context.Context, vendorID string) (BRCertRetry, 
 		return out, ErrNotFound
 	}
 	if err != nil {
-		return out, err
+		return out, wrapErr("RetryBRCert: select from vendors", err)
 	}
 	if ocrStatus == string(domain.BRCertOCRError) && hasDoc {
 		if _, err := tx.Exec(ctx, `UPDATE vendors SET br_cert_ocr_status = $2, br_cert_ocr_error = '' WHERE id = $1`,
 			vendorID, domain.BRCertOCRPending); err != nil {
-			return out, err
+			return out, wrapErr("RetryBRCert: update vendors", err)
 		}
 		out.OCR = true
 	}
@@ -209,7 +209,7 @@ func (s *Store) RetryBRCert(ctx context.Context, vendorID string) (BRCertRetry, 
 		if _, err := tx.Exec(ctx, `
 			UPDATE vendors SET br_cert_verify_status = $2, br_cert_attempts = 0, br_cert_message = '', br_cert_company_name = ''
 			WHERE id = $1`, vendorID, domain.BRCertVerifyPending); err != nil {
-			return out, err
+			return out, wrapErr("RetryBRCert: update vendors", err)
 		}
 		out.Verify = true
 	}
@@ -257,19 +257,19 @@ func (s *Store) TranscriptQueue(ctx context.Context, status string, limit int) (
 		WHERE c.type = 'audio' AND c.audio_path <> '' AND c.status <> 'archived'
 		GROUP BY 1 ORDER BY 1`)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, wrapErr("TranscriptQueue: select from content_items", err)
 	}
 	for rows.Next() {
 		var c TranscriptStatusCount
 		if err := rows.Scan(&c.Status, &c.Count); err != nil {
 			rows.Close()
-			return nil, nil, err
+			return nil, nil, wrapErr("TranscriptQueue: read row", err)
 		}
 		counts = append(counts, c)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, wrapErr("TranscriptQueue: read rows", err)
 	}
 
 	items := []TranscriptQueueItem{}
@@ -285,14 +285,14 @@ func (s *Store) TranscriptQueue(ctx context.Context, status string, limit int) (
 		         COALESCE(t.updated_at, c.created_at) DESC
 		LIMIT $2`, status, limit)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, wrapErr("TranscriptQueue: select from content_items", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var it TranscriptQueueItem
 		if err := rows.Scan(&it.ContentID, &it.Title, &it.ContentStatus, &it.Status, &it.Attempts, &it.Error,
 			&it.Language, &it.DurationSec, &it.Lines, &it.Edited, &it.UpdatedAt); err != nil {
-			return nil, nil, err
+			return nil, nil, wrapErr("TranscriptQueue: read row", err)
 		}
 		items = append(items, it)
 	}
@@ -310,5 +310,5 @@ func (s *Store) TranscriptRetryTarget(ctx context.Context, contentID string) (au
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", ErrNotFound
 	}
-	return audioPath, status, err
+	return audioPath, status, wrapErr("TranscriptRetryTarget: select from content_items", err)
 }

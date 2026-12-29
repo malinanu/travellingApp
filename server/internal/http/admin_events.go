@@ -66,13 +66,13 @@ func normalizeEventTags(in []string, max int) ([]string, error) {
 			continue
 		}
 		if len([]rune(t)) > 40 {
-			return nil, fmt.Errorf("tag %q is longer than 40 characters", t)
+			return nil, fmt.Errorf("The tag %q is longer than 40 characters. Please shorten it.", t)
 		}
 		seen[t] = true
 		out = append(out, t)
 	}
 	if len(out) > max {
-		return nil, fmt.Errorf("at most %d tags", max)
+		return nil, fmt.Errorf("An event can have at most %d tags.", max)
 	}
 	return out, nil
 }
@@ -155,7 +155,7 @@ func (s *Server) notifyEventSavers(ctx context.Context, ev domain.Event, body st
 		ids, err := s.Store.EventSaverIDs(ctx, ev.ID, after, eventSaverPage)
 		if err != nil {
 			// The edit itself already succeeded; a missed notice is logged.
-			log.Printf("events: savers of %s: %v", ev.ID, err)
+			log.Printf("events: load savers of event=%s to notify (%d notified so far): %v", ev.ID, total, err)
 			return total
 		}
 		if len(ids) == 0 {
@@ -190,7 +190,7 @@ func applyAdminEventEdit(existing domain.Event, req adminEventEditReq, maxTags i
 	ev := existing
 	ev.Title = strings.TrimSpace(req.Title)
 	if ev.Title == "" {
-		return ev, "title is required"
+		return ev, "Please give the event a title."
 	}
 	startsAt, endsAt, errMsg := parseEventTimes(req.StartsAt, req.EndsAt)
 	if errMsg != "" {
@@ -198,11 +198,11 @@ func applyAdminEventEdit(existing domain.Event, req adminEventEditReq, maxTags i
 	}
 	ev.StartsAt, ev.EndsAt = startsAt, endsAt
 	if req.PriceMinor < 0 {
-		return ev, "priceMinor must not be negative"
+		return ev, "The price can't be negative."
 	}
 	ticket := strings.TrimSpace(req.TicketURL)
 	if !validTicketURL(ticket) {
-		return ev, "ticketUrl must be an http(s) link"
+		return ev, "The ticket link must start with http:// or https://."
 	}
 	tags, err := normalizeEventTags(req.Tags, maxTags)
 	if err != nil {
@@ -232,7 +232,7 @@ func applyAdminEventEdit(existing domain.Event, req adminEventEditReq, maxTags i
 		case domain.EventDraft, domain.EventPublished, domain.EventCancelled:
 			ev.Status = st
 		default:
-			return ev, "invalid status"
+			return ev, "The status must be draft, published or cancelled."
 		}
 	}
 	return ev, ""
@@ -300,7 +300,7 @@ func (s *Server) validateEventPlace(w http.ResponseWriter, r *http.Request, plac
 	}
 	if _, err := s.Store.PlaceByID(r.Context(), placeID); err != nil {
 		if errors.Is(err, postgres.ErrNotFound) {
-			writeErr(w, http.StatusBadRequest, "placeId not found")
+			writeErr(w, http.StatusBadRequest, "The place for this event couldn't be found.")
 			return false
 		}
 		storeErr(w, err)
@@ -350,12 +350,12 @@ func (s *Server) handleAdminDeleteEvent(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if existing.Status != domain.EventDraft {
-		writeErr(w, http.StatusConflict, "only draft events can be deleted; cancel a published event instead")
+		writeErr(w, http.StatusConflict, "Only draft events can be deleted. Cancel a published event instead.")
 		return
 	}
 	if err := s.Store.DeleteDraftEvent(r.Context(), id); err != nil {
 		if errors.Is(err, postgres.ErrNotFound) {
-			writeErr(w, http.StatusConflict, "only draft events can be deleted")
+			writeErr(w, http.StatusConflict, "Only draft events can be deleted.")
 			return
 		}
 		storeErr(w, err)
@@ -374,7 +374,7 @@ func (s *Server) handleSaveEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ev.Status != domain.EventPublished {
-		writeErr(w, http.StatusNotFound, "event not found")
+		writeErr(w, http.StatusNotFound, "That event couldn't be found.")
 		return
 	}
 	if err := s.Store.SaveEvent(r.Context(), c.Subject, ev.ID); err != nil {

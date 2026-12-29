@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -80,7 +81,7 @@ func ParseWebhook(body []byte) (WebhookEvents, error) {
 	}
 	var out WebhookEvents
 	if err := json.Unmarshal(body, &p); err != nil {
-		return out, err
+		return out, fmt.Errorf("messaging: WhatsApp webhook body is not valid JSON: %w", err)
 	}
 	if p.Object != "whatsapp_business_account" {
 		return out, nil

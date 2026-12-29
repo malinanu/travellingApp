@@ -18,14 +18,14 @@ type JobSetting struct {
 func (s *Store) JobSettings(ctx context.Context) (map[string]JobSetting, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT kind, paused, interval_secs, updated_by, updated_at FROM job_settings`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("JobSettings: select from job_settings", err)
 	}
 	defer rows.Close()
 	out := map[string]JobSetting{}
 	for rows.Next() {
 		var j JobSetting
 		if err := rows.Scan(&j.Kind, &j.Paused, &j.IntervalSecs, &j.UpdatedBy, &j.UpdatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("JobSettings: read row", err)
 		}
 		out[j.Kind] = j
 	}
@@ -36,7 +36,7 @@ func (s *Store) JobSettings(ctx context.Context) (map[string]JobSetting, error) 
 func (s *Store) JobPaused(ctx context.Context, kind string) (bool, error) {
 	var paused bool
 	err := s.Pool.QueryRow(ctx, `SELECT COALESCE((SELECT paused FROM job_settings WHERE kind = $1), false)`, kind).Scan(&paused)
-	return paused, err
+	return paused, wrapErr("JobPaused: select", err)
 }
 
 // SetJobPaused pauses or resumes a task, keeping any interval override.
@@ -46,7 +46,7 @@ func (s *Store) SetJobPaused(ctx context.Context, kind string, paused bool, by s
 		ON CONFLICT (kind) DO UPDATE SET paused = EXCLUDED.paused, updated_by = EXCLUDED.updated_by, updated_at = now()`,
 		kind, paused, by)
 	if err != nil {
-		return err
+		return wrapErr("SetJobPaused: insert into job_settings", err)
 	}
 	return s.pruneJobSetting(ctx, kind)
 }
@@ -59,7 +59,7 @@ func (s *Store) SetJobInterval(ctx context.Context, kind string, secs *int, by s
 		ON CONFLICT (kind) DO UPDATE SET interval_secs = EXCLUDED.interval_secs, updated_by = EXCLUDED.updated_by, updated_at = now()`,
 		kind, secs, by)
 	if err != nil {
-		return err
+		return wrapErr("SetJobInterval: insert into job_settings", err)
 	}
 	return s.pruneJobSetting(ctx, kind)
 }
@@ -67,5 +67,5 @@ func (s *Store) SetJobInterval(ctx context.Context, kind string, secs *int, by s
 // pruneJobSetting drops a row that no longer overrides anything.
 func (s *Store) pruneJobSetting(ctx context.Context, kind string) error {
 	_, err := s.Pool.Exec(ctx, `DELETE FROM job_settings WHERE kind = $1 AND NOT paused AND interval_secs IS NULL`, kind)
-	return err
+	return wrapErr("pruneJobSetting: delete from job_settings", err)
 }

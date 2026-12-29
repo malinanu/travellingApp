@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -153,13 +154,13 @@ func (s *Server) handleTripPlanDay(w http.ResponseWriter, r *http.Request) {
 	loc := taxonomy.Colombo()
 	day, err := time.ParseInLocation("2006-01-02", strings.TrimSpace(req.Date), loc)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "date must be a day like 2027-02-14.")
+		writeErr(w, http.StatusBadRequest, "The date must be a day like 2027-02-14.")
 		return
 	}
 	now := time.Now().In(loc)
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
 	if day.Before(today) || day.After(today.AddDate(0, 0, tripPlanMaxDaysAhead)) {
-		writeErr(w, http.StatusBadRequest, "Pick a day from today to 400 days ahead.")
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("Pick a day from today to %d days ahead.", tripPlanMaxDaysAhead))
 		return
 	}
 	if (req.Lat == nil) != (req.Lng == nil) {
@@ -167,32 +168,32 @@ func (s *Server) handleTripPlanDay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Lat != nil && !validLatLng(*req.Lat, *req.Lng) {
-		writeErr(w, http.StatusBadRequest, "lat or lng is out of range.")
+		writeErr(w, http.StatusBadRequest, "The location is out of range (lat -90 to 90, lng -180 to 180).")
 		return
 	}
 	if req.RadiusKm < 0 || req.RadiusKm > 100 {
-		writeErr(w, http.StatusBadRequest, "radiusKm must be between 0 and 100.")
+		writeErr(w, http.StatusBadRequest, "The search radius must be between 0 and 100 km.")
 		return
 	}
 	if req.Party != "" && matching.PartyCompany(req.Party) == "" {
-		writeErr(w, http.StatusBadRequest, "party must be solo, couple, family or friends.")
+		writeErr(w, http.StatusBadRequest, "Choose who's going: solo, couple, family or friends.")
 		return
 	}
 	switch req.Pace {
 	case "", matching.PaceRelaxed, matching.PaceBalanced, matching.PacePacked:
 	default:
-		writeErr(w, http.StatusBadRequest, "pace must be relaxed, balanced or packed.")
+		writeErr(w, http.StatusBadRequest, "Choose a pace: relaxed, balanced or packed.")
 		return
 	}
 
 	cfg, err := s.Store.MatchSettings(ctx)
 	if err != nil {
-		log.Printf("trip plan: read match settings: %v (using defaults)", err)
+		log.Printf("trip plan: read match settings failed, using defaults: %v", err)
 		cfg = matching.Defaults()
 	}
 	vcfg, err := s.Store.MatchVisitorSettings(ctx)
 	if err != nil {
-		log.Printf("trip plan: read visitor settings: %v (using defaults)", err)
+		log.Printf("trip plan: read visitor settings failed, using defaults: %v", err)
 		vcfg = matching.VisitorDefaults()
 	}
 	slots := cleanIDs(req.Slots, 10, vcfg.HasSlot)
@@ -207,7 +208,7 @@ func (s *Server) handleTripPlanDay(w http.ResponseWriter, r *http.Request) {
 	}
 	profile, used, err := s.tripPlanProfile(ctx, userID)
 	if err != nil {
-		storeErr(w, err)
+		writeInternalErr(w, err, "trip plan: load profile")
 		return
 	}
 
@@ -215,7 +216,7 @@ func (s *Server) handleTripPlanDay(w http.ResponseWriter, r *http.Request) {
 	date := day.Format("2006-01-02")
 	td, tripID, err := s.loadTripDay(ctx, req.TripID, date)
 	if err != nil {
-		storeErr(w, err)
+		writeInternalErr(w, err, "trip plan: load trip day "+date)
 		return
 	}
 	destID := strings.TrimSpace(req.DestinationID)
@@ -244,7 +245,7 @@ func (s *Server) handleTripPlanDay(w http.ResponseWriter, r *http.Request) {
 	if fromDest != "" {
 		d, ok, err := s.destinationByID(ctx, fromDest)
 		if err != nil {
-			storeErr(w, err)
+			writeInternalErr(w, err, "trip plan: load destination "+fromDest)
 			return
 		}
 		if !ok {
@@ -286,7 +287,7 @@ func (s *Server) handleTripPlanDay(w http.ResponseWriter, r *http.Request) {
 
 	dp, err := s.runTripDayPlan(ctx, in, td.Picked, matchingProfile(profile), cfg, vcfg, today)
 	if err != nil {
-		storeErr(w, err)
+		writeInternalErr(w, err, "trip plan: plan day "+date)
 		return
 	}
 	plan, maps, snap := dp.Slots, dp.Maps, dp.Weather

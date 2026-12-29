@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -106,7 +107,7 @@ func (s *Server) activeHelpArticles(ctx context.Context, audience string) ([]dom
 	}
 	list, err := s.Store.HelpArticles(ctx, audience, true)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("load %s help articles: %w", audience, err)
 	}
 	if s.Cache != nil {
 		if raw, err := json.Marshal(list); err == nil {
@@ -133,7 +134,7 @@ func (s *Server) handlePublicHelp(w http.ResponseWriter, r *http.Request) {
 		audience = domain.HelpAudienceTraveller
 	}
 	if !slices.Contains(domain.HelpAudiences, audience) {
-		writeErr(w, http.StatusBadRequest, "audience must be traveller or vendor")
+		writeErr(w, http.StatusBadRequest, "Audience must be traveller or vendor.")
 		return
 	}
 	list, err := s.activeHelpArticles(r.Context(), audience)
@@ -199,7 +200,7 @@ func (s *Server) handlePublicLegal(w http.ResponseWriter, r *http.Request) {
 		// are never public.
 		n, convErr := strconv.Atoi(v)
 		if convErr != nil || n < 1 {
-			writeErr(w, http.StatusBadRequest, "version must be a positive number")
+			writeErr(w, http.StatusBadRequest, "Version must be a positive number.")
 			return
 		}
 		d, err = s.publishedLegalVersion(r.Context(), docType, n)
@@ -410,13 +411,15 @@ func (s *Server) invalidateHelpCache(ctx context.Context) {
 	for _, a := range domain.HelpAudiences {
 		keys = append(keys, helpCacheKey(a))
 	}
-	_ = s.Cache.Del(ctx, keys...)
+	if err := s.Cache.Del(ctx, keys...); err != nil {
+		log.Printf("help: clear FAQ cache (old answers may show until it expires): %v", err)
+	}
 }
 
 func (s *Server) handleAdminHelpList(w http.ResponseWriter, r *http.Request) {
 	audience := r.URL.Query().Get("audience")
 	if audience != "" && !slices.Contains(domain.HelpAudiences, audience) {
-		writeErr(w, http.StatusBadRequest, "audience must be traveller or vendor")
+		writeErr(w, http.StatusBadRequest, "Audience must be traveller or vendor.")
 		return
 	}
 	list, err := s.Store.HelpArticles(r.Context(), audience, false)
@@ -645,7 +648,9 @@ func (s *Server) handleAdminLegalPublish(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if s.Cache != nil {
-		_ = s.Cache.Del(r.Context(), legalCacheKey(t))
+		if err := s.Cache.Del(r.Context(), legalCacheKey(t)); err != nil {
+			log.Printf("legal: clear %s cache after publishing v%d (the old version may show until it expires): %v", t, d.Version, err)
+		}
 	}
 	s.logAdminAction(r.Context(), "legal.publish", "legal_document", d.ID,
 		map[string]any{"type": t, "version": d.Version, "title": d.Title, "changeNote": d.ChangeNote})

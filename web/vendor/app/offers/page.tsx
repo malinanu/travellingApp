@@ -36,7 +36,7 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 
 import type { BookableService, GrowthBlob, Offer, OfferStatus } from '@spotto/shared';
 import {
-  EmptyState, FieldError, fieldErrorId, requiredRule, useAutoSave, useConfirm, useRequiredFields, type FieldRules, BRAND_NAME,
+  EmptyState, FieldError, fieldErrorId, requiredRule, useAutoSave, useConfirm, useRequiredFields, type FieldRules, BRAND_NAME, errorMessage,
 } from '@spotto/shared';
 import { DealsFreePeriodNotice } from '../../components/deals-free-period';
 import { LoadError } from '../../components/load-error';
@@ -369,7 +369,7 @@ function OffersPageInner() {
       if (vars.resetAfter) resetForm();
       else setDirty(false);
     },
-    onError: (e) => setError(e instanceof Error ? e.message : 'Failed to save'),
+    onError: (e) => setError(errorMessage(e, 'Couldn’t save. Please try again.')),
   });
 
   const canAutoSaveOffer = editingId != null && editingStatus != null;
@@ -396,7 +396,7 @@ function OffersPageInner() {
       api.patch(`/vendor/offers/${id}/status`, { status }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['offers'] }),
     // e.g. putting a deal back out after the free period (402).
-    onError: (e) => window.alert(e instanceof Error ? e.message : 'Could not change the offer.'),
+    onError: (e) => window.alert(errorMessage(e, 'Could not change the offer.')),
   });
 
   const remove = useMutation({
@@ -1108,7 +1108,7 @@ function OffersPageInner() {
 
             {sendFlashSale.isError && (
               <p className="text-[13px] font-bold mt-4 text-center text-coral">
-                {sendFlashSale.error instanceof Error ? sendFlashSale.error.message : 'Could not broadcast — please try again.'}
+                {errorMessage(sendFlashSale.error, 'Could not broadcast — please try again.')}
               </p>
             )}
             {sendFlashSale.isSuccess && (

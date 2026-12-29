@@ -23,7 +23,7 @@ func scanVendorSub(row pgx.Row) (domain.VendorSubscription, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrNotFound
 	}
-	return s, err
+	return s, wrapErr("scanVendorSub: read row", err)
 }
 
 // VendorSubscription returns the vendor's plan, or ErrNotFound when the
@@ -38,7 +38,7 @@ func (s *Store) CreatePaymentOrder(ctx context.Context, o domain.PaymentOrder) e
 		INSERT INTO payment_orders (order_id, kind, vendor_id, user_id, package_slug, billing_interval, amount_cents, currency, status)
 		VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7, $8, 'pending')`,
 		o.OrderID, o.Kind, o.VendorID, o.UserID, o.PackageSlug, o.Interval, o.AmountCents, o.Currency)
-	return err
+	return wrapErr("CreatePaymentOrder: insert into payment_orders", err)
 }
 
 func (s *Store) PaymentOrder(ctx context.Context, orderID string) (domain.PaymentOrder, error) {
@@ -57,7 +57,7 @@ func (s *Store) PaymentOrder(ctx context.Context, orderID string) (domain.Paymen
 	if interval != nil {
 		o.Interval = *interval
 	}
-	return o, err
+	return o, wrapErr("PaymentOrder: select from payment_orders", err)
 }
 
 // BillingPaymentEvent is a verified PayHere notification, already matched to its
@@ -116,7 +116,7 @@ func recordTransaction(ctx context.Context, tx pgx.Tx, ev BillingPaymentEvent) (
 		ev.Order.UserID, ev.Order.VendorID, ev.AmountCents, ev.Currency, status, ev.Description,
 		paymentID, ev.Order.OrderID, ev.StatusCode, ev.Order.Kind, raw)
 	if err != nil {
-		return false, err
+		return false, wrapErr("recordTransaction: insert into payment_transactions", err)
 	}
 	return tag.RowsAffected() == 1, nil
 }
@@ -132,12 +132,12 @@ func (s *Store) ApplySubscriptionPayment(ctx context.Context, ev BillingPaymentE
 	vendorID := *ev.Order.VendorID
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return out, err
+		return out, wrapErr("ApplySubscriptionPayment: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM vendors WHERE id = $1 FOR UPDATE`, vendorID); err != nil {
-		return out, err
+		return out, wrapErr("ApplySubscriptionPayment: select from vendors", err)
 	}
 	fresh, err := recordTransaction(ctx, tx, ev)
 	if err != nil {
@@ -209,12 +209,12 @@ func (s *Store) ApplySubscriptionPayment(ctx context.Context, ev BillingPaymentE
 				last_payment_failed_at = NULL, updated_at = now()`,
 			vendorID, ev.Order.PackageSlug, ev.Order.Interval, status, int(ev.Order.AmountCents/100), ev.Order.Currency,
 			subID, periodEnd, cancelAtEnd); err != nil {
-			return out, err
+			return out, wrapErr("ApplySubscriptionPayment: insert into vendor_subscriptions", err)
 		}
 		// The tier is the admin's call, so paying doesn't change it. The
 		// vendor portal only checks out the vendor's own tier.
 		if _, err := tx.Exec(ctx, `UPDATE payment_orders SET status = 'paid', updated_at = now() WHERE order_id = $1`, ev.Order.OrderID); err != nil {
-			return out, err
+			return out, wrapErr("ApplySubscriptionPayment: update payment_orders", err)
 		}
 		out.Activated, out.Status = true, status
 		if _, err := insertOutboxEvent(ctx, tx, domain.TopicBilling, vendorID, "subscription.activated", map[string]any{
@@ -233,7 +233,7 @@ func (s *Store) ApplySubscriptionPayment(ctx context.Context, ev BillingPaymentE
 		if hasCur && ours && curLive {
 			if _, err := tx.Exec(ctx, `UPDATE vendor_subscriptions SET status = 'past_due', last_payment_failed_at = $2,
 				updated_at = now() WHERE vendor_id = $1`, vendorID, now); err != nil {
-				return out, err
+				return out, wrapErr("ApplySubscriptionPayment: update vendor_subscriptions", err)
 			}
 			out.Status = domain.SubPastDue
 			if _, err := insertOutboxEvent(ctx, tx, domain.TopicBilling, vendorID, "subscription.past_due", map[string]any{
@@ -246,7 +246,7 @@ func (s *Store) ApplySubscriptionPayment(ctx context.Context, ev BillingPaymentE
 		}
 		if _, err := tx.Exec(ctx, `UPDATE payment_orders SET status = 'failed', updated_at = now()
 			WHERE order_id = $1 AND status = 'pending'`, ev.Order.OrderID); err != nil {
-			return out, err
+			return out, wrapErr("ApplySubscriptionPayment: update payment_orders", err)
 		}
 
 	case -3: // charged back: the money went back, so the plan ends now
@@ -269,13 +269,13 @@ func (s *Store) ApplySubscriptionPayment(ctx context.Context, ev BillingPaymentE
 		if hasCur && ours && curLive && ev.ItemRecStatus == "-1" {
 			if _, err := tx.Exec(ctx, `UPDATE vendor_subscriptions SET status = 'cancelled', cancel_at_period_end = true,
 				updated_at = now() WHERE vendor_id = $1`, vendorID); err != nil {
-				return out, err
+				return out, wrapErr("ApplySubscriptionPayment: update vendor_subscriptions", err)
 			}
 			out.Status = domain.SubCancelled
 		}
 		if _, err := tx.Exec(ctx, `UPDATE payment_orders SET status = 'cancelled', updated_at = now()
 			WHERE order_id = $1 AND status = 'pending'`, ev.Order.OrderID); err != nil {
-			return out, err
+			return out, wrapErr("ApplySubscriptionPayment: update payment_orders", err)
 		}
 	}
 	return out, s.commitWithCancel(ctx, tx, vendorID, &out)
@@ -294,7 +294,7 @@ func (s *Store) commitWithCancel(ctx context.Context, tx pgx.Tx, vendorID string
 		}
 		out.CancelQueued = true
 	}
-	return tx.Commit(ctx)
+	return wrapErr("commitWithCancel: commit", tx.Commit(ctx))
 }
 
 // expireInTx ends the vendor's paid plan. Their tier stays: only an admin
@@ -302,7 +302,7 @@ func (s *Store) commitWithCancel(ctx context.Context, tx pgx.Tx, vendorID string
 func expireInTx(ctx context.Context, tx pgx.Tx, vendorID string) error {
 	_, err := tx.Exec(ctx, `UPDATE vendor_subscriptions SET status = 'expired', cancel_at_period_end = false,
 		updated_at = now() WHERE vendor_id = $1`, vendorID)
-	return err
+	return wrapErr("expireInTx: update vendor_subscriptions", err)
 }
 
 // ApplyCardPreapproval records a verified preapproval notification and, on
@@ -311,7 +311,7 @@ func expireInTx(ctx context.Context, tx pgx.Tx, vendorID string) error {
 func (s *Store) ApplyCardPreapproval(ctx context.Context, ev BillingPaymentEvent, pm domain.PaymentMethod) (bool, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return false, err
+		return false, wrapErr("ApplyCardPreapproval: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	fresh, err := recordTransaction(ctx, tx, ev)
@@ -328,12 +328,12 @@ func (s *Store) ApplyCardPreapproval(ctx context.Context, ev BillingPaymentEvent
 				NOT EXISTS (SELECT 1 FROM payment_methods WHERE user_id = $2), $9, $10)`,
 			pm.ID, pm.UserID, pm.Method, pm.Brand, pm.Last4, pm.ExpMonth, pm.ExpYear, pm.HolderName,
 			pm.TokenEnc, ev.Order.OrderID); err != nil {
-			return false, err
+			return false, wrapErr("ApplyCardPreapproval: insert into payment_methods", err)
 		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE payment_orders SET status = $2, updated_at = now() WHERE order_id = $1`,
 		ev.Order.OrderID, orderStatus); err != nil {
-		return false, err
+		return false, wrapErr("ApplyCardPreapproval: update payment_orders", err)
 	}
 	return true, tx.Commit(ctx)
 }
@@ -352,7 +352,7 @@ func (s *Store) ScheduleVendorDowngrade(ctx context.Context, vendorID string) (s
 		return "", nil
 	}
 	if err != nil || subID == nil {
-		return "", err
+		return "", wrapErr("ScheduleVendorDowngrade: update vendor_subscriptions", err)
 	}
 	return *subID, nil
 }
@@ -367,7 +367,7 @@ func (s *Store) ScheduleVendorDowngrade(ctx context.Context, vendorID string) (s
 func (s *Store) ExpireLapsedSubscriptions(ctx context.Context, now time.Time, grace time.Duration) ([]string, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ExpireLapsedSubscriptions: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	rows, err := tx.Query(ctx, `
@@ -377,20 +377,20 @@ func (s *Store) ExpireLapsedSubscriptions(ctx context.Context, now time.Time, gr
 		   OR (status = 'past_due' AND COALESCE(current_period_end, last_payment_failed_at) <= $1 - make_interval(secs => $2))
 		RETURNING vendor_id`, now, grace.Seconds())
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ExpireLapsedSubscriptions: update vendor_subscriptions", err)
 	}
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			rows.Close()
-			return nil, err
+			return nil, wrapErr("ExpireLapsedSubscriptions: read row", err)
 		}
 		ids = append(ids, id)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return nil, err
+		return nil, wrapErr("ExpireLapsedSubscriptions: read rows", err)
 	}
 	rows.Close()
 	for _, id := range ids {
@@ -403,7 +403,7 @@ func (s *Store) ExpireLapsedSubscriptions(ctx context.Context, now time.Time, gr
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return nil, err
+		return nil, wrapErr("ExpireLapsedSubscriptions: commit", err)
 	}
 	return ids, nil
 }
@@ -417,7 +417,7 @@ func (s *Store) ExpireLapsedSubscriptions(ctx context.Context, now time.Time, gr
 func (s *Store) GrantManualPlan(ctx context.Context, vendorID string, until time.Time) (string, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return "", err
+		return "", wrapErr("GrantManualPlan: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	var slug string
@@ -426,7 +426,7 @@ func (s *Store) GrantManualPlan(ctx context.Context, vendorID string, until time
 		return "", ErrNotFound
 	}
 	if err != nil {
-		return "", err
+		return "", wrapErr("GrantManualPlan: select from vendors", err)
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO vendor_subscriptions (vendor_id, package_slug, status, amount, provider, current_period_end, cancel_at_period_end)
@@ -435,7 +435,7 @@ func (s *Store) GrantManualPlan(ctx context.Context, vendorID string, until time
 			provider = 'manual', payhere_subscription_id = NULL, current_period_end = EXCLUDED.current_period_end,
 			cancel_at_period_end = true, last_payment_failed_at = NULL, updated_at = now()`,
 		vendorID, slug, until); err != nil {
-		return "", err
+		return "", wrapErr("GrantManualPlan: insert into vendor_subscriptions", err)
 	}
 	if _, err := insertOutboxEvent(ctx, tx, domain.TopicBilling, vendorID, "subscription.granted", map[string]any{
 		"vendorId":    vendorID,
@@ -455,7 +455,7 @@ func (s *Store) TransactionsByVendor(ctx context.Context, vendorID string, limit
 			order_id, kind, created_at
 		FROM payment_transactions WHERE vendor_id = $1 ORDER BY created_at DESC LIMIT $2`, vendorID, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("TransactionsByVendor: select from payment_transactions", err)
 	}
 	defer rows.Close()
 	out := []domain.PaymentTransaction{}
@@ -463,7 +463,7 @@ func (s *Store) TransactionsByVendor(ctx context.Context, vendorID string, limit
 		var t domain.PaymentTransaction
 		if err := rows.Scan(&t.ID, &t.UserID, &t.VendorID, &t.AmountCents, &t.Currency, &t.Status, &t.Description,
 			&t.Provider, &t.ProviderPaymentID, &t.OrderID, &t.Kind, &t.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("TransactionsByVendor: read row", err)
 		}
 		out = append(out, t)
 	}
@@ -493,7 +493,7 @@ func (s *Store) RevenueSummary(ctx context.Context, now time.Time) (RevenueSumma
 			(SELECT (COALESCE(sum(amount_cents), 0) / 100)::bigint FROM payment_transactions
 				WHERE status = 'succeeded' AND kind = 'vendor_subscription' AND created_at >= $2::timestamptz)
 		FROM vendor_subscriptions`, now, yearStart).Scan(&r.MRR, &r.PayingVendors, &r.CompedVendors, &r.Revenue30d, &r.RevenueThisYear)
-	return r, err
+	return r, wrapErr("RevenueSummary: select from vendor_subscriptions", err)
 }
 
 // ---- saved cards ----
@@ -503,7 +503,7 @@ func (s *Store) PaymentMethodsByUser(ctx context.Context, userID string) ([]doma
 		SELECT id, user_id, provider, method, brand, last4, exp_month, exp_year, holder_name, is_default, created_at
 		FROM payment_methods WHERE user_id = $1 ORDER BY is_default DESC, created_at DESC`, userID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("PaymentMethodsByUser: select from payment_methods", err)
 	}
 	defer rows.Close()
 	methods := []domain.PaymentMethod{}
@@ -511,7 +511,7 @@ func (s *Store) PaymentMethodsByUser(ctx context.Context, userID string) ([]doma
 		var pm domain.PaymentMethod
 		if err := rows.Scan(&pm.ID, &pm.UserID, &pm.Provider, &pm.Method, &pm.Brand, &pm.Last4, &pm.ExpMonth,
 			&pm.ExpYear, &pm.HolderName, &pm.IsDefault, &pm.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("PaymentMethodsByUser: read row", err)
 		}
 		methods = append(methods, pm)
 	}
@@ -530,7 +530,7 @@ func (s *Store) PaymentMethodByID(ctx context.Context, userID, id string) (domai
 	if errors.Is(err, pgx.ErrNoRows) {
 		return pm, ErrNotFound
 	}
-	return pm, err
+	return pm, wrapErr("PaymentMethodByID: select from payment_methods", err)
 }
 
 // DeletePaymentMethod removes a saved card (and its token). If it was the
@@ -538,12 +538,12 @@ func (s *Store) PaymentMethodByID(ctx context.Context, userID, id string) (domai
 func (s *Store) DeletePaymentMethod(ctx context.Context, userID, id string) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("DeletePaymentMethod: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	tag, err := tx.Exec(ctx, `DELETE FROM payment_methods WHERE id = $1 AND user_id = $2`, id, userID)
 	if err != nil {
-		return err
+		return wrapErr("DeletePaymentMethod: delete from payment_methods", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -552,29 +552,29 @@ func (s *Store) DeletePaymentMethod(ctx context.Context, userID, id string) erro
 		UPDATE payment_methods SET is_default = true
 		WHERE id = (SELECT id FROM payment_methods WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1)
 		  AND NOT EXISTS (SELECT 1 FROM payment_methods WHERE user_id = $1 AND is_default)`, userID); err != nil {
-		return err
+		return wrapErr("DeletePaymentMethod: update payment_methods", err)
 	}
-	return tx.Commit(ctx)
+	return wrapErr("DeletePaymentMethod: commit", tx.Commit(ctx))
 }
 
 func (s *Store) SetDefaultPaymentMethod(ctx context.Context, userID, id string) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("SetDefaultPaymentMethod: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	var exists bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM payment_methods WHERE id = $1 AND user_id = $2)`,
 		id, userID).Scan(&exists); err != nil {
-		return err
+		return wrapErr("SetDefaultPaymentMethod: select", err)
 	}
 	if !exists {
 		return ErrNotFound
 	}
 	if _, err := tx.Exec(ctx, `UPDATE payment_methods SET is_default = (id = $2) WHERE user_id = $1`, userID, id); err != nil {
-		return err
+		return wrapErr("SetDefaultPaymentMethod: update payment_methods", err)
 	}
-	return tx.Commit(ctx)
+	return wrapErr("SetDefaultPaymentMethod: commit", tx.Commit(ctx))
 }
 
 // adminSubscriptions returns one row per vendor for the admin billing views.
@@ -604,7 +604,7 @@ func (s *Store) adminSubscriptions(ctx context.Context, where string, args ...an
 		LEFT JOIN vendor_subscriptions vs ON vs.vendor_id = v.id
 		`+where, args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("adminSubscriptions: query", err)
 	}
 	defer rows.Close()
 	out := []domain.Subscription{}
@@ -613,7 +613,7 @@ func (s *Store) adminSubscriptions(ctx context.Context, where string, args ...an
 		var vendorID string
 		if err := rows.Scan(&sub.ID, &sub.Vendor, &sub.Town, &sub.Tier, &sub.MRR, &sub.RenewsAt, &sub.State,
 			&sub.Since, &sub.Provider, &sub.Interval, &sub.Amount, &sub.Currency); err != nil {
-			return nil, err
+			return nil, wrapErr("adminSubscriptions: read row", err)
 		}
 		vendorID = sub.ID
 		sub.VendorID = &vendorID

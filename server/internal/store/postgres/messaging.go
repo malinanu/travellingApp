@@ -19,11 +19,11 @@ func (s *Store) MessagingSettings(ctx context.Context) (messaging.Settings, erro
 		return messaging.DefaultSettings(), nil
 	}
 	if err != nil {
-		return messaging.DefaultSettings(), err
+		return messaging.DefaultSettings(), wrapErr("MessagingSettings: select from platform_settings", err)
 	}
 	var st messaging.Settings
 	if err := json.Unmarshal(raw, &st); err != nil {
-		return messaging.DefaultSettings(), err
+		return messaging.DefaultSettings(), wrapErr("MessagingSettings: decode json", err)
 	}
 	return st.Normalize(), nil
 }
@@ -32,7 +32,7 @@ func (s *Store) SetMessagingSettings(ctx context.Context, st messaging.Settings)
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO platform_settings (key, value) VALUES ('messaging', $1)
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, jsonb(st.Normalize()))
-	return err
+	return wrapErr("SetMessagingSettings: insert into platform_settings", err)
 }
 
 // WhatsAppOptedIn reports whether phoneKey has a standing opt-in.
@@ -42,7 +42,7 @@ func (s *Store) WhatsAppOptedIn(ctx context.Context, phoneKey string) (bool, err
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
-	return in, err
+	return in, wrapErr("WhatsAppOptedIn: select from whatsapp_consents", err)
 }
 
 // SetWhatsAppConsent records an opt-in or opt-out for phoneKey.
@@ -51,7 +51,7 @@ func (s *Store) SetWhatsAppConsent(ctx context.Context, phoneKey string, optIn b
 		INSERT INTO whatsapp_consents (phone_key, opted_in, source) VALUES ($1, $2, $3)
 		ON CONFLICT (phone_key) DO UPDATE SET opted_in = EXCLUDED.opted_in, source = EXCLUDED.source, updated_at = now()`,
 		phoneKey, optIn, source)
-	return err
+	return wrapErr("SetWhatsAppConsent: insert into whatsapp_consents", err)
 }
 
 // LogMessageSend records a send and prunes rows older than 30 days.
@@ -69,10 +69,10 @@ func (s *Store) LogMessageSend(ctx context.Context, r messaging.SendRecord) erro
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (provider_message_id) WHERE provider_message_id IS NOT NULL DO NOTHING`,
 		r.Kind, r.Channel, r.Provider, r.PhoneKey, msgID, r.Status, errText); err != nil {
-		return err
+		return wrapErr("LogMessageSend: insert into message_sends", err)
 	}
 	_, err := s.Pool.Exec(ctx, `DELETE FROM message_sends WHERE created_at < now() - interval '30 days'`)
-	return err
+	return wrapErr("LogMessageSend: delete from message_sends", err)
 }
 
 // UpdateMessageStatus applies a delivery status from Meta's webhook. A
@@ -91,7 +91,7 @@ func (s *Store) UpdateMessageStatus(ctx context.Context, providerMessageID, stat
 		                      > coalesce(array_position(ARRAY['sent','delivered','read','played'], status), 0))`,
 		providerMessageID, status, errText)
 	if err != nil {
-		return false, err
+		return false, wrapErr("UpdateMessageStatus: update message_sends", err)
 	}
 	return tag.RowsAffected() > 0, nil
 }
@@ -104,7 +104,7 @@ func (s *Store) MessageSendsLast24h(ctx context.Context) (MessageSendCounts, err
 		SELECT channel, status, count(*) FROM message_sends
 		WHERE created_at > now() - interval '1 day' GROUP BY channel, status`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("MessageSendsLast24h: select from message_sends", err)
 	}
 	defer rows.Close()
 	out := MessageSendCounts{}
@@ -112,7 +112,7 @@ func (s *Store) MessageSendsLast24h(ctx context.Context) (MessageSendCounts, err
 		var ch, st string
 		var n int
 		if err := rows.Scan(&ch, &st, &n); err != nil {
-			return nil, err
+			return nil, wrapErr("MessageSendsLast24h: read row", err)
 		}
 		if out[ch] == nil {
 			out[ch] = map[string]int{}

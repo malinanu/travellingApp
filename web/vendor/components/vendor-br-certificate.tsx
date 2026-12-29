@@ -13,7 +13,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, Clock3, FileText, Loader2, ShieldCheck, Trash2, Upload, XCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-import { resolveMediaUrl, uploadMedia, useAutoSave, validateFile, type Media, type Vendor } from '@spotto/shared';
+import { resolveMediaUrl, uploadMedia, useAutoSave, validateFile, type Media, type Vendor, errorMessage } from '@spotto/shared';
 import { api } from '../lib/api';
 
 export default function VendorBRCertificate({ vendorId }: { vendorId: string }) {
@@ -53,7 +53,7 @@ export default function VendorBRCertificate({ vendorId }: { vendorId: string }) 
       qc.invalidateQueries({ queryKey: ['vendor-media'] });
       qc.invalidateQueries({ queryKey: ['business'] });
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Upload failed — try again.');
+      setError(errorMessage(e, 'Upload failed — try again.'));
     } finally {
       setBusy(false);
     }
@@ -61,6 +61,8 @@ export default function VendorBRCertificate({ vendorId }: { vendorId: string }) 
 
   const remove = useMutation({
     mutationFn: (id: string) => api.del(`/media/${id}`),
+    onMutate: () => setError(null),
+    onError: (e) => setError(errorMessage(e, 'Couldn’t remove the certificate. Please try again.')),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['vendor-media'] });
       qc.invalidateQueries({ queryKey: ['business'] });
@@ -75,6 +77,7 @@ export default function VendorBRCertificate({ vendorId }: { vendorId: string }) 
 
   const saveCertNumber = useMutation({
     mutationFn: () => api.patch<Vendor>('/vendor/business/br-cert-number', { certNumber }),
+    onError: (e) => setError(errorMessage(e, 'Couldn’t save the certificate number. Please try again.')),
     onSuccess: () => {
       setDirty(false);
       qc.invalidateQueries({ queryKey: ['business'] });

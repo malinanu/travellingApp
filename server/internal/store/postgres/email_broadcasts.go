@@ -43,7 +43,7 @@ func scanBroadcast(row pgx.Row) (domain.EmailBroadcast, error) {
 		return b, ErrNotFound
 	}
 	if err != nil {
-		return b, err
+		return b, wrapErr("scanBroadcast: read row", err)
 	}
 	_ = json.Unmarshal(aud, &b.Audience)
 	return b, nil
@@ -55,7 +55,7 @@ func (s *Store) CreateEmailBroadcast(ctx context.Context, b domain.EmailBroadcas
 		INSERT INTO email_broadcasts (id, subject, preheader, title, body, button_label, button_url, note, audience, status, created_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'draft', NULLIF($10, ''))`,
 		b.ID, b.Subject, b.Preheader, b.Title, b.Body, b.ButtonLabel, b.ButtonURL, b.Note, jsonb(b.Audience), b.CreatedBy)
-	return err
+	return wrapErr("CreateEmailBroadcast: insert into email_broadcasts", err)
 }
 
 // UpdateEmailBroadcastDraft rewrites a draft's copy and audience. Only
@@ -67,7 +67,7 @@ func (s *Store) UpdateEmailBroadcastDraft(ctx context.Context, b domain.EmailBro
 		WHERE id=$1 AND status='draft'`,
 		b.ID, b.Subject, b.Preheader, b.Title, b.Body, b.ButtonLabel, b.ButtonURL, b.Note, jsonb(b.Audience))
 	if err != nil {
-		return err
+		return wrapErr("UpdateEmailBroadcastDraft: update email_broadcasts", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return s.broadcastMissingOr(ctx, b.ID)
@@ -78,7 +78,7 @@ func (s *Store) UpdateEmailBroadcastDraft(ctx context.Context, b domain.EmailBro
 func (s *Store) broadcastMissingOr(ctx context.Context, id string) error {
 	var exists bool
 	if err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM email_broadcasts WHERE id=$1)`, id).Scan(&exists); err != nil {
-		return err
+		return wrapErr("broadcastMissingOr: select", err)
 	}
 	if !exists {
 		return ErrNotFound
@@ -111,7 +111,7 @@ func (s *Store) EmailBroadcasts(ctx context.Context, limit int) ([]domain.EmailB
 		LEFT JOIN users u ON u.id = b.created_by
 		ORDER BY b.created_at DESC LIMIT $1`, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("EmailBroadcasts: query", err)
 	}
 	out := []domain.EmailBroadcast{}
 	for rows.Next() {
@@ -124,7 +124,7 @@ func (s *Store) EmailBroadcasts(ctx context.Context, limit int) ([]domain.EmailB
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, wrapErr("EmailBroadcasts: read rows", err)
 	}
 	return out, s.fillBroadcastStats(ctx, out)
 }
@@ -157,7 +157,7 @@ func (s *Store) fillBroadcastStats(ctx context.Context, list []domain.EmailBroad
 		WHERE r.broadcast_id = ANY($1)
 		GROUP BY r.broadcast_id`, ids)
 	if err != nil {
-		return err
+		return wrapErr("fillBroadcastStats: select from email_broadcast_recipients", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -166,7 +166,7 @@ func (s *Store) fillBroadcastStats(ctx context.Context, list []domain.EmailBroad
 		var st domain.BroadcastStats
 		if err := rows.Scan(&id, &unqueued, &queued, &st.Sent, &st.Delivered, &st.Bounced, &st.Complained,
 			&st.Failed, &st.NotSent, &st.Unsubscribed); err != nil {
-			return err
+			return wrapErr("fillBroadcastStats: read row", err)
 		}
 		i, ok := idx[id]
 		if !ok {
@@ -181,7 +181,7 @@ func (s *Store) fillBroadcastStats(ctx context.Context, list []domain.EmailBroad
 		}
 		list[i].Stats = st
 	}
-	return rows.Err()
+	return wrapErr("fillBroadcastStats: read rows", rows.Err())
 }
 
 // ScheduleEmailBroadcast moves a draft to scheduled for sendAt.
@@ -190,7 +190,7 @@ func (s *Store) ScheduleEmailBroadcast(ctx context.Context, id string, sendAt ti
 		UPDATE email_broadcasts SET status='scheduled', scheduled_at=$2, updated_at=now()
 		WHERE id=$1 AND status='draft'`, id, sendAt)
 	if err != nil {
-		return err
+		return wrapErr("ScheduleEmailBroadcast: update email_broadcasts", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return s.broadcastMissingOr(ctx, id)
@@ -214,7 +214,7 @@ func (s *Store) CancelEmailBroadcast(ctx context.Context, id string) (string, er
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", s.broadcastMissingOr(ctx, id)
 	}
-	return status, err
+	return status, wrapErr("CancelEmailBroadcast: update email_broadcasts", err)
 }
 
 // StartEmailBroadcast claims a broadcast for sending and snapshots its
@@ -225,7 +225,7 @@ func (s *Store) CancelEmailBroadcast(ctx context.Context, id string) (string, er
 func (s *Store) StartEmailBroadcast(ctx context.Context, id, from string, now time.Time, verifiedOnly bool) (int, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("StartEmailBroadcast: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	var raw []byte
@@ -238,7 +238,7 @@ func (s *Store) StartEmailBroadcast(ctx context.Context, id, from string, now ti
 		return 0, s.broadcastMissingOr(ctx, id)
 	}
 	if err != nil {
-		return 0, err
+		return 0, wrapErr("StartEmailBroadcast: update email_broadcasts", err)
 	}
 	var seg domain.AudienceSegment
 	if err := json.Unmarshal(raw, &seg); err != nil {
@@ -257,7 +257,7 @@ func (s *Store) StartEmailBroadcast(ctx context.Context, id, from string, now ti
 	}
 	n := int(tag.RowsAffected())
 	if _, err := tx.Exec(ctx, `UPDATE email_broadcasts SET recipients=$2 WHERE id=$1`, id, n); err != nil {
-		return 0, err
+		return 0, wrapErr("StartEmailBroadcast: update email_broadcasts", err)
 	}
 	return n, tx.Commit(ctx)
 }
@@ -276,14 +276,14 @@ func (s *Store) SendingEmailBroadcasts(ctx context.Context) ([]string, error) {
 func (s *Store) broadcastIDs(ctx context.Context, q string, args ...any) ([]string, error) {
 	rows, err := s.Pool.Query(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("broadcastIDs: query", err)
 	}
 	defer rows.Close()
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, err
+			return nil, wrapErr("broadcastIDs: read row", err)
 		}
 		ids = append(ids, id)
 	}
@@ -311,7 +311,7 @@ func (s *Store) QueueBroadcastBatch(ctx context.Context, broadcastID string, now
 	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return 0, false, err
+		return 0, false, wrapErr("QueueBroadcastBatch: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	// Lock the broadcast so a Stop waits for this batch, and two workers
@@ -323,7 +323,7 @@ func (s *Store) QueueBroadcastBatch(ctx context.Context, broadcastID string, now
 		if errors.Is(err, pgx.ErrNoRows) {
 			return 0, false, ErrNotFound
 		}
-		return 0, false, err
+		return 0, false, wrapErr("QueueBroadcastBatch: select from email_broadcasts", err)
 	}
 	if status != domain.BroadcastSending {
 		return 0, false, nil
@@ -356,20 +356,20 @@ func (s *Store) QueueBroadcastBatch(ctx context.Context, broadcastID string, now
 		ORDER BY r.recipient_key
 		LIMIT $2`, broadcastID, limit+1)
 	if err != nil {
-		return 0, false, err
+		return 0, false, wrapErr("QueueBroadcastBatch: select from email_broadcast_recipients", err)
 	}
 	var batch []pending
 	for rows.Next() {
 		var p pending
 		if err := rows.Scan(&p.rec.Key, &p.rec.UserID, &p.rec.LeadID, &p.rec.Address, &p.active, &p.left); err != nil {
 			rows.Close()
-			return 0, false, err
+			return 0, false, wrapErr("QueueBroadcastBatch: read row", err)
 		}
 		batch = append(batch, p)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return 0, false, err
+		return 0, false, wrapErr("QueueBroadcastBatch: read rows", err)
 	}
 	if len(batch) > limit {
 		batch, more = batch[:limit], true
@@ -387,7 +387,7 @@ func (s *Store) QueueBroadcastBatch(ctx context.Context, broadcastID string, now
 		if reason != "" {
 			if _, err := tx.Exec(ctx, `UPDATE email_broadcast_recipients SET skipped_reason=$3
 				WHERE broadcast_id=$1 AND recipient_key=$2`, broadcastID, p.rec.Key, reason); err != nil {
-				return 0, false, err
+				return 0, false, wrapErr("QueueBroadcastBatch: update email_broadcast_recipients", err)
 			}
 			continue
 		}
@@ -404,12 +404,12 @@ func (s *Store) QueueBroadcastBatch(ctx context.Context, broadcastID string, now
 		}
 		if _, err := tx.Exec(ctx, `UPDATE email_broadcast_recipients SET email_id=$3, queued_at=now()
 			WHERE broadcast_id=$1 AND recipient_key=$2`, broadcastID, p.rec.Key, id); err != nil {
-			return 0, false, err
+			return 0, false, wrapErr("QueueBroadcastBatch: update email_broadcast_recipients", err)
 		}
 		queued++
 	}
 	if _, err := tx.Exec(ctx, `UPDATE email_broadcasts SET next_send_at=$2, updated_at=now() WHERE id=$1`, broadcastID, clock); err != nil {
-		return 0, false, err
+		return 0, false, wrapErr("QueueBroadcastBatch: update email_broadcasts", err)
 	}
 	return queued, more, tx.Commit(ctx)
 }
@@ -438,9 +438,9 @@ func insertEmailTx(ctx context.Context, tx pgx.Tx, e NewEmail) (id string, inser
 		id, e.Key, e.Category, strings.TrimSpace(e.To), toUser, e.Subject, e.HTML, e.Text, e.IdempotencyKey).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = tx.QueryRow(ctx, `SELECT id FROM email_messages WHERE idempotency_key = $1`, e.IdempotencyKey).Scan(&id)
-		return id, false, err
+		return id, false, wrapErr("insertEmailTx: select from email_messages", err)
 	}
-	return id, err == nil, err
+	return id, err == nil, wrapErr("insertEmailTx: insert into email_messages", err)
 }
 
 // FinishEmailBroadcastIfDone marks a sending broadcast sent once every
@@ -452,7 +452,7 @@ func (s *Store) FinishEmailBroadcastIfDone(ctx context.Context, id string) (bool
 			SELECT 1 FROM email_broadcast_recipients
 			WHERE broadcast_id=$1 AND email_id IS NULL AND skipped_reason IS NULL)`, id)
 	if err != nil {
-		return false, err
+		return false, wrapErr("FinishEmailBroadcastIfDone: update email_broadcasts", err)
 	}
 	return tag.RowsAffected() > 0, nil
 }
@@ -476,7 +476,7 @@ func (s *Store) BroadcastRecipient(ctx context.Context, broadcastID, key string)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return l, ErrNotFound
 	}
-	return l, err
+	return l, wrapErr("BroadcastRecipient: select from email_broadcast_recipients", err)
 }
 
 // SetBroadcastRecipientUnsubscribed records (or, for Undo, clears) that a
@@ -486,7 +486,7 @@ func (s *Store) SetBroadcastRecipientUnsubscribed(ctx context.Context, broadcast
 		UPDATE email_broadcast_recipients
 		SET unsubscribed_at = CASE WHEN $3 THEN COALESCE(unsubscribed_at, now()) ELSE NULL END
 		WHERE broadcast_id=$1 AND recipient_key=$2`, broadcastID, key, unsubscribed)
-	return err
+	return wrapErr("SetBroadcastRecipientUnsubscribed: update email_broadcast_recipients", err)
 }
 
 // SetNewsletterUnsubscribed unsubscribes (or resubscribes) the newsletter
@@ -499,7 +499,7 @@ func (s *Store) SetNewsletterUnsubscribed(ctx context.Context, leadID string, un
 		    unsubscribe_source = CASE WHEN $2 THEN $3 ELSE '' END
 		FROM public_leads me
 		WHERE me.id = $1 AND l.kind = 'newsletter' AND lower(l.email) = lower(me.email)`, leadID, unsubscribed, source)
-	return err
+	return wrapErr("SetNewsletterUnsubscribed: update public_leads", err)
 }
 
 // BroadcastAudienceSize counts who a segment reaches now.
@@ -510,7 +510,7 @@ func (s *Store) BroadcastAudienceSize(ctx context.Context, seg domain.AudienceSe
 	}
 	var n int
 	err = s.Pool.QueryRow(ctx, `SELECT count(*) FROM (`+q+`) a`, args...).Scan(&n)
-	return n, err
+	return n, wrapErr("BroadcastAudienceSize: query row", err)
 }
 
 // BroadcastOption is one choice for an audience filter, with how many
@@ -550,13 +550,13 @@ func (s *Store) BroadcastAudienceOptions(ctx context.Context) (map[string][]Broa
 			var o BroadcastOption
 			if err := rows.Scan(&o.Value, &o.Label, &o.Count); err != nil {
 				rows.Close()
-				return nil, err
+				return nil, wrapErr("BroadcastAudienceOptions: read row", err)
 			}
 			list = append(list, o)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return nil, err
+			return nil, wrapErr("BroadcastAudienceOptions: read rows", err)
 		}
 		out[name] = list
 	}

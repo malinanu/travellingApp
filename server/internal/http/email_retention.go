@@ -25,6 +25,7 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"time"
 
@@ -152,7 +153,7 @@ func (s *Server) RunWinbackEmails(ctx context.Context, now time.Time) error {
 	}
 	sent, err := s.Store.WinbacksSentSince(ctx, colomboToday(now))
 	if err != nil {
-		return err
+		return fmt.Errorf("we miss you: count today's sends: %w", err)
 	}
 	left := auto.timing(emailTravellerWinback, timingDailyLimit) - sent
 	if left <= 0 {
@@ -161,7 +162,7 @@ func (s *Server) RunWinbackEmails(ctx context.Context, now time.Time) error {
 	quietSince := now.AddDate(0, 0, -auto.timing(emailTravellerWinback, timingInactiveDays))
 	cands, err := s.Store.WinbackCandidates(ctx, quietSince, left)
 	if err != nil {
-		return err
+		return fmt.Errorf("we miss you: list candidates: %w", err)
 	}
 	queued := 0
 	for _, c := range cands {

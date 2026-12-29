@@ -121,7 +121,7 @@ func (s *Store) QueueEmail(ctx context.Context, e NewEmail) (id string, queued b
 	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return "", false, err
+		return "", false, wrapErr("QueueEmail: begin transaction", err)
 	}
 	defer tx.Rollback(ctx)
 	err = tx.QueryRow(ctx, `
@@ -132,12 +132,12 @@ func (s *Store) QueueEmail(ctx context.Context, e NewEmail) (id string, queued b
 		id, e.Key, e.Category, strings.TrimSpace(e.To), toUser, e.Subject, e.HTML, e.Text, e.IdempotencyKey).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if err := tx.QueryRow(ctx, `SELECT id FROM email_messages WHERE idempotency_key = $1`, e.IdempotencyKey).Scan(&id); err != nil {
-			return "", false, err
+			return "", false, wrapErr("QueueEmail: select from email_messages", err)
 		}
 		return id, false, tx.Commit(ctx)
 	}
 	if err != nil {
-		return "", false, err
+		return "", false, wrapErr("QueueEmail: insert into email_messages", err)
 	}
 	if _, err := s.Jobs.InsertTx(ctx, tx, bgjobs.EmailMessage{MessageID: id}, nil); err != nil {
 		return "", false, fmt.Errorf("queue email job: %w", err)
@@ -158,7 +158,7 @@ func (s *Store) LogDirectEmail(ctx context.Context, e NewEmail) (string, error) 
 		INSERT INTO email_messages (id, email_key, category, to_address, to_user_id, subject, html, text_body, idempotency_key)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $1)`,
 		id, e.Key, e.Category, strings.TrimSpace(e.To), toUser, e.Subject, e.HTML, e.Text)
-	return id, err
+	return id, wrapErr("LogDirectEmail: insert into email_messages", err)
 }
 
 const emailCols = `id, email_key, category, to_address, COALESCE(to_user_id, ''), subject, html, text_body,
@@ -178,7 +178,7 @@ func scanEmail(row pgx.Row) (EmailMessage, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, ErrNotFound
 	}
-	return m, err
+	return m, wrapErr("scanEmail: read row", err)
 }
 
 // EmailByID returns one logged email.
@@ -189,7 +189,7 @@ func (s *Store) EmailByID(ctx context.Context, id string) (EmailMessage, error) 
 // StartEmailAttempt counts a send attempt.
 func (s *Store) StartEmailAttempt(ctx context.Context, id string) error {
 	_, err := s.Pool.Exec(ctx, `UPDATE email_messages SET attempts = attempts + 1, updated_at = now() WHERE id = $1`, id)
-	return err
+	return wrapErr("StartEmailAttempt: update email_messages", err)
 }
 
 // securityBodyClear drops a security email's bodies once it is finished
@@ -213,7 +213,7 @@ func (s *Store) MarkEmailSent(ctx context.Context, id, provider, providerID stri
 			error = '', sent_at = COALESCE(sent_at, now()), updated_at = now(),
 			`+securityBodyClear+`
 		WHERE id = $1`, id, provider, pid)
-	return err
+	return wrapErr("MarkEmailSent: exec", err)
 }
 
 // MarkEmailFailed records a failed attempt. final marks the message failed
@@ -234,7 +234,7 @@ func (s *Store) MarkEmailFailed(ctx context.Context, id, provider, errText strin
 		WHERE id = $1 AND status IN ('queued', 'failed')`
 	}
 	_, err := s.Pool.Exec(ctx, q, id, status, provider, errText)
-	return err
+	return wrapErr("MarkEmailFailed: exec", err)
 }
 
 // MarkEmailNotSent records that a queued email was not sent (suppressed
@@ -247,7 +247,7 @@ func (s *Store) MarkEmailNotSent(ctx context.Context, id, status, detail string)
 		UPDATE email_messages SET status = $2, detail = $3, updated_at = now(),
 			`+securityBodyClear+`
 		WHERE id = $1 AND status = 'queued'`, id, status, detail)
-	return err
+	return wrapErr("MarkEmailNotSent: exec", err)
 }
 
 // EmailSuppression returns the suppression reason for an address, or ""
@@ -259,7 +259,7 @@ func (s *Store) EmailSuppression(ctx context.Context, address string) (string, e
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
-	return reason, err
+	return reason, wrapErr("EmailSuppression: select from email_suppressions", err)
 }
 
 // SuppressionBlocks reports whether a suppression reason stops an email of
@@ -299,14 +299,14 @@ func (s *Store) AddEmailSuppression(ctx context.Context, address, reason, source
 			created_by = EXCLUDED.created_by, created_at = now()
 		WHERE email_suppressions.reason = 'complaint' AND EXCLUDED.reason <> 'complaint'`,
 		address, reason, source, detail, by)
-	return err
+	return wrapErr("AddEmailSuppression: insert into email_suppressions", err)
 }
 
 // RemoveEmailSuppression takes an address off the list. It reports
 // whether there was one.
 func (s *Store) RemoveEmailSuppression(ctx context.Context, address string) (bool, error) {
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM email_suppressions WHERE address = $1`, NormalizeEmailAddress(address))
-	return tag.RowsAffected() > 0, err
+	return tag.RowsAffected() > 0, wrapErr("RemoveEmailSuppression: delete from email_suppressions", err)
 }
 
 // emailStatusRank orders statuses so a late or repeated webhook never moves
@@ -348,7 +348,7 @@ func (s *Store) ApplyEmailEvent(ctx context.Context, providerID, status, detail 
 		return false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, wrapErr("ApplyEmailEvent: select from email_messages", err)
 	}
 	if len(detail) > 500 {
 		detail = detail[:500]
@@ -360,7 +360,7 @@ func (s *Store) ApplyEmailEvent(ctx context.Context, providerID, status, detail 
 			delivered_at = CASE WHEN $2 = 'delivered' THEN $4 ELSE delivered_at END,
 			updated_at = now()
 		WHERE id = $1 AND status = ANY($5)`, id, status, detail, at, ranks)
-	return true, err
+	return true, wrapErr("ApplyEmailEvent: update email_messages", err)
 }
 
 // PruneEmailLog clears message bodies older than bodyAge (they hold reset
@@ -370,12 +370,12 @@ func (s *Store) PruneEmailLog(ctx context.Context, bodyAge, rowAge time.Duration
 		UPDATE email_messages SET html = '', text_body = '', bodies_cleared_at = now()
 		WHERE bodies_cleared_at IS NULL AND created_at < now() - make_interval(secs => $1)`, bodyAge.Seconds())
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, wrapErr("PruneEmailLog: update email_messages", err)
 	}
 	cleared = tag.RowsAffected()
 	tag, err = s.Pool.Exec(ctx, `DELETE FROM email_messages WHERE created_at < now() - make_interval(secs => $1)`, rowAge.Seconds())
 	if err != nil {
-		return cleared, 0, err
+		return cleared, 0, wrapErr("PruneEmailLog: delete from email_messages", err)
 	}
 	return cleared, tag.RowsAffected(), nil
 }
@@ -443,7 +443,7 @@ func (s *Store) ListEmails(ctx context.Context, f EmailFilter) ([]EmailMessage, 
 	rows, err := s.Pool.Query(ctx, `SELECT `+emailSummaryCols+` FROM email_messages`+where+
 		fmt.Sprintf(` ORDER BY created_at DESC, id DESC LIMIT %d`, f.Limit), args...)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListEmails: query", err)
 	}
 	defer rows.Close()
 	out := []EmailMessage{}
@@ -461,7 +461,7 @@ func (s *Store) ListEmails(ctx context.Context, f EmailFilter) ([]EmailMessage, 
 func (s *Store) EmailStatusCounts(ctx context.Context, since time.Time) (map[string]int, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT status, count(*) FROM email_messages WHERE created_at >= $1 GROUP BY status`, since)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("EmailStatusCounts: select from email_messages", err)
 	}
 	defer rows.Close()
 	out := map[string]int{}
@@ -469,7 +469,7 @@ func (s *Store) EmailStatusCounts(ctx context.Context, since time.Time) (map[str
 		var st string
 		var n int
 		if err := rows.Scan(&st, &n); err != nil {
-			return nil, err
+			return nil, wrapErr("EmailStatusCounts: read row", err)
 		}
 		out[st] = n
 	}
@@ -501,14 +501,14 @@ func (s *Store) ListEmailSuppressions(ctx context.Context, query string, limit i
 		ORDER BY es.created_at DESC, es.address
 		LIMIT `+fmt.Sprint(limit), likeEscape(NormalizeEmailAddress(query)))
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListEmailSuppressions: query", err)
 	}
 	defer rows.Close()
 	out := []SuppressedAddress{}
 	for rows.Next() {
 		var a SuppressedAddress
 		if err := rows.Scan(&a.Address, &a.Reason, &a.Source, &a.Detail, &a.CreatedBy, &a.CreatedByEmail, &a.CreatedAt); err != nil {
-			return nil, err
+			return nil, wrapErr("ListEmailSuppressions: read row", err)
 		}
 		out = append(out, a)
 	}
@@ -526,5 +526,5 @@ func (s *Store) SuppressedAddressByAddress(ctx context.Context, address string) 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return a, ErrNotFound
 	}
-	return a, err
+	return a, wrapErr("SuppressedAddressByAddress: select from email_suppressions", err)
 }

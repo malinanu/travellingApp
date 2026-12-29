@@ -44,7 +44,7 @@ func (s *Server) handleIngestPlaceEvents(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if len(req.Events) > maxEventsPerBatch {
-		writeErr(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("at most %d events per request", maxEventsPerBatch))
+		writeErr(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("Send at most %d events per request.", maxEventsPerBatch))
 		return
 	}
 	now := time.Now()
@@ -162,9 +162,19 @@ func (s *Server) handleVendorDashboard(w http.ResponseWriter, r *http.Request) {
 			Delta: pctDelta(cur.Directions, prev.Directions), Hint: "last 7 days"},
 	}
 	dateStr := colomboToday(time.Now()).Format("2006-01-02")
-	questClaims, _ := s.Store.GetQuestClaimsCount(ctx, v.ID, dateStr)
-	questDone, _ := s.Store.QuestCompletionsCount(ctx, v.ID, dateStr)
-	subRatings, _ := s.Store.VendorSubRatings(ctx, v.ID, v.Category)
+	// Side tiles: a failure shows as zero rather than failing the dashboard.
+	questClaims, err := s.Store.GetQuestClaimsCount(ctx, v.ID, dateStr)
+	if err != nil {
+		log.Printf("vendor dashboard vendor=%s: load quest claims: %v", v.ID, err)
+	}
+	questDone, err := s.Store.QuestCompletionsCount(ctx, v.ID, dateStr)
+	if err != nil {
+		log.Printf("vendor dashboard vendor=%s: load quest completions: %v", v.ID, err)
+	}
+	subRatings, err := s.Store.VendorSubRatings(ctx, v.ID, v.Category)
+	if err != nil {
+		log.Printf("vendor dashboard vendor=%s: load sub-ratings: %v", v.ID, err)
+	}
 	ent := s.resolveVendorEntitlements(ctx, v)
 	week := weekPoints(curDays)
 	kpis, week = dashboardForLevel(ent.Analytics, kpis, week)
@@ -438,16 +448,16 @@ func (s *Server) handleVendorFlashSale(w http.ResponseWriter, r *http.Request) {
 		pct = 20
 	}
 	if pct < 1 || pct > 90 {
-		writeErr(w, http.StatusBadRequest, "discountPct must be between 1 and 90")
+		writeErr(w, http.StatusBadRequest, "The discount must be between 1% and 90%.")
 		return
 	}
 	if v.Lat == 0 && v.Lng == 0 {
-		writeErr(w, http.StatusBadRequest, "set your map pin on the Business Profile page first, so we know who is nearby")
+		writeErr(w, http.StatusBadRequest, "Set your map pin on the Business Profile page first, so we know who is nearby.")
 		return
 	}
 	ent := s.resolveVendorEntitlements(r.Context(), v)
 	if ent.FlashSalesPerMonth == 0 {
-		writeErr(w, http.StatusPaymentRequired, "your plan doesn't include flash sales; upgrade on the Subscription page to send them")
+		writeErr(w, http.StatusPaymentRequired, "Your plan doesn't include flash sales. Upgrade on the Subscription page to send them.")
 		return
 	}
 	res, err := s.Store.RecordFlashSaleIfAllowed(r.Context(), v.ID, pct, s.flashCooldown(), ent.FlashSalesPerMonth, colomboMonthStart(time.Now()))
@@ -457,11 +467,11 @@ func (s *Server) handleVendorFlashSale(w http.ResponseWriter, r *http.Request) {
 	}
 	switch res {
 	case postgres.FlashSaleCoolingDown:
-		writeErr(w, http.StatusTooManyRequests, "a flash sale was already sent within the last "+cooldownText(s.flashCooldown()))
+		writeErr(w, http.StatusTooManyRequests, "A flash sale was already sent within the last "+cooldownText(s.flashCooldown())+". Please try again later.")
 		return
 	case postgres.FlashSaleMonthlyLimit:
 		writeErr(w, http.StatusPaymentRequired, fmt.Sprintf(
-			"you've sent all %d flash sales your plan includes this month; upgrade for more, or send again from the 1st", ent.FlashSalesPerMonth))
+			"You've sent all %d flash sales your plan includes this month. Upgrade for more, or send again from the 1st.", ent.FlashSalesPerMonth))
 		return
 	}
 	// The send itself runs in the worker: one push.flash_sale job finds
@@ -470,7 +480,7 @@ func (s *Server) handleVendorFlashSale(w http.ResponseWriter, r *http.Request) {
 	day := colomboToday(time.Now())
 	reach, err := s.Store.FlashReach(r.Context(), v.Lat, v.Lng, s.flashRadiusKm(), day)
 	if err != nil {
-		log.Printf("flash sale audience vendor=%s: %v", v.ID, err)
+		log.Printf("flash sale vendor=%s: count reach (shown as 0, the send still runs): %v", v.ID, err)
 	}
 	s.enqueue(r.Context(), bgjobs.FlashSalePush{
 		VendorID: v.ID, Lat: v.Lat, Lng: v.Lng, RadiusKm: s.flashRadiusKm(), Day: day.Format("2006-01-02"),

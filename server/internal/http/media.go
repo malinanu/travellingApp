@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -94,12 +95,21 @@ func placeRoleAllowed(c *auth.Claims, ownerType, role string) bool {
 	return ownerType != "place" || !singleValueRoles[role] || c.Role == domain.RoleAdmin
 }
 
+// logMediaStep logs a best-effort follow-up step of an upload or delete
+// that failed: the request still succeeds, but the leftover (an orphaned
+// object, a stale avatar or docs flag) should be visible in the logs.
+func logMediaStep(step string, err error) {
+	if err != nil {
+		log.Printf("media: %s: %v", step, err)
+	}
+}
+
 // uploadTTL is how long a presigned upload stays valid for confirm.
 const uploadTTL = 10 * time.Minute
 
 func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request) {
 	if s.Media == nil {
-		writeErr(w, http.StatusNotImplemented, "uploads are not configured")
+		writeErr(w, http.StatusNotImplemented, "Uploads aren't available right now.")
 		return
 	}
 	var req struct {
@@ -114,24 +124,24 @@ func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request) {
 	}
 	c := auth.FromContext(r.Context())
 	if !validOwnerID.MatchString(req.OwnerID) {
-		writeErr(w, http.StatusBadRequest, "invalid owner")
+		writeErr(w, http.StatusBadRequest, "That upload target isn't valid.")
 		return
 	}
 	if !s.canUploadFor(r.Context(), c, req.OwnerType, req.OwnerID) || !placeRoleAllowed(c, req.OwnerType, req.Role) {
-		writeErr(w, http.StatusForbidden, "not allowed to upload here")
+		writeErr(w, http.StatusForbidden, "You can't upload files here.")
 		return
 	}
 	ext, kind, maxSize, ok := media.Resolve(req.ContentType)
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "unsupported file type")
+		writeErr(w, http.StatusBadRequest, "That file type isn't supported.")
 		return
 	}
 	if !roleAllowsKind(req.Role, kind) {
-		writeErr(w, http.StatusBadRequest, "wrong kind of file for this upload")
+		writeErr(w, http.StatusBadRequest, "That kind of file can't be used here.")
 		return
 	}
 	if req.Size > maxSize {
-		writeErr(w, http.StatusBadRequest, "file is too large")
+		writeErr(w, http.StatusBadRequest, "That file is too large.")
 		return
 	}
 	if !s.vendorMediaWithinPlan(w, r, c, req.OwnerType, req.OwnerID, req.Role) {
@@ -140,7 +150,7 @@ func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request) {
 	key := fmt.Sprintf("%s/%s/%s%s", mediaKeyPrefix(req.OwnerType), req.OwnerID, newID("m"), ext)
 	url, err := s.Media.PresignPut(r.Context(), key, req.ContentType, uploadTTL)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "could not start upload")
+		writeUpstreamErr(w, http.StatusInternalServerError, err, "presign upload "+key, "We couldn't start the upload. Please try again in a moment.")
 		return
 	}
 	if err := s.Store.InsertPendingUpload(r.Context(), postgres.PendingUpload{
@@ -159,7 +169,7 @@ func (s *Server) handleMediaPresign(w http.ResponseWriter, r *http.Request) {
 // owner after verifying it actually landed in R2.
 func (s *Server) handleMediaConfirm(w http.ResponseWriter, r *http.Request) {
 	if s.Media == nil {
-		writeErr(w, http.StatusNotImplemented, "uploads are not configured")
+		writeErr(w, http.StatusNotImplemented, "Uploads aren't available right now.")
 		return
 	}
 	var req struct {
@@ -179,7 +189,7 @@ func (s *Server) handleMediaConfirm(w http.ResponseWriter, r *http.Request) {
 	// and have it re-linked, signed for reading, or deleted.
 	pending, err := s.Store.ConsumePendingUpload(r.Context(), req.Key, c.Subject)
 	if errors.Is(err, postgres.ErrNotFound) {
-		writeErr(w, http.StatusForbidden, "upload not found or expired")
+		writeErr(w, http.StatusForbidden, "This upload has expired or wasn't started here. Please upload the file again.")
 		return
 	}
 	if err != nil {
@@ -187,43 +197,48 @@ func (s *Server) handleMediaConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if pending.OwnerType != req.OwnerType || pending.OwnerID != req.OwnerID || pending.Role != req.Role {
-		writeErr(w, http.StatusForbidden, "upload does not match its owner")
+		writeErr(w, http.StatusForbidden, "This upload was started for something else. Please upload the file again.")
 		return
 	}
-	if exists, err := s.Store.MediaKeyExists(r.Context(), req.Key); err != nil || exists {
-		writeErr(w, http.StatusConflict, "upload already confirmed")
+	if exists, err := s.Store.MediaKeyExists(r.Context(), req.Key); err != nil {
+		writeInternalErr(w, err, "check media key "+req.Key)
+		return
+	} else if exists {
+		writeErr(w, http.StatusConflict, "This upload has already been saved.")
 		return
 	}
 	// Re-check: rights can change in the ten minutes since presign.
 	if !s.canUploadFor(r.Context(), c, req.OwnerType, req.OwnerID) || !placeRoleAllowed(c, req.OwnerType, req.Role) {
-		writeErr(w, http.StatusForbidden, "not allowed")
+		writeErr(w, http.StatusForbidden, "You can't upload files here.")
 		return
 	}
 	size, contentType, err := s.Media.Head(r.Context(), req.Key)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "upload not found in storage")
+		log.Printf("media: confirm %s, object not found in storage: %v", req.Key, err)
+		writeErr(w, http.StatusBadRequest, "We couldn't find the uploaded file. Please upload it again.")
 		return
 	}
 	_, kind, maxSize, ok := media.Resolve(contentType)
 	if !ok || size > maxSize || !roleAllowsKind(req.Role, kind) {
-		_ = s.Media.Delete(r.Context(), req.Key)
-		writeErr(w, http.StatusBadRequest, "uploaded file was rejected")
+		logMediaStep("delete rejected upload "+req.Key, s.Media.Delete(r.Context(), req.Key))
+		writeErr(w, http.StatusBadRequest, "The uploaded file isn't allowed here (wrong type or too large).")
 		return
 	}
 	// Re-check the plan: parallel presigns or a downgrade since presign
 	// could otherwise push a vendor past their allowance.
 	if !s.vendorMediaWithinPlan(w, r, c, req.OwnerType, req.OwnerID, req.Role) {
-		_ = s.Media.Delete(r.Context(), req.Key)
+		logMediaStep("delete over-plan upload "+req.Key, s.Media.Delete(r.Context(), req.Key))
 		return
 	}
 
 	// Single-value roles (cover/promo/avatar) replace the previous object.
 	if singleValueRoles[req.Role] {
-		old, _ := s.Store.ClearOwnerRole(r.Context(), req.OwnerType, req.OwnerID, req.Role)
+		old, err := s.Store.ClearOwnerRole(r.Context(), req.OwnerType, req.OwnerID, req.Role)
+		logMediaStep(fmt.Sprintf("clear previous %s of %s %s", req.Role, req.OwnerType, req.OwnerID), err)
 		for _, o := range old {
-			_ = s.Media.Delete(r.Context(), o.ObjectKey)
+			logMediaStep("delete replaced object "+o.ObjectKey, s.Media.Delete(r.Context(), o.ObjectKey))
 			if o.ThumbKey != "" {
-				_ = s.Media.Delete(r.Context(), o.ThumbKey)
+				logMediaStep("delete replaced thumbnail "+o.ThumbKey, s.Media.Delete(r.Context(), o.ThumbKey))
 			}
 		}
 	}
@@ -248,22 +263,22 @@ func (s *Server) handleMediaConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Role == "avatar" {
-		_ = s.Store.SetUserAvatar(r.Context(), req.OwnerID, m.URL)
+		logMediaStep("set avatar user="+req.OwnerID, s.Store.SetUserAvatar(r.Context(), req.OwnerID, m.URL))
 	}
 	if req.OwnerType == "content" && (req.Role == "cover" || req.Role == "audio") {
-		_ = s.Store.SetContentMedia(r.Context(), req.OwnerID, req.Role, m.URL)
+		logMediaStep(fmt.Sprintf("set %s of content %s", req.Role, req.OwnerID), s.Store.SetContentMedia(r.Context(), req.OwnerID, req.Role, m.URL))
 	}
 	if req.OwnerType == "content" && req.Role == "audio" {
 		s.queueTranscript(r.Context(), req.OwnerID, m.URL) // m.URL is still the unsigned path here
 	}
 	if req.OwnerType == "vendor" && req.Role == "doc" {
-		_ = s.Store.SetVendorDocs(r.Context(), req.OwnerID, true)
+		logMediaStep("mark docs uploaded vendor="+req.OwnerID, s.Store.SetVendorDocs(r.Context(), req.OwnerID, true))
 	}
 	if req.OwnerType == "vendor" && req.Role == "br_cert" {
-		_ = s.Store.SetVendorDocs(r.Context(), req.OwnerID, true)
+		logMediaStep("mark docs uploaded vendor="+req.OwnerID, s.Store.SetVendorDocs(r.Context(), req.OwnerID, true))
 		// Queues the br-cert scheduler's OCR sweep; leaves any
 		// already-confirmed number/verify state untouched.
-		_ = s.Store.StartVendorBRCertOCR(r.Context(), req.OwnerID)
+		logMediaStep("queue BR certificate OCR vendor="+req.OwnerID, s.Store.StartVendorBRCertOCR(r.Context(), req.OwnerID))
 	}
 	s.resyncVendorMediaBestEffort(r.Context(), req.OwnerType, req.OwnerID)
 	// ThumbURL/MicroThumb are always empty at this point â€” thumb_status is
@@ -284,13 +299,13 @@ func (s *Server) handleMediaConfirm(w http.ResponseWriter, r *http.Request) {
 // which audio players (iOS especially) need in order to seek.
 func (s *Server) handleMediaRaw(w http.ResponseWriter, r *http.Request) {
 	if s.Media == nil {
-		writeErr(w, http.StatusNotImplemented, "uploads are not configured")
+		writeErr(w, http.StatusNotImplemented, "Uploads aren't available right now.")
 		return
 	}
 	key := chi.URLParam(r, "*")
 	tokenKey, err := s.Tokens.VerifyMediaView(r.URL.Query().Get("token"))
 	if err != nil || tokenKey != key {
-		writeErr(w, http.StatusForbidden, "invalid or expired token")
+		writeErr(w, http.StatusForbidden, "This file link has expired. Please reload the page.")
 		return
 	}
 	byteRange := r.Header.Get("Range")
@@ -299,11 +314,13 @@ func (s *Server) handleMediaRaw(w http.ResponseWriter, r *http.Request) {
 	}
 	obj, err := s.Media.GetRange(r.Context(), key, byteRange)
 	if errors.Is(err, media.ErrInvalidRange) {
-		writeErr(w, http.StatusRequestedRangeNotSatisfiable, "requested range not satisfiable")
+		writeErr(w, http.StatusRequestedRangeNotSatisfiable, "The requested part of the file is out of range.")
 		return
 	}
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "The requested item could not be found.")
+		// Most often a deleted object; the cause is logged in case it isn't.
+		log.Printf("media: read %s from storage: %v", key, err)
+		writeErr(w, http.StatusNotFound, "That file couldn't be found.")
 		return
 	}
 	defer obj.Body.Close()
@@ -319,7 +336,9 @@ func (s *Server) handleMediaRaw(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Range", obj.ContentRange)
 		w.WriteHeader(http.StatusPartialContent)
 	}
-	io.Copy(w, obj.Body)
+	if _, err := io.Copy(w, obj.Body); err != nil && r.Context().Err() == nil {
+		log.Printf("media: stream %s: %v", key, err)
+	}
 }
 
 // singleByteRange matches one HTTP byte range: "bytes=0-", "bytes=100-199"
@@ -348,6 +367,7 @@ func (s *Server) signMediaPath(path string) string {
 	key := strings.TrimPrefix(base, prefix)
 	token, err := s.Tokens.IssueMediaView(key)
 	if err != nil {
+		log.Printf("media: sign view token for %s (sent unsigned): %v", key, err)
 		return base
 	}
 	return base + "?token=" + token
@@ -356,7 +376,7 @@ func (s *Server) signMediaPath(path string) string {
 // handleMediaDelete removes an object (R2 + row) after an ownership check.
 func (s *Server) handleMediaDelete(w http.ResponseWriter, r *http.Request) {
 	if s.Media == nil {
-		writeErr(w, http.StatusNotImplemented, "uploads are not configured")
+		writeErr(w, http.StatusNotImplemented, "Uploads aren't available right now.")
 		return
 	}
 	m, err := s.Store.MediaByID(r.Context(), chi.URLParam(r, "id"))
@@ -366,7 +386,7 @@ func (s *Server) handleMediaDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	c := auth.FromContext(r.Context())
 	if !s.canUploadFor(r.Context(), c, m.OwnerType, m.OwnerID) {
-		writeErr(w, http.StatusForbidden, "not allowed")
+		writeErr(w, http.StatusForbidden, "You can't delete this file.")
 		return
 	}
 	// canUploadFor's blanket true for ownerType "place" is correct for
@@ -375,29 +395,30 @@ func (s *Server) handleMediaDelete(w http.ResponseWriter, r *http.Request) {
 	// traveller could delete any other traveller's place photo, not just
 	// their own.
 	if m.OwnerType == "place" && c.Role != domain.RoleAdmin && m.UploadedBy != c.Subject {
-		writeErr(w, http.StatusForbidden, "not allowed")
+		writeErr(w, http.StatusForbidden, "You can only delete photos you added.")
 		return
 	}
-	_ = s.Media.Delete(r.Context(), m.ObjectKey)
+	logMediaStep("delete object "+m.ObjectKey+" of media "+m.ID, s.Media.Delete(r.Context(), m.ObjectKey))
 	if m.ThumbKey != "" {
-		_ = s.Media.Delete(r.Context(), m.ThumbKey)
+		logMediaStep("delete thumbnail "+m.ThumbKey+" of media "+m.ID, s.Media.Delete(r.Context(), m.ThumbKey))
 	}
 	if err := s.Store.DeleteMedia(r.Context(), m.ID); err != nil {
 		storeErr(w, err)
 		return
 	}
 	if m.Role == "avatar" {
-		_ = s.Store.SetUserAvatar(r.Context(), m.OwnerID, "")
+		logMediaStep("clear avatar user="+m.OwnerID, s.Store.SetUserAvatar(r.Context(), m.OwnerID, ""))
 	}
 	if m.OwnerType == "content" && (m.Role == "cover" || m.Role == "audio") {
-		_ = s.Store.SetContentMedia(r.Context(), m.OwnerID, m.Role, "")
+		logMediaStep(fmt.Sprintf("clear %s of content %s", m.Role, m.OwnerID), s.Store.SetContentMedia(r.Context(), m.OwnerID, m.Role, ""))
 	}
 	if m.OwnerType == "content" && m.Role == "audio" {
-		_ = s.Store.DeleteTranscript(r.Context(), m.OwnerID)
+		logMediaStep("delete transcript of content "+m.OwnerID, s.Store.DeleteTranscript(r.Context(), m.OwnerID))
 	}
 	if m.OwnerType == "vendor" && (m.Role == "doc" || m.Role == "br_cert") {
 		// Recompute the docs flag from whatever remains.
-		remaining, _ := s.Store.MediaByOwner(r.Context(), "vendor", m.OwnerID)
+		remaining, err := s.Store.MediaByOwner(r.Context(), "vendor", m.OwnerID)
+		logMediaStep("list remaining docs vendor="+m.OwnerID, err)
 		hasDoc := false
 		for _, x := range remaining {
 			if x.Role == "doc" || x.Role == "br_cert" {
@@ -405,11 +426,11 @@ func (s *Server) handleMediaDelete(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-		_ = s.Store.SetVendorDocs(r.Context(), m.OwnerID, hasDoc)
+		logMediaStep(fmt.Sprintf("set docs uploaded=%v vendor=%s", hasDoc, m.OwnerID), s.Store.SetVendorDocs(r.Context(), m.OwnerID, hasDoc))
 		if m.Role == "br_cert" {
 			// Nothing left to OCR â€” but a previously confirmed/verified
 			// certificate number is preserved, not reset.
-			_ = s.Store.ResetVendorBRCertOCR(r.Context(), m.OwnerID)
+			logMediaStep("reset BR certificate OCR vendor="+m.OwnerID, s.Store.ResetVendorBRCertOCR(r.Context(), m.OwnerID))
 		}
 	}
 	s.resyncVendorMediaBestEffort(r.Context(), m.OwnerType, m.OwnerID)

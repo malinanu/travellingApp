@@ -37,7 +37,7 @@ func (s *Store) LogSearch(ctx context.Context, e SearchLogEntry) error {
 		                 LIMIT 1), ''),
 		       date_trunc('hour', $4::timestamptz)`,
 		e.Query, e.RegionID, e.PlaceIDs, e.At)
-	return err
+	return wrapErr("LogSearch: insert into search_log", err)
 }
 
 // SearchCount is how often one normalised query was searched in a region
@@ -56,19 +56,19 @@ func (s *Store) SearchCountsSince(ctx context.Context, since time.Time) ([]Searc
 		FROM search_log WHERE hour_bucket >= $1
 		GROUP BY 1, 2, 3`, since)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("SearchCountsSince: select from search_log", err)
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (SearchCount, error) {
 		var c SearchCount
 		err := r.Scan(&c.RegionID, &c.Category, &c.Query, &c.N)
-		return c, err
+		return c, wrapErr("SearchCountsSince: read row", err)
 	})
 }
 
 // PruneSearchLog deletes searches older than `before`.
 func (s *Store) PruneSearchLog(ctx context.Context, before time.Time) (int64, error) {
 	tag, err := s.Pool.Exec(ctx, `DELETE FROM search_log WHERE hour_bucket < $1`, before)
-	return tag.RowsAffected(), err
+	return tag.RowsAffected(), wrapErr("PruneSearchLog: delete from search_log", err)
 }
 
 // Place event kinds the slot rollup counts.
@@ -105,12 +105,12 @@ func (s *Store) VendorSlotCountsSince(ctx context.Context, since time.Time) ([]V
 		  AND e.created_at >= $1
 		GROUP BY 1, 2, 3, 4`, since)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("VendorSlotCountsSince: select from place_events", err)
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (VendorSlotCount, error) {
 		var c VendorSlotCount
 		err := r.Scan(&c.VendorID, &c.Weekday, &c.HalfHour, &c.Kind, &c.N)
-		return c, err
+		return c, wrapErr("VendorSlotCountsSince: read row", err)
 	})
 }
 
@@ -154,14 +154,14 @@ type InsightSlot struct {
 func (s *Store) ReplaceInsightRollups(ctx context.Context, terms []InsightTerm, slots []InsightSlot, computedAt time.Time) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return wrapErr("ReplaceInsightRollups: begin transaction", err)
 	}
 	defer tx.Rollback(context.WithoutCancel(ctx))
 	if _, err := tx.Exec(ctx, `DELETE FROM insight_search_terms`); err != nil {
-		return err
+		return wrapErr("ReplaceInsightRollups: delete from insight_search_terms", err)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM insight_slot_rollup`); err != nil {
-		return err
+		return wrapErr("ReplaceInsightRollups: delete from insight_slot_rollup", err)
 	}
 	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"insight_search_terms"},
 		[]string{"region_id", "category", "term", "searches", "rank", "computed_at"},
@@ -169,7 +169,7 @@ func (s *Store) ReplaceInsightRollups(ctx context.Context, terms []InsightTerm, 
 			t := terms[i]
 			return []any{t.RegionID, t.Category, t.Term, t.Searches, t.Rank, computedAt}, nil
 		})); err != nil {
-		return err
+		return wrapErr("ReplaceInsightRollups: copy rows", err)
 	}
 	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"insight_slot_rollup"},
 		[]string{"scope", "scope_id", "category", "dim", "bucket", "impressions", "profile_views", "directions", "businesses", "computed_at"},
@@ -177,9 +177,9 @@ func (s *Store) ReplaceInsightRollups(ctx context.Context, terms []InsightTerm, 
 			r := slots[i]
 			return []any{r.Scope, r.ScopeID, r.Category, r.Dim, r.Bucket, r.Impressions, r.ProfileViews, r.Directions, r.Businesses, computedAt}, nil
 		})); err != nil {
-		return err
+		return wrapErr("ReplaceInsightRollups: copy rows", err)
 	}
-	return tx.Commit(ctx)
+	return wrapErr("ReplaceInsightRollups: commit", tx.Commit(ctx))
 }
 
 // InsightTerms returns the stored top searches for a region and category,
@@ -189,12 +189,12 @@ func (s *Store) InsightTerms(ctx context.Context, regionID, category string) ([]
 		SELECT region_id, category, term, searches, rank FROM insight_search_terms
 		WHERE region_id = $1 AND category = $2 ORDER BY rank`, regionID, category)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("InsightTerms: select from insight_search_terms", err)
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (InsightTerm, error) {
 		var t InsightTerm
 		err := r.Scan(&t.RegionID, &t.Category, &t.Term, &t.Searches, &t.Rank)
-		return t, err
+		return t, wrapErr("InsightTerms: read row", err)
 	})
 }
 
@@ -205,7 +205,7 @@ func (s *Store) InsightSlots(ctx context.Context, scope, scopeID, category strin
 		SELECT scope, scope_id, category, dim, bucket, impressions, profile_views, directions, businesses, computed_at
 		FROM insight_slot_rollup WHERE scope = $1 AND scope_id = $2 AND category = $3`, scope, scopeID, category)
 	if err != nil {
-		return nil, time.Time{}, err
+		return nil, time.Time{}, wrapErr("InsightSlots: select from insight_slot_rollup", err)
 	}
 	defer rows.Close()
 	var out []InsightSlot
@@ -214,7 +214,7 @@ func (s *Store) InsightSlots(ctx context.Context, scope, scopeID, category strin
 		var r InsightSlot
 		if err := rows.Scan(&r.Scope, &r.ScopeID, &r.Category, &r.Dim, &r.Bucket,
 			&r.Impressions, &r.ProfileViews, &r.Directions, &r.Businesses, &at); err != nil {
-			return nil, time.Time{}, err
+			return nil, time.Time{}, wrapErr("InsightSlots: read row", err)
 		}
 		out = append(out, r)
 	}

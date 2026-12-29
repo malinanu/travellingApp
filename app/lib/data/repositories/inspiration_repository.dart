@@ -40,7 +40,7 @@ class BoardLinksNotifier extends Notifier<List<BoardLink>> {
       final list = (res.data as Map)['links'] as List? ?? const [];
       _set([for (final l in list) BoardLink.fromJson((l as Map).cast<String, dynamic>())]);
     } catch (e) {
-      debugPrint('board links refresh failed: ${ApiClient.errorMessage(e)}');
+      debugPrint('board links refresh failed: ${describeError(e)}');
     }
   }
 
@@ -78,7 +78,7 @@ class BoardLinksNotifier extends Notifier<List<BoardLink>> {
       _replace(link);
       return link;
     } catch (e) {
-      debugPrint('board link $id fetch failed: ${ApiClient.errorMessage(e)}');
+      debugPrint('board link $id fetch failed: ${describeError(e)}');
       return null;
     }
   }
@@ -113,7 +113,7 @@ class BoardLinksNotifier extends Notifier<List<BoardLink>> {
       } catch (e) {
         // Unsupported or failing links (e.g. a plain website) stay in the
         // trip rather than disappearing.
-        debugPrint('board migration skipped ${l.url}: ${ApiClient.errorMessage(e)}');
+        debugPrint('board migration skipped link ${l.id}: ${describeError(e)}');
         continue;
       }
       ref.read(tripProvider.notifier).removeInspiration(l.id);
@@ -171,7 +171,7 @@ class SavedPlacesNotifier extends Notifier<List<SavedPlace>> {
       _set([for (final p in list) SavedPlace.fromJson((p as Map).cast<String, dynamic>())]);
       if (ref.mounted) await _uploadLocalFavorites();
     } catch (e) {
-      debugPrint('saved places refresh failed: ${ApiClient.errorMessage(e)}');
+      debugPrint('saved places refresh failed: ${describeError(e)}');
     }
   }
 
@@ -220,7 +220,7 @@ class SavedPlacesNotifier extends Notifier<List<SavedPlace>> {
       try {
         await saveCatalogPlace(id);
       } catch (e) {
-        debugPrint('favorite upload skipped $id: ${ApiClient.errorMessage(e)}');
+        debugPrint('favorite upload skipped $id: ${describeError(e)}');
       }
     }
     store.setBool(StoreKeys.favoritesUploaded, true);

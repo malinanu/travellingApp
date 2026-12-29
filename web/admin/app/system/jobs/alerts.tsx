@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { Send } from 'lucide-react';
 
 import { api } from '../../../lib/api';
+import { errorMessage } from '@spotto/shared';
 
 type AlertView = {
   key: string; label: string; about: string; enabled: boolean; active: boolean;
@@ -42,14 +43,14 @@ export default function AlertsSection({ canManage }: { canManage: boolean }) {
     mutationFn: ({ key, enabled }: { key: string; enabled: boolean }) =>
       api.put<AlertsView>(`/admin/system/alerts/${encodeURIComponent(key)}`, { enabled }),
     onSuccess: (v) => { setNote(''); qc.setQueryData(['admin-ops-alerts'], v); },
-    onError: (e) => setNote(e instanceof Error ? e.message : 'Could not save'),
+    onError: (e) => setNote(errorMessage(e, 'Could not save. Please try again.')),
   });
   const test = useMutation({
     mutationFn: () => api.post<TestResult>('/admin/system/alerts/test', {}),
     onSuccess: (r) => setNote(r.ok
       ? `Test sent: ${r.results.map((x) => `${x.channel.replace('channel.', '')} ${x.ok ? x.detail : `failed (${x.detail})`}`).join('; ')}.`
       : `Test not sent: ${r.error ?? 'no channel took it'}.`),
-    onError: (e) => setNote(e instanceof Error ? e.message : 'Could not send the test'),
+    onError: (e) => setNote(errorMessage(e, 'Could not send the test. Please try again.')),
   });
 
   const anyChannel = data?.channels.some((c) => c.enabled && c.configured) ?? false;

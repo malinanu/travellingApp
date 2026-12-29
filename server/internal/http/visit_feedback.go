@@ -96,26 +96,26 @@ func (s *Server) handleAnswerVisitFeedback(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if !req.valid() {
-		writeErr(w, http.StatusBadRequest, "visitKind must be claim or booking, with a visitRef")
+		writeErr(w, http.StatusBadRequest, "Say which visit this is about (a deal claim or a booking).")
 		return
 	}
 	if _, ok := domain.VibeAnswerValue(req.VibeAnswer); !ok {
-		writeErr(w, http.StatusBadRequest, "vibeAnswer must be quieter, as_expected or livelier")
+		writeErr(w, http.StatusBadRequest, "Choose whether it was quieter, as expected or livelier.")
 		return
 	}
 	if req.WouldReturn == nil {
-		writeErr(w, http.StatusBadRequest, "wouldReturn is required")
+		writeErr(w, http.StatusBadRequest, "Say whether you'd go back.")
 		return
 	}
 	if req.Rating != nil && (*req.Rating < 1 || *req.Rating > 5) {
-		writeErr(w, http.StatusBadRequest, "rating must be between 1 and 5")
+		writeErr(w, http.StatusBadRequest, "Choose a rating from 1 to 5 stars.")
 		return
 	}
 	var mode *string
 	if req.ModeID != nil {
 		if m := strings.TrimSpace(*req.ModeID); m != "" {
 			if len(m) > 64 {
-				writeErr(w, http.StatusBadRequest, "modeId too long")
+				writeErr(w, http.StatusBadRequest, "That vibe option isn't valid. Please pick one from the list.")
 				return
 			}
 			mode = &m
@@ -143,7 +143,7 @@ func (s *Server) handleDismissVisitFeedback(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if !req.valid() {
-		writeErr(w, http.StatusBadRequest, "visitKind must be claim or booking, with a visitRef")
+		writeErr(w, http.StatusBadRequest, "Say which visit this is about (a deal claim or a booking).")
 		return
 	}
 	s.saveVisitFeedback(w, r, domain.VisitFeedback{

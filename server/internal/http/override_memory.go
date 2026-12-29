@@ -10,7 +10,9 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/spotto/server/internal/auth"
@@ -31,18 +33,18 @@ func (s *Server) handlePostOverrideEvents(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if !overridememory.ValidSessionID(req.SessionID) {
-		writeErr(w, http.StatusBadRequest, "session_id must be 8 to 64 letters, digits, - or _")
+		writeErr(w, http.StatusBadRequest, "The session id must be 8 to 64 letters, digits, - or _.")
 		return
 	}
 	if len(req.Overrides) > overridememory.MaxPerPost {
-		writeErr(w, http.StatusBadRequest, "too many overrides in one report")
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("Send at most %d overrides in one report.", overridememory.MaxPerPost))
 		return
 	}
 	clean := make([]overridememory.Override, 0, len(req.Overrides))
 	for _, o := range req.Overrides {
 		v, err := overridememory.Validate(o)
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
+			writeErr(w, http.StatusBadRequest, validationSentence(err))
 			return
 		}
 		clean = append(clean, v)
@@ -87,7 +89,7 @@ func (s *Server) handleAcceptOverrideSuggestion(w http.ResponseWriter, r *http.R
 		return
 	}
 	if _, err := overridememory.Validate(o); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, validationSentence(err))
 		return
 	}
 	row, err := s.Store.UpdateMatchProfile(r.Context(), c.Subject, false,
@@ -99,7 +101,7 @@ func (s *Server) handleAcceptOverrideSuggestion(w http.ResponseWriter, r *http.R
 			return matchprofile.Apply(prev, u)
 		})
 	if errors.Is(err, overridememory.ErrInvalid) || errors.Is(err, matchprofile.ErrInvalid) {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, validationSentence(err))
 		return
 	}
 	if err != nil {
@@ -124,7 +126,7 @@ func (s *Server) handleDeclineOverrideSuggestion(w http.ResponseWriter, r *http.
 		}
 	}
 	if !valid {
-		writeErr(w, http.StatusBadRequest, "unknown override key")
+		writeErr(w, http.StatusBadRequest, "That suggestion key isn't recognised.")
 		return
 	}
 	if err := s.Store.SnoozeOverrideSuggestion(r.Context(), c.Subject, req.Key,
@@ -133,4 +135,15 @@ func (s *Server) handleDeclineOverrideSuggestion(w http.ResponseWriter, r *http.
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// validationSentence turns an overridememory or matchprofile validation
+// error ("invalid override: <what>") into the plain sentence after the
+// prefix; those messages are written to be shown.
+func validationSentence(err error) string {
+	msg := err.Error()
+	for _, prefix := range []error{overridememory.ErrInvalid, matchprofile.ErrInvalid} {
+		msg = strings.TrimPrefix(msg, prefix.Error()+": ")
+	}
+	return asSentence(msg)
 }

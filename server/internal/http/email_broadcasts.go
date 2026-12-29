@@ -495,9 +495,9 @@ func (s *Server) RunEmailBroadcasts(ctx context.Context, now time.Time) (int, er
 		case errors.Is(err, postgres.ErrBroadcastState) || errors.Is(err, postgres.ErrNotFound):
 			// Unscheduled meanwhile, or another worker started it.
 		case err != nil:
-			log.Printf("broadcasts: start %s: %v", id, err)
+			log.Printf("broadcasts: start broadcast_id=%s: %v", id, err)
 		default:
-			log.Printf("broadcasts: started %s for %d recipients", id, n)
+			log.Printf("broadcasts: started broadcast_id=%s for %d recipients", id, n)
 		}
 	}
 	sending, err := s.Store.SendingEmailBroadcasts(ctx)
@@ -511,7 +511,7 @@ func (s *Server) RunEmailBroadcasts(ctx context.Context, now time.Time) (int, er
 		n, err := s.queueBroadcastBatch(ctx, id, now, spacing, cfg.MaxBatch)
 		total += n
 		if err != nil {
-			log.Printf("broadcasts: queue %s: %v", id, err)
+			log.Printf("broadcasts: queue batch for broadcast_id=%s: %v", id, err)
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -523,22 +523,22 @@ func (s *Server) RunEmailBroadcasts(ctx context.Context, now time.Time) (int, er
 func (s *Server) queueBroadcastBatch(ctx context.Context, id string, now time.Time, spacing time.Duration, maxBatch int) (int, error) {
 	b, err := s.Store.EmailBroadcast(ctx, id)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("load broadcast: %w", err)
 	}
 	body, err := mail.Render(broadcastMail(b))
 	if err != nil {
-		return 0, fmt.Errorf("render: %w", err)
+		return 0, fmt.Errorf("render broadcast email: %w", err)
 	}
 	n, more, err := s.Store.QueueBroadcastBatch(ctx, id, now, spacing, broadcastLookahead, maxBatch,
 		func(rec domain.BroadcastRecipient) postgres.NewEmail { return s.broadcastEmail(b, body, rec) })
 	if err != nil {
-		return n, err
+		return n, fmt.Errorf("queue recipients (%d queued before the failure): %w", n, err)
 	}
 	if !more {
 		if done, err := s.Store.FinishEmailBroadcastIfDone(ctx, id); err != nil {
-			return n, err
+			return n, fmt.Errorf("mark broadcast finished: %w", err)
 		} else if done {
-			log.Printf("broadcasts: %s fully queued", id)
+			log.Printf("broadcasts: broadcast_id=%s fully queued", id)
 		}
 	}
 	return n, nil
@@ -579,7 +579,9 @@ func (s *Server) broadcastBlocker() string {
 	case s.Mail == nil || !s.Mail.Enabled():
 		return "No email provider is set up on this server, so broadcasts can be drafted but not sent."
 	case !s.broadcastUnsubscribeReady():
-		return "Broadcasts need a working unsubscribe link: set PUBLIC_API_URL to the API's https:// address."
+		// The missing setting is PUBLIC_API_URL (an https:// address); the
+		// admin panel is told what's missing, not which variable.
+		return "Broadcasts can't be sent yet: the server's public https address for unsubscribe links isn't set up."
 	}
 	return ""
 }
@@ -608,7 +610,6 @@ func (s *Server) handleAdminBroadcasts(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAdminBroadcastOptions(w http.ResponseWriter, r *http.Request) {
 	opts, err := s.Store.BroadcastAudienceOptions(r.Context())
 	if err != nil {
-		log.Printf("broadcast options: %v", err)
 		storeErr(w, err)
 		return
 	}
@@ -626,7 +627,6 @@ func (s *Server) handleAdminBroadcastAudience(w http.ResponseWriter, r *http.Req
 	}
 	n, err := s.Store.BroadcastAudienceSize(r.Context(), seg, s.broadcastConfig().VerifiedOnly)
 	if err != nil {
-		log.Printf("broadcast audience: %v", err)
 		storeErr(w, err)
 		return
 	}
@@ -646,7 +646,7 @@ func (s *Server) handleAdminBroadcastPreview(w http.ResponseWriter, r *http.Requ
 	}
 	html, err := broadcastPreviewHTML(in.broadcast())
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "The preview couldn't be made.")
+		writeInternalErr(w, err, "render broadcast preview")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"subject": in.Subject, "html": html, "text": mail.HTMLToText(html)})
@@ -729,7 +729,7 @@ func (s *Server) writeBroadcast(w http.ResponseWriter, r *http.Request, id strin
 func (s *Server) handleAdminTestBroadcast(w http.ResponseWriter, r *http.Request) {
 	c := auth.FromContext(r.Context())
 	if c == nil {
-		writeErr(w, http.StatusForbidden, "you don't have permission to do this")
+		writeErr(w, http.StatusForbidden, "You don't have permission to do this.")
 		return
 	}
 	b, err := s.Store.EmailBroadcast(r.Context(), chi.URLParam(r, "id"))
@@ -752,7 +752,7 @@ func (s *Server) handleAdminTestBroadcast(w http.ResponseWriter, r *http.Request
 	}
 	html, err := broadcastPreviewHTML(b)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "The email couldn't be made.")
+		writeInternalErr(w, err, "render broadcast test email "+b.ID)
 		return
 	}
 	err = s.sendEmailNow(r.Context(), outEmail{Key: emailBroadcastTest, To: me.Email, ToUserID: me.ID,
@@ -765,7 +765,7 @@ func (s *Server) handleAdminTestBroadcast(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusConflict, "Your address is on the suppression list, so the test wasn't sent.")
 		return
 	case err != nil:
-		log.Printf("broadcast test %s to user=%s: %v", b.ID, me.ID, err)
+		log.Printf("broadcasts: test send broadcast_id=%s to user=%s: %v", b.ID, me.ID, err)
 		writeErr(w, http.StatusBadGateway, "The test email couldn't be sent. Try again in a minute.")
 		return
 	}
@@ -887,7 +887,7 @@ func (s *Server) handleBroadcastUnsubscribe(w http.ResponseWriter, r *http.Reque
 		fail(http.StatusNotFound, "We couldn't find you on this list any more, so there's nothing to unsubscribe from.")
 	case err != nil || s.Store == nil:
 		if err != nil {
-			log.Printf("broadcast unsubscribe %s: %v", bid, err)
+			log.Printf("broadcast unsubscribe: look up recipient broadcast_id=%s: %v", bid, err)
 		}
 		fail(http.StatusServiceUnavailable, "We couldn't do that just now. Please try again in a minute.")
 	default:
@@ -904,19 +904,19 @@ func (s *Server) handleBroadcastUnsubscribe(w http.ResponseWriter, r *http.Reque
 		}
 		resubscribe := r.PostFormValue("action") == "resubscribe"
 		if err := s.setBroadcastOptOut(r.Context(), link, topic, !resubscribe, unsubscribeSource(r)); err != nil {
-			log.Printf("broadcast unsubscribe %s %s resubscribe=%v: %v", bid, rkey, resubscribe, err)
+			log.Printf("broadcast unsubscribe: save opt-out broadcast_id=%s recipient=%s resubscribe=%v: %v", bid, rkey, resubscribe, err)
 			fail(http.StatusInternalServerError, "We couldn't save that just now. Please try again in a minute.")
 			break
 		}
 		if err := s.Store.SetBroadcastRecipientUnsubscribed(r.Context(), bid, rkey, !resubscribe); err != nil {
-			log.Printf("broadcast unsubscribe %s: count: %v", bid, err) // the opt-out itself is saved
+			log.Printf("broadcast unsubscribe: update recipient count broadcast_id=%s recipient=%s: %v", bid, rkey, err) // the opt-out itself is saved
 		}
 		data.Done, data.Undone = !resubscribe, resubscribe
 	}
 	writeBrandPageHeaders(w)
 	w.WriteHeader(status)
 	if err := broadcastUnsubscribeTmpl.Execute(w, data); err != nil {
-		log.Printf("broadcast unsubscribe page render: %v", err)
+		log.Printf("broadcast unsubscribe: render page broadcast_id=%s: %v", bid, err)
 	}
 }
 

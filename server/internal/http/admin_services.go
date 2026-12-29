@@ -76,7 +76,7 @@ func parseAdminServiceFilter(r *http.Request) (postgres.AdminServiceFilter, stri
 		}
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || n < 0 {
-			return f, p.key + " must be a whole number of cents, 0 or more"
+			return f, p.key + " must be a whole number of cents, 0 or more."
 		}
 		*p.dst = &n
 	}
@@ -211,6 +211,9 @@ func (s *Server) adminActorLabel(ctx context.Context, by string) string {
 	}
 	u, err := s.Store.UserByID(ctx, id)
 	if err != nil {
+		if !errors.Is(err, postgres.ErrNotFound) {
+			log.Printf("admin actor label: load user=%s: %v", id, err)
+		}
 		return ""
 	}
 	if u.Name != "" {
@@ -236,14 +239,18 @@ func (s *Server) handleAdminServiceTakedown(w http.ResponseWriter, r *http.Reque
 	}
 	reason := sanitizeText(req.Reason, adminReasonMax)
 	if reason == "" {
-		writeErr(w, http.StatusBadRequest, "a takedown reason is required; it is emailed to the business")
+		writeErr(w, http.StatusBadRequest, "Please give a reason for the takedown. It is emailed to the business.")
 		return
 	}
 	c := auth.FromContext(ctx)
 	if req.CancelBookings {
 		u, err := s.Store.UserByID(ctx, c.Subject)
-		if err != nil || !s.hasAdminPermission(ctx, u.ID, u.Email, PermBookingsManage) {
-			writeErr(w, http.StatusForbidden, "cancelling the bookings needs the Cancel bookings permission; take it down without cancelling, or ask a super-admin")
+		if err != nil {
+			storeErr(w, fmt.Errorf("service takedown: load admin user=%s: %w", c.Subject, err))
+			return
+		}
+		if !s.hasAdminPermission(ctx, u.ID, u.Email, PermBookingsManage) {
+			writeErr(w, http.StatusForbidden, "Cancelling the bookings needs the Cancel bookings permission. Take it down without cancelling, or ask a super-admin.")
 			return
 		}
 	}
@@ -261,13 +268,13 @@ func (s *Server) handleAdminServiceTakedown(w http.ResponseWriter, r *http.Reque
 	upcoming, err := s.Store.UpcomingBookingsForService(ctx, svc.ID)
 	if err != nil {
 		// The takedown itself went through; report what we know.
-		log.Printf("service takedown %s: upcoming bookings: %v", svc.ID, err)
+		log.Printf("service takedown service=%s: load upcoming bookings (none cancelled): %v", svc.ID, err)
 	}
 	cancelled, failed := 0, 0
 	if req.CancelBookings {
 		for _, b := range upcoming {
 			if _, err := s.cancelBooking(ctx, b, cancelByAdmin, actor); err != nil {
-				log.Printf("service takedown %s: cancel booking %s: %v", svc.ID, b.ID, err)
+				log.Printf("service takedown service=%s: cancel booking=%s: %v", svc.ID, b.ID, err)
 				failed++
 			} else {
 				cancelled++

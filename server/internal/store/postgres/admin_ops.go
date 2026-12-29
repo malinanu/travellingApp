@@ -28,7 +28,7 @@ func (s *Store) CreateContentReport(ctx context.Context, r domain.ContentReport)
 		RETURNING id, target_type, target_id, place_id, reporter_id, reason, details, status, created_at`,
 		r.ID, r.TargetType, r.TargetID, r.PlaceID, r.ReporterID, r.Reason, r.Details,
 	).Scan(&r.ID, &r.TargetType, &r.TargetID, &r.PlaceID, &r.ReporterID, &r.Reason, &r.Details, &r.Status, &r.CreatedAt)
-	return r, err
+	return r, wrapErr("CreateContentReport: insert into content_reports", err)
 }
 
 // ListContentReports lists reports for the admin moderation queue.
@@ -50,7 +50,7 @@ func (s *Store) ListContentReports(ctx context.Context, status string, limit int
 		ORDER BY r.created_at DESC
 		LIMIT $2`, status, limit)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListContentReports: select from content_reports", err)
 	}
 	defer rows.Close()
 	out := []domain.ContentReport{}
@@ -61,7 +61,7 @@ func (s *Store) ListContentReports(ctx context.Context, status string, limit int
 			&item.Reason, &item.Details, &item.Status, &item.ResolvedBy, &item.ResolutionNote, &item.ResolvedAt, &item.CreatedAt,
 			&item.AuthorID, &item.AuthorName, &item.AuthorStatus,
 		); err != nil {
-			return nil, err
+			return nil, wrapErr("ListContentReports: read row", err)
 		}
 		out = append(out, item)
 	}
@@ -84,7 +84,7 @@ func (s *Store) ResolveContentReport(ctx context.Context, id, adminID, status, n
 	if errors.Is(err, pgx.ErrNoRows) {
 		return item, ErrNotFound
 	}
-	return item, err
+	return item, wrapErr("ResolveContentReport: update content_reports", err)
 }
 
 // CreateSupportTicket creates a vendor support ticket (and its thread; see
@@ -102,7 +102,7 @@ func (s *Store) ListVendorSupportTickets(ctx context.Context, vendorID string) (
 		ORDER BY updated_at DESC
 		LIMIT 50`, vendorID)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ListVendorSupportTickets: select from support_tickets", err)
 	}
 	defer rows.Close()
 	out := []domain.SupportTicket{}
@@ -112,7 +112,7 @@ func (s *Store) ListVendorSupportTickets(ctx context.Context, vendorID string) (
 			&t.ID, &t.VendorID, &t.UserID, &t.Subject, &t.Message, &t.Status,
 			&t.AdminReply, &t.RepliedBy, &t.RepliedAt, &t.CreatedAt, &t.UpdatedAt,
 		); err != nil {
-			return nil, err
+			return nil, wrapErr("ListVendorSupportTickets: read row", err)
 		}
 		out = append(out, t)
 	}
@@ -202,7 +202,7 @@ func (s *Store) AdminGrowthSeries(ctx context.Context, granularity string, days 
 		ORDER BY buckets.b ASC`,
 		trunc, offsetDays, step)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("AdminGrowthSeries: query buckets", err)
 	}
 	defer rows.Close()
 	out := []domain.AdminGrowthPoint{}
@@ -213,7 +213,7 @@ func (s *Store) AdminGrowthSeries(ctx context.Context, granularity string, days 
 			&dt, &pt.NewUsers, &pt.ActiveUsers, &pt.ApprovedVendors,
 			&pt.Claims, &pt.Redemptions, &pt.Bookings, &pt.RevenueMinor,
 		); err != nil {
-			return nil, err
+			return nil, wrapErr("AdminGrowthSeries: read row", err)
 		}
 		pt.Bucket = dt.Format(labelFmt)
 		out = append(out, pt)

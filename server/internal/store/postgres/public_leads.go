@@ -107,7 +107,7 @@ func (s *Store) ListContactLeads(ctx context.Context, f LeadFilter) ([]ContactLe
 	cond := strings.Join(where, " AND ")
 	var total int
 	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM public_leads l WHERE `+cond, args...).Scan(&total); err != nil {
-		return nil, 0, err
+		return nil, 0, wrapErr("ListContactLeads: query row", err)
 	}
 	args = append(args, leadLimit(f.Limit), f.Offset)
 	rows, err := s.Pool.Query(ctx, `
@@ -119,7 +119,7 @@ func (s *Store) ListContactLeads(ctx context.Context, f LeadFilter) ([]ContactLe
 		ORDER BY l.created_at DESC, l.id DESC
 		LIMIT $%d OFFSET $%d`, len(args)-1, len(args)), args...)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, wrapErr("ListContactLeads: query", err)
 	}
 	defer rows.Close()
 	out := []ContactLead{}
@@ -127,7 +127,7 @@ func (s *Store) ListContactLeads(ctx context.Context, f LeadFilter) ([]ContactLe
 		var c ContactLead
 		if err := rows.Scan(&c.ID, &c.Name, &c.Email, &c.Who, &c.Message, &c.Source, &c.Status, &c.StatusChangedAt,
 			&c.StatusChangedBy, &c.StatusChangedByEmail, &c.Note, &c.CreatedAt); err != nil {
-			return nil, 0, err
+			return nil, 0, wrapErr("ListContactLeads: read row", err)
 		}
 		out = append(out, c)
 	}
@@ -140,14 +140,14 @@ func (s *Store) ContactLeadCounts(ctx context.Context) (map[string]int, error) {
 	out := map[string]int{LeadNew: 0, LeadReplied: 0, LeadClosed: 0}
 	rows, err := s.Pool.Query(ctx, `SELECT status, count(*) FROM public_leads WHERE kind = 'contact' GROUP BY status`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("ContactLeadCounts: select from public_leads", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var st string
 		var n int
 		if err := rows.Scan(&st, &n); err != nil {
-			return nil, err
+			return nil, wrapErr("ContactLeadCounts: read row", err)
 		}
 		out[st] = n
 	}
@@ -161,7 +161,7 @@ func (s *Store) ContactLeadStatus(ctx context.Context, id string) (status, note 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", ErrNotFound
 	}
-	return status, note, err
+	return status, note, wrapErr("ContactLeadStatus: select from public_leads", err)
 }
 
 // SetContactLeadStatus sets a contact message's status and note, and
@@ -174,7 +174,7 @@ func (s *Store) SetContactLeadStatus(ctx context.Context, id, status, note, by s
 		UPDATE public_leads SET status = $2, admin_note = $3, status_changed_at = now(), status_changed_by = $4
 		WHERE id = $1 AND kind = 'contact'`, id, status, note, by)
 	if err != nil {
-		return err
+		return wrapErr("SetContactLeadStatus: update public_leads", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -206,7 +206,7 @@ func (s *Store) ListNewsletterLeads(ctx context.Context, f LeadFilter) ([]Newsle
 	cond := strings.Join(where, " AND ")
 	var total int
 	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM public_leads WHERE `+cond, args...).Scan(&total); err != nil {
-		return nil, 0, err
+		return nil, 0, wrapErr("ListNewsletterLeads: query row", err)
 	}
 	args = append(args, leadLimit(f.Limit), f.Offset)
 	rows, err := s.Pool.Query(ctx, `
@@ -215,14 +215,14 @@ func (s *Store) ListNewsletterLeads(ctx context.Context, f LeadFilter) ([]Newsle
 		ORDER BY created_at DESC, id DESC
 		LIMIT $%d OFFSET $%d`, len(args)-1, len(args)), args...)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, wrapErr("ListNewsletterLeads: query", err)
 	}
 	defer rows.Close()
 	out := []NewsletterLead{}
 	for rows.Next() {
 		var n NewsletterLead
 		if err := rows.Scan(&n.ID, &n.Email, &n.Source, &n.State, &n.ConfirmedAt, &n.UnsubscribedAt, &n.UnsubscribeSource, &n.CreatedAt); err != nil {
-			return nil, 0, err
+			return nil, 0, wrapErr("ListNewsletterLeads: read row", err)
 		}
 		out = append(out, n)
 	}
@@ -234,14 +234,14 @@ func (s *Store) NewsletterLeadCounts(ctx context.Context) (map[string]int, error
 	out := map[string]int{SubscriberConfirmed: 0, SubscriberUnconfirmed: 0, SubscriberUnsubscribed: 0}
 	rows, err := s.Pool.Query(ctx, `SELECT `+subscriberStateSQL+`, count(*) FROM public_leads WHERE kind = 'newsletter' GROUP BY 1`)
 	if err != nil {
-		return nil, err
+		return nil, wrapErr("NewsletterLeadCounts: query", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var st string
 		var n int
 		if err := rows.Scan(&st, &n); err != nil {
-			return nil, err
+			return nil, wrapErr("NewsletterLeadCounts: read row", err)
 		}
 		out[st] = n
 	}
@@ -257,14 +257,14 @@ func (s *Store) AddNewsletterLead(ctx context.Context, id, email, source string)
 		UPDATE public_leads SET unsubscribed_at = NULL, unsubscribe_source = ''
 		WHERE kind = 'newsletter' AND lower(email) = lower($1)`, email)
 	if err != nil {
-		return err
+		return wrapErr("AddNewsletterLead: update public_leads", err)
 	}
 	if tag.RowsAffected() > 0 {
 		return nil
 	}
 	_, err = s.Pool.Exec(ctx, `
 		INSERT INTO public_leads (id, kind, email, source) VALUES ($1, 'newsletter', $2, $3)`, id, email, source)
-	return err
+	return wrapErr("AddNewsletterLead: insert into public_leads", err)
 }
 
 // UnsubscribeNewsletterLead marks the subscriber with this id (and any
@@ -277,7 +277,7 @@ func (s *Store) UnsubscribeNewsletterLead(ctx context.Context, id, source string
 		return "", ErrNotFound
 	}
 	if err != nil {
-		return "", err
+		return "", wrapErr("UnsubscribeNewsletterLead: select from public_leads", err)
 	}
 	if len(source) > 50 {
 		source = source[:50]
@@ -285,5 +285,5 @@ func (s *Store) UnsubscribeNewsletterLead(ctx context.Context, id, source string
 	_, err = s.Pool.Exec(ctx, `
 		UPDATE public_leads SET unsubscribed_at = now(), unsubscribe_source = $2
 		WHERE kind = 'newsletter' AND lower(email) = lower($1) AND unsubscribed_at IS NULL`, email, source)
-	return email, err
+	return email, wrapErr("UnsubscribeNewsletterLead: update public_leads", err)
 }

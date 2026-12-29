@@ -26,6 +26,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"html"
 	"html/template"
 	"log"
@@ -248,12 +249,12 @@ func (s *Server) handleGetMyEmailPrefs(w http.ResponseWriter, r *http.Request) {
 	c := auth.FromContext(r.Context())
 	u, err := s.Store.UserByID(r.Context(), c.Subject)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "load user for email preferences")
 		return
 	}
 	topics, err := s.emailTopicsState(r.Context(), u)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "load email preferences user="+u.ID)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"topics": topics})
@@ -272,7 +273,7 @@ func (s *Server) handlePutMyEmailPrefs(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := s.Store.UserByID(r.Context(), c.Subject)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, "load user for email preferences")
 		return
 	}
 	if req.On == nil || !topicListed(emailTopicsFor(u.Role), req.Key) {
@@ -284,8 +285,7 @@ func (s *Server) handlePutMyEmailPrefs(w http.ResponseWriter, r *http.Request) {
 		source = "portal"
 	}
 	if err := s.setEmailTopic(r.Context(), u.ID, req.Key, *req.On, source); err != nil {
-		log.Printf("email prefs user=%s %s=%v: %v", u.ID, req.Key, *req.On, err)
-		writeErr(w, http.StatusInternalServerError, "An unexpected error occurred. Please try again later.")
+		writeInternalErr(w, err, fmt.Sprintf("save email preference user=%s %s=%v", u.ID, req.Key, *req.On))
 		return
 	}
 	s.handleGetMyEmailPrefs(w, r)
@@ -327,14 +327,14 @@ func (s *Server) handleEmailPreferencesPage(w http.ResponseWriter, r *http.Reque
 	case err != nil:
 		status, data.Error = http.StatusBadRequest, "This link isn't valid. Open the newest email from "+brand.Name+" and use the link in it."
 		if !errors.Is(err, errBadUnsubscribeToken) && !errors.Is(err, postgres.ErrNotFound) {
-			log.Printf("email preferences page: %v", err)
+			log.Printf("email preferences page: load user=%s: %v", userID, err)
 			status, data.Error = http.StatusServiceUnavailable, tryAgain
 		}
 	case r.Method == http.MethodPost:
 		for _, t := range emailTopicsFor(u.Role) {
 			on := r.PostFormValue("on_"+t.Key) != ""
 			if err := s.setEmailTopic(r.Context(), u.ID, t.Key, on, "page"); err != nil {
-				log.Printf("email preferences page user=%s %s=%v: %v", u.ID, t.Key, on, err)
+				log.Printf("email preferences page: save user=%s %s=%v: %v", u.ID, t.Key, on, err)
 				status, data.Error = http.StatusInternalServerError, tryAgain
 				break
 			}
@@ -346,7 +346,7 @@ func (s *Server) handleEmailPreferencesPage(w http.ResponseWriter, r *http.Reque
 	}
 	if u.ID != "" {
 		if topics, err := s.emailTopicsState(r.Context(), u); err != nil {
-			log.Printf("email preferences page user=%s: %v", u.ID, err)
+			log.Printf("email preferences page: load preferences user=%s: %v", u.ID, err)
 			data.Saved = false
 			if data.Error == "" {
 				status, data.Error = http.StatusServiceUnavailable, tryAgain
@@ -358,7 +358,7 @@ func (s *Server) handleEmailPreferencesPage(w http.ResponseWriter, r *http.Reque
 	writeBrandPageHeaders(w)
 	w.WriteHeader(status)
 	if err := emailPrefsPageTmpl.Execute(w, data); err != nil {
-		log.Printf("email preferences page render: %v", err)
+		log.Printf("email preferences page: render: %v", err)
 	}
 }
 

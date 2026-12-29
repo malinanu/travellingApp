@@ -8,6 +8,7 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"regexp"
@@ -30,13 +31,17 @@ func (s *Server) RequirePublisher(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := auth.FromContext(r.Context())
 		if c == nil {
-			writeErr(w, http.StatusForbidden, "publishers only")
+			writeErr(w, http.StatusForbidden, "Only publishers can do this.")
 			return
 		}
 		if c.Role != domain.RoleAdmin {
 			u, err := s.Store.UserByID(r.Context(), c.Subject)
+			if err != nil && !errors.Is(err, postgres.ErrNotFound) {
+				writeInternalErr(w, fmt.Errorf("publisher check: load user=%s: %w", c.Subject, err), "publisher check")
+				return
+			}
 			if err != nil || !u.Publisher {
-				writeErr(w, http.StatusForbidden, "publishers only; ask an admin to make you a publisher")
+				writeErr(w, http.StatusForbidden, "Only publishers can do this. Ask an admin to make you a publisher.")
 				return
 			}
 		}
@@ -177,13 +182,14 @@ func (s *Server) applyContentInput(r *http.Request, item *domain.ContentItem, in
 		}
 	}
 	if len(tags) > 10 {
-		return "Up to 10 tags."
+		return "A post can have up to 10 tags."
 	}
 
 	var regionID *string
 	if id := strings.TrimSpace(in.RegionID); id != "" {
 		regions, err := s.Store.Regions(r.Context())
 		if err != nil {
+			log.Printf("content input: load regions to check town %q: %v", id, err)
 			return "Couldn't check the town. Please try again."
 		}
 		if !slices.ContainsFunc(regions, func(rg domain.Region) bool { return rg.ID == id }) {
@@ -302,8 +308,7 @@ func (s *Server) handleStudioContentList(w http.ResponseWriter, r *http.Request)
 	}
 	items, err := s.Store.ListContent(r.Context(), f)
 	if err != nil {
-		log.Printf("studio content list: %v", err)
-		storeErr(w, err)
+		storeErr(w, fmt.Errorf("studio content list: %w", err))
 		return
 	}
 	countAuthor := ""
@@ -333,8 +338,7 @@ func (s *Server) handleStudioContentCreate(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err := s.Store.CreateContent(r.Context(), item); err != nil {
-		log.Printf("studio content create: %v", err)
-		storeErr(w, err)
+		storeErr(w, fmt.Errorf("studio content create: %w", err))
 		return
 	}
 	created, err := s.Store.ContentByID(r.Context(), item.ID)
@@ -371,8 +375,7 @@ func (s *Server) handleStudioContentUpdate(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err := s.Store.UpdateContent(r.Context(), item); err != nil {
-		log.Printf("studio content update id=%s: %v", item.ID, err)
-		storeErr(w, err)
+		storeErr(w, fmt.Errorf("studio content update id=%s: %w", item.ID, err))
 		return
 	}
 	saved, err := s.Store.ContentByID(r.Context(), item.ID)
@@ -397,14 +400,21 @@ func (s *Server) handleStudioContentDelete(w http.ResponseWriter, r *http.Reques
 		storeErr(w, err)
 		return
 	}
+	// Best effort: a file left behind is logged, the post is still deleted.
 	for _, m := range files {
 		if s.Media != nil {
-			_ = s.Media.Delete(r.Context(), m.ObjectKey)
-			if m.ThumbKey != "" {
-				_ = s.Media.Delete(r.Context(), m.ThumbKey)
+			for _, key := range []string{m.ObjectKey, m.ThumbKey} {
+				if key == "" {
+					continue
+				}
+				if err := s.Media.Delete(r.Context(), key); err != nil {
+					log.Printf("delete content %s: delete stored file media=%s key=%s (left in storage): %v", item.ID, m.ID, key, err)
+				}
 			}
 		}
-		_ = s.Store.DeleteMedia(r.Context(), m.ID)
+		if err := s.Store.DeleteMedia(r.Context(), m.ID); err != nil && !errors.Is(err, postgres.ErrNotFound) {
+			log.Printf("delete content %s: delete media row %s: %v", item.ID, m.ID, err)
+		}
 	}
 	if err := s.Store.DeleteContent(r.Context(), item.ID); err != nil {
 		storeErr(w, err)
@@ -632,8 +642,7 @@ func (s *Server) handleContentList(w http.ResponseWriter, r *http.Request) {
 		Q: sanitizeText(q.Get("q"), 80), Limit: limit + 1, Offset: offset,
 	})
 	if err != nil {
-		log.Printf("content list: %v", err)
-		storeErr(w, err)
+		storeErr(w, fmt.Errorf("content list: %w", err))
 		return
 	}
 	hasMore := len(items) > limit
@@ -668,7 +677,7 @@ func (s *Server) handleContentDetail(w http.ResponseWriter, r *http.Request) {
 		item.AudioVariants = variants
 	}
 	if err := s.Store.CountContentView(r.Context(), item.ID); err != nil {
-		log.Printf("content view id=%s: %v", item.ID, err)
+		log.Printf("content view id=%s: count view: %v", item.ID, err)
 	}
 	owned := s.ownsContent(r.Context(), s.optionalClaims(r), item)
 	out := publicContent(s.withPublicTranscript(r.Context(), s.signContent(item)))

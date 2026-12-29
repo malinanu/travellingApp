@@ -37,16 +37,16 @@ type eventUpsertReq struct {
 func parseEventTimes(startsStr, endsStr string) (time.Time, *time.Time, string) {
 	startsAt, err := time.Parse(time.RFC3339, strings.TrimSpace(startsStr))
 	if err != nil {
-		return time.Time{}, nil, "startsAt must be RFC3339"
+		return time.Time{}, nil, "Please give the start time as a date and time like 2026-12-23T18:30:00+05:30."
 	}
 	var endsAt *time.Time
 	if strings.TrimSpace(endsStr) != "" {
 		t, err := time.Parse(time.RFC3339, strings.TrimSpace(endsStr))
 		if err != nil {
-			return time.Time{}, nil, "endsAt must be RFC3339"
+			return time.Time{}, nil, "Please give the end time as a date and time like 2026-12-23T21:00:00+05:30."
 		}
 		if t.Before(startsAt) {
-			return time.Time{}, nil, "endsAt must be after startsAt"
+			return time.Time{}, nil, "The event must end after it starts."
 		}
 		endsAt = &t
 	}
@@ -161,7 +161,7 @@ func (s *Server) handleVendorCreateEvent(w http.ResponseWriter, r *http.Request)
 	}
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
-		writeErr(w, http.StatusBadRequest, "title is required")
+		writeErr(w, http.StatusBadRequest, "Please give the event a title.")
 		return
 	}
 	startsAt, endsAt, errMsg := parseEventTimes(req.StartsAt, req.EndsAt)
@@ -227,7 +227,7 @@ func (s *Server) handleVendorUpdateEvent(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if existing.VendorID != v.ID {
-		writeErr(w, http.StatusNotFound, "event not found")
+		writeErr(w, http.StatusNotFound, "That event couldn't be found.")
 		return
 	}
 	before := existing
@@ -238,7 +238,7 @@ func (s *Server) handleVendorUpdateEvent(w http.ResponseWriter, r *http.Request)
 	var req eventUpsertReq
 	sent := map[string]json.RawMessage{}
 	if err := json.Unmarshal(raw, &req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json body")
+		writeErr(w, http.StatusBadRequest, "The request body isn't valid JSON.")
 		return
 	}
 	_ = json.Unmarshal(raw, &sent)
@@ -272,7 +272,7 @@ func (s *Server) handleVendorUpdateEvent(w http.ResponseWriter, r *http.Request)
 	}
 	if _, ok := sent["priceMinor"]; ok {
 		if req.PriceMinor < 0 {
-			writeErr(w, http.StatusBadRequest, "priceMinor must not be negative")
+			writeErr(w, http.StatusBadRequest, "The ticket price can't be negative.")
 			return
 		}
 		existing.PriceMinor = req.PriceMinor
@@ -371,7 +371,7 @@ func (s *Server) handleAdminSetEventStatus(w http.ResponseWriter, r *http.Reques
 	}
 	st := domain.EventStatus(strings.TrimSpace(req.Status))
 	if st != domain.EventDraft && st != domain.EventPublished && st != domain.EventCancelled {
-		writeErr(w, http.StatusBadRequest, "invalid status")
+		writeErr(w, http.StatusBadRequest, "Status must be draft, published or cancelled.")
 		return
 	}
 	before, err := s.Store.EventByID(r.Context(), chi.URLParam(r, "id"))

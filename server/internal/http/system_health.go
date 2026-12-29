@@ -7,6 +7,7 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"runtime"
@@ -343,6 +344,7 @@ func (s *Server) handleAdminSystemHealth(w http.ResponseWriter, r *http.Request)
 	dbCheck := healthCheck{Name: "Database"}
 	t0 := time.Now()
 	if err := s.Store.Pool.Ping(ctx); err != nil {
+		log.Printf("system health: database ping failed: %v", err)
 		dbCheck.Status, dbCheck.Detail = "down", "can't reach Postgres"
 	} else {
 		dbCheck.LatencyMs = millis(time.Since(t0))
@@ -353,10 +355,14 @@ func (s *Server) handleAdminSystemHealth(w http.ResponseWriter, r *http.Request)
 		db := &dbHealth{}
 		st := s.Store.Pool.Stat()
 		db.PoolTotal, db.PoolIdle, db.PoolInUse, db.PoolMax = st.TotalConns(), st.IdleConns(), st.AcquiredConns(), st.MaxConns()
-		_ = s.Store.Pool.QueryRow(ctx, `SELECT current_setting('server_version'), pg_database_size(current_database()),
+		if err := s.Store.Pool.QueryRow(ctx, `SELECT current_setting('server_version'), pg_database_size(current_database()),
 			(SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()),
-			current_setting('max_connections')::bigint`).Scan(&db.ServerVersion, &db.SizeBytes, &db.Connections, &db.MaxConnections)
-		_ = s.Store.Pool.QueryRow(ctx, `SELECT COALESCE(max(name), ''), count(*) FROM schema_migrations`).Scan(&db.LatestMigration, &db.MigrationsApplied)
+			current_setting('max_connections')::bigint`).Scan(&db.ServerVersion, &db.SizeBytes, &db.Connections, &db.MaxConnections); err != nil {
+			log.Printf("system health: read database stats failed, page shows them empty: %v", err)
+		}
+		if err := s.Store.Pool.QueryRow(ctx, `SELECT COALESCE(max(name), ''), count(*) FROM schema_migrations`).Scan(&db.LatestMigration, &db.MigrationsApplied); err != nil {
+			log.Printf("system health: read migration status failed, page shows it empty: %v", err)
+		}
 		if db.MaxConnections > 0 && float64(db.Connections) > 0.8*float64(db.MaxConnections) {
 			dbCheck.Status, dbCheck.Detail = "degraded", "over 80% of Postgres connections in use"
 		}
@@ -374,6 +380,7 @@ func (s *Server) handleAdminSystemHealth(w http.ResponseWriter, r *http.Request)
 	default:
 		t1 := time.Now()
 		if _, _, err := s.Cache.Get(ctx, "health:ping"); err != nil {
+			log.Printf("system health: redis check failed: %v", err)
 			cacheCheck.Status, cacheCheck.Detail = "down", "Redis isn't answering"
 		} else {
 			cacheCheck.Status, cacheCheck.LatencyMs = "ok", millis(time.Since(t1))
