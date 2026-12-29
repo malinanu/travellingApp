@@ -75,7 +75,7 @@ void main() {
       expect(find.text('Enter your name'), findsOneWidget);
       expect(find.text('Enter your email'), findsOneWidget);
       expect(find.text('Enter a password'), findsOneWidget);
-      expect(find.text('Tick to agree to the Terms to continue'), findsOneWidget);
+      expect(find.text('Open the Terms of Use and Privacy Policy and scroll to the end'), findsOneWidget);
       // Nothing was sent, so no spinner.
       expect(find.byType(CircularProgressIndicator), findsNothing);
 

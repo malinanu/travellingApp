@@ -2,6 +2,7 @@
 // Demo account: lena@spotto.dev / spotto123 (created by the server seed).
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -15,9 +16,9 @@ import '../../../core/theme/palette.dart';
 import '../../../core/utils/required_fields.dart';
 import '../../../core/widgets/field_glow.dart';
 import '../../../core/widgets/illustration.dart';
-import '../../../data/repositories/help_legal_repository.dart';
 import '../../../data/repositories/match_profile_repository.dart';
 import '../../../data/repositories/repositories.dart';
+import '../profile/legal_pages.dart';
 import 'package:spotto/core/brand.g.dart';
 
 enum _Mode { login, register, forgot, twoFactor }
@@ -36,6 +37,15 @@ class _AuthScreenState extends ConsumerState<AuthScreen> with RequiredFields {
   final _password = TextEditingController();
   final _totpCode = TextEditingController();
   bool _agreeTos = false;
+
+  /// The Terms and Privacy Policy versions read to the end on this screen
+  /// (0: the app's own copy, nothing published). The agree box unlocks
+  /// once both are read.
+  int? _readTerms;
+  int? _readPrivacy;
+  bool _openingLegal = false;
+  late final _termsTap = TapGestureRecognizer()..onTap = () => _readLegal('terms');
+  late final _privacyTap = TapGestureRecognizer()..onTap = () => _readLegal('privacy');
   bool _busy = false;
   bool _forgotSent = false;
   String? _error;
@@ -67,6 +77,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> with RequiredFields {
             ? Rules.password(_password.text)
             : Rules.required(_password.text, 'Enter your password');
       case 'tos':
+        if (!_legalRead) {
+          return 'Open the Terms of Use and Privacy Policy and scroll to the end';
+        }
         return Rules.when(!_agreeTos, 'Tick to agree to the Terms to continue');
       case 'code':
         return Rules.code6(_totpCode.text.replaceAll('-', ''));
@@ -81,8 +94,40 @@ class _AuthScreenState extends ConsumerState<AuthScreen> with RequiredFields {
         _Mode.twoFactor => ['code'],
       };
 
+  bool get _legalRead => _readTerms != null && _readPrivacy != null;
+
+  TextStyle _linkStyle(bool read) => TextStyle(
+        color: SpottoColors.accent,
+        fontWeight: read ? FontWeight.normal : FontWeight.bold,
+        decoration: TextDecoration.underline,
+      );
+
+  /// Opens [type] in the reader; reaching the end counts it as read. With
+  /// both read the box unlocks. The tick stays the user's to give.
+  Future<void> _readLegal(String type) async {
+    if (_openingLegal) return;
+    _openingLegal = true;
+    final int? version;
+    try {
+      version = await readLegalDocToEnd(context, ref, type);
+    } finally {
+      _openingLegal = false;
+    }
+    if (!mounted || version == null) return;
+    setState(() {
+      if (type == 'terms') {
+        _readTerms = version;
+      } else {
+        _readPrivacy = version;
+      }
+    });
+    recheckField('tos', _rule('tos'));
+  }
+
   @override
   void dispose() {
+    _termsTap.dispose();
+    _privacyTap.dispose();
     _nameFocus.dispose();
     _emailFocus.dispose();
     _passwordFocus.dispose();
@@ -135,15 +180,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> with RequiredFields {
       return;
     }
 
-    // The Terms version the agree box stands for, so the new account isn't
-    // asked to accept it again (null: none published or not reachable).
-    final terms = mode == _Mode.login
-        ? null
-        : await ref.read(legalDocProvider('terms').future).timeout(const Duration(seconds: 4), onTimeout: () => null);
+    // The published versions read to the end before ticking, so the new
+    // account isn't asked to accept the Terms again and the Privacy Policy
+    // it saw is on record (null: the app's own copy, nothing published).
+    int? published(int? v) => v != null && v > 0 ? v : null;
     final err = mode == _Mode.login
         ? await auth.login(_email.text.trim(), _password.text)
         : await auth.register(_name.text.trim(), _email.text.trim(), _password.text,
-            acceptedTermsVersion: terms?.version);
+            acceptedTermsVersion: published(_readTerms), seenPrivacyVersion: published(_readPrivacy));
     if (!mounted) return;
     if (err != null) {
       setState(() {
@@ -492,20 +536,36 @@ class _AuthScreenState extends ConsumerState<AuthScreen> with RequiredFields {
                           SizedBox(
                             width: 24,
                             height: 24,
-                            child: Checkbox(
-                              value: _agreeTos,
-                              onChanged: (v) {
-                                setState(() => _agreeTos = v ?? false);
-                                recheckField('tos', _rule('tos'));
-                              },
-                              activeColor: SpottoColors.accent,
+                            // Locked until both documents are read to the end;
+                            // a tap on the locked box opens the next one to read.
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: _legalRead ? null : () => _readLegal(_readTerms == null ? 'terms' : 'privacy'),
+                              child: Checkbox(
+                                value: _agreeTos,
+                                onChanged: _legalRead
+                                    ? (v) {
+                                        setState(() => _agreeTos = v ?? false);
+                                        recheckField('tos', _rule('tos'));
+                                      }
+                                    : null,
+                                activeColor: SpottoColors.accent,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: Text(
-                              'I agree to the Terms of Service & Privacy Policy',
-                              style: text.bodySmall?.copyWith(color: SpottoColors.inkSoft),
+                            child: Text.rich(
+                              TextSpan(
+                                style: text.bodySmall?.copyWith(color: SpottoColors.inkSoft),
+                                children: [
+                                  const TextSpan(text: 'I agree to the '),
+                                  TextSpan(text: 'Terms of Use', style: _linkStyle(_readTerms != null), recognizer: _termsTap),
+                                  const TextSpan(text: ', have read the '),
+                                  TextSpan(text: 'Privacy Policy', style: _linkStyle(_readPrivacy != null), recognizer: _privacyTap),
+                                  const TextSpan(text: ' and am 16 or older'),
+                                ],
+                              ),
                             ),
                           ),
                         ],

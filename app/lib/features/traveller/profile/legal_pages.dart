@@ -5,6 +5,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -56,27 +57,113 @@ Future<void> openLegalDoc(
   await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => LegalDocPage(doc: doc)));
 }
 
-class LegalDocPage extends StatelessWidget {
+/// The copy of [type] that ships inside the app (assets/legal/), used at
+/// sign-up when no version is published yet or the server can't be reached.
+/// Version 0: it stands for no published version, so nothing is recorded.
+Future<LegalDoc?> bundledLegalDoc(String type) async {
+  try {
+    final raw = await rootBundle.loadString('assets/legal/$type.md');
+    var title = '';
+    var body = raw;
+    final firstLine = raw.split('\n').first;
+    if (firstLine.startsWith('# ')) {
+      title = firstLine.substring(2).trim();
+      body = raw.substring(firstLine.length).trimLeft();
+    }
+    return LegalDoc(type: type, version: 0, title: title, body: body);
+  } catch (e) {
+    debugPrint('bundledLegalDoc($type): $e');
+    return null;
+  }
+}
+
+/// Opens [type] for reading to the end: the published version, else the
+/// copy inside the app. Returns the version shown (0 for the app's copy)
+/// once the reader has scrolled to the bottom, or null when they left
+/// before the end or nothing could be opened.
+Future<int?> readLegalDocToEnd(BuildContext context, WidgetRef ref, String type, {bool publishedOnly = false}) async {
+  final published = await ref
+      .read(legalDocProvider(type).future)
+      .timeout(const Duration(seconds: 4), onTimeout: () => null);
+  final doc = published ?? (publishedOnly ? null : await bundledLegalDoc(type));
+  if (!context.mounted || doc == null) return null;
+  var reachedEnd = false;
+  await Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (_) => LegalDocPage(doc: doc, onReadToEnd: () => reachedEnd = true),
+  ));
+  return reachedEnd ? doc.version : null;
+}
+
+class LegalDocPage extends StatefulWidget {
   final LegalDoc doc;
-  const LegalDocPage({super.key, required this.doc});
+
+  /// Called once, when the reader reaches the bottom of the document (at
+  /// once when it fits on one screen).
+  final VoidCallback? onReadToEnd;
+  const LegalDocPage({super.key, required this.doc, this.onReadToEnd});
+
+  @override
+  State<LegalDocPage> createState() => _LegalDocPageState();
+}
+
+class _LegalDocPageState extends State<LegalDocPage> {
+  /// How close to the bottom counts as the end, in logical pixels.
+  static const _endSlack = 48.0;
+  final _scroll = ScrollController();
+  bool _reported = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.onReadToEnd != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkEnd());
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _checkEnd([ScrollMetrics? m]) {
+    if (_reported || widget.onReadToEnd == null) return;
+    final metrics = m ?? (_scroll.hasClients ? _scroll.position : null);
+    if (metrics == null || !metrics.hasContentDimensions) return;
+    if (metrics.extentAfter <= _endSlack) {
+      _reported = true;
+      widget.onReadToEnd!();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final doc = widget.doc;
     final text = Theme.of(context).textTheme;
     final at = doc.publishedAt;
+    final version = doc.version > 0
+        ? 'Version ${doc.version}${at == null ? '' : ' · updated ${at.day}/${at.month}/${at.year}'}'
+        : null;
     return Scaffold(
-      appBar: AppBar(title: Text(doc.title)),
+      appBar: AppBar(title: Text(doc.title.isEmpty ? (doc.type == 'privacy' ? 'Privacy Policy' : 'Terms of Use') : doc.title)),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-          children: [
-            Text(
-              'Version ${doc.version}${at == null ? '' : ' · updated ${at.day}/${at.month}/${at.year}'}',
-              style: text.bodySmall?.copyWith(color: SpottoColors.muted),
-            ),
-            const SizedBox(height: 14),
-            HelpMarkdown(doc.body),
-          ],
+        child: NotificationListener<Notification>(
+          onNotification: (n) {
+            if (n is ScrollNotification) _checkEnd(n.metrics);
+            if (n is ScrollMetricsNotification) _checkEnd(n.metrics);
+            return false;
+          },
+          child: ListView(
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+            children: [
+              if (version != null) ...[
+                Text(version, style: text.bodySmall?.copyWith(color: SpottoColors.muted)),
+                const SizedBox(height: 14),
+              ],
+              HelpMarkdown(doc.body),
+            ],
+          ),
         ),
       ),
     );
@@ -152,6 +239,7 @@ class LegalAcceptDialog extends ConsumerStatefulWidget {
 
 class _LegalAcceptDialogState extends ConsumerState<LegalAcceptDialog> {
   bool _saving = false;
+  bool _readToEnd = false;
   String? _error;
 
   Future<void> _accept() async {
@@ -171,10 +259,12 @@ class _LegalAcceptDialogState extends ConsumerState<LegalAcceptDialog> {
     });
   }
 
+  /// Accept unlocks once the current version has been read to the end.
   Future<void> _read() async {
-    final doc = await ref.read(legalDocProvider(widget.status.type).future);
-    if (!mounted || doc == null) return;
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => LegalDocPage(doc: doc)));
+    final st = widget.status;
+    final read = await readLegalDocToEnd(context, ref, st.type, publishedOnly: true);
+    if (!mounted || read == null || read != st.currentVersion) return;
+    setState(() => _readToEnd = true);
   }
 
   @override
@@ -194,7 +284,9 @@ class _LegalAcceptDialogState extends ConsumerState<LegalAcceptDialog> {
               const SizedBox(height: 10),
             ],
             Text(
-              'Please read version ${st.currentVersion} and accept it to keep using the app.',
+              _readToEnd
+                  ? 'Thanks for reading. Accept version ${st.currentVersion} to keep using the app.'
+                  : 'Please read version ${st.currentVersion} to the end, then accept it to keep using the app.',
               style: text.bodyMedium?.copyWith(color: SpottoColors.inkSoft),
             ),
             if (_error != null) ...[
@@ -205,7 +297,7 @@ class _LegalAcceptDialogState extends ConsumerState<LegalAcceptDialog> {
         ),
         actions: [
           TextButton(onPressed: _saving ? null : _read, child: const Text('Read')),
-          FilledButton(onPressed: _saving ? null : _accept, child: Text(_saving ? 'Saving…' : 'Accept')),
+          FilledButton(onPressed: _saving || !_readToEnd ? null : _accept, child: Text(_saving ? 'Saving…' : 'Accept')),
         ],
       ),
     );

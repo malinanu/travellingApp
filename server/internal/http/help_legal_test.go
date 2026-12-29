@@ -259,6 +259,42 @@ func TestHelpCentreAndLegal(t *testing.T) {
 		t.Fatalf("sign-up with an old version should still prompt: %v", st)
 	}
 
+	// The Privacy Policy read at sign-up is on record (version and time),
+	// without counting as an accepted document; a version that isn't the
+	// published one is ignored.
+	doJSON(t, http.MethodPut, srv.URL+"/admin/legal/privacy/draft", superTok, map[string]any{"body": "Privacy v1"})
+	if code, _ := doJSON(t, http.MethodPost, srv.URL+"/admin/legal/privacy/publish", superTok, map[string]any{}); code != http.StatusOK {
+		t.Fatalf("publish privacy v1: %d", code)
+	}
+	registerSeen := func(email string, privacyVersion int) {
+		t.Helper()
+		b, _ := json.Marshal(map[string]any{"email": email, "password": "Brand-new-pass-1", "name": "HL",
+			"acceptedTermsVersion": 2, "seenPrivacyVersion": privacyVersion})
+		res, err := http.Post(srv.URL+"/auth/register", "application/json", bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusCreated {
+			t.Fatalf("register %s: %d", email, res.StatusCode)
+		}
+	}
+	seen := func(email string) (version *int, at *time.Time, rows int) {
+		t.Helper()
+		must(t, store.Pool.QueryRow(ctx, `SELECT privacy_seen_version, privacy_seen_at FROM users WHERE email=$1`, email).Scan(&version, &at))
+		store.Pool.QueryRow(ctx, `SELECT count(*) FROM legal_acceptances a JOIN users u ON u.id=a.user_id
+			WHERE u.email=$1 AND a.doc_type='privacy' AND a.version=1 AND a.source='signup'`, email).Scan(&rows)
+		return version, at, rows
+	}
+	registerSeen("seen1@hltest.dev", 1)
+	if v, at, rows := seen("seen1@hltest.dev"); v == nil || *v != 1 || at == nil || rows != 1 {
+		t.Fatalf("privacy seen at sign-up not recorded: version=%v at=%v rows=%d", v, at, rows)
+	}
+	registerSeen("seen9@hltest.dev", 9)
+	if v, at, rows := seen("seen9@hltest.dev"); v != nil || at != nil || rows != 0 {
+		t.Fatalf("an unpublished privacy version was recorded: version=%v at=%v rows=%d", v, at, rows)
+	}
+
 	// Discard a draft; delete an FAQ entry.
 	doJSON(t, http.MethodPut, srv.URL+"/admin/legal/privacy/draft", superTok, map[string]any{"body": "Privacy draft"})
 	if code, _ := doJSON(t, http.MethodDelete, srv.URL+"/admin/legal/privacy/draft", superTok, nil); code != http.StatusOK {
