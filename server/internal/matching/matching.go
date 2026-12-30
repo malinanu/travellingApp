@@ -153,6 +153,13 @@ type Candidate struct {
 	// Visit is the place's tourist visit data (places.data "visit"); read
 	// only when the request carries a trip (trip.go).
 	Visit *PlaceVisit `json:"-"`
+
+	// TastePoints are the points the traveller's learned taste and their
+	// traveller type's favourites add (taste package; 0 with it off or
+	// for a traveller who hasn't opted in). LovedByType gives the
+	// "Loved by travellers like you" chip.
+	TastePoints float64 `json:"-"`
+	LovedByType bool    `json:"-"`
 }
 
 // MomentInput is one request: what the app sends and what the server knows
@@ -500,9 +507,11 @@ type Result struct {
 type Parts struct {
 	O, V, D, P, Q, W float64
 	S, T             float64 // the two halves of V
-	OccasionMatch    float64
-	PriceFit         float64
-	DealScore        float64
+	// X is what learned taste and traveller type added (Candidate.TastePoints).
+	X             float64 `json:",omitempty"`
+	OccasionMatch float64
+	PriceFit      float64
+	DealScore     float64
 }
 
 // Output is a full run.
@@ -626,8 +635,11 @@ func Score(a Active, m Moment, p Profile, cfg Config, radiusKm float64) Result {
 		}
 	}
 
+	// X · learned taste and traveller type.
+	parts.X = a.TastePoints
+
 	w := cfg.Weights
-	raw := 100*(w.Occasion*parts.O+w.Vibe*parts.V+w.Distance*parts.D+w.Value*parts.P+w.Quality*parts.Q) + parts.W
+	raw := 100*(w.Occasion*parts.O+w.Vibe*parts.V+w.Distance*parts.D+w.Value*parts.P+w.Quality*parts.Q) + parts.W + parts.X
 	pct := int(math.Round(raw))
 	pct = max(0, min(100, pct))
 
@@ -637,6 +649,11 @@ func Score(a Active, m Moment, p Profile, cfg Config, radiusKm float64) Result {
 		Deal: deal, Parts: parts,
 	}
 	r.Reasons = reasonsFor(r, m)
+	if a.LovedByType {
+		// Before the distance, which is always last.
+		n := len(r.Reasons)
+		r.Reasons = append(r.Reasons[:n-1:n-1], Reason{Kind: ReasonTravellers}, r.Reasons[n-1])
+	}
 	r.at = m.TargetTime
 	return r
 }

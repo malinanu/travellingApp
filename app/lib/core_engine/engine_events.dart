@@ -16,7 +16,9 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/location/dwell.dart';
 import '../data/repositories/repositories.dart';
 
 /// Event kinds the app reports (domain.EngineClientKinds on the server).
@@ -28,7 +30,10 @@ enum EngineEventKind {
   somethingElseQuery('something_else_query'),
   promptShown('prompt_shown'),
   promptAccepted('prompt_accepted'),
-  promptDismissed('prompt_dismissed');
+  promptDismissed('prompt_dismissed'),
+
+  /// "Learn my taste": minutes spent at a saved place (core/location/dwell.dart).
+  dwell('dwell');
 
   const EngineEventKind(this.wire);
   final String wire;
@@ -48,9 +53,14 @@ const kEngineEventsPath = '/me/engine-events';
 
 typedef EngineEventSender = Future<void> Function(List<Map<String, Object?>> events);
 
+/// Events gathered elsewhere (the background isolate's dwell queue) and
+/// added to the queue before each flush.
+typedef EngineEventCollector = Future<List<Map<String, Object?>>> Function();
+
 class EngineEventTracker {
   EngineEventTracker({
     required EngineEventSender send,
+    EngineEventCollector? collect,
     DateTime Function()? clock,
     this.flushEvery = const Duration(seconds: 30),
     this.flushAt = 50,
@@ -59,6 +69,7 @@ class EngineEventTracker {
     this.impressionDedupe = const Duration(minutes: 30),
     bool autoFlush = true,
   }) : _send = send,
+       _collect = collect,
        _clock = clock ?? DateTime.now {
     if (autoFlush) {
       _timer = Timer.periodic(flushEvery, (_) => flush());
@@ -71,6 +82,7 @@ class EngineEventTracker {
   }
 
   final EngineEventSender _send;
+  final EngineEventCollector? _collect;
   final DateTime Function() _clock;
   final Duration flushEvery;
 
@@ -119,9 +131,16 @@ class EngineEventTracker {
   /// Sends everything queued, in batches. On failure the unsent events go
   /// back to the front of the queue for the next try.
   Future<void> flush() async {
-    if (_sending || _queue.isEmpty) return;
+    if (_sending) return;
     _sending = true;
     try {
+      final collect = _collect;
+      if (collect != null) {
+        try {
+          _queue.addAll(await collect());
+          if (_queue.length > maxQueue) _queue.removeRange(0, _queue.length - maxQueue);
+        } catch (_) {}
+      }
       while (_queue.isNotEmpty) {
         final n = _queue.length < maxBatch ? _queue.length : maxBatch;
         final batch = _queue.sublist(0, n);
@@ -148,6 +167,13 @@ class EngineEventTracker {
 
 final engineEventsProvider = Provider<EngineEventTracker>((ref) {
   final tracker = EngineEventTracker(
+    collect: () async {
+      final prefs = await SharedPreferences.getInstance();
+      return [
+        for (final d in await drainDwellQueue(prefs))
+          {'kind': EngineEventKind.dwell.wire, 'placeId': d.placeId, 'data': {'minutes': d.minutes}, 'at': d.endedAt.toUtc().toIso8601String()},
+      ];
+    },
     send: (events) async {
       // Signed out, or "Usage analytics" off: nothing is kept.
       if (ref.read(localStoreProvider).getToken() == null) return;

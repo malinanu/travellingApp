@@ -68,6 +68,10 @@ var retentionPolicies = []retentionPolicy{
 	// Core engine events (engine_events.go); learning reads recent weeks.
 	{name: "engine_events", table: "engine_events", defDays: 400, minDays: 90,
 		what: "Matching activity per traveller (impressions, chips, overrides, prompts)"},
+	// How long travellers stayed at saved places, for "Learn my taste"
+	// (taste.go); what was learned from a stay is kept in the profile.
+	{name: "dwell_events", table: "engine_events:dwell", defDays: 90, minDays: 30,
+		what: "How long travellers stayed at saved places (Learn my taste)"},
 	{name: "r2_orphan_reports", table: "r2_orphan_reports", defDays: 180, minDays: 7,
 		what: "Old storage orphan reports"},
 }

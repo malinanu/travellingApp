@@ -17,6 +17,8 @@ import 'package:native_geofence/native_geofence.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:spotto/core/api/api_error.dart';
 
+import 'dwell.dart';
+
 /// SharedPreferences keys shared with the foreground app.
 const kNearbyEnabledKey = 'spotto_nearby_enabled';
 const kNearbySpotsKey = 'spotto_nearby_spots';
@@ -235,7 +237,7 @@ Future<void> _showAlert(NearbySpot s) async {
 /// Runs in a background isolate when the phone enters a watched region.
 @pragma('vm:entry-point')
 Future<void> onNearbyGeofence(GeofenceCallbackParams params) async {
-  if (params.event != GeofenceEvent.enter) return;
+  if (params.event != GeofenceEvent.enter && params.event != GeofenceEvent.exit) return;
   try {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
@@ -245,6 +247,8 @@ Future<void> onNearbyGeofence(GeofenceCallbackParams params) async {
       for (final s in (jsonDecode(prefs.getString(kNearbySpotsKey) ?? '[]') as List))
         (s as Map)['id'] as String: NearbySpot.fromJson(s.cast<String, dynamic>()),
     };
+    await recordDwell(prefs, params.event, [for (final g in params.geofences) g.id], spots, DateTime.now());
+    if (params.event != GeofenceEvent.enter) return;
     final history = NearbyAlertHistory.fromJson(
         (jsonDecode(prefs.getString(kNearbyHistoryKey) ?? '{}') as Map).cast<String, dynamic>());
 
@@ -262,12 +266,40 @@ Future<void> onNearbyGeofence(GeofenceCallbackParams params) async {
   }
 }
 
-/// Builds the geofence the phone watches for one spot.
-Geofence nearbyGeofence(NearbySpot s) => Geofence(
+/// "Learn my taste": notes when the traveller walks into and out of a
+/// saved place (not an audio guide), so the phone can send how long they
+/// stayed (dwell.dart). Does nothing with the switch off.
+Future<void> recordDwell(
+  SharedPreferences prefs,
+  GeofenceEvent event,
+  List<String> regionIds,
+  Map<String, NearbySpot> spots,
+  DateTime now,
+) async {
+  if (!(prefs.getBool(kTasteLearningKey) ?? false)) return;
+  final log = DwellLog.read(prefs);
+  for (final id in regionIds) {
+    final spot = spots[id];
+    final placeId = spot?.placeId;
+    if (event == GeofenceEvent.enter) {
+      if (spot == null || spot.kind == kGuideSpotKind || placeId == null || placeId.isEmpty) continue;
+      log.enter(id, placeId, now);
+    } else {
+      log.exit(id, now);
+    }
+  }
+  await log.write(prefs);
+}
+
+/// Builds the geofence the phone watches for one spot. With [learnTaste]
+/// the phone is also told when the traveller leaves, for dwell time.
+Geofence nearbyGeofence(NearbySpot s, {bool learnTaste = false}) => Geofence(
       id: s.id,
       location: Location(latitude: s.lat, longitude: s.lng),
       radiusMeters: s.radiusMeters ?? nearbyRadiusMeters(s.kind),
-      triggers: const {GeofenceEvent.enter},
+      triggers: learnTaste && s.kind != kGuideSpotKind
+          ? const {GeofenceEvent.enter, GeofenceEvent.exit}
+          : const {GeofenceEvent.enter},
       // No alert for places the traveller is already standing at when the
       // list syncs; only for ones they walk up to.
       iosSettings: const IosGeofenceSettings(initialTrigger: false),

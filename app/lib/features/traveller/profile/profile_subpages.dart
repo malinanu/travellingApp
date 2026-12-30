@@ -28,6 +28,7 @@ import '../inspiration/nearby_alerts_ui.dart';
 import 'email_prefs_section.dart';
 import 'legal_pages.dart';
 import 'profile_screen.dart';
+import 'taste_profile_sheet.dart';
 import 'package:spotto/core/brand.g.dart';
 
 class _SubPage extends StatelessWidget {
@@ -665,11 +666,52 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
   // Push switches from /me/push-settings; null until loaded (or if the
   // server is too old to have them), which hides that section.
   Map<String, bool>? _push;
+  // "Learn my taste" from /me/taste-profile; null until loaded (or on an
+  // older server), which hides the switch.
+  TasteProfile? _taste;
 
   @override
   void initState() {
     super.initState();
     _loadPushSettings();
+    _loadTaste();
+  }
+
+  Future<void> _loadTaste() async {
+    try {
+      final t = await fetchTasteProfile(ref);
+      if (t == null || !mounted) return;
+      setState(() => _taste = t);
+      await mirrorTasteLearning(ref, t.on);
+    } catch (_) {
+      // Offline or an older server: leave the switch out.
+    }
+  }
+
+  Future<void> _setTaste(bool on) async {
+    setState(() => _busyField = 'tasteLearning');
+    try {
+      final t = await setTasteLearning(ref, on);
+      await mirrorTasteLearning(ref, t?.on ?? on);
+      if (mounted && t != null) setState(() => _taste = t);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiClient.errorMessage(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _busyField = null);
+    }
+  }
+
+  Future<void> _openTaste() async {
+    TasteProfile? fresh = _taste;
+    try {
+      fresh = await fetchTasteProfile(ref) ?? fresh;
+    } catch (_) {}
+    if (!mounted || fresh == null) return;
+    setState(() => _taste = fresh);
+    final after = await showTasteProfileSheet(context, ref, fresh);
+    if (mounted && after != null) setState(() => _taste = after);
   }
 
   Future<void> _loadPushSettings() async {
@@ -912,6 +954,21 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
             onChanged: (v) => _setPrivacy('usageAnalytics', v),
             busy: _busyField == 'usageAnalytics',
           ),
+          if (_taste != null) ...[
+            const Divider(height: 1),
+            toggleRow(
+              'Learn my taste',
+              'Better suggestions from what you open, save and how long you stay at saved places. Off unless you turn it on.',
+              Icons.auto_awesome_outlined,
+              value: _taste!.on,
+              onChanged: _setTaste,
+              busy: _busyField == 'tasteLearning',
+            ),
+            if (_taste!.on) ...[
+              const Divider(height: 1),
+              profRow(context, Icons.psychology_alt_outlined, 'What $kBrandName has learned', onTap: _openTaste),
+            ],
+          ],
           const Divider(height: 1),
           toggleRow(
             'Personalised offers',
