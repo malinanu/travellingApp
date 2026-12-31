@@ -219,6 +219,17 @@ var MasterCommandCenterFeatures = []domain.CommandCenterFeature{
 		},
 	},
 	{
+		ID:          "passers_by",
+		Name:        "People Passing By",
+		Description: "Weekly grouped counts of opted-in travellers passing each vendor, offer ideas per traveller type, and which plans get them.",
+		Category:    "intelligence",
+		Icon:        "Activity",
+		SubPermissions: []domain.CommandCenterPermission{
+			{ID: PermPassersByView, FeatureID: "passers_by", Name: "View passer-by counts", Description: "See grouped passer-by counts and offer ideas for every vendor, and the settings", Risk: "low"},
+			{ID: PermPassersByEdit, FeatureID: "passers_by", Name: "Edit passer-by settings", Description: "Change which plans get the counts and offer ideas, the minimum group size, the window and the offer ideas", Risk: "medium"},
+		},
+	},
+	{
 		ID:          "categories",
 		Name:        "Directory Taxonomy & Tags",
 		Description: "Master taxonomy of merchant categories, discovery tags, amenity badges, and map filters.",

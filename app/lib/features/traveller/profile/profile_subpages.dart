@@ -958,7 +958,7 @@ class _PrivacyPageState extends ConsumerState<PrivacyPage> {
             const Divider(height: 1),
             toggleRow(
               'Learn my taste',
-              'Better suggestions from what you open, save and how long you stay at saved places. Off unless you turn it on.',
+              'Better suggestions from what you open, save and how long you stay at saved places. Businesses only see grouped counts, never you. Off unless you turn it on.',
               Icons.auto_awesome_outlined,
               value: _taste!.on,
               onChanged: _setTaste,

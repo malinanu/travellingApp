@@ -52,11 +52,11 @@ var retentionSelect = map[string]string{
 		WHERE started_at < $1 LIMIT $2`,
 	"engine_events": `SELECT ctid FROM engine_events
 		WHERE created_at < $1 LIMIT $2`,
-	// How long travellers stayed at places (migration 216): kept for less
-	// time than the rest of the engine log. "table:rule" names a second
-	// rule on the same table.
+	// How long travellers stayed at, or that they passed, places
+	// (migrations 216, 218): kept for less time than the rest of the
+	// engine log. "table:rule" names a second rule on the same table.
 	"engine_events:dwell": `SELECT ctid FROM engine_events
-		WHERE kind = 'dwell' AND created_at < $1 LIMIT $2`,
+		WHERE kind IN ('dwell', 'pass') AND created_at < $1 LIMIT $2`,
 }
 
 // RetentionPrunable reports whether table has a prune rule.

@@ -87,7 +87,7 @@ func forgetTaste(ctx context.Context, tx pgx.Tx, userID string) error {
 	for _, q := range []string{
 		`DELETE FROM user_taste_profiles WHERE user_id = $1`,
 		`DELETE FROM user_traveller_types WHERE user_id = $1`,
-		`DELETE FROM engine_events WHERE user_id = $1 AND kind = 'dwell'`,
+		`DELETE FROM engine_events WHERE user_id = $1 AND kind IN ('dwell', 'pass')`,
 	} {
 		if _, err := tx.Exec(ctx, q, userID); err != nil {
 			return err

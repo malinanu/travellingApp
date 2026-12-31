@@ -27,6 +27,10 @@ const (
 	// (nearby-alert geofence enter to exit), data {"minutes": n}. Kept
 	// only with "Learn my taste" on (migration 216).
 	EngineDwell = "dwell"
+	// EnginePass is a traveller with "Learn my taste" on coming near a
+	// watched place and leaving within a few minutes (migration 218):
+	// only the place, for the vendor "People passing by" counts.
+	EnginePass = "pass"
 )
 
 // EngineClientKinds are the kinds the app reports itself
@@ -44,6 +48,7 @@ var EngineClientKinds = map[string]bool{
 	EnginePromptAccepted:     true,
 	EnginePromptDismissed:    true,
 	EngineDwell:              true,
+	EnginePass:               true,
 }
 
 // EngineEvent is one logged event. VendorID and ModeID are filled by the

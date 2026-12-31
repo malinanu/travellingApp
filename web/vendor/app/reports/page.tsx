@@ -18,6 +18,7 @@ import { LoadError } from '../../components/load-error';
 import Shell, { PlanLockedCard, RoleLockedCard, useBusiness, useMe } from '../../components/shell';
 import BusinessPerformance from '../../components/business-performance';
 import WhatPeopleLookFor from '../../components/what-people-look-for';
+import PeoplePassingBy from '../../components/people-passing-by';
 import { api } from '../../lib/api';
 
 const ACCENT = '#0b6f86';
@@ -227,6 +228,7 @@ export default function ReportsPage() {
           )}
         </div>
         <WhatPeopleLookFor />
+        <PeoplePassingBy />
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="card p-5">
             <h2 className="font-extrabold text-[15px]">Daily traffic</h2>

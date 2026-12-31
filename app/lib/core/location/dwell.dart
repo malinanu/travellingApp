@@ -5,7 +5,9 @@
 // the same regions also note when they walk away, and the phone works out
 // how long they stayed. Only that length leaves the phone, as a "dwell"
 // engine event: the place and the minutes, never a time of arrival, a
-// position or a trail.
+// position or a trail. A visit shorter than [kDwellMinMinutes] is sent as
+// a "pass" (only the place), so the business can see a grouped count of
+// travellers passing by (server passers_by.go).
 //
 // Like nearby_alerts.dart this runs in the background isolate, so it only
 // uses SharedPreferences. The foreground app sends what was queued
@@ -24,7 +26,7 @@ const kTasteLearningKey = 'spotto_taste_learning';
 const kDwellOpenKey = 'spotto_dwell_open';
 const kDwellQueueKey = 'spotto_dwell_queue';
 
-/// A stay shorter than this isn't worth sending (walking past); a region
+/// A stay shorter than this is a pass (walking past); a region
 /// left open longer than [kDwellMaxOpen] (a missed exit, the phone off) is
 /// forgotten. The server applies its own admin-set limits on top.
 const kDwellMinMinutes = 5;
@@ -40,6 +42,9 @@ class DwellStay {
   final String placeId;
   final int minutes;
   final DateTime endedAt;
+
+  /// Shorter than a visit: the traveller only walked past.
+  bool get isPass => minutes < kDwellMinMinutes;
 
   Map<String, Object?> toJson() => {'placeId': placeId, 'minutes': minutes, 'at': endedAt.toUtc().toIso8601String()};
 
@@ -67,14 +72,15 @@ class DwellLog {
     open.putIfAbsent(regionId, () => (placeId: placeId, enteredAt: now));
   }
 
-  /// The traveller left region [regionId]: a stay of at least
-  /// [kDwellMinMinutes] is queued.
+  /// The traveller left region [regionId]: the stay is queued, as a pass
+  /// when it was shorter than [kDwellMinMinutes]. Only one pass per place
+  /// waits in the queue, so walking up and down a street sends one.
   void exit(String regionId, DateTime now) {
     _forgetStale(now);
     final o = open.remove(regionId);
     if (o == null) return;
-    final minutes = now.difference(o.enteredAt).inMinutes;
-    if (minutes < kDwellMinMinutes) return;
+    final minutes = now.difference(o.enteredAt).inMinutes.clamp(0, 1 << 20);
+    if (minutes < kDwellMinMinutes && queue.any((s) => s.isPass && s.placeId == o.placeId)) return;
     queue.add(DwellStay(placeId: o.placeId, minutes: minutes, endedAt: now));
     if (queue.length > kDwellMaxQueue) queue.removeRange(0, queue.length - kDwellMaxQueue);
   }

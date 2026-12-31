@@ -123,7 +123,7 @@ type Server struct {
 	// place ID (see internal/placedetails/cache.go) to keep paid API spend
 	// down â€” these attributes rarely change, so the TTL is long.
 	PlaceDetailsCache *placedetails.Cache
-	Cache       cache.Store
+	Cache             cache.Store
 	// Paging and map tiles for GET /places and GET /places/tile
 	// (places_index.go). Zero page size returns every spot, zero max limit
 	// means no cap, zero tile limit means no cap.
@@ -227,8 +227,8 @@ type Server struct {
 	// webhookLimit replaces globalLimit on gateway and provider notification
 	// routes (nil: no limit there). See GlobalRateLimitMiddleware.
 	webhookLimit *rateLimiter
-	oauthCodes          *authCodeStore
-	GroupHub            *GroupHub
+	oauthCodes   *authCodeStore
+	GroupHub     *GroupHub
 
 	// Payments holds the gateways bookings can be paid through; with none,
 	// paid bookings are refused (production without a configured gateway).
@@ -314,21 +314,21 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		WeatherCache:           weather.NewCache(),
 		// config.Load() falls back to GoogleCalendarAPIKey when GOOGLE_PLACES_API_KEY
 		// is unset, so Places and Calendar keys can be independently restricted in GCP.
-		GooglePlacesAPIKey:    cfg.GooglePlacesAPIKey,
-		PlaceDetailsCache:     placedetails.NewCache(),
-		PlacesPageSize:        cfg.PlacesPageSize,
-		PlacesMaxLimit:        cfg.PlacesMaxLimit,
-		MapTileLimit:          cfg.MapTileLimit,
-		MapTileMinZoom:        cfg.MapTileMinZoom,
-		MapTileMaxZoom:        cfg.MapTileMaxZoom,
+		GooglePlacesAPIKey:     cfg.GooglePlacesAPIKey,
+		PlaceDetailsCache:      placedetails.NewCache(),
+		PlacesPageSize:         cfg.PlacesPageSize,
+		PlacesMaxLimit:         cfg.PlacesMaxLimit,
+		MapTileLimit:           cfg.MapTileLimit,
+		MapTileMinZoom:         cfg.MapTileMinZoom,
+		MapTileMaxZoom:         cfg.MapTileMaxZoom,
 		MatchMaxCandidates:     cfg.MatchMaxCandidates,
 		SearchCandidates:       cfg.SearchCandidates,
 		PlacesFilterCandidates: cfg.PlacesFilterCandidates,
-		Cache:                 sharedCache,
-		InspirationDailyLimit: cfg.InspirationDailyLimit,
-		FlashSaleRadiusKm:     cfg.FlashSaleRadiusKm,
-		FlashSaleCooldown:     cfg.FlashSaleCooldown,
-		TranscribeModel:       cfg.GeminiTranscribeModel,
+		Cache:                  sharedCache,
+		InspirationDailyLimit:  cfg.InspirationDailyLimit,
+		FlashSaleRadiusKm:      cfg.FlashSaleRadiusKm,
+		FlashSaleCooldown:      cfg.FlashSaleCooldown,
+		TranscribeModel:        cfg.GeminiTranscribeModel,
 		PayHere: payhere.New(payhere.Config{
 			MerchantID: cfg.PayHereMerchantID, MerchantSecret: cfg.PayHereMerchantSecret,
 			AppMerchantSecret: cfg.PayHereAppMerchantSecret, Sandbox: cfg.PayHereSandbox,
@@ -846,6 +846,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 			r.Get("/vendor/reports", s.handleVendorReports)
 			r.Get("/vendor/deal-report", s.handleVendorDealReport) // deal_report.go
 			r.Get("/vendor/insights/search-trends", s.handleVendorSearchTrends)
+			r.Get("/vendor/insights/passers-by", s.handleVendorPassersBy) // passers_by.go
 			r.Get("/vendor/performance", s.handleVendorPerformance)
 			r.Get("/vendor/promotions", s.handleVendorPromotions)
 			r.Post("/vendor/ads", s.handleVendorCreateAdCampaign)
@@ -914,7 +915,8 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/phone-codes", s.handleAdminPhoneCodeSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/messaging", s.handleAdminMessagingSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/matching", s.handleAdminMatchSettings)
-		s.registerTasteAdminRoutes(r) // taste.go: taste settings, traveller types and heat maps
+		s.registerTasteAdminRoutes(r)     // taste.go: taste settings, traveller types and heat maps
+		s.registerPassersByAdminRoutes(r) // passers_by.go: vendor passer-by counts and settings
 		s.registerAdminTripRoutes(r)
 		s.registerRankingAdminRoutes(r)       // unified ranking switch (ranking_unified.go)
 		s.registerSponsoredSlotAdminRoutes(r) // sponsored slot size, position and floor (sponsored_slot.go)

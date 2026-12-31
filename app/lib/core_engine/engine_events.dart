@@ -33,7 +33,11 @@ enum EngineEventKind {
   promptDismissed('prompt_dismissed'),
 
   /// "Learn my taste": minutes spent at a saved place (core/location/dwell.dart).
-  dwell('dwell');
+  dwell('dwell'),
+
+  /// "Learn my taste": walked past a saved place without stopping
+  /// (core/location/dwell.dart), for the business's grouped passer-by count.
+  pass('pass');
 
   const EngineEventKind(this.wire);
   final String wire;
@@ -171,7 +175,10 @@ final engineEventsProvider = Provider<EngineEventTracker>((ref) {
       final prefs = await SharedPreferences.getInstance();
       return [
         for (final d in await drainDwellQueue(prefs))
-          {'kind': EngineEventKind.dwell.wire, 'placeId': d.placeId, 'data': {'minutes': d.minutes}, 'at': d.endedAt.toUtc().toIso8601String()},
+          if (d.isPass)
+            {'kind': EngineEventKind.pass.wire, 'placeId': d.placeId, 'at': d.endedAt.toUtc().toIso8601String()}
+          else
+            {'kind': EngineEventKind.dwell.wire, 'placeId': d.placeId, 'data': {'minutes': d.minutes}, 'at': d.endedAt.toUtc().toIso8601String()},
       ];
     },
     send: (events) async {
