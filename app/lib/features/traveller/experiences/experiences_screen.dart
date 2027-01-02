@@ -17,6 +17,7 @@ import '../../../data/repositories/repositories.dart';
 import '../../../data/vendor_categories.dart';
 import '../place_detail/business_drawer.dart';
 import '../profile/profile_screen.dart' show circleButton;
+import 'package:spotto/core/widgets/load_states.dart';
 
 class ExperiencesScreen extends ConsumerStatefulWidget {
   const ExperiencesScreen({super.key});
@@ -108,12 +109,11 @@ class _ExperiencesScreenState extends ConsumerState<ExperiencesScreen> {
                           onTap: _opening ? null : () => _open(items[i]),
                         ),
                       ),
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (e, _) => Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Text(ApiClient.errorMessage(e), textAlign: TextAlign.center),
-                  ),
+                loading: () => const PlaceholderList(),
+                error: (e, _) => LoadErrorView(
+                  title: "Couldn't load experiences",
+                  message: ApiClient.errorMessage(e),
+                  onRetry: () => ref.invalidate(experiencesProvider((category: _category, lat: position?.lat, lng: position?.lng))),
                 ),
               ),
             ),

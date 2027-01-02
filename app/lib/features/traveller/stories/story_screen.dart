@@ -21,6 +21,7 @@ import 'guide_track_defaults.dart';
 import 'story_paywall.dart';
 import 'story_player.dart';
 import 'story_widgets.dart';
+import 'package:spotto/core/widgets/load_states.dart';
 
 class StoryScreen extends ConsumerWidget {
   const StoryScreen({super.key, required this.storyId, this.language, this.depth});
@@ -43,7 +44,7 @@ class StoryScreen extends ConsumerWidget {
             message: ApiClient.errorMessage(error),
             onRetry: () => ref.invalidate(storyProvider(storyId)),
           ),
-        _ => const Center(child: CircularProgressIndicator()),
+        _ => const SafeArea(child: PlaceholderList(rows: 5)),
       },
     );
   }
@@ -404,13 +405,13 @@ Future<void> showAddAudioGuideToTripDaySheet(BuildContext context, WidgetRef ref
     context: context,
     backgroundColor: Colors.white,
     isScrollControlled: true,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    showDragHandle: true,
     builder: (ctx) => SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.7),
         child: ListView(
           shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           children: [
             Text('Add to a day of ${trip.name}', style: Theme.of(ctx).textTheme.titleLarge),
             const SizedBox(height: 4),
@@ -460,7 +461,7 @@ Future<void> showAddItinerarySheet(BuildContext context, WidgetRef ref, ContentI
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.white,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    showDragHandle: true,
     builder: (context) => _AddItinerarySheet(item: item),
   );
   if (added == null || !context.mounted) return;

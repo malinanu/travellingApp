@@ -25,6 +25,7 @@ import '../../../data/repositories/ads_repository.dart';
 import '../../../data/repositories/repositories.dart';
 import '../place_detail/business_drawer.dart';
 import 'package:spotto/core/brand.g.dart';
+import 'package:spotto/core/widgets/sheet_scaffold.dart';
 
 class AdTile extends ConsumerStatefulWidget {
   const AdTile({super.key, required this.ad, this.compact = false});
@@ -176,14 +177,20 @@ class _AdTileState extends ConsumerState<AdTile> {
               Positioned(top: 4, right: 4, child: _AdMenu(ad: ad)),
               if (ad.creative.isVideo && _videoReady)
                 Positioned(
-                  right: 10,
-                  bottom: 10,
+                  // 8pt of tappable padding around the 28pt button makes a
+                  // 44pt finger target; the button itself stays where it was.
+                  right: 2,
+                  bottom: 2,
                   child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
                     onTap: _toggleMute,
-                    child: Container(
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Container(
                       padding: const EdgeInsets.all(6),
                       decoration: const BoxDecoration(color: Color(0x8C000000), shape: BoxShape.circle),
                       child: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, size: 16, color: Colors.white),
+                    ),
                     ),
                   ),
                 )
@@ -457,19 +464,13 @@ class AdVenuesSheet extends ConsumerWidget {
       builder: (context, scroll) => Container(
         decoration: const BoxDecoration(
           color: SpottoColors.sand,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
         child: ListView(
           controller: scroll,
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(color: SpottoColors.line, borderRadius: BorderRadius.circular(2)),
-              ),
-            ),
+            const SheetHandle(),
             const SizedBox(height: 14),
             ClipRRect(
               borderRadius: BorderRadius.circular(16),

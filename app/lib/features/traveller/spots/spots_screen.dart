@@ -26,6 +26,7 @@ import '../../../data/repositories/ads_repository.dart';
 import '../ads/ad_tile.dart';
 import '../place_detail/business_drawer.dart';
 import 'running_now_section.dart';
+import 'package:spotto/core/widgets/sheet_scaffold.dart';
 
 // Nearest-section tuning
 const _kNearRadiusKm = 10.0;
@@ -198,7 +199,6 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
       useSafeArea: true,
       clipBehavior: Clip.antiAlias,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (context) => SafeArea(
         top: false,
         child: Container(
@@ -208,15 +208,7 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(top: 10, bottom: 8),
-                decoration: BoxDecoration(
-                  color: SpottoColors.line,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
+              const SheetHandle(margin: EdgeInsets.only(top: 10, bottom: 8)),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 2, 8, 8),
                 child: Row(
@@ -276,6 +268,15 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
         _visibleCount = _kPageSize;
       });
     }
+  }
+
+  void _clearFilters() {
+    _searchController.clear();
+    setState(() {
+      _query = '';
+      _category = null;
+      _visibleCount = _kPageSize;
+    });
   }
 
   @override
@@ -388,14 +389,7 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
               ],
               const Spacer(),
               TextButton(
-                onPressed: () {
-                  _searchController.clear();
-                  setState(() {
-                    _query = '';
-                    _category = null;
-                    _visibleCount = _kPageSize;
-                  });
-                },
+                onPressed: _clearFilters,
                 child: const Text('Reset', style: TextStyle(color: SpottoColors.accent, fontWeight: FontWeight.w600)),
               ),
             ],
@@ -421,6 +415,13 @@ class _SpotsScreenState extends ConsumerState<SpotsScreen> {
                   'Try adjusting your search query, clearing the category, or selecting another region.',
                   textAlign: TextAlign.center,
                   style: text.bodySmall?.copyWith(color: SpottoColors.muted),
+                ),
+                const SizedBox(height: 10),
+                TextButton(
+                  key: const Key('spots-clear-filters'),
+                  onPressed: _clearFilters,
+                  child: const Text('Clear filters',
+                      style: TextStyle(color: SpottoColors.accent, fontWeight: FontWeight.w800)),
                 ),
               ],
             ),

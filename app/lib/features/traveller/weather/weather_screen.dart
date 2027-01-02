@@ -68,7 +68,7 @@ class _WeatherScreenState extends ConsumerState<WeatherScreen> {
       context: context,
       backgroundColor: Colors.white,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      showDragHandle: true,
       builder: (context) => _LocationSearchSheet(
         places: ref.read(placesProvider),
         excludeIds: pins.map((p) => p.id).toSet(),
