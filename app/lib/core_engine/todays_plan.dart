@@ -7,6 +7,7 @@
 // the question comes back the next morning.
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -24,6 +25,7 @@ import 'moment_predictor.dart';
 import 'override_memory.dart';
 import 'post_visit_feedback.dart';
 import 'sponsored_slots.dart';
+import 'voice_search.dart';
 
 /// A way to narrow today's matches ("Strong Wi-Fi", "Deals"...).
 enum RefineKind { tag, seaView, strongWifi, openNow, deals }
@@ -202,8 +204,13 @@ class TodaysPlan {
   /// The admin's option it came from (discovery list), if any.
   final String? itemKey;
 
-  /// The admin's wording for it, shown instead of the built-in one.
+  /// The admin's wording for it, or a short title for a typed or spoken
+  /// request ("Dinner in Colombo"), shown instead of the raw words.
   final String? label;
+
+  /// The town a typed or spoken request asked for ("dinner in Jaffna"):
+  /// the circle and the map go there instead of where the traveller is.
+  final SearchArea? area;
 
   const TodaysPlan({
     required this.day,
@@ -213,6 +220,7 @@ class TodaysPlan {
     this.skipped = false,
     this.itemKey,
     this.label,
+    this.area,
   });
 
   bool get isActive => occasionId != null || (customQuery?.isNotEmpty ?? false);
@@ -226,7 +234,8 @@ class TodaysPlan {
       refines: r,
       skipped: skipped,
       itemKey: itemKey,
-      label: label);
+      label: label,
+      area: area);
 
   Map<String, dynamic> toJson() => {
         'day': day,
@@ -236,6 +245,7 @@ class TodaysPlan {
         'skipped': skipped,
         'itemKey': ?itemKey,
         'label': ?label,
+        if (area case final a?) 'area': {'name': a.name, 'lat': a.lat, 'lng': a.lng},
       };
 
   factory TodaysPlan.fromJson(Map<String, dynamic> j) => TodaysPlan(
@@ -246,7 +256,16 @@ class TodaysPlan {
         skipped: j['skipped'] == true,
         itemKey: j['itemKey'] is String ? j['itemKey'] as String : null,
         label: j['label'] is String && (j['label'] as String).isNotEmpty ? j['label'] as String : null,
+        area: _planAreaFromJson(j['area']),
       );
+}
+
+SearchArea? _planAreaFromJson(Object? v) {
+  if (v is! Map) return null;
+  final name = v['name'], lat = v['lat'], lng = v['lng'];
+  if (name is! String || name.isEmpty || lat is! num || lng is! num) return null;
+  if (!lat.isFinite || !lng.isFinite) return null;
+  return (name: name, lat: lat.toDouble(), lng: lng.toDouble());
 }
 
 const kTodaysPlanKey = 'spotto_todays_plan';
@@ -317,21 +336,38 @@ class TodaysPlanNotifier extends Notifier<TodaysPlan?> {
   /// on the Discover map like an occasion's. When the request names a time
   /// of day ("dinner", "tonight", "breakfast"), the map's time switch moves
   /// there first, so a dinner request isn't ranked against morning hours.
-  void chooseCustom(String query) {
+  ///
+  /// [label] is the AI search's short title for it; without one the chip
+  /// gets a short title read from the words, else the words themselves.
+  /// [area] is the town it asked for (from the AI, else read from the
+  /// words): the circle goes there.
+  void chooseCustom(String query, {String? label, SearchArea? area}) {
     final q = query.trim();
     if (q.isEmpty) return;
     final slot = timeSlotForQuery(q);
     if (slot != null) ref.read(timeFilterProvider.notifier).state = slot;
-    _set(TodaysPlan(day: _today, customQuery: q));
+    final where = area ?? areaNamedIn(q);
+    final title = (label?.trim().isNotEmpty ?? false) ? label!.trim() : shortLabelFor(q, area: where);
+    _set(TodaysPlan(day: _today, customQuery: q, label: title, area: where));
   }
 
   /// Voice search found [matches] for [query]: they become today's plan and
   /// show on the map as they are (the server ranked them).
-  void chooseVoiceResults(String query, List<VibeMatch> matches) {
+  void chooseVoiceResults(String query, List<VibeMatch> matches, {String? label, SearchArea? area}) {
     final q = query.trim();
     if (q.isEmpty) return;
     ref.read(voiceSearchResultsProvider.notifier).set(VoiceSearchResults(query: q, matches: matches));
-    chooseCustom(q);
+    chooseCustom(q, label: label, area: area);
+  }
+
+  /// What the Something else sheet handed back, as today's plan: the AI
+  /// search's places when it found some, else the words ranked here.
+  void chooseSearch(String query, VoiceSearchReply? reply) {
+    if (reply != null && reply.matches.isNotEmpty) {
+      chooseVoiceResults(query, reply.matches, label: reply.label, area: reply.area);
+    } else {
+      chooseCustom(query, label: reply?.label, area: reply?.area);
+    }
   }
 
   void skip() {
@@ -652,9 +688,6 @@ class VoiceSearchResultsNotifier extends Notifier<VoiceSearchResults?> {
 final voiceSearchResultsProvider =
     NotifierProvider<VoiceSearchResultsNotifier, VoiceSearchResults?>(VoiceSearchResultsNotifier.new);
 
-List<String> _queryWords(String q) =>
-    q.toLowerCase().replaceAll(RegExp(r'[^a-z0-9\s-]'), ' ').split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-
 const _kSlotWords = {
   'breakfast': MomentTimeSlots.morning,
   'brunch': MomentTimeSlots.morning,
@@ -673,40 +706,12 @@ const _kSlotWords = {
 /// The Discover time switch (morning, afternoon, evening) a request names,
 /// or null when it names none.
 String? timeSlotForQuery(String query) {
-  for (final w in _queryWords(query)) {
+  for (final w in queryWords(query)) {
     final slot = _kSlotWords[w];
     if (slot != null) return slot;
   }
   return null;
 }
-
-const _kCategoryWords = {
-  'dinner': {'restaurants'},
-  'lunch': {'restaurants'},
-  'breakfast': {'restaurants', 'coffee'},
-  'brunch': {'restaurants', 'coffee'},
-  'supper': {'restaurants'},
-  'eat': {'restaurants'},
-  'food': {'restaurants'},
-  'meal': {'restaurants'},
-  'hungry': {'restaurants'},
-  'restaurant': {'restaurants'},
-  'restaurants': {'restaurants'},
-  'coffee': {'coffee'},
-  'cafe': {'coffee'},
-  'drinks': {'bars', 'nightlife'},
-  'bar': {'bars', 'nightlife'},
-  'pub': {'bars', 'nightlife'},
-  'cocktails': {'bars', 'nightlife'},
-  'beer': {'bars', 'nightlife'},
-  'music': {'live-music'},
-};
-
-/// Vendor categories a typed or spoken request asks for ("a dinner place"
-/// is any restaurant, tagged or not).
-Set<String> categoriesForQuery(String query) => {
-      for (final w in _queryWords(query)) ...?_kCategoryWords[w],
-    };
 
 /// The server's matching engine (POST /api/v1/match, internal/matching).
 const kMatchPath = '/api/v1/match';
@@ -898,6 +903,30 @@ List<VibeMatch> refineServerMatches(List<VibeMatch> server, TodaysPlan plan,
   return out;
 }
 
+/// Where today's plan centres its circle, and whether that is the traveller
+/// themselves: the town the request named when they're not already in it,
+/// else the device, else the map's centre.
+(LatLngAt, bool)? planCenter({
+  required TodaysPlan plan,
+  required LatLngAt? device,
+  required LatLngAt? mapCenter,
+  required double radiusKm,
+}) {
+  final area = plan.area;
+  if (area != null) {
+    final inside = device != null &&
+        SriLankaAreas.distanceKm(device.lat, device.lng, area.lat, area.lng) <= math.max(radiusKm, kNamedAreaNearKm);
+    if (!inside) return ((lat: area.lat, lng: area.lng), false);
+  }
+  if (device != null) return (device, true);
+  if (mapCenter != null) return (mapCenter, false);
+  return null;
+}
+
+/// Inside this distance of a named town, the traveller counts as already
+/// there and the circle stays on them.
+const kNamedAreaNearKm = 8.0;
+
 /// Today's matches inside the circle, for Discover and the travel alerts:
 /// the server's when it answered, else ranked on the device.
 final vibeMatchesProvider = Provider<VibeMatches>((ref) {
@@ -906,9 +935,14 @@ final vibeMatchesProvider = Provider<VibeMatches>((ref) {
   if (plan == null || !plan.isActive) return VibeMatches(radiusKm: radiusKm);
 
   final device = ref.watch(devicePositionProvider).value;
-  final deviceOk = device != null && device.$2 == DeviceLocationResult.granted;
-  final center = deviceOk ? device.$1 : ref.watch(mapCenterProvider);
-  if (center == null) return VibeMatches(radiusKm: radiusKm);
+  final placed = planCenter(
+    plan: plan,
+    device: device != null && device.$2 == DeviceLocationResult.granted ? device.$1 : null,
+    mapCenter: ref.watch(mapCenterProvider),
+    radiusKm: radiusKm,
+  );
+  if (placed == null) return VibeMatches(radiusKm: radiusKm);
+  final (center, deviceOk) = placed;
 
   // A voice search's own results for this request: the server ranked them.
   final voice = ref.watch(voiceSearchResultsProvider);

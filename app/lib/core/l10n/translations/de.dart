@@ -441,7 +441,7 @@ class DeStrings implements AppStrings {
   @override
   String get planQuestionHint => 'Wähle etwas aus und wir zeigen passende Orte in deiner Nähe.';
   @override
-  String get planSomethingElse => 'Etwas anderes';
+  String get planSomethingElse => 'Suchen';
   @override
   String get planSkipToday => 'Heute nicht';
   @override

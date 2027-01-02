@@ -12,6 +12,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 
 import '../core/remote_config/remote_app_config.dart';
 import '../data/repositories/repositories.dart';
+import 'moment_override.dart';
 import 'todays_plan.dart';
 
 const kVoiceSearchTurnPath = '/api/v1/voice-search/turn';
@@ -39,12 +40,21 @@ class VoiceSearchReply {
   final String summary;
   final List<VibeMatch> matches;
 
+  /// A short title for the plan chip ("Dinner in Colombo"); empty when the
+  /// server gave none.
+  final String label;
+
+  /// The town the search was centred on, when they named one.
+  final SearchArea? area;
+
   const VoiceSearchReply.question(this.question, {this.questionNumber = 1, this.maxQuestions = 3})
       : isQuestion = true,
         summary = '',
-        matches = const [];
+        matches = const [],
+        label = '',
+        area = null;
 
-  const VoiceSearchReply.results(this.summary, this.matches, {this.maxQuestions = 3})
+  const VoiceSearchReply.results(this.summary, this.matches, {this.maxQuestions = 3, this.label = '', this.area})
       : isQuestion = false,
         question = '',
         questionNumber = 0;
@@ -64,10 +74,23 @@ class VoiceSearchReply {
         (m['summary'] as String?)?.trim() ?? '',
         parseServerMatches(m['match']),
         maxQuestions: maxQ,
+        label: (m['label'] as String?)?.trim() ?? '',
+        area: _areaFromJson(m['area']),
       );
     }
     throw FormatException('voice search: unknown action ${m['action']}');
   }
+}
+
+SearchArea? _areaFromJson(Object? v) {
+  if (v is! Map) return null;
+  final name = v['name'];
+  final lat = v['lat'];
+  final lng = v['lng'];
+  if (name is! String || name.trim().isEmpty || lat is! num || lng is! num) return null;
+  final la = lat.toDouble(), ln = lng.toDouble();
+  if (!la.isFinite || !ln.isFinite || la.abs() > 90 || ln.abs() > 180 || (la == 0 && ln == 0)) return null;
+  return (name: name.trim(), lat: la, lng: ln);
 }
 
 /// Sends the conversation so far; returns the next step.
@@ -87,6 +110,32 @@ final voiceTurnSenderProvider = Provider<VoiceTurnSender>((ref) {
       'language': sinhala ? 'si' : 'en',
     });
     return VoiceSearchReply.fromJson(res.data);
+  };
+});
+
+/// A typed request ("find a dinner place in Colombo") sent to the same AI
+/// search in one go, with no follow-up questions (mode "text"). Throws when
+/// it can't run (signed out, switched off, offline): the sheet then falls
+/// back to reading the words on the phone.
+typedef TypedVibeSearch = Future<VoiceSearchReply> Function(String text, {bool sinhala});
+
+/// Null when the AI search is off for this traveller (signed out, or the
+/// admin's voice search flag is off); overridable in tests.
+final typedVibeSearchProvider = Provider<TypedVibeSearch?>((ref) {
+  if (!ref.watch(voiceConversationAvailableProvider)) return null;
+  final api = ref.watch(apiProvider);
+  final origin = ref.watch(voiceSearchOriginProvider);
+  return (text, {sinhala = false}) async {
+    final at = await origin();
+    final res = await api.dio.post(kVoiceSearchTurnPath, data: {
+      'turns': [VoiceTurn.user(text.trim()).toJson()],
+      if (at != null && at.lat.isFinite && at.lng.isFinite) ...{'lat': at.lat, 'lng': at.lng},
+      'language': sinhala ? 'si' : 'en',
+      'mode': 'text',
+    });
+    final reply = VoiceSearchReply.fromJson(res.data);
+    if (reply.isQuestion) throw const FormatException('typed search: the server asked a question');
+    return reply;
   };
 });
 

@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/analytics/place_events.dart';
 import '../../../core/theme/palette.dart';
 import '../../../core/widgets/sheet_scaffold.dart';
+import '../../../core_engine/moment_override.dart';
 import '../../../core_engine/speech_input.dart';
 import '../../../core_engine/todays_plan.dart';
 import '../../../core_engine/voice_search.dart';
@@ -101,7 +102,8 @@ class _VoiceSearchSheetState extends ConsumerState<VoiceSearchSheet> {
       // small card) instead of a long list over it.
       if (_live && context.mounted && reply.matches.isNotEmpty) {
         _closing = true;
-        Navigator.of(context).pop(VoiceSearchOutcome.results(voiceFallbackQuery(_turns), reply.matches));
+        Navigator.of(context).pop(VoiceSearchOutcome.results(voiceFallbackQuery(_turns), reply.matches,
+            label: reply.label, area: reply.area));
       }
     } catch (_) {
       // Signed out, switched off, offline or the AI failed: hand back what
@@ -311,8 +313,16 @@ class VoiceSearchOutcome {
   /// [query] should go to the plain search instead.
   final List<VibeMatch> matches;
 
-  const VoiceSearchOutcome.results(this.query, this.matches);
-  const VoiceSearchOutcome.fallback(this.query) : matches = const [];
+  /// A short title for the plan chip, and the town searched around when
+  /// they named one (both from the server).
+  final String label;
+  final SearchArea? area;
+
+  const VoiceSearchOutcome.results(this.query, this.matches, {this.label = '', this.area});
+  const VoiceSearchOutcome.fallback(this.query)
+      : matches = const [],
+        label = '',
+        area = null;
 
   bool get hasResults => matches.isNotEmpty;
 }

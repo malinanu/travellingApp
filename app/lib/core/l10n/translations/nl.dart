@@ -441,7 +441,7 @@ class NlStrings implements AppStrings {
   @override
   String get planQuestionHint => 'Kies er een en we tonen de plekken in de buurt die passen.';
   @override
-  String get planSomethingElse => 'Iets anders';
+  String get planSomethingElse => 'Zoeken';
   @override
   String get planSkipToday => 'Niet vandaag';
   @override

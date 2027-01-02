@@ -441,7 +441,7 @@ class RuStrings implements AppStrings {
   @override
   String get planQuestionHint => 'Выберите вариант, и мы покажем подходящие места рядом.';
   @override
-  String get planSomethingElse => 'Что-то другое';
+  String get planSomethingElse => 'Поиск';
   @override
   String get planSkipToday => 'Не сегодня';
   @override

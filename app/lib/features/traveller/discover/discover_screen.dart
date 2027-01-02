@@ -161,20 +161,34 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
   void _fitVibeCircle(VibeMatches vibe) {
     final c = vibe.center;
     if (c == null) return;
+    // The server may widen past the circle to find enough places; those
+    // still get framed (not ones further than 3 circles out).
+    final spots = [
+      for (final m in [...vibe.matches, ?vibe.sponsored])
+        if (SriLankaAreas.distanceKm(c.lat, c.lng, m.place.lat, m.place.lng) <= vibe.radiusKm * 3) m.place,
+    ];
     final key = '${ref.read(todaysPlanProvider)?.occasionId}|${ref.read(todaysPlanProvider)?.customQuery}|'
-        '${vibe.radiusKm}|${c.lat.toStringAsFixed(2)},${c.lng.toStringAsFixed(2)}';
+        '${vibe.radiusKm}|${c.lat.toStringAsFixed(2)},${c.lng.toStringAsFixed(2)}|'
+        '${spots.map((p) => p.id).join(',')}';
     if (key == _fittedCircleKey || _mapController == null) return;
     _fittedCircleKey = key;
     // ~111 km per degree of latitude; longitude degrees shrink with latitude.
     final dLat = vibe.radiusKm / 111.0;
     final dLng = vibe.radiusKm / (111.0 * math.cos(c.lat * math.pi / 180).abs().clamp(0.2, 1.0));
+    var south = c.lat - dLat, north = c.lat + dLat, west = c.lng - dLng, east = c.lng + dLng;
+    for (final p in spots) {
+      south = math.min(south, p.lat);
+      north = math.max(north, p.lat);
+      west = math.min(west, p.lng);
+      east = math.max(east, p.lng);
+    }
     if (_locationMode != _LocationMode.idle) {
       _positionSub?.cancel();
       _positionSub = null;
       _locationMode = _LocationMode.idle;
     }
     _animateCamera(CameraUpdate.newLatLngBounds(
-      LatLngBounds(southwest: LatLng(c.lat - dLat, c.lng - dLng), northeast: LatLng(c.lat + dLat, c.lng + dLng)),
+      LatLngBounds(southwest: LatLng(south, west), northeast: LatLng(north, east)),
       24,
     ));
   }
@@ -403,6 +417,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
       speechRecognizer: speech,
       appInSinhala: sinhala,
       voiceConversation: ref.read(voiceConversationAvailableProvider),
+      textSearch: ref.read(typedVibeSearchProvider),
     );
     if (!mounted || result == null) return;
     final notifier = ref.read(momentOverrideProvider.notifier);
@@ -418,9 +433,9 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
       );
       if (!mounted || outcome == null || outcome.query.isEmpty) return;
       if (outcome.hasResults) {
-        plan.chooseVoiceResults(outcome.query, outcome.matches);
+        plan.chooseVoiceResults(outcome.query, outcome.matches, label: outcome.label, area: outcome.area);
       } else {
-        plan.chooseCustom(outcome.query);
+        plan.chooseCustom(outcome.query, label: outcome.label, area: outcome.area);
       }
       return;
     }
@@ -438,7 +453,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
       // plan), not only as the moment card's words.
       case MomentOverrideSource.text:
       case MomentOverrideSource.voice:
-        plan.chooseCustom(result.query ?? moment.title);
+        plan.chooseSearch(result.query ?? moment.title, result.searchReply);
     }
   }
 
@@ -838,6 +853,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
       vibeOnly: planActive && !ref.watch(vibeShowAllProvider),
       bestDealLabel: l10n.vibeBestDeal,
     );
+    final showSpots = planActive && (vibe.matches.isNotEmpty || vibe.sponsored != null);
     final vibeCenter = vibe.center;
     final circles = <Circle>{
       if (planActive && vibeCenter != null)
@@ -1121,7 +1137,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
         // Location / compass button
         Positioned(
           right: 16,
-          bottom: 172,
+          bottom: 172 + (showSpots ? VibeSpotStrip.height + 10 : 0),
           child: _LocationCompassButton(mode: _locationMode, onTap: _onLocationButtonTap),
         ),
 
@@ -1136,6 +1152,16 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
               constraints: const BoxConstraints(maxWidth: _kPanelMaxWidth),
               child: Column(
                 children: [
+                  // Today's matches, side by side with their match %.
+                  if (showSpots) ...[
+                    VibeSpotStrip(
+                      onOpenPlace: (p) {
+                        prefetchBusinessDrawer(ref, p.id);
+                        showBusinessDrawer(context, p);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                  ],
                   ForYouCard(
                     slides: [
                       // With today's plan on, its matches take the first slide;

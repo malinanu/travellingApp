@@ -15,21 +15,32 @@ package httpapi
 // the admin's limit (App config > Voice search, default 3, at most 5) is
 // reached the model is only offered the search tool, and anything else it
 // says is ignored in favour of searching.
+//
+// The typed box in the same sheet uses this endpoint too, with mode "text":
+// one turn, no questions, straight to a search. So "can you suggest a place
+// for drinks with my friends" or "find a dinner place in Colombo" get the
+// same understanding as speech, instead of a fixed word list on the phone.
+// When the request names a town ("in Colombo"), the search is centred
+// there rather than on the traveller, and the answer says where (area).
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/spotto/server/internal/auth"
 	"github.com/spotto/server/internal/brand"
+	"github.com/spotto/server/internal/domain"
 	"github.com/spotto/server/internal/gemini"
 	"github.com/spotto/server/internal/matching"
+	"github.com/spotto/server/internal/store/postgres"
 	"github.com/spotto/server/internal/taxonomy"
 )
 
@@ -57,7 +68,11 @@ type voiceSearchRequest struct {
 	Lat      *float64    `json:"lat"`
 	Lng      *float64    `json:"lng"`
 	Language string      `json:"language"`
+	// Mode "text" is the typed box: search straight away, never ask.
+	Mode string `json:"mode"`
 }
+
+const voiceModeText = "text"
 
 // voiceIntent is what the model fills in when it searches.
 type voiceIntent struct {
@@ -69,6 +84,10 @@ type voiceIntent struct {
 	MustHave   []string `json:"mustHave"`
 	BoostTags  []string `json:"boostTags"`
 	At         string   `json:"at"`
+	// Place is a town or area the traveller named ("in Colombo"), if any.
+	Place string `json:"place"`
+	// Label is a short title for the plan chip ("Dinner in Colombo").
+	Label string `json:"label"`
 }
 
 // voiceStep is the model's decision for one turn: a question, or a search.
@@ -189,11 +208,85 @@ Rules:
 - Put a fact in mustHave only when they said it's a must; prefer boostTags.
 - "at" is only for a time other than now, as RFC 3339 with +05:30, within the next 7 days.
 - summary is one short sentence you'll say before showing places, like "Here are some quiet cafes with AC near you."
+- label is a 2 to 5 word title for what they want, like "Drinks with friends" or "Dinner in Colombo", in their language. Never copy their whole sentence.
+- place is the town or area they want to go to when they name one ("in Colombo", "near Galle"), as its usual English name; leave it empty when they don't.
+- Requests can be loose, chatty or misheard by speech-to-text ("final dinner place" for "find a dinner place"): work out what they mean.
+- Bars, pubs and places for a drink are normal requests: search for them (occasion for drinks, nightlife vibes).
+- When they say "here", "near me", "around" or name no place, search where they are: leave place empty.
 
 IDs:
 %s`
 
 const voiceSinhalaRule = "\nThe app is set to Sinhala: ask your questions in Sinhala unless they speak English."
+
+// Reading "a drink" depends on the traveller's own answer to "Do you drink
+// alcohol?" (their match profile): alcohol places for a drinker, coffee or
+// juice for someone who doesn't, and one short question when it's unknown
+// and a question is still allowed.
+const (
+	voiceNoAlcoholRule  = "\nThis traveller doesn't drink alcohol: read \"a drink\" as coffee, tea, juice or dessert, and never use the drinks, after-work or party occasions or an alcohol must-have."
+	voiceAlcoholRule    = "\nThis traveller drinks alcohol: \"a drink\" or \"drinks with friends\" means places that serve alcohol (the drinks occasion)."
+	voiceAskDrinkRule   = "\nMost people asking for \"a drink\" mean places that serve alcohol. If it's unclear, you may ask once whether they mean alcohol or something like coffee or juice."
+	voiceGuessDrinkRule = "\nMost people asking for \"a drink\" mean places that serve alcohol: search for those unless they said otherwise."
+)
+
+func voiceDrinkRule(alcohol string, canAsk bool) string {
+	switch alcohol {
+	case "no":
+		return voiceNoAlcoholRule
+	case "yes", "sometimes":
+		return voiceAlcoholRule
+	}
+	if canAsk {
+		return voiceAskDrinkRule
+	}
+	return voiceGuessDrinkRule
+}
+
+// voiceAlcohol is the signed-in traveller's own answer to "Do you drink
+// alcohol?" ("yes", "sometimes" or "no"), or "" when they haven't answered
+// or aren't signed in.
+func (s *Server) voiceAlcohol(ctx context.Context) string {
+	c := auth.FromContext(ctx)
+	if c == nil || c.Subject == "" || s.Store == nil {
+		return ""
+	}
+	row, err := s.Store.MatchProfile(ctx, c.Subject)
+	if err != nil {
+		if !errors.Is(err, postgres.ErrNotFound) {
+			log.Printf("voice search: read match profile: %v", err)
+		}
+		return ""
+	}
+	if row.Answers.Alcohol == nil {
+		return ""
+	}
+	return strings.TrimSpace(*row.Answers.Alcohol)
+}
+
+// keepAlcoholOut makes sure someone who said they don't drink gets no
+// alcohol places, whatever the model read: no drinks or party occasion, no
+// alcohol must-have.
+func keepAlcoholOut(in *voiceIntent) {
+	if matching.IsAlcoholOccasion(strings.TrimSpace(in.Occasion)) {
+		in.Occasion = voiceSoberOccasion
+	}
+	in.MustHave = slices.DeleteFunc(in.MustHave, func(id string) bool { return strings.TrimSpace(id) == voiceAlcoholFact })
+}
+
+// dropBars removes bars and nightlife places from results for someone who
+// doesn't drink.
+func dropBars(results []matchResultJSON) []matchResultJSON {
+	return slices.DeleteFunc(results, func(r matchResultJSON) bool {
+		c, _ := r.Place["categoryId"].(string)
+		return c == "bars" || c == "nightlife"
+	})
+}
+
+const (
+	voiceSoberOccasion = "occ_hangout"
+	voiceAlcoholFact   = "feat_alcohol"
+)
 
 const voiceForcedRule = "\nYou have no questions left: call " + voiceSearchTool + " now with what you know."
 
@@ -221,6 +314,8 @@ var voiceSearchToolDef = gemini.Tool{Type: "function", Function: gemini.ToolFunc
 			"mustHave":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 			"boostTags":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 			"at":         map[string]any{"type": "string"},
+			"place":      map[string]any{"type": "string"},
+			"label":      map[string]any{"type": "string"},
 		},
 		"required": []string{"summary"},
 	},
@@ -228,7 +323,7 @@ var voiceSearchToolDef = gemini.Tool{Type: "function", Function: gemini.ToolFunc
 
 // runVoiceStep asks the model what to do next. With questions left it may
 // ask or search; at the limit only searching is possible.
-func (s *Server) runVoiceStep(ctx context.Context, turns []voiceTurn, asked, maxQuestions int, now time.Time, sinhala bool) (voiceStep, error) {
+func (s *Server) runVoiceStep(ctx context.Context, turns []voiceTurn, asked, maxQuestions int, now time.Time, sinhala bool, alcohol string) (voiceStep, error) {
 	canAsk := asked < maxQuestions
 	prompt := fmt.Sprintf(voicePromptFmt,
 		now.In(taxonomy.Colombo()).Format("Monday 2 January 2006, 15:04"),
@@ -236,6 +331,7 @@ func (s *Server) runVoiceStep(ctx context.Context, turns []voiceTurn, asked, max
 	if sinhala {
 		prompt += voiceSinhalaRule
 	}
+	prompt += voiceDrinkRule(alcohol, canAsk)
 	tools := []gemini.Tool{voiceSearchToolDef}
 	if canAsk {
 		tools = append(tools, voiceAskToolDef)
@@ -327,6 +423,10 @@ type voiceSearchResponse struct {
 	Summary        string         `json:"summary,omitempty"`
 	Intent         *matchRequest  `json:"intent,omitempty"`
 	Match          *matchResponse `json:"match,omitempty"`
+	// Label is a short title for the plan chip; Area is the town the search
+	// was centred on when the traveller named one.
+	Label string     `json:"label,omitempty"`
+	Area  *voiceArea `json:"area,omitempty"`
 }
 
 // handleVoiceSearchTurn: POST /voice-search/turn.
@@ -357,6 +457,9 @@ func (s *Server) handleVoiceSearchTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	maxQ := s.appConfig(r.Context()).VoiceMaxQuestions()
+	if req.Mode == voiceModeText {
+		maxQ = 0 // typed: one turn, straight to a search
+	}
 	asked, msg := validateVoiceTurns(req.Turns, maxQ)
 	if msg != "" {
 		writeErr(w, http.StatusBadRequest, msg)
@@ -365,7 +468,8 @@ func (s *Server) handleVoiceSearchTurn(w http.ResponseWriter, r *http.Request) {
 
 	now := time.Now()
 	ctx, cancel := context.WithTimeout(r.Context(), voiceBudget)
-	step, err := s.runVoiceStep(ctx, req.Turns, asked, maxQ, now, req.Language == "si")
+	alcohol := s.voiceAlcohol(r.Context())
+	step, err := s.runVoiceStep(ctx, req.Turns, asked, maxQ, now, req.Language == "si", alcohol)
 	cancel()
 	if err != nil {
 		writeUpstreamErr(w, http.StatusBadGateway, err, "voice search turn", "Voice search couldn't think just now. Please try again.")
@@ -378,17 +482,76 @@ func (s *Server) handleVoiceSearchTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mreq, target := matchRequestFromIntent(*step.Intent, req.Lat, req.Lng, now)
+	if alcohol == "no" {
+		keepAlcoholOut(step.Intent)
+	}
+	lat, lng := req.Lat, req.Lng
+	area := s.resolveVoiceArea(r.Context(), step.Intent.Place)
+	if area != nil {
+		lat, lng = &area.Lat, &area.Lng
+	}
+	mreq, target := matchRequestFromIntent(*step.Intent, lat, lng, now)
 	resp, err := s.runMatch(r.Context(), mreq, target)
 	if err != nil {
 		storeErr(w, err)
 		return
+	}
+	if alcohol == "no" {
+		resp.Results = dropBars(resp.Results)
 	}
 	summary := clipRunes(strings.TrimSpace(step.Intent.Summary), 200)
 	if summary == "" {
 		summary = "Here's what I found for you."
 	}
 	writeJSON(w, http.StatusOK, voiceSearchResponse{
-		Action: "search", MaxQuestions: maxQ, Summary: summary, Intent: &mreq, Match: &resp,
+		Action: "search", MaxQuestions: maxQ, Summary: summary,
+		Label: clipRunes(strings.TrimSpace(step.Intent.Label), voiceMaxLabelRunes), Area: area,
+		Intent: &mreq, Match: &resp,
 	})
+}
+
+// voiceMaxLabelRunes bounds the plan chip's title.
+const voiceMaxLabelRunes = 40
+
+// voiceArea is the town a search was centred on.
+type voiceArea struct {
+	Name string  `json:"name"`
+	Lat  float64 `json:"lat"`
+	Lng  float64 `json:"lng"`
+}
+
+// resolveVoiceArea finds the town the model says they named: first in the
+// admin's regions (Admin > Areas), then the bundled town list. Unknown or
+// empty names give nil, and the search stays where the traveller is.
+func (s *Server) resolveVoiceArea(ctx context.Context, place string) *voiceArea {
+	name := strings.ToLower(strings.TrimSpace(place))
+	if name == "" {
+		return nil
+	}
+	if s.Store != nil {
+		list, err := cachedRegions(ctx, s.Cache, s.Store.Regions)
+		if err != nil {
+			log.Printf("voice search: load regions for %q: %v", clipRunes(name, 40), err)
+		}
+		if a := voiceAreaIn(list, name); a != nil {
+			return a
+		}
+	}
+	if t, ok := KnownTowns[name]; ok {
+		return &voiceArea{Name: t.Name, Lat: t.Lat, Lng: t.Lng}
+	}
+	if t, ok := KnownTowns[strings.ReplaceAll(name, " ", "")]; ok {
+		return &voiceArea{Name: t.Name, Lat: t.Lat, Lng: t.Lng}
+	}
+	return nil
+}
+
+// voiceAreaIn is the region in list named name (lower case), or nil.
+func voiceAreaIn(list []domain.Region, name string) *voiceArea {
+	for _, rg := range list {
+		if strings.ToLower(strings.TrimSpace(rg.Name)) == name && validLatLng(rg.Lat, rg.Lng) && (rg.Lat != 0 || rg.Lng != 0) {
+			return &voiceArea{Name: rg.Name, Lat: rg.Lat, Lng: rg.Lng}
+		}
+	}
+	return nil
 }

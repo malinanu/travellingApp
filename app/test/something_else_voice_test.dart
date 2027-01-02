@@ -54,13 +54,16 @@ void main() {
     });
   });
 
-  testWidgets('sheet shows the spec placeholder and example hints', (tester) async {
+  testWidgets('sheet shows its heading, then cycles example hints in the empty field', (tester) async {
     await _openSheet(tester, recognizer: FakeSpeechRecognizer());
+    expect(find.text(kSomethingElseTitle), findsOneWidget);
     expect(find.text(kSomethingElsePlaceholder), findsOneWidget);
-    final examples = tester.widget<Text>(find.byKey(const Key('something_else_examples'))).data!;
     for (final e in kSomethingElseExamples) {
-      expect(examples, contains(e));
+      await tester.pump(kSomethingElseHintEvery);
+      expect(find.text('Try "$e"'), findsOneWidget);
     }
+    await tester.pump(kSomethingElseHintEvery);
+    expect(find.text(kSomethingElsePlaceholder), findsOneWidget);
   });
 
   testWidgets('tapping the mic fills the field with the transcript and parses it', (tester) async {

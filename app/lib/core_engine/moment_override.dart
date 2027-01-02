@@ -14,12 +14,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/storage/local_store.dart';
 import '../core/theme/palette.dart';
 import '../core/widgets/press_scale.dart';
 import '../core/widgets/sheet_scaffold.dart';
+import '../data/catalog/sri_lanka_areas.dart';
 import '../data/catalog/tag_taxonomy.dart';
 import '../data/models/core_engine_models.dart';
 import '../data/repositories/repositories.dart';
@@ -27,6 +29,7 @@ import 'engine_events.dart';
 import 'moment_predictor.dart';
 import 'override_memory.dart';
 import 'speech_input.dart';
+import 'voice_search.dart';
 
 /// How a [MomentOverrideState] was initiated.
 enum MomentOverrideSource {
@@ -136,11 +139,23 @@ const Map<String, List<String>> _keywordTagHints = {
   'waves': ['surf'],
   'beach': ['beach-lounging'],
   'swim': ['beach-lounging'],
-  'sunset': ['sunset', 'scenic-viewpoint'],
+  'sunset': ['sunset', 'viewpoint'],
+  'view': ['viewpoint'],
   'sundowner': ['sunset', 'nightlife'],
-  'drinks': ['nightlife'],
-  'bar': ['nightlife'],
+  'drink': ['nightlife', 'craft-cocktails'],
+  'drinking': ['nightlife', 'craft-cocktails'],
+  'beer': ['nightlife', 'craft-cocktails'],
+  'wine': ['craft-cocktails'],
+  'cocktail': ['craft-cocktails'],
+  'pub': ['nightlife', 'craft-cocktails'],
+  'bar': ['nightlife', 'craft-cocktails'],
+  'club': ['nightlife'],
+  'nightlife': ['nightlife'],
   'party': ['nightlife', 'social'],
+  'friend': ['social'],
+  'mates': ['social'],
+  'group': ['social'],
+  'gang': ['social'],
   'music': ['live-music', 'nightlife'],
   'curry': ['rice-and-curry', 'local-food'],
   'local': ['local-food'],
@@ -151,21 +166,27 @@ const Map<String, List<String>> _keywordTagHints = {
   'temple': ['heritage-temple'],
   'culture': ['heritage-temple'],
   'history': ['heritage-temple', 'architecture'],
-  'spa': ['ayurveda-wellness'],
-  'massage': ['ayurveda-wellness'],
-  'ayurveda': ['ayurveda-wellness'],
-  'yoga': ['ayurveda-wellness'],
-  'tea': ['tea-experience'],
+  'spa': ['yoga-wellness'],
+  'massage': ['yoga-wellness'],
+  'ayurveda': ['yoga-wellness'],
+  'yoga': ['yoga-wellness'],
+  'tea': ['ceylon-tea'],
   'hike': ['hiking'],
   'trek': ['hiking'],
   'safari': ['safari'],
   'wildlife': ['safari'],
-  'rain': ['cafe', 'ayurveda-wellness', 'quiet'],
+  'rain': ['cafe', 'yoga-wellness', 'quiet'],
   'indoor': ['cafe', 'quiet'],
   'romantic': ['romantic', 'sunset'],
+  'anniversary': ['romantic'],
+  'fancy': ['fine-dining', 'luxury'],
+  'cheap': ['backpacker'],
+  'budget': ['backpacker'],
   'date': ['romantic'],
   'family': ['family-friendly'],
   'kids': ['family-friendly'],
+  'breakfast': ['specialty-coffee'],
+  'brunch': ['specialty-coffee'],
 };
 
 /// Parses a free-form text or voice query into canonical [TagTaxonomyConfig] IDs.
@@ -196,7 +217,7 @@ List<String> parseIntentTagsFromText(String rawText) {
   for (var i = 0; i < tokens.length; i++) {
     final token = tokens[i];
     addTag(token);
-    final hints = _keywordTagHints[token];
+    final hints = _keywordTagHints[token] ?? _keywordTagHints[_singular(token)];
     if (hints != null) {
       for (final h in hints) {
         addTag(h);
@@ -208,6 +229,139 @@ List<String> parseIntentTagsFromText(String rawText) {
   }
 
   return List<String>.unmodifiable(found);
+}
+
+/// "drinks" -> "drink", "friends" -> "friend"; short words stay as they are.
+String _singular(String w) => w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.substring(0, w.length - 1) : w;
+
+/// A request's words, lower case, without punctuation.
+List<String> queryWords(String q) => q
+    .toLowerCase()
+    .replaceAll(RegExp('[éèêë]'), 'e')
+    .replaceAll(RegExp(r'[^a-z0-9\s-]'), ' ').split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+
+const _kCategoryWords = {
+  'dinner': {'restaurants'},
+  'lunch': {'restaurants'},
+  'breakfast': {'restaurants', 'coffee'},
+  'brunch': {'restaurants', 'coffee'},
+  'supper': {'restaurants'},
+  'eat': {'restaurants'},
+  'eating': {'restaurants'},
+  'dine': {'restaurants'},
+  'dining': {'restaurants'},
+  'food': {'restaurants'},
+  'meal': {'restaurants'},
+  'hungry': {'restaurants'},
+  'restaurant': {'restaurants'},
+  'seafood': {'restaurants'},
+  'curry': {'restaurants'},
+  'kottu': {'restaurants'},
+  'coffee': {'coffee'},
+  'cafe': {'coffee'},
+  'drink': {'bars', 'nightlife'},
+  'drinking': {'bars', 'nightlife'},
+  'bar': {'bars', 'nightlife'},
+  'pub': {'bars', 'nightlife'},
+  'cocktail': {'bars', 'nightlife'},
+  'beer': {'bars', 'nightlife'},
+  'wine': {'bars', 'nightlife'},
+  'club': {'nightlife'},
+  'nightlife': {'nightlife'},
+  'music': {'live-music'},
+};
+
+/// Vendor categories a typed or spoken request asks for ("a dinner place"
+/// is any restaurant, tagged or not; "drinks" is any bar).
+Set<String> categoriesForQuery(String query) => {
+      for (final w in queryWords(query)) ...?(_kCategoryWords[w] ?? _kCategoryWords[_singular(w)]),
+    };
+
+/// A place a request asks to search around ("dinner in Colombo").
+typedef SearchArea = ({String name, double lat, double lng});
+
+/// Short or everyday words that are also an area's alias, never read as a
+/// place on their own.
+const _kNotAPlace = {'ab', 'una', 'fort', 'airport', 'bia', 'hiri', 'batti'};
+
+/// The Sri Lankan town or area [query] names (Admin > Areas, else the
+/// bundled list), longest name first, or null when it names none.
+SearchArea? areaNamedIn(String query) {
+  final words = queryWords(query);
+  for (var n = 3; n >= 1; n--) {
+    for (var i = 0; i + n <= words.length; i++) {
+      final phrase = words.sublist(i, i + n).join(' ');
+      if (n == 1 && _kNotAPlace.contains(phrase)) continue;
+      final a = SriLankaAreas.resolve(phrase);
+      if (a != null && a.lat.isFinite && a.lng.isFinite && (a.lat != 0 || a.lng != 0)) {
+        return (name: a.name, lat: a.lat, lng: a.lng);
+      }
+    }
+  }
+  return null;
+}
+
+/// Whether the phone alone can make sense of [query]: it names a vibe, a
+/// kind of place or a town. Only when none of these is there does the
+/// sheet say it didn't understand.
+bool queryIsUnderstood(String query) =>
+    parseIntentTagsFromText(query).isNotEmpty || categoriesForQuery(query).isNotEmpty || areaNamedIn(query) != null;
+
+/// Words that name what a request is for, as a short title.
+const _kLabelWords = {
+  'dinner': 'Dinner',
+  'supper': 'Dinner',
+  'lunch': 'Lunch',
+  'breakfast': 'Breakfast',
+  'brunch': 'Brunch',
+  'drink': 'Drinks',
+  'drinking': 'Drinks',
+  'beer': 'Drinks',
+  'bar': 'Drinks',
+  'pub': 'Drinks',
+  'cocktail': 'Cocktails',
+  'wine': 'Wine',
+  'coffee': 'Coffee',
+  'cafe': 'Coffee',
+  'seafood': 'Seafood',
+  'kottu': 'Kottu',
+  'curry': 'Rice and curry',
+  'food': 'Food',
+  'eat': 'Food',
+  'restaurant': 'Food',
+  'surf': 'Surfing',
+  'surfing': 'Surfing',
+  'beach': 'Beach time',
+  'sunset': 'Sunset',
+  'music': 'Live music',
+  'club': 'Nightlife',
+  'nightlife': 'Nightlife',
+  'spa': 'Spa',
+  'massage': 'Spa',
+  'yoga': 'Yoga',
+  'hike': 'Hiking',
+  'hiking': 'Hiking',
+  'temple': 'Temples',
+  'tea': 'Tea',
+};
+
+const _kFriendWords = {'friend', 'mates', 'group', 'gang'};
+
+/// A short title for a request the phone read itself ("can you suggest a
+/// place me and my friends can have a drink" -> "Drinks with friends",
+/// "find a dinner place in Colombo" -> "Dinner in Colombo"), or null when
+/// nothing in it names what it's for.
+String? shortLabelFor(String query, {SearchArea? area}) {
+  final words = queryWords(query);
+  String? what;
+  for (final w in words) {
+    what = _kLabelWords[w] ?? _kLabelWords[_singular(w)];
+    if (what != null) break;
+  }
+  final friends = words.any((w) => _kFriendWords.contains(_singular(w)));
+  final place = area ?? areaNamedIn(query);
+  if (what == null) return place == null ? null : 'Around ${place.name}';
+  return [what, if (friends) 'with friends', if (place != null) 'in ${place.name}'].join(' ');
 }
 
 /// Builds a custom [Moment] from a user's text or voice query.
@@ -467,10 +621,16 @@ class SomethingElseResult {
   /// and the caller should carry on the conversation from it.
   final bool startsConversation;
 
+  /// The AI search already ran on what they typed: its places, short title
+  /// and the town it searched around. Null when the phone read the words
+  /// itself (AI search off, signed out, offline).
+  final VoiceSearchReply? searchReply;
+
   const SomethingElseResult({
     required Moment this.moment,
     required MomentOverrideSource this.source,
     this.query,
+    this.searchReply,
   })  : isCleared = false,
         startsConversation = false;
 
@@ -479,29 +639,50 @@ class SomethingElseResult {
         source = null,
         query = null,
         isCleared = true,
-        startsConversation = false;
+        startsConversation = false,
+        searchReply = null;
 
   const SomethingElseResult.conversation(String this.query)
       : moment = null,
         source = MomentOverrideSource.voice,
         isCleared = false,
-        startsConversation = true;
+        startsConversation = true,
+        searchReply = null;
 }
 
 /// Shown when a typed or spoken request parses to nothing usable (spec 9).
 const kSomethingElseNotUnderstood = "Didn't quite get that. Try picking a chip?";
 
-/// Spec 9 copy for the "+ Something else" field.
-const kSomethingElsePlaceholder = "Tell us what you're in the mood for…";
+/// The sheet's heading and its field's first hint.
+const kSomethingElseTitle = 'What do you feel like?';
+const kSomethingElsePlaceholder = 'Type or say it…';
+
+/// Shown one after another in the empty field, as ideas of what to ask.
 const kSomethingElseExamples = [
-  'cheap beers and live music, 4 of us',
+  'dinner in Colombo',
+  'drinks with friends tonight',
   'quiet café to work, AC please',
   'fancy dinner for our anniversary',
 ];
 
+/// How long each example stays in the empty field.
+const kSomethingElseHintEvery = Duration(seconds: 3);
+
+const kSomethingElseSearching = 'Finding places…';
+
 const kSpeechPermissionDeniedMessage =
     'Microphone access is off, so voice is unavailable. You can still type, or allow it in Settings.';
 const kSpeechUnavailableMessage = "Voice input isn't available on this device. You can still type.";
+
+/// A small picture for each quick pick, so the row reads at a glance.
+const _kPresetEmoji = {
+  'preset_quiet_coffee': '☕',
+  'preset_sunset_drinks': '🌅',
+  'preset_local_food': '🍛',
+  'preset_surf_beach': '🏄',
+  'preset_culture_temples': '🛕',
+  'preset_rainy_indoor': '🌧️',
+};
 
 /// Modal bottom sheet allowing the traveller to override their current Moment
 /// via quick-override chips, free-form text, or voice input.
@@ -521,6 +702,10 @@ class SomethingElseSheet extends StatefulWidget {
   /// instead of filling the text box (see voice_search.dart).
   final bool voiceConversation;
 
+  /// The AI search for what they type (voice_search.dart); null reads the
+  /// words on the phone only.
+  final TypedVibeSearch? textSearch;
+
   const SomethingElseSheet({
     super.key,
     this.currentOverride = MomentOverrideState.empty,
@@ -530,6 +715,7 @@ class SomethingElseSheet extends StatefulWidget {
     this.speechRecognizer,
     this.appInSinhala = false,
     this.voiceConversation = false,
+    this.textSearch,
   });
 
   @override
@@ -538,6 +724,7 @@ class SomethingElseSheet extends StatefulWidget {
 
 class _SomethingElseSheetState extends State<SomethingElseSheet> {
   late final TextEditingController _controller;
+  final FocusNode _focus = FocusNode();
   SpeechRecognizer? _recognizer;
   bool _isListening = false;
   bool _voiceUsed = false;
@@ -546,22 +733,39 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
   /// Spec 9: shown when the text parses to nothing usable.
   bool _notUnderstood = false;
 
+  /// The AI search is running on what they typed.
+  bool _searching = false;
+
   /// Null until the mic is first tapped.
   SpeechAvailability? _speechAvailability;
   List<String> _speechLocales = const [];
   bool _speakSinhala = false;
+
+  /// Which hint the empty field shows: 0 is the placeholder, then the
+  /// examples in turn.
+  int _hint = 0;
+  Timer? _hintTimer;
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.currentOverride.customQuery ?? '');
     _detectedTags = parseIntentTagsFromText(_controller.text);
+    _focus.addListener(() {
+      if (mounted) setState(() {});
+    });
+    _hintTimer = Timer.periodic(kSomethingElseHintEvery, (_) {
+      if (!mounted || _controller.text.isNotEmpty || _isListening) return;
+      setState(() => _hint = (_hint + 1) % (kSomethingElseExamples.length + 1));
+    });
   }
 
   @override
   void dispose() {
+    _hintTimer?.cancel();
     if (_isListening) _recognizer?.cancel();
     _controller.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -571,6 +775,12 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
 
   bool get _offerSinhala => widget.appInSinhala && supportsSinhala(_speechLocales);
 
+  String get _hintText {
+    if (_isListening) return 'Listening…';
+    if (_hint == 0) return kSomethingElsePlaceholder;
+    return 'Try "${kSomethingElseExamples[_hint - 1]}"';
+  }
+
   void _setText(String value) {
     _controller.value = TextEditingValue(
       text: value,
@@ -579,6 +789,7 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
   }
 
   Future<void> _handleMicTap() async {
+    if (_searching) return;
     final recognizer = _recognizer ??= widget.speechRecognizer ?? SpeechToTextRecognizer();
     if (_isListening) {
       await recognizer.stop();
@@ -641,16 +852,47 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
       }
       _voiceUsed = true;
       _detectedTags = parseIntentTagsFromText(heard);
-      _notUnderstood = _detectedTags.isEmpty;
+      _notUnderstood = !queryIsUnderstood(heard);
     });
   }
 
-  void _submitText() {
+  Future<void> _submitText() async {
     final query = _controller.text.trim();
-    if (query.isEmpty) return;
+    if (query.isEmpty || _searching) return;
     if (_isListening) _recognizer?.cancel();
-    final tags = parseIntentTagsFromText(query);
-    if (tags.isEmpty) {
+    unawaited(HapticFeedback.selectionClick());
+    final source = _voiceUsed ? MomentOverrideSource.voice : MomentOverrideSource.text;
+    Moment moment() => buildCustomMomentFromQuery(
+          query,
+          areaId: widget.areaId,
+          timeSlot: widget.timeSlot,
+          source: source,
+        );
+
+    // The AI search reads plain sentences ("find a dinner place in Colombo")
+    // and finds the places in one go.
+    final search = widget.textSearch;
+    if (search != null) {
+      setState(() {
+        _isListening = false;
+        _searching = true;
+        _notUnderstood = false;
+      });
+      try {
+        final reply = await search(query, sinhala: _speakSinhala && widget.appInSinhala);
+        if (!mounted) return;
+        Navigator.of(context).pop(
+          SomethingElseResult(moment: moment(), source: source, query: query, searchReply: reply),
+        );
+        return;
+      } catch (_) {
+        // Offline, signed out or the AI failed: read the words on the phone.
+        if (!mounted) return;
+        setState(() => _searching = false);
+      }
+    }
+
+    if (!queryIsUnderstood(query)) {
       // Nothing usable: keep the current results and stay on the sheet.
       setState(() {
         _isListening = false;
@@ -659,15 +901,13 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
       });
       return;
     }
-    final source = _voiceUsed ? MomentOverrideSource.voice : MomentOverrideSource.text;
-    final moment = buildCustomMomentFromQuery(
-      query,
-      areaId: widget.areaId,
-      timeSlot: widget.timeSlot,
-      source: source,
-    );
+    Navigator.of(context).pop(SomethingElseResult(moment: moment(), source: source, query: query));
+  }
+
+  void _pickPreset(Moment preset) {
+    unawaited(HapticFeedback.selectionClick());
     Navigator.of(context).pop(
-      SomethingElseResult(moment: moment, source: source, query: query),
+      SomethingElseResult(moment: preset, source: MomentOverrideSource.preset, query: preset.title),
     );
   }
 
@@ -677,6 +917,61 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
     final presets = widget.presets.isNotEmpty ? widget.presets : kQuickOverridePresets;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final micHidden = _speechAvailability == SpeechAvailability.unavailable;
+    final calm = MediaQuery.disableAnimationsOf(context);
+    final quick = calm ? Duration.zero : const Duration(milliseconds: 160);
+    final active = _isListening || _focus.hasFocus;
+    final hasText = _controller.text.trim().isNotEmpty;
+
+    // One short line under the field: what's happening, or what went wrong.
+    Widget? status;
+    if (_searching) {
+      status = Row(
+        key: const Key('something_else_searching'),
+        children: [
+          const SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(strokeWidth: 2, color: SpottoColors.accent),
+          ),
+          const SizedBox(width: 8),
+          Text(kSomethingElseSearching, style: text.bodySmall?.copyWith(color: SpottoColors.inkSoft)),
+        ],
+      );
+    } else if (_micDisabled) {
+      status = Text(
+        key: const Key('something_else_speech_message'),
+        _speechAvailability == SpeechAvailability.permissionDenied
+            ? kSpeechPermissionDeniedMessage
+            : kSpeechUnavailableMessage,
+        style: text.bodySmall?.copyWith(color: SpottoColors.muted),
+      );
+    } else if (_notUnderstood) {
+      status = Text(
+        key: const Key('something_else_not_understood'),
+        kSomethingElseNotUnderstood,
+        style: text.bodySmall?.copyWith(color: SpottoColors.coral, fontWeight: FontWeight.w600),
+      );
+    } else if (_detectedTags.isNotEmpty) {
+      status = Wrap(
+        key: const Key('something_else_detected'),
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final tagId in _detectedTags.take(4))
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: SpottoColors.accentTint,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                TagTaxonomyConfig.resolve(tagId)?.label ?? tagId,
+                style: text.labelSmall?.copyWith(color: SpottoColors.accent, fontWeight: FontWeight.w600),
+              ),
+            ),
+        ],
+      );
+    }
 
     return SheetScaffold(
       padding: EdgeInsets.fromLTRB(20, 8, 20, 20 + bottomInset),
@@ -689,63 +984,79 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
               children: [
                 Expanded(
                   child: Text(
-                    'Looking for something else?',
-                    style: text.titleMedium?.copyWith(
+                    kSomethingElseTitle,
+                    style: text.titleLarge?.copyWith(
                       color: SpottoColors.ink,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
                     ),
                   ),
                 ),
                 if (widget.currentOverride.hasOverride)
                   TextButton(
                     key: const Key('something_else_clear'),
-                    onPressed: () =>
-                        Navigator.of(context).pop(const SomethingElseResult.cleared()),
+                    onPressed: () => Navigator.of(context).pop(const SomethingElseResult.cleared()),
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
                     child: const Text('Reset'),
                   ),
               ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Pick a quick vibe, type what you feel like, or tap the mic.',
-              style: text.bodySmall?.copyWith(color: SpottoColors.muted),
-            ),
-            const SizedBox(height: 14),
-            // Text + Voice input bar
-            Container(
+            const SizedBox(height: 12),
+            // One rounded box: what they type or say, the mic and send.
+            AnimatedContainer(
+              duration: quick,
+              curve: Curves.easeOut,
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
+                color: active ? Colors.white : SpottoColors.sand,
+                borderRadius: BorderRadius.circular(26),
                 border: Border.all(
-                  color: _isListening ? SpottoColors.accent : SpottoColors.line,
-                  width: _isListening ? 1.5 : 1.0,
+                  color: _isListening
+                      ? SpottoColors.coral
+                      : active
+                          ? SpottoColors.accent
+                          : SpottoColors.line,
+                  width: active ? 1.5 : 1.0,
                 ),
+                boxShadow: active
+                    ? const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 14, offset: Offset(0, 4))]
+                    : const [],
               ),
+              padding: const EdgeInsets.fromLTRB(4, 4, 6, 4),
               child: Row(
-                // A long request wraps onto more lines; the mic and Go stay
-                // by its last line.
+                // A long request wraps onto more lines; the mic and send
+                // stay by its last line.
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(10, 0, 0, 14),
+                    child: Icon(Icons.search_rounded, size: 20, color: SpottoColors.muted),
+                  ),
                   Expanded(
                     child: TextField(
                       key: const Key('something_else_text_field'),
                       controller: _controller,
+                      focusNode: _focus,
+                      enabled: !_searching,
                       // Grows with what they type or say (live words while
                       // listening), up to 5 lines, then scrolls inside.
                       minLines: 1,
                       maxLines: 5,
                       keyboardType: TextInputType.text,
                       textInputAction: TextInputAction.search,
+                      textCapitalization: TextCapitalization.sentences,
                       onChanged: (val) => setState(() {
                         _voiceUsed = false;
                         _notUnderstood = false;
                         _detectedTags = parseIntentTagsFromText(val);
                       }),
                       onSubmitted: (_) => _submitText(),
+                      style: text.bodyLarge?.copyWith(color: SpottoColors.ink),
                       decoration: InputDecoration(
-                        hintText: _isListening ? 'Listening…' : kSomethingElsePlaceholder,
+                        hintText: _hintText,
+                        hintStyle: text.bodyLarge?.copyWith(color: SpottoColors.muted),
                         border: InputBorder.none,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        isDense: true,
+                        contentPadding: const EdgeInsets.fromLTRB(8, 12, 4, 12),
                       ),
                     ),
                   ),
@@ -757,12 +1068,12 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
                           : _isListening
                               ? 'Stop listening'
                               : 'Speak your request',
-                      onPressed: _micDisabled ? null : _handleMicTap,
+                      onPressed: _micDisabled || _searching ? null : _handleMicTap,
                       icon: Icon(
                         _micDisabled
                             ? Icons.mic_off_rounded
                             : _isListening
-                                ? Icons.mic_rounded
+                                ? Icons.graphic_eq_rounded
                                 : Icons.mic_none_rounded,
                         color: _micDisabled
                             ? SpottoColors.muted
@@ -771,31 +1082,41 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
                                 : SpottoColors.accent,
                       ),
                     ),
+                  // Send: a round arrow, lit once there's something to send.
                   Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: FilledButton(
-                      key: const Key('something_else_apply_button'),
-                      onPressed: _controller.text.trim().isEmpty ? null : _submitText,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: SpottoColors.accent,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Tooltip(
+                      message: 'Search',
+                      child: Material(
+                        color: hasText || _searching ? SpottoColors.accent : SpottoColors.line,
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          key: const Key('something_else_apply_button'),
+                          customBorder: const CircleBorder(),
+                          onTap: hasText && !_searching ? _submitText : null,
+                          child: SizedBox(
+                            width: 40,
+                            height: 40,
+                            child: Center(
+                              child: _searching
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
+                                    )
+                                  : const Icon(Icons.arrow_upward_rounded, size: 22, color: Colors.white),
+                            ),
+                          ),
+                        ),
                       ),
-                      child: const Text('Go'),
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              key: const Key('something_else_examples'),
-              kSomethingElseExamples.map((e) => '"$e"').join(' · '),
-              style: text.bodySmall?.copyWith(color: SpottoColors.muted),
-            ),
             if (!_isListening && _offerSinhala && !_micDisabled)
               Padding(
-                padding: const EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.only(top: 8),
                 child: Wrap(
                   spacing: 6,
                   children: [
@@ -814,99 +1135,51 @@ class _SomethingElseSheetState extends State<SomethingElseSheet> {
                   ],
                 ),
               ),
-            if (_micDisabled) ...[
-              const SizedBox(height: 6),
-              Text(
-                key: const Key('something_else_speech_message'),
-                _speechAvailability == SpeechAvailability.permissionDenied
-                    ? kSpeechPermissionDeniedMessage
-                    : kSpeechUnavailableMessage,
-                style: text.bodySmall?.copyWith(color: SpottoColors.muted),
-              ),
-            ],
-            if (_notUnderstood) ...[
-              const SizedBox(height: 6),
-              Text(
-                key: const Key('something_else_not_understood'),
-                kSomethingElseNotUnderstood,
-                style: text.bodySmall?.copyWith(
-                  color: SpottoColors.coral,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-            if (_detectedTags.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final tagId in _detectedTags.take(4))
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: SpottoColors.accentTint,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        TagTaxonomyConfig.resolve(tagId)?.label ?? tagId,
-                        style: text.labelSmall?.copyWith(
-                          color: SpottoColors.accent,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+            AnimatedSize(
+              duration: quick,
+              curve: Curves.easeOut,
+              alignment: Alignment.topLeft,
+              child: status == null
+                  ? const SizedBox(width: double.infinity)
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(6, 10, 6, 0),
+                      child: SizedBox(width: double.infinity, child: status),
                     ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 16),
-            Text(
-              'QUICK OVERRIDES',
-              style: text.labelSmall?.copyWith(
-                color: SpottoColors.muted,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.8,
-              ),
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final preset in presets)
-                  PressScale(
+            const SizedBox(height: 16),
+            // Quick picks: one swipeable row, each with its own picture.
+            SizedBox(
+              height: 40,
+              child: ListView.separated(
+                key: const Key('something_else_presets'),
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
+                itemCount: presets.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, i) {
+                  final preset = presets[i];
+                  final on = widget.currentOverride.activeMoment?.id == preset.id;
+                  final emoji = _kPresetEmoji[preset.id];
+                  return PressScale(
                     key: Key('something_else_preset_${preset.id}'),
-                    scale: 0.96,
-                    onTap: () => Navigator.of(context).pop(
-                      SomethingElseResult(
-                        moment: preset,
-                        source: MomentOverrideSource.preset,
-                        query: preset.title,
-                      ),
-                    ),
+                    scale: 0.94,
+                    onTap: () => _pickPreset(preset),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: widget.currentOverride.activeMoment?.id == preset.id
-                            ? SpottoColors.accentTint
-                            : Colors.white,
+                        color: on ? SpottoColors.accentTint : Colors.white,
                         borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: widget.currentOverride.activeMoment?.id == preset.id
-                              ? SpottoColors.accent
-                              : SpottoColors.line,
-                        ),
+                        border: Border.all(color: on ? SpottoColors.accent : SpottoColors.line),
                       ),
                       child: Text(
-                        preset.title,
-                        style: text.labelMedium?.copyWith(
-                          color: SpottoColors.ink,
-                          fontWeight: FontWeight.w600,
-                        ),
+                        emoji == null ? preset.title : '$emoji  ${preset.title}',
+                        style: text.labelLarge?.copyWith(color: SpottoColors.ink, fontWeight: FontWeight.w600),
                       ),
                     ),
-                  ),
-              ],
+                  );
+                },
+              ),
             ),
           ],
         ),
@@ -925,6 +1198,7 @@ Future<SomethingElseResult?> showSomethingElseSheet(
   SpeechRecognizer? speechRecognizer,
   bool appInSinhala = false,
   bool voiceConversation = false,
+  TypedVibeSearch? textSearch,
 }) {
   return showModalBottomSheet<SomethingElseResult>(
     context: context,
@@ -937,6 +1211,7 @@ Future<SomethingElseResult?> showSomethingElseSheet(
       speechRecognizer: speechRecognizer,
       appInSinhala: appInSinhala,
       voiceConversation: voiceConversation,
+      textSearch: textSearch,
     ),
   );
 }

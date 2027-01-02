@@ -441,7 +441,7 @@ class SiStrings implements AppStrings {
   @override
   String get planQuestionHint => 'එකක් තෝරන්න, ඔබ අසල ගැළපෙන ස්ථාන අපි පෙන්වන්නෙමු.';
   @override
-  String get planSomethingElse => 'වෙනත් දෙයක්';
+  String get planSomethingElse => 'සොයන්න';
   @override
   String get planSkipToday => 'අද නම් නෑ';
   @override

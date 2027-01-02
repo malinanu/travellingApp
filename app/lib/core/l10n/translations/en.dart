@@ -441,7 +441,7 @@ class EnStrings implements AppStrings {
   @override
   String get planQuestionHint => 'Pick one and we\'ll show the spots near you that fit.';
   @override
-  String get planSomethingElse => 'Something else';
+  String get planSomethingElse => 'Search';
   @override
   String get planSkipToday => 'Not today';
   @override
