@@ -42,6 +42,7 @@ import '../../../data/repositories/repositories.dart';
 import '../stories/story_paywall.dart' show StoryResultRow;
 import '../../../data/vendor_categories.dart';
 import '../bookings/booking_payment.dart';
+import 'google_place_photo.dart';
 import 'loyalty_card.dart';
 import '../vibe/ask_again_prompts.dart';
 import '../vibe/finish_vibe.dart';
@@ -174,6 +175,10 @@ class BusinessDrawerBody extends ConsumerWidget {
                       fit: BoxFit.cover,
                       errorBuilder: (_) => Illustration(kind: place.photo),
                     )
+                  else if (place.gallery.isEmpty)
+                    // No photo of its own yet: Google's, live and credited,
+                    // fetched only now that the card is open.
+                    GooglePlacePhotoHeader(placeId: place.id, illustrationKind: place.photo)
                   else
                     Illustration(kind: place.photo),
                   // Bottom scrim so the white name/subtitle stays readable
