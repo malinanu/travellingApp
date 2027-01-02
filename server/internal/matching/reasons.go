@@ -10,7 +10,10 @@ const (
 	ReasonDeal     = "deal"      // an active deal
 	ReasonOccasion = "occasion"  // O ≥ 0.9
 	ReasonVibe     = "vibe"      // V ≥ 0.7
-	ReasonDistance = "distance"  // minutes away
+	// ReasonTravellers: the traveller's type loves the place (taste
+	// package's ReasonMinScore).
+	ReasonTravellers = "travellers_like_you"
+	ReasonDistance   = "distance" // minutes away
 )
 
 // Reason thresholds.

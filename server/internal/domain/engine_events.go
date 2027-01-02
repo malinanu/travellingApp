@@ -23,6 +23,10 @@ const (
 	EnginePromptShown        = "prompt_shown"
 	EnginePromptAccepted     = "prompt_accepted"
 	EnginePromptDismissed    = "prompt_dismissed"
+	// EngineDwell is how long the traveller stayed at a saved place
+	// (nearby-alert geofence enter to exit), data {"minutes": n}. Kept
+	// only with "Learn my taste" on (migration 216).
+	EngineDwell = "dwell"
 )
 
 // EngineClientKinds are the kinds the app reports itself
@@ -39,6 +43,7 @@ var EngineClientKinds = map[string]bool{
 	EnginePromptShown:        true,
 	EnginePromptAccepted:     true,
 	EnginePromptDismissed:    true,
+	EngineDwell:              true,
 }
 
 // EngineEvent is one logged event. VendorID and ModeID are filled by the

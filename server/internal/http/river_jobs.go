@@ -307,6 +307,8 @@ func (s *Server) scheduledTasks() []scheduledTask {
 			run: s.runPostVisitPush}, // post_visit_push.go
 		{name: engineLearningTask, every: engineLearningInterval, timeout: engineLearningBudget + 5*time.Minute,
 			run: s.runEngineLearning}, // engine_learning.go
+		{name: tasteTask, every: tasteInterval, timeout: tasteBudget + 15*time.Minute,
+			run: s.runTasteProfiles}, // taste.go
 		{name: vendorDealReportTask, every: vendorDealReportInterval, runOnStart: true, timeout: time.Hour,
 			run: s.runVendorDealReports}, // deal_report.go
 	}

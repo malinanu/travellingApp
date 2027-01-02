@@ -762,6 +762,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.requireAppFlag(domain.FlagPostVisitFeedback)).Post("/me/visit-feedback", s.handleAnswerVisitFeedback)
 		r.Post("/me/visit-feedback/dismiss", s.handleDismissVisitFeedback)
 		s.registerEngineEventRoutes(r) // engine_events.go: POST /me/engine-events
+		s.registerTasteRoutes(r)       // taste.go: /me/taste-profile
 		s.registerDealUsedRoutes(r)    // deal_used.go: "Did you use this deal?"
 	})
 
@@ -922,6 +923,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/phone-codes", s.handleAdminPhoneCodeSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/messaging", s.handleAdminMessagingSettings)
 		r.With(s.RequireAdminPermission("settings.view")).Get("/admin/settings/matching", s.handleAdminMatchSettings)
+		s.registerTasteAdminRoutes(r) // taste.go: taste settings, traveller types and heat maps
 		s.registerAdminTripRoutes(r)
 		s.registerRankingAdminRoutes(r)       // unified ranking switch (ranking_unified.go)
 		s.registerSponsoredSlotAdminRoutes(r) // sponsored slot size, position and floor (sponsored_slot.go)

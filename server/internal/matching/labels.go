@@ -114,6 +114,8 @@ func reasonText(r Result, rs Reason) string {
 		}
 	case ReasonVibe:
 		return fmt.Sprintf("Your vibe: %s, %s", energyWord(r.Mode.Energy), crowdWord(r.Mode.Crowd))
+	case ReasonTravellers:
+		return "Loved by travellers like you"
 	case ReasonDistance:
 		return fmt.Sprintf("%d min away", rs.Minutes)
 	}

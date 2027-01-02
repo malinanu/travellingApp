@@ -64,12 +64,16 @@ type engineEventIn struct {
 
 // cleanEngineEvent checks one app event at now. ok is false for an event
 // to drop (unknown kind, bad place, out of time, data too big).
+// dwellMaxMinutes is the longest stay the API takes at all (two days); the
+// taste job ignores stays over its own admin-set limit.
+const dwellMaxMinutes = 2880
+
 func cleanEngineEvent(in engineEventIn, now time.Time, maxText, maxData int) (domain.EngineEvent, bool) {
 	if !domain.EngineClientKinds[in.Kind] {
 		return domain.EngineEvent{}, false
 	}
 	place := strings.TrimSpace(in.PlaceID)
-	if len(place) > 128 || (in.Kind == domain.EngineImpression && place == "") {
+	if len(place) > 128 || ((in.Kind == domain.EngineImpression || in.Kind == domain.EngineDwell) && place == "") {
 		return domain.EngineEvent{}, false
 	}
 	at := in.At
@@ -83,6 +87,16 @@ func cleanEngineEvent(in engineEventIn, now time.Time, maxText, maxData int) (do
 	if in.MatchPercent != nil && *in.MatchPercent >= 0 && *in.MatchPercent <= 100 {
 		p := *in.MatchPercent
 		e.MatchPercent = &p
+	}
+	if in.Kind == domain.EngineDwell {
+		// A stay keeps only its length in whole minutes: no times, no
+		// coordinates, nothing else the app might add.
+		m, ok := in.Data["minutes"].(float64)
+		if !ok || m < 1 || m > dwellMaxMinutes || m != m {
+			return domain.EngineEvent{}, false
+		}
+		e.Data = map[string]any{"minutes": int(m)}
+		return e, true
 	}
 	for k, v := range in.Data {
 		if k == "" || len(k) > 40 {

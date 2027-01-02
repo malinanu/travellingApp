@@ -22,13 +22,26 @@ func (s *Store) InsertEngineEvents(ctx context.Context, userID string, events []
 	if userID == "" || len(events) == 0 {
 		return 0, nil
 	}
-	var on bool
-	err := s.Pool.QueryRow(ctx, `SELECT usage_analytics FROM users WHERE id = $1`, userID).Scan(&on)
+	var on, taste bool
+	err := s.Pool.QueryRow(ctx, `SELECT usage_analytics, taste_learning FROM users WHERE id = $1`, userID).Scan(&on, &taste)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !on) {
 		return 0, nil
 	}
 	if err != nil {
 		return 0, wrapErr("InsertEngineEvents: select from users", err)
+	}
+	// How long someone stayed at a place is kept only with "Learn my
+	// taste" on as well (migration 216).
+	if !taste {
+		kept := events[:0:0]
+		for _, e := range events {
+			if e.Kind != domain.EngineDwell {
+				kept = append(kept, e)
+			}
+		}
+		if events = kept; len(events) == 0 {
+			return 0, nil
+		}
 	}
 
 	// The vendor behind each place.
