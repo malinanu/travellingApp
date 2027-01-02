@@ -428,14 +428,21 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, m)
 }
 
-// enrichWithPlaceDetails backfills phone/website/wheelchairAccessible/
-// priceLevel from a live (cached) Google Places Details lookup â€” only for
-// places actually imported from Google (data.source == "google_places"
-// with a data.sourceId), and only into fields that are still empty/zero,
-// so a curated business's real vendor-entered contact info can never be
-// clobbered. Best-effort: any failure (no API key configured, Google
-// error, etc.) just leaves the place as-is instead of failing the request.
+// enrichWithPlaceDetails backfills wheelchairAccessible/priceLevel from
+// a live (cached) Google Places Details lookup — only for places actually
+// imported from Google (data.source == "google_places" with a
+// data.sourceId). It also lists, as googleContact, which of phone and
+// website the app may look up live from Google on tap: Google's terms
+// don't let Spotto store those two, so they are never filled in here, and
+// a vendor's own phone and website always win (google_contact.go).
+// Best-effort: any failure (no API key configured, Google error, etc.)
+// just leaves the place as-is instead of failing the request.
 func (s *Server) enrichWithPlaceDetails(ctx context.Context, m map[string]any) {
+	if s.googleContactEnabled() {
+		if fields := googleContactFields(m); len(fields) > 0 {
+			m["googleContact"] = fields
+		}
+	}
 	if s.GooglePlacesAPIKey == "" {
 		return
 	}
@@ -451,20 +458,6 @@ func (s *Server) enrichWithPlaceDetails(ctx context.Context, m map[string]any) {
 	if err != nil {
 		log.Printf("placedetails: fetch failed, place shown without live details (google_place_id=%s): %v", sourceID, err)
 		return
-	}
-
-	contact, _ := m["contact"].(map[string]any)
-	if contact == nil {
-		contact = map[string]any{}
-	}
-	if phone, _ := contact["phone"].(string); phone == "" && details.Phone != "" {
-		contact["phone"] = details.Phone
-	}
-	if website, _ := contact["website"].(string); website == "" && details.Website != "" {
-		contact["website"] = details.Website
-	}
-	if len(contact) > 0 {
-		m["contact"] = contact
 	}
 
 	if details.WheelchairAccessible != nil {

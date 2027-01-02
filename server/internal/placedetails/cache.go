@@ -1,11 +1,15 @@
-// Package placedetails fetches live traveller-relevant details (phone,
-// website, wheelchair accessibility, price level) from the Google Places
+// Package placedetails fetches live traveller-relevant details
+// (wheelchair accessibility, price level) from the Google Places
 // Details API for imported spots, and caches them — these attributes were
 // never captured by the original sri_lanka_spots.json scrape (see
 // cmd/importsrilanka) and Google bills per Details call, so results are
 // cached long-term rather than re-fetched on every request. See
 // internal/weather for the same in-memory + Postgres two-tier cache
 // pattern this package follows.
+//
+// Phone and website are deliberately NOT here: Google's terms don't allow
+// storing them, so they are looked up live on tap instead
+// (googleplaces.PlaceContact, internal/http/google_contact.go).
 package placedetails
 
 import (
@@ -16,8 +20,6 @@ import (
 // Details is the subset of a Google Places Details response the app
 // surfaces to travellers.
 type Details struct {
-	Phone                string `json:"phone"`
-	Website              string `json:"website"`
 	WheelchairAccessible *bool  `json:"wheelchairAccessible,omitempty"`
 	PriceLevel           string `json:"priceLevel"` // $/$$/$$$/$$$$/"Free", "" if unknown
 }

@@ -99,6 +99,7 @@ x-spotto-env: &spotto-env
   # Live Google spot photos (google_photos.go) and the one-time purge of
   # the seeded Google photo copies (seed_photo_purge.go, worker).
   GOOGLE_PHOTO_DAILY_CAP: ${GOOGLE_PHOTO_DAILY_CAP:-}
+  GOOGLE_CONTACT_DAILY_CAP: ${GOOGLE_CONTACT_DAILY_CAP:-}
   PURGE_SEED_GOOGLE_PHOTOS: ${PURGE_SEED_GOOGLE_PHOTOS:-}
   YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
   YTDLP_COOKIES_FILE: ${YTDLP_COOKIES_FILE:-}
