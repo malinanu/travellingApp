@@ -34,33 +34,39 @@ type googlePhotoState struct {
 	count int64
 }
 
-func googlePhotoKey(day string) string { return rkeys.K("googlephoto", "day", day) }
+func googlePhotoKey(day string) string { return rkeys.K("googlephoto", "day", day) } // same key takeDailyLookup builds
 
 // takeGooglePhoto counts one live photo lookup against today's cap
 // (GOOGLE_PHOTO_DAILY_CAP, UTC days, shared through Redis) and reports
 // whether it may go ahead. A cap of 0 turns live Google photos off.
 func (s *Server) takeGooglePhoto(ctx context.Context) bool {
-	limit := int64(s.GooglePhotoDailyCap)
+	return s.takeDailyLookup(ctx, &s.googlePhotos, "googlephoto", s.GooglePhotoDailyCap)
+}
+
+// takeDailyLookup counts one paid Google lookup against a per-UTC-day
+// cap, shared through Redis under spotto:<name>:day:<date>, with st as
+// the per-process fallback when Redis isn't there. A limit of 0 or less
+// lets nothing through.
+func (s *Server) takeDailyLookup(ctx context.Context, st *googlePhotoState, name string, limit int) bool {
 	if limit <= 0 {
 		return false
 	}
 	day := time.Now().UTC().Format("2006-01-02")
 	if s.Cache != nil && s.Cache.IsRedis() {
 		cctx, cancel := context.WithTimeout(ctx, sharedStoreTimeout)
-		n, err := s.Cache.IncrWithWindow(cctx, googlePhotoKey(day), 26*time.Hour)
+		n, err := s.Cache.IncrWithWindow(cctx, rkeys.K(name, "day", day), 26*time.Hour)
 		cancel()
 		if err == nil {
-			return n <= limit
+			return n <= int64(limit)
 		}
 	}
-	st := &s.googlePhotos
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.day != day {
 		st.day, st.count = day, 0
 	}
 	st.count++
-	return st.count <= limit
+	return st.count <= int64(limit)
 }
 
 // placeHasOwnPhoto reports whether a spot already shows a vendor or team

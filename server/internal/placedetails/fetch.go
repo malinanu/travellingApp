@@ -18,10 +18,8 @@ import (
 // https://developers.google.com/maps/documentation/places/web-service/details.
 type detailsResponse struct {
 	Result struct {
-		FormattedPhoneNumber         string `json:"formatted_phone_number"`
-		Website                      string `json:"website"`
-		PriceLevel                   *int   `json:"price_level"`
-		WheelchairAccessibleEntrance *bool  `json:"wheelchair_accessible_entrance"`
+		PriceLevel                   *int  `json:"price_level"`
+		WheelchairAccessibleEntrance *bool `json:"wheelchair_accessible_entrance"`
 	} `json:"result"`
 	Status       string `json:"status"`
 	ErrorMessage string `json:"error_message"`
@@ -34,7 +32,7 @@ type detailsResponse struct {
 func Fetch(ctx context.Context, apiKey, googlePlaceID string) (*Details, error) {
 	q := url.Values{
 		"place_id": {googlePlaceID},
-		"fields":   {"formatted_phone_number,website,price_level,wheelchair_accessible_entrance"},
+		"fields":   {"price_level,wheelchair_accessible_entrance"},
 		"key":      {apiKey},
 	}
 	reqURL := "https://maps.googleapis.com/maps/api/place/details/json?" + q.Encode()
@@ -71,8 +69,6 @@ func Fetch(ctx context.Context, apiKey, googlePlaceID string) (*Details, error) 
 	}
 
 	return &Details{
-		Phone:                parsed.Result.FormattedPhoneNumber,
-		Website:              parsed.Result.Website,
 		WheelchairAccessible: parsed.Result.WheelchairAccessibleEntrance,
 		PriceLevel:           priceLevelString(parsed.Result.PriceLevel),
 	}, nil

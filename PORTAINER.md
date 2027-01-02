@@ -110,6 +110,15 @@ GOOGLE_PHOTO_DAILY_CAP=500        # live photo lookups per UTC day; 0 = off
 PURGE_SEED_GOOGLE_PHOTOS=off      # off | dry_run | delete (worker)
 ```
 
+Spots whose vendor hasn't entered a phone or website show Call/Website
+from Google. The number or site is looked up live only when a traveller
+taps, and never stored, for the same reason. A vendor's own phone and
+website always win.
+
+```
+GOOGLE_CONTACT_DAILY_CAP=500      # live phone/website lookups per UTC day; 0 = off
+```
+
 Each lookup is one Place Details (IDs only) call plus one Place Photos
 call on `GOOGLE_PLACES_API_KEY`. In Google Cloud Console, also set a
 per-day quota on Places API (New) > Place Photos close to the cap, and a

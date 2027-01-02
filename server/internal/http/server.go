@@ -173,6 +173,10 @@ type Server struct {
 	// per day (google_photos.go).
 	GooglePhotoDailyCap int
 	googlePhotos        googlePhotoState
+	// GoogleContactDailyCap and googleContacts cap live Google phone and
+	// website lookups per day (google_contact.go).
+	GoogleContactDailyCap int
+	googleContacts        googlePhotoState
 	// PurgeSeedGooglePhotos: off | dry_run | delete (seed_photo_purge.go).
 	PurgeSeedGooglePhotos string
 	webSearcher    guideWebSearcher
@@ -333,6 +337,7 @@ func New(store *postgres.Store, tokens *auth.Tokens, cfg config.Config) *Server 
 		Cache:                  sharedCache,
 		InspirationDailyLimit:  cfg.InspirationDailyLimit,
 		GooglePhotoDailyCap:    cfg.GooglePhotoDailyCap,
+		GoogleContactDailyCap:  cfg.GoogleContactDailyCap,
 		PurgeSeedGooglePhotos:  cfg.PurgeSeedGooglePhotos,
 		FlashSaleRadiusKm:      cfg.FlashSaleRadiusKm,
 		FlashSaleCooldown:      cfg.FlashSaleCooldown,
@@ -691,6 +696,7 @@ func (s *Server) Router(cfg config.Config) http.Handler {
 		r.Get("/places/{id}/reviews", s.handlePlaceReviews)
 		r.Get("/places/{id}/photos", s.handlePlacePhotos)
 		r.Get("/places/{id}/google-photo", s.handlePlaceGooglePhoto) // live, uncached (google_photos.go)
+		r.Get("/places/{id}/google-contact", s.handlePlaceGoogleContact) // live, uncached, on tap (google_contact.go)
 		r.Get("/places/{id}/events", s.handlePlaceEvents)
 		r.Get("/places/{id}/loyalty", s.handlePlaceLoyalty) // loyalty card (loyalty.go)
 		s.registerEventSaveRoutes(r)                        // /events/{id}/save, /me/saved-events (admin_events.go)
