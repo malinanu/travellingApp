@@ -18,6 +18,7 @@ import '../../../core/theme/palette.dart';
 import '../../../core/widgets/spotto_card.dart';
 import '../../../data/repositories/repositories.dart';
 import 'package:spotto/core/brand.g.dart';
+import 'package:spotto/core/widgets/load_states.dart';
 
 class PaymentMethodsScreen extends ConsumerStatefulWidget {
   const PaymentMethodsScreen({super.key});
@@ -262,7 +263,10 @@ class _PaymentMethodsScreenState extends ConsumerState<PaymentMethodsScreen> {
             );
           },
           loading: () => const Center(child: CircularProgressIndicator(color: SpottoColors.accent)),
-          error: (err, _) => const Center(child: Text("Couldn't load your cards. Go back and open this page again.")),
+          error: (err, _) => LoadErrorView(
+            title: "Couldn't load your cards",
+            onRetry: () => ref.invalidate(paymentMethodsProvider),
+          ),
         ),
       ),
     );

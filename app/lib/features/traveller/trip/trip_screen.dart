@@ -36,6 +36,7 @@ import 'widgets/stop_drag.dart';
 import 'widgets/trip_common.dart';
 import 'widgets/trip_map_view.dart';
 import 'widgets/trip_share_sheet.dart';
+import 'package:spotto/core/widgets/sheet_scaffold.dart';
 
 class TripScreen extends ConsumerStatefulWidget {
   const TripScreen({super.key});
@@ -176,13 +177,14 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       builder: (_) => Container(
         decoration: const BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const SheetHandle(margin: EdgeInsets.only(bottom: 14)),
             const Text('Move to day',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: SpottoColors.ink)),
             const SizedBox(height: 8),
@@ -719,7 +721,10 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                   GestureDetector(
                     onTap: () => _openSegmentSheet(trip, existing: seg),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      // No right padding: the remove x owns the chip's right
+                      // end, so its tap area is the full chip height and 30pt
+                      // wide. The chip looks the same as before.
+                      padding: const EdgeInsets.only(left: 10),
                       decoration: BoxDecoration(
                         color: SpottoColors.sand,
                         borderRadius: BorderRadius.circular(12),
@@ -747,12 +752,19 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                               color: SpottoColors.ink,
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          GestureDetector(
-                            onTap: () => ref
-                                .read(tripProvider.notifier)
-                                .removeAreaSegment(seg.id),
-                            child: const Icon(Icons.close_rounded, size: 14, color: SpottoColors.muted),
+                          Tooltip(
+                            message: 'Remove ${seg.location}',
+                            child: GestureDetector(
+                              key: ValueKey('trip-segment-remove-${seg.id}'),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => ref
+                                  .read(tripProvider.notifier)
+                                  .removeAreaSegment(seg.id),
+                              child: const Padding(
+                                padding: EdgeInsets.fromLTRB(6, 7, 10, 7),
+                                child: Icon(Icons.close_rounded, size: 14, color: SpottoColors.muted),
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -782,18 +794,19 @@ class _TripScreenState extends ConsumerState<TripScreen> {
           return Container(
             padding: EdgeInsets.fromLTRB(
               20,
-              16,
+              10,
               20,
               MediaQuery.of(ctx).viewInsets.bottom + 20,
             ),
             decoration: const BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                const SheetHandle(margin: EdgeInsets.only(bottom: 10)),
                 Text(
                   existing == null ? 'Add area segment' : 'Edit area segment',
                   style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),

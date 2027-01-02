@@ -14,9 +14,7 @@ Future<Set<String>?> showCategoriesSheet(
     isScrollControlled: true,
     backgroundColor: const Color(0xFF141414),
     useSafeArea: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
+    showDragHandle: true,
     builder: (context) {
       return _CategoriesSheet(
         initialSelection: selectedCategories,

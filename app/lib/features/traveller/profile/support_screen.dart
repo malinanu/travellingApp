@@ -13,6 +13,7 @@ import '../../../data/models/models.dart';
 import '../../../data/repositories/repositories.dart';
 import '../../../data/repositories/support_repository.dart';
 import 'package:spotto/core/brand.g.dart';
+import 'package:spotto/core/widgets/load_states.dart';
 
 String _when(DateTime t) {
   final d = DateTime.now().difference(t);
@@ -52,11 +53,16 @@ class SupportScreen extends ConsumerWidget {
       body: RefreshIndicator(
         onRefresh: () => ref.refresh(supportTicketsProvider.future),
         child: tickets.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => const PlaceholderList(),
+          // Inside a ListView so pull to refresh still works.
           error: (e, _) => ListView(children: [
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text("Couldn't load your requests. ${ApiClient.errorMessage(e)}", style: text.bodyMedium),
+            SizedBox(
+              height: 360,
+              child: LoadErrorView(
+                title: "Couldn't load your requests",
+                message: ApiClient.errorMessage(e),
+                onRetry: () => ref.invalidate(supportTicketsProvider),
+              ),
             ),
           ]),
           data: (list) => list.isEmpty
@@ -318,12 +324,11 @@ class _SupportThreadScreenState extends ConsumerState<SupportThreadScreen> {
           children: [
             Expanded(
               child: thread.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (e, _) => Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text("Couldn't load this request. ${ApiClient.errorMessage(e)}"),
-                  ),
+                loading: () => const PlaceholderList(rows: 3),
+                error: (e, _) => LoadErrorView(
+                  title: "Couldn't load this request",
+                  message: ApiClient.errorMessage(e),
+                  onRetry: () => ref.invalidate(supportThreadProvider(widget.ticketId)),
                 ),
                 data: (t) => RefreshIndicator(
                   onRefresh: () => ref.refresh(supportThreadProvider(widget.ticketId).future),

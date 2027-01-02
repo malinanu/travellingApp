@@ -98,12 +98,12 @@ Future<int?> pickTripDay(BuildContext context, WidgetRef ref, String placeName, 
   return showModalBottomSheet<int>(
     context: context,
     backgroundColor: Colors.white,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    showDragHandle: true,
     builder: (sheet) {
       final trip = ref.read(tripProvider);
       return SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,

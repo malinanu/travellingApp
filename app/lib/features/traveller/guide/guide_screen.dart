@@ -27,6 +27,7 @@ import 'guide_payload.dart';
 import 'guide_place.dart';
 import 'guide_sources.dart';
 import 'package:spotto/core/brand.g.dart';
+import 'package:spotto/core/widgets/sheet_scaffold.dart';
 
 const _guideSuggestions = [
   "Where's good for dinner near me tonight?",
@@ -90,6 +91,9 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
   bool _busy = false;
+  // A summary is being made. The chat stays usable; only the save button
+  // shows a small spinner (it used to dim the whole screen).
+  bool _summarizing = false;
   String? _conversationId;
   List<String> _activeSuggestions = const [];
   // Trip name each calendar card's places were added to, by message index.
@@ -393,15 +397,12 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
       ));
       return;
     }
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator(color: SpottoColors.accent)),
-    );
+    if (_summarizing) return;
+    setState(() => _summarizing = true);
     try {
       final res = await ref.read(apiProvider).dio.post('/guide/conversations/summarize');
-      if (mounted) Navigator.pop(context);
       if (!mounted) return;
+      setState(() => _summarizing = false);
       final body = (res.data as Map).cast<String, dynamic>();
       final title = body['title'] as String? ?? 'Trip Summary & Recommendations';
       final summary = body['summary'] as String? ?? '';
@@ -411,7 +412,6 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
         context: context,
         isScrollControlled: true,
         backgroundColor: Theme.of(context).colorScheme.surface,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
         builder: (sheet) => DraggableScrollableSheet(
           initialChildSize: 0.75,
           minChildSize: 0.4,
@@ -422,13 +422,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
             child: ListView(
               controller: scroll,
               children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(color: SpottoColors.line, borderRadius: BorderRadius.circular(2)),
-                  ),
-                ),
+                const SheetHandle(),
                 const SizedBox(height: 16),
                 Row(
                   children: [
@@ -524,8 +518,8 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
         ),
       );
     } catch (e) {
-      if (mounted) Navigator.pop(context);
       if (!mounted) return;
+      setState(() => _summarizing = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiClient.errorMessage(e))));
     }
   }
@@ -535,7 +529,6 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (sheet) => DraggableScrollableSheet(
         initialChildSize: 0.75,
         minChildSize: 0.4,
@@ -546,13 +539,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
           child: ListView(
             controller: scroll,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(color: SpottoColors.line, borderRadius: BorderRadius.circular(2)),
-                ),
-              ),
+              const SheetHandle(),
               const SizedBox(height: 16),
               const Row(
                 children: [
@@ -810,9 +797,16 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Summarize & save for later',
-                    icon: const Icon(Icons.bookmark_add_outlined, size: 21, color: SpottoColors.accent),
-                    onPressed: _summarizeChat,
+                    key: const Key('guide-summarize'),
+                    tooltip: _summarizing ? 'Saving your summary' : 'Summarize & save for later',
+                    icon: _summarizing
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2.5, color: SpottoColors.accent),
+                          )
+                        : const Icon(Icons.bookmark_add_outlined, size: 21, color: SpottoColors.accent),
+                    onPressed: _summarizing ? null : _summarizeChat,
                   ),
                   IconButton(
                     tooltip: 'Clear chat history',

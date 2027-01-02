@@ -11,6 +11,7 @@ import '../../../core/theme/palette.dart';
 import '../../../core/widgets/press_scale.dart';
 import '../../../data/catalog/trip_catalog.dart';
 import '../../../data/models/models.dart';
+import 'package:spotto/core/widgets/sheet_scaffold.dart';
 
 /// Booking statuses that never show on the calendar: cancelled ones, and
 /// holds that lapsed without payment.
@@ -188,13 +189,14 @@ Future<void> showTripBookingSheet(BuildContext context, Booking b, {String? plac
       return Container(
         decoration: const BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const SheetHandle(margin: EdgeInsets.only(bottom: 14)),
             Row(
               children: [
                 const Icon(Icons.confirmation_number_outlined, color: tripBookingColor),
