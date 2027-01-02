@@ -9,6 +9,7 @@ import '../../../core/api/api_client.dart';
 import '../../../core/theme/palette.dart';
 import '../../../data/repositories/content_repository.dart';
 import '../stories/story_paywall.dart' show StoryResultRow;
+import 'package:spotto/core/widgets/stagger_in.dart';
 
 class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
@@ -49,11 +50,14 @@ class LibraryScreen extends ConsumerWidget {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               children: [
-                for (final item in value)
-                  StoryResultRow(
-                    key: ValueKey('library_${item.id}'),
-                    item: item,
-                    onTap: () => context.push('/story/${Uri.encodeComponent(item.id)}'),
+                for (final (i, item) in value.indexed)
+                  StaggerIn(
+                    index: i,
+                    child: StoryResultRow(
+                      key: ValueKey('library_${item.id}'),
+                      item: item,
+                      onTap: () => context.push('/story/${Uri.encodeComponent(item.id)}'),
+                    ),
                   ),
               ],
             ),

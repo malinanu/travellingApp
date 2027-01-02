@@ -6,6 +6,7 @@ import '../../../core/theme/palette.dart';
 import '../../../data/catalog/trip_catalog.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/repositories.dart';
+import 'package:spotto/core/widgets/stagger_in.dart';
 
 /// Adds an event/place to the active trip on the matching occurrence date (or Day 1).
 int addEventToTrip(
@@ -142,7 +143,7 @@ class EventsSheet extends ConsumerWidget {
                     final whenLabel = occ != null
                         ? DateFormat('EEE, MMM d · h:mm a').format(occ.start)
                         : null;
-                    return InkWell(
+                    return StaggerIn(index: index, child: InkWell(
                       onTap: linkedPlace == null
                           ? null
                           : () {
@@ -235,7 +236,7 @@ class EventsSheet extends ConsumerWidget {
                           ],
                         ),
                       ),
-                    );
+                    ));
                   },
                 );
               },

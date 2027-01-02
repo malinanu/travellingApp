@@ -17,6 +17,7 @@ import '../../../data/repositories/repositories.dart';
 import '../../../data/vendor_categories.dart';
 import '../place_detail/business_drawer.dart';
 import '../profile/profile_screen.dart' show circleButton;
+import 'package:spotto/core/widgets/stagger_in.dart';
 
 class ExperiencesScreen extends ConsumerStatefulWidget {
   const ExperiencesScreen({super.key});
@@ -103,9 +104,12 @@ class _ExperiencesScreenState extends ConsumerState<ExperiencesScreen> {
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                         itemCount: items.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 10),
-                        itemBuilder: (context, i) => ExperienceCard(
-                          listing: items[i],
-                          onTap: _opening ? null : () => _open(items[i]),
+                        itemBuilder: (context, i) => StaggerIn(
+                          index: i,
+                          child: ExperienceCard(
+                            listing: items[i],
+                            onTap: _opening ? null : () => _open(items[i]),
+                          ),
                         ),
                       ),
                 loading: () => const Center(child: CircularProgressIndicator()),
