@@ -462,6 +462,13 @@ class Place {
   final String priceRange;
   final String reservationNote;
   final ContactInfo contact;
+
+  /// Which of 'phone' and 'website' the app may look up live from Google
+  /// when the traveller taps Call or Website (GET /places/{id}/google-contact).
+  /// Only set on the single-place fetch, for Google-listed spots whose
+  /// vendor hasn't entered that field. Google's terms don't let Spotto store
+  /// these, so they never come with the place itself.
+  final List<String> googleContact;
   final bool? wheelchairAccessible; // null = unknown, from live Google Places details
   final bool seaView;
   final bool indoor;
@@ -539,6 +546,7 @@ class Place {
     this.priceRange = '',
     this.reservationNote = '',
     this.contact = ContactInfo.none,
+    this.googleContact = const [],
     this.wheelchairAccessible,
     required this.seaView,
     this.indoor = false,
@@ -620,6 +628,9 @@ class Place {
       contact: json['contact'] is Map
           ? ContactInfo.fromJson((json['contact'] as Map).cast<String, dynamic>())
           : ContactInfo.none,
+      googleContact: _parseStringList(json['googleContact'])
+          .where((f) => f == 'phone' || f == 'website')
+          .toList(),
       wheelchairAccessible: json['wheelchairAccessible'] as bool?,
       seaView: json['seaView'] as bool? ?? false,
       indoor: json['indoor'] as bool? ?? false,

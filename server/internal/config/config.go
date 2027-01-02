@@ -112,6 +112,11 @@ type Config struct {
 	// "delete" removes them for good on the worker.
 	GooglePhotoDailyCap   int
 	PurgeSeedGooglePhotos string
+	// GoogleContactDailyCap caps live Google phone/website lookups per UTC
+	// day across every server (GOOGLE_CONTACT_DAILY_CAP, default 500; 0
+	// turns them off). Each lookup is one billed Place Details Enterprise
+	// call, made only when a traveller taps Call or Website.
+	GoogleContactDailyCap int
 	// PlacesCacheTTL is no longer used: /places reads its page from the
 	// database (PLACES_CACHE_SECONDS is ignored).
 	PlacesCacheTTL time.Duration
@@ -423,6 +428,7 @@ func Load() Config {
 		YtdlpCookiesFile:              getenv("YTDLP_COOKIES_FILE", ""),
 		InspirationDailyLimit:         getenvInt("INSPIRATION_DAILY_LIMIT", 20),
 		GooglePhotoDailyCap:           getenvNonNegInt("GOOGLE_PHOTO_DAILY_CAP", 500),
+		GoogleContactDailyCap:         getenvNonNegInt("GOOGLE_CONTACT_DAILY_CAP", 500),
 		PurgeSeedGooglePhotos:         strings.ToLower(strings.TrimSpace(getenv("PURGE_SEED_GOOGLE_PHOTOS", "off"))),
 		PlacesCacheTTL:                time.Duration(getenvNonNegInt("PLACES_CACHE_SECONDS", 30)) * time.Second,
 		PlacesPageSize:                getenvNonNegInt("PLACES_PAGE_SIZE", 30),

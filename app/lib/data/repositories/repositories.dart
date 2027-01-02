@@ -2723,8 +2723,9 @@ final placePhotosProvider = FutureProvider.family<List<PlacePhoto>, String>((ref
 
 /// Fetches a single place fresh from `GET /places/{id}` — unlike the bulk
 /// `placesProvider` list, this is what the server enriches with live,
-/// cached Google Places details (phone/website/wheelchairAccessible/
-/// priceLevel) for imported spots. The drawer merges the result on top of
+/// cached Google Places details (wheelchairAccessible/priceLevel) for
+/// imported spots, and tells it which of phone/website it may look up live
+/// on tap (googleContact; see google_place_contact.dart). The drawer merges the result on top of
 /// the list-derived Place it already has (see business_drawer.dart), so a
 /// slow/failed fetch never blocks the sheet — it just keeps showing what it
 /// already knew.

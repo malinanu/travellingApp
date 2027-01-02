@@ -42,6 +42,7 @@ import '../../../data/repositories/repositories.dart';
 import '../stories/story_paywall.dart' show StoryResultRow;
 import '../../../data/vendor_categories.dart';
 import '../bookings/booking_payment.dart';
+import 'google_place_contact.dart';
 import 'google_place_photo.dart';
 import 'loyalty_card.dart';
 import '../vibe/ask_again_prompts.dart';
@@ -140,12 +141,16 @@ class BusinessDrawerBody extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final claimedCode = ref.watch(claimsProvider)[place.id];
 
-    // Live Google Places details (phone/website/wheelchair/price level) —
+    // Live Google Places details (wheelchair/price level; phone and
+    // website only on tap, see _ContactLinks) —
     // fetched lazily per-place and cached server-side; only overrides a
     // field when it actually has something the list-derived `place` didn't,
     // and never blocks the sheet on a slow/failed fetch.
     final details = ref.watch(placeDetailsProvider(place.id)).value;
     final contact = (details != null && !details.contact.isEmpty) ? details.contact : place.contact;
+    // Phone/website the vendor hasn't entered that Google may have, looked
+    // up live only on tap (google_place_contact.dart).
+    final googleContact = details?.googleContact ?? const <String>[];
     final wheelchairAccessible = details?.wheelchairAccessible ?? place.wheelchairAccessible;
     final priceLevel = (details != null && details.priceLevel.isNotEmpty) ? details.priceLevel : place.priceLevel;
     final favorites = ref.watch(favoritesProvider);
@@ -528,7 +533,10 @@ class BusinessDrawerBody extends ConsumerWidget {
               const SizedBox(height: 18),
               _ReviewsSection(place: place),
 
-              if (!contact.isEmpty) ...[const SizedBox(height: 18), _ContactLinks(placeId: place.id, contact: contact)],
+              if (!contact.isEmpty || googleContact.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                _ContactLinks(placeId: place.id, contact: contact, googleFields: googleContact),
+              ],
 
               // bottom actions
               const SizedBox(height: 18),
@@ -2836,57 +2844,130 @@ class _OccurrencePicker extends ConsumerWidget {
 }
 
 /// Tappable phone/website/social row — only the fields the vendor actually
-/// filled in are shown, so this renders nothing for the many businesses
-/// that haven't set any contact info yet (see !place.contact.isEmpty guard
-/// at the call site).
-class _ContactLinks extends StatelessWidget {
+/// filled in are shown, plus Call/Website for a Google-listed spot whose
+/// vendor left them empty ([googleFields]). Those two are looked up live
+/// from Google on the first tap only, kept in this card's memory while it
+/// is open and never stored, because Google's terms don't allow keeping
+/// them. The vendor's own phone and website always win.
+class _ContactLinks extends ConsumerStatefulWidget {
   final String placeId;
   final ContactInfo contact;
-  const _ContactLinks({required this.placeId, required this.contact});
+  final List<String> googleFields;
+  const _ContactLinks({required this.placeId, required this.contact, this.googleFields = const []});
+
+  @override
+  ConsumerState<_ContactLinks> createState() => _ContactLinksState();
+}
+
+class _ContactLinksState extends ConsumerState<_ContactLinks> {
+  /// The one live Google lookup for this open card; reset after a failure
+  /// so a later tap can try again.
+  Future<GooglePlaceContact?>? _lookup;
+  GooglePlaceContact? _google;
+  String? _busyField;
 
   Future<void> _open(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+
+  static String _phoneUrl(String v) => 'tel:${v.replaceAll(RegExp(r'[^0-9+]'), '')}';
+  static String _webUrl(String v) => v.startsWith('http') ? v : 'https://$v';
+
+  Future<void> _tapGoogle(String field, PlaceEventKind kind) async {
+    if (_busyField != null) return;
+    logPlaceEvent(context, widget.placeId, kind, PlaceEventSource.drawer);
+    setState(() => _busyField = field);
+    final lookup = _lookup ??= fetchGooglePlaceContact(ref, widget.placeId);
+    final g = await lookup;
+    if (!mounted) return;
+    setState(() {
+      _busyField = null;
+      _google = g;
+      if (g == null) _lookup = null;
+    });
+    final value = g == null ? '' : (field == 'phone' ? g.phone : g.website);
+    if (value.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            g == null
+                ? "We couldn't load this right now. Please try again."
+                : field == 'phone'
+                    ? 'No phone number is listed for this spot.'
+                    : 'No website is listed for this spot.',
+          ),
+        ),
+      );
+      return;
+    }
+    await _open(field == 'phone' ? _phoneUrl(value) : _webUrl(value));
+  }
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final chips = <Widget>[];
 
-    void addChip(String? value, IconData icon, String label, PlaceEventKind kind, String Function(String) toUrl) {
-      if (value == null || value.isEmpty) return;
-      chips.add(
-        PressScale(
+    Widget chip(IconData icon, String label, VoidCallback onTap, {bool busy = false}) => PressScale(
           scale: 0.96,
-          onTap: () {
-            logPlaceEvent(context, placeId, kind, PlaceEventSource.drawer);
-            _open(toUrl(value));
-          },
+          onTap: onTap,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(color: SpottoColors.sand, borderRadius: BorderRadius.circular(14)),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 16, color: SpottoColors.ink),
+                busy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: SpottoColors.ink),
+                      )
+                    : Icon(icon, size: 16, color: SpottoColors.ink),
                 const SizedBox(width: 6),
                 Text(label, style: text.labelMedium?.copyWith(color: SpottoColors.ink)),
               ],
             ),
           ),
-        ),
+        );
+
+    void addChip(String? value, IconData icon, String label, PlaceEventKind kind, String Function(String) toUrl) {
+      if (value == null || value.isEmpty) return;
+      chips.add(
+        chip(icon, label, () {
+          logPlaceEvent(context, widget.placeId, kind, PlaceEventSource.drawer);
+          _open(toUrl(value));
+        }),
       );
     }
 
-    addChip(contact.phone, Icons.call_outlined, 'Call', PlaceEventKind.call, (v) => 'tel:$v');
-    addChip(contact.website, Icons.language, 'Website', PlaceEventKind.website, (v) => v.startsWith('http') ? v : 'https://$v');
+    // A Google field keeps its chip until a lookup shows Google has nothing
+    // for it.
+    void addGoogleChip(String field, IconData icon, String label, PlaceEventKind kind) {
+      if (!widget.googleFields.contains(field)) return;
+      final g = _google;
+      if (g != null && (field == 'phone' ? g.phone : g.website).isEmpty) return;
+      chips.add(chip(icon, label, () => _tapGoogle(field, kind), busy: _busyField == field));
+    }
+
+    final c = widget.contact;
+    if (c.phone != null && c.phone!.isNotEmpty) {
+      addChip(c.phone, Icons.call_outlined, 'Call', PlaceEventKind.call, _phoneUrl);
+    } else {
+      addGoogleChip('phone', Icons.call_outlined, 'Call', PlaceEventKind.call);
+    }
+    if (c.website != null && c.website!.isNotEmpty) {
+      addChip(c.website, Icons.language, 'Website', PlaceEventKind.website, _webUrl);
+    } else {
+      addGoogleChip('website', Icons.language, 'Website', PlaceEventKind.website);
+    }
     addChip(
-      contact.instagram,
+      c.instagram,
       Icons.camera_alt_outlined,
       'Instagram',
       PlaceEventKind.social,
       (v) => v.startsWith('http') ? v : 'https://instagram.com/${v.replaceAll('@', '')}',
     );
     addChip(
-      contact.facebook,
+      c.facebook,
       Icons.groups_outlined,
       'Facebook',
       PlaceEventKind.social,
