@@ -32,6 +32,68 @@ Australia (Privacy Act 1988) and Russia (Federal Law No. 152-FZ).
 4. Publish each document from the admin panel. Publish before releasing an
    app build that contains these copies, so new users read the reviewed text.
 
+## Review notes for the lawyer
+
+These are questions for the reviewing lawyer. They are not final text.
+
+### 1. Alcohol and tobacco advertising (NATA Act)
+
+**Question.** May Spotto show, sell or carry advertising, sponsored slots,
+boosts, promotions or vendor offers for alcohol or tobacco products, their
+brands or their makers, anywhere in Spotto: the app, the spotto.app website,
+vendor listings, boosted spots, emails and push notifications?
+
+**Our understanding, to be confirmed.** The National Authority on Tobacco and
+Alcohol Act, No. 27 of 2006, section 35, bans alcohol and tobacco advertising
+in any medium, including websites and in-app ads, not only social media and
+broadcast. As read from the Act on documents.gov.lk on 2 January 2027:
+
+- s.35(1): a person must not publish, cause to be published or authorise the
+  publication of a tobacco or alcohol advertisement.
+- s.35(4): an "alcohol advertisement" or "tobacco advertisement" is any
+  writing, still or moving picture, sign, symbol or other visual or audible
+  content that promotes, or is meant to promote, drinking or smoking, the
+  purchase or use of the product, or its brand, trade mark or maker's name.
+  The definition is not limited to any medium.
+- s.35(2): narrow exceptions, such as the brand on the product or its pack,
+  price notices to distributors, in-store notices of a prescribed size,
+  publications and broadcasts from abroad not aimed mainly at Sri Lanka, and
+  health or educational material in the public interest.
+- s.35(3): an offence, with a fine of up to two million rupees on summary
+  trial before a Magistrate.
+- s.36: limits on using alcohol or tobacco brand names in connection with
+  educational, cultural, social or sporting events. s.37 also deals with
+  sponsorship; please confirm its scope. Both matter for sponsored events and
+  quests.
+- s.45: an "alcohol product" is a beverage with 1% or more alcohol.
+
+**Amendments.** The NATA (Amendment) Act, No. 3 of 2015 replaced s.34 and added
+s.34A (health warnings on packs) and added a definition to s.45. It did not
+change s.35. We found no later amendment to s.35. Please confirm that, and
+whether any regulations or NATA guidance under the Act affect online
+platforms.
+
+**Points to advise on.**
+
+1. Paid advertising, sponsored slots and boosts for alcohol or tobacco brands
+   or products. We assume these are banned and plan to refuse them.
+2. Listings of bars, pubs, wine shops and restaurants that sell alcohol: is
+   showing the business name, photos, a menu or a price list that includes
+   alcohol an "alcohol advertisement"?
+3. Vendor offers and deals on alcohol, such as a happy hour. The Terms of Use,
+   section 1, already says "Some offers, such as those for alcohol, are only
+   for people who are 18 or older". If such offers count as advertising, that
+   line and the feature need to change.
+4. Events or quests sponsored by, or named after, alcohol or tobacco brands
+   (s.36).
+5. Whether Spotto, as the platform that shows a vendor's content, can be the
+   person who "causes to be published" an advertisement, and what checks it
+   needs to have.
+
+**If confirmed.** Keep the draft clause at the end of section 8 of the Vendor
+Terms, adjusted to the advice. Any change to how the app or admin panel
+handles ads and offers is a separate piece of work, not part of these drafts.
+
 ## Sign-up consent in the app
 
 The agree box at sign-up stays locked until the user has opened both the

@@ -391,6 +391,8 @@ You may invite team members. You must tell them that their details are shared wi
 - Don't scrape, overload or try to break into the portal or other users' accounts.
 - Don't use Spotto to send spam or for any unlawful purpose.
 
+**[Draft clause for lawyer review, not final text. Keep it only if the reviewing lawyer confirms review note 1 in docs/legal/README.md, and adjust the wording to their advice.]** You must not use your listing, offers, deals, loyalty programmes, boosts, sponsored slots or any other Spotto feature to advertise or promote alcohol or tobacco products, their brands, trade marks or makers, and Spotto does not sell advertising, sponsored placements or boosts for them. This does not stop a bar, restaurant or shop that sells alcohol from being listed with its business name, address, opening hours and other details about the business. **[Lawyer to confirm whether menus or price lists that show alcohol, and offers on alcohol, are allowed.]**
+
 ## 9. Payments and payouts
 
 Payments from travellers through Spotto are handled by our payment providers, PayHere and PayPal, under their own terms. Payout bank details you give us are stored encrypted and used only to pay you. You are responsible for your own taxes.
