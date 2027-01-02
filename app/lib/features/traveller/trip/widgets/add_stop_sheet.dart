@@ -111,6 +111,7 @@ class _AddStopSheetState extends ConsumerState<_AddStopSheet> {
                 prefixIcon: const Icon(Icons.search, size: 18, color: SpottoColors.muted),
                 suffixIcon: _query.isNotEmpty
                     ? IconButton(
+                        tooltip: 'Clear search',
                         icon: const Icon(Icons.close, size: 16, color: SpottoColors.muted),
                         onPressed: () {
                           _controller.clear();

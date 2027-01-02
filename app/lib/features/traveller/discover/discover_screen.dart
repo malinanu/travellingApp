@@ -1374,23 +1374,40 @@ class _LocationCompassButton extends StatelessWidget {
       _LocationMode.following => Icons.my_location,
       _LocationMode.heading => Icons.explore,
     };
-    return PressScale(
-      scale: 0.9,
-      onTap: onTap,
-      child: Container(
-        width: 46,
-        height: 46,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: active ? SpottoColors.accent : Colors.white,
-          shape: BoxShape.circle,
-          boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 12, offset: Offset(0, 4))],
+    final label = switch (mode) {
+      _LocationMode.idle => kLocationButtonIdle,
+      _LocationMode.following => kLocationButtonFollowing,
+      _LocationMode.heading => kLocationButtonHeading,
+    };
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        child: PressScale(
+          scale: 0.9,
+          onTap: onTap,
+          child: Container(
+            width: 46,
+            height: 46,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: active ? SpottoColors.accent : Colors.white,
+              shape: BoxShape.circle,
+              boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 12, offset: Offset(0, 4))],
+            ),
+            child: Icon(icon, size: 22, color: active ? Colors.white : SpottoColors.ink),
+          ),
         ),
-        child: Icon(icon, size: 22, color: active ? Colors.white : SpottoColors.ink),
       ),
     );
   }
 }
+
+/// What the location button does next, shown on long press and read out by
+/// screen readers, so its three icons explain themselves.
+const kLocationButtonIdle = 'Show where I am';
+const kLocationButtonFollowing = 'Following you. Tap for compass';
+const kLocationButtonHeading = 'Compass on. Tap to stop';
 
 class _QuestChip extends ConsumerWidget {
   const _QuestChip();
@@ -1756,6 +1773,7 @@ class _DeveloperLocationSheetState extends State<_DeveloperLocationSheet> with R
                   ),
                 ),
                 IconButton(
+                  tooltip: 'Close',
                   icon: const Icon(Icons.close, color: SpottoColors.muted),
                   onPressed: () => Navigator.of(context).pop(),
                 ),

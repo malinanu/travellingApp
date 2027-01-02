@@ -264,12 +264,23 @@ class _TravellerShellState extends ConsumerState<TravellerShell> {
       child: Material(
         color: Colors.transparent,
         shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: () => context.push('/t/guide'),
-          child: Icon(Icons.emoji_objects_outlined, color: Colors.white, size: size * 0.45),
+        child: Tooltip(
+          message: kGuideButtonLabel,
+          child: Semantics(
+            button: true,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: () => context.push('/t/guide'),
+              // A chat bubble with a sparkle: the usual sign for an AI helper
+              // you can talk to, where the old lightbulb read as "tips".
+              child: Icon(Icons.assistant_outlined, color: Colors.white, size: size * 0.45),
+            ),
+          ),
         ),
       ),
     );
   }
 }
+
+/// Shown on long press of the Guide button and read out by screen readers.
+const kGuideButtonLabel = 'Ask your Local Guide';
