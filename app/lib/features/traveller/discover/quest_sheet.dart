@@ -5,6 +5,7 @@ import '../../../core/widgets/press_scale.dart';
 import '../../../data/repositories/repositories.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:spotto/core/brand.g.dart';
+import 'package:spotto/core/widgets/sheet_scaffold.dart';
 
 Future<void> showQuestSheet(BuildContext context) {
   return showModalBottomSheet(
@@ -35,20 +36,13 @@ class _QuestSheet extends ConsumerWidget {
       padding: const EdgeInsets.all(24),
       decoration: const BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       child: SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 48,
-              height: 4,
-              decoration: BoxDecoration(
-                color: SpottoColors.muted.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
+            const SheetHandle(),
             const SizedBox(height: 24),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,

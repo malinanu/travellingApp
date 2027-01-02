@@ -18,6 +18,7 @@ import '../../../core/theme/palette.dart';
 import '../../../core/utils/money.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/repositories.dart';
+import 'package:spotto/core/widgets/sheet_scaffold.dart';
 
 /// Opens a checkout URL; overridden in tests.
 final checkoutLauncherProvider = Provider<Future<bool> Function(Uri)>(
@@ -173,19 +174,13 @@ class _BookingPaymentSheetState extends ConsumerState<BookingPaymentSheet> with 
       padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + MediaQuery.of(context).padding.bottom),
       decoration: const BoxDecoration(
         color: SpottoColors.sand,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(color: SpottoColors.line, borderRadius: BorderRadius.circular(2)),
-            ),
-          ),
+          const SheetHandle(),
           const SizedBox(height: 14),
           if (_phase == _Phase.confirmed) ...[
             BookingQrCard(booking: _booking),

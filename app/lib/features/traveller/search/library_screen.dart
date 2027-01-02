@@ -10,6 +10,7 @@ import '../../../core/theme/palette.dart';
 import '../../../data/repositories/content_repository.dart';
 import '../stories/story_paywall.dart' show StoryResultRow;
 import 'package:spotto/core/widgets/stagger_in.dart';
+import 'package:spotto/core/widgets/load_states.dart';
 
 class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
@@ -68,7 +69,7 @@ class LibraryScreen extends ConsumerWidget {
             Text(ApiClient.errorMessage(error), textAlign: TextAlign.center),
             TextButton(onPressed: () => ref.invalidate(libraryProvider), child: const Text('Try again')),
           ]),
-        _ => const Center(child: CircularProgressIndicator()),
+        _ => const PlaceholderList(),
       },
     );
   }

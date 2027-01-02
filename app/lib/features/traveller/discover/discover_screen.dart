@@ -47,6 +47,7 @@ import 'categories_sheet.dart';
 import 'quest_sheet.dart';
 import '../place_detail/business_drawer.dart';
 import 'package:spotto/core/api/api_error.dart';
+import 'package:spotto/core/widgets/sheet_scaffold.dart';
 
 enum _LocationMode { idle, following, heading }
 
@@ -1033,7 +1034,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 8 - kMapChipTapPadding),
                     Row(
                       children: [
                         _MapChip(
@@ -1080,7 +1081,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> with SingleTick
                             color: _selectedCategories.contains('All') ? SpottoColors.accent : Colors.white,
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 8 - 2 * kMapChipTapPadding),
                         _MapChip(
                           key: const Key('discover_crew_button'),
                           tooltip: groupMode ? 'Crew: ${group.name}' : 'Explore with your crew',
@@ -1341,17 +1342,22 @@ class _MapChip extends StatelessWidget {
       child: PressScale(
         scale: 0.95,
         onTap: onTap,
-        child: Container(
-          height: 38,
-          constraints: const BoxConstraints(minWidth: 38),
-          padding: const EdgeInsets.symmetric(horizontal: 11),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: active ? SpottoColors.accent : Colors.white,
-            borderRadius: BorderRadius.circular(999),
-            boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 10, offset: Offset(0, 3))],
+        // The chip stays 38pt, but the 3pt of padding around it is tappable
+        // too, so the finger target is 44pt (iPhone and Android guidance).
+        child: Padding(
+          padding: const EdgeInsets.all(kMapChipTapPadding),
+          child: Container(
+            height: 38,
+            constraints: const BoxConstraints(minWidth: 38),
+            padding: const EdgeInsets.symmetric(horizontal: 11),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: active ? SpottoColors.accent : Colors.white,
+              borderRadius: BorderRadius.circular(999),
+              boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 10, offset: Offset(0, 3))],
+            ),
+            child: child,
           ),
-          child: child,
         ),
       ),
     );
@@ -1405,6 +1411,9 @@ class _LocationCompassButton extends StatelessWidget {
 
 /// What the location button does next, shown on long press and read out by
 /// screen readers, so its three icons explain themselves.
+/// Tappable padding around each 38pt map chip, making a 44pt target.
+const double kMapChipTapPadding = 3;
+
 const kLocationButtonIdle = 'Show where I am';
 const kLocationButtonFollowing = 'Following you. Tap for compass';
 const kLocationButtonHeading = 'Compass on. Tap to stop';
@@ -1715,22 +1724,12 @@ class _DeveloperLocationSheetState extends State<_DeveloperLocationSheet> with R
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
       decoration: const BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Center(
-            child: Container(
-              margin: const EdgeInsets.only(top: 10, bottom: 8),
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.grey.shade300,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
+          const SheetHandle(margin: EdgeInsets.only(top: 10, bottom: 8)),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
             child: Row(

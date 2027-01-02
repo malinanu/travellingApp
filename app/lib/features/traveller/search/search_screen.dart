@@ -24,6 +24,7 @@ import '../ads/ad_tile.dart';
 import '../place_detail/business_drawer.dart';
 import '../stories/story_paywall.dart';
 import 'package:spotto/core/widgets/stagger_in.dart';
+import 'package:spotto/core/widgets/load_states.dart';
 
 /// What GET /search returned for one query.
 class SearchResults {
@@ -270,7 +271,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           action: TextButton(onPressed: () => ref.invalidate(searchProvider(q)), child: const Text('Try again')),
         ),
       AsyncData(:final value) => _list(q, value, ad),
-      _ => const Center(child: CircularProgressIndicator()),
+      _ => const PlaceholderList(),
     };
   }
 

@@ -42,6 +42,10 @@ ThemeData spottoTheme() {
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       showDragHandle: false,
+      // Same grab handle as SheetHandle in core/widgets/sheet_scaffold.dart,
+      // for sheets that use `showDragHandle: true`.
+      dragHandleColor: SpottoColors.line,
+      dragHandleSize: Size(44, 5),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(

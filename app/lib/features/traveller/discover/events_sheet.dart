@@ -7,6 +7,8 @@ import '../../../data/catalog/trip_catalog.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/repositories.dart';
 import 'package:spotto/core/widgets/stagger_in.dart';
+import 'package:spotto/core/widgets/sheet_scaffold.dart';
+import 'package:spotto/core/widgets/load_states.dart';
 
 /// Adds an event/place to the active trip on the matching occurrence date (or Day 1).
 int addEventToTrip(
@@ -99,19 +101,12 @@ class EventsSheet extends ConsumerWidget {
       height: MediaQuery.of(context).size.height * 0.72,
       decoration: BoxDecoration(
         color: Theme.of(context).scaffoldBackgroundColor,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       ),
       child: Column(
         children: [
           const SizedBox(height: 12),
-          Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: SpottoColors.line,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
+          const SheetHandle(),
           const SizedBox(height: 16),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -126,8 +121,11 @@ class EventsSheet extends ConsumerWidget {
           const SizedBox(height: 12),
           Expanded(
             child: eventsAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (_, _) => _noEvents(text),
+              loading: () => const PlaceholderList(rows: 4),
+              error: (_, _) => LoadErrorView(
+                title: "Couldn't load events",
+                onRetry: () => ref.invalidate(eventsFeedProvider((lat: pos?.lat, lng: pos?.lng))),
+              ),
               data: (listings) {
                 // Only reachable if the feed empties after Discover showed
                 // the slide (e.g. the last event just ended).

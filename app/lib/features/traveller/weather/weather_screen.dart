@@ -1,26 +1,26 @@
 // Weather screen: real conditions from Tomorrow.io or Open-Meteo (via GET /weather),
 // themed to the traveller's onboarding category — surf/hike/beach/general.
-// "Essentials" scope: hero, hourly+precipitation timeline, one
-// activity-suitability card, and a 6-cell stat grid. See activity_rules.dart
+// Layout in the style of a phone weather app: big "now" header on the mood
+// colour, an activity card, an hourly card with a temperature curve and rain
+// chances, and detail tiles with small pictures (weather_widgets.dart). See activity_rules.dart
 // for the scoring engine and core/theme/mood.dart for the hero gradient.
 
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import 'package:lottie/lottie.dart';
 
 import '../../../core/api/google_places_service.dart';
 import '../../../core/theme/mood.dart';
 import '../../../core/theme/palette.dart';
-import '../../../core/widgets/spotto_card.dart';
 import '../../../core/widgets/spotto_icons.dart';
 import '../../../core/widgets/stagger_in.dart';
 import '../../../data/catalog/sri_lanka_locations.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/repositories.dart';
 import 'activity_rules.dart';
+import 'weather_widgets.dart';
 import 'package:spotto/core/api/api_error.dart';
 
 String _getWeatherLottie(String backendIcon, DateTime time, DateTime sunrise, DateTime sunset) {
@@ -68,7 +68,7 @@ class _WeatherScreenState extends ConsumerState<WeatherScreen> {
       context: context,
       backgroundColor: Colors.white,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      showDragHandle: true,
       builder: (context) => _LocationSearchSheet(
         places: ref.read(placesProvider),
         excludeIds: pins.map((p) => p.id).toSet(),
@@ -252,7 +252,7 @@ class _WeatherPageContentState extends ConsumerState<_WeatherPageContent> {
           slivers: [
             // Hero App Bar with parallax & Location title
             SliverAppBar(
-              expandedHeight: 280,
+              expandedHeight: 300,
               pinned: true,
               backgroundColor: Colors.transparent,
               elevation: 0,
@@ -293,7 +293,7 @@ class _WeatherPageContentState extends ConsumerState<_WeatherPageContent> {
               flexibleSpace: FlexibleSpaceBar(
                 background: SafeArea(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 48, 24, 16),
+                    padding: const EdgeInsets.fromLTRB(24, 56, 16, 12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -301,57 +301,28 @@ class _WeatherPageContentState extends ConsumerState<_WeatherPageContent> {
                           children: [
                             const Icon(Icons.location_on, color: Colors.white70, size: 16),
                             const SizedBox(width: 4),
-                            Text(
-                              widget.locationName,
-                              style: text.titleMedium?.copyWith(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 0.5,
+                            Flexible(
+                              child: Text(
+                                widget.locationName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: text.titleMedium?.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 0.5,
+                                ),
                               ),
                             ),
                           ],
                         ),
                         const Spacer(),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Lottie.asset(
-                              _getWeatherLottie(snap.now.icon, DateTime.now(), snap.sunrise, snap.sunset),
-                              width: 90,
-                              height: 90,
-                              fit: BoxFit.contain,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '${snap.now.temp.round()}°',
-                              style: text.displayLarge?.copyWith(
-                                fontSize: 64,
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                height: 1,
-                              ),
-                            ),
-                            const SizedBox(width: 16),
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    snap.now.conditionLabel,
-                                    style: text.titleMedium?.copyWith(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  Text(
-                                    'H: ${snap.high.round()}°  L: ${snap.low.round()}°',
-                                    style: text.bodySmall?.copyWith(color: Colors.white70),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
+                        WeatherNowHeader(
+                          snap: snap,
+                          art: Lottie.asset(
+                            _getWeatherLottie(snap.now.icon, DateTime.now(), snap.sunrise, snap.sunset),
+                            fit: BoxFit.contain,
+                            animate: !MediaQuery.disableAnimationsOf(context),
+                          ),
                         ),
                       ],
                     ),
@@ -360,36 +331,33 @@ class _WeatherPageContentState extends ConsumerState<_WeatherPageContent> {
               ),
             ),
 
-            // Main Content Body
-            SliverToBoxAdapter(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surface,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-                ),
-                padding: const EdgeInsets.fromLTRB(20, 24, 20, 48),
-                child: Column(
-                  children: [
-                    StaggerIn(
-                      index: 0,
-                      child: _ActivityRuleCard(snap: snap, style: mainStyle),
+            // Cards float on the same mood colour as the header, like a
+            // phone weather app, instead of sitting on a plain sheet.
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 56),
+              sliver: SliverList.list(
+                children: [
+                  StaggerIn(index: 0, child: _ActivityRuleCard(snap: snap, style: mainStyle)),
+                  const SizedBox(height: 12),
+                  StaggerIn(
+                    index: 1,
+                    child: HourlyForecastCard(
+                      hours: snap.hourly,
+                      // A still frame per hour: 24 running animations in one
+                      // row would cost battery and smoothness for nothing.
+                      iconFor: (h) => Transform.scale(
+                        scale: 1.4,
+                        child: Lottie.asset(
+                          _getWeatherLottie(h.icon, h.time, snap.sunrise, snap.sunset),
+                          fit: BoxFit.contain,
+                          animate: false,
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 20),
-
-                    // 2. Hourly forecast timeline
-                    StaggerIn(
-                      index: 1,
-                      child: _HourlyForecastCard(snap: snap),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // 3. Stats 6-cell grid
-                    StaggerIn(
-                      index: 2,
-                      child: _StatsGrid(snap: snap),
-                    ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 12),
+                  StaggerIn(index: 2, child: WeatherDetailsGrid(snap: snap)),
+                ],
               ),
             ),
           ],
@@ -429,7 +397,7 @@ class _ActivityRuleCard extends StatelessWidget {
     );
     final text = Theme.of(context).textTheme;
 
-    return SpottoCard(
+    return WeatherSurface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -462,105 +430,6 @@ class _ActivityRuleCard extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _HourlyForecastCard extends StatelessWidget {
-  const _HourlyForecastCard({required this.snap});
-
-  final WeatherSnapshot snap;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-
-    return SpottoCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('24-Hour Forecast', style: text.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 100, // increased slightly to accommodate lottie
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: snap.hourly.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 16),
-              itemBuilder: (context, i) {
-                final item = snap.hourly[i];
-                final timeStr = DateFormat('h a').format(item.time);
-                return Column(
-                  children: [
-                    Text(timeStr, style: text.labelSmall?.copyWith(color: SpottoColors.muted)),
-                    const SizedBox(height: 2),
-                    Lottie.asset(
-                      _getWeatherLottie(item.icon, item.time, snap.sunrise, snap.sunset),
-                      width: 44,
-                      height: 44,
-                      fit: BoxFit.contain,
-                    ),
-                    const SizedBox(height: 2),
-                    Text('${item.temp.round()}°', style: text.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
-                  ],
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatsGrid extends StatelessWidget {
-  const _StatsGrid({required this.snap});
-
-  final WeatherSnapshot snap;
-
-  @override
-  Widget build(BuildContext context) {
-    final n = snap.now;
-    final items = [
-      (label: 'FEELS LIKE', val: '${n.feelsLike.round()}°', icon: Icons.thermostat),
-      (label: 'HUMIDITY', val: '${n.humidity}%', icon: Icons.water_drop_outlined),
-      (label: 'WIND', val: '${n.windSpeed.round()} km/h', icon: Icons.air),
-      (label: 'UV INDEX', val: n.uvIndex.toStringAsFixed(1), icon: Icons.wb_sunny_outlined),
-      (label: 'PRECIPITATION', val: '${n.precipProbability}%', icon: Icons.umbrella_outlined),
-      (label: 'PRESSURE', val: '${n.pressure.round()} hPa', icon: Icons.compress),
-    ];
-
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        childAspectRatio: 2.2,
-      ),
-      itemCount: items.length,
-      itemBuilder: (context, i) {
-        final it = items[i];
-        return SpottoCard(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Icon(it.icon, size: 20, color: SpottoColors.accent),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(it.label, style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Theme.of(context).textTheme.bodySmall?.color ?? SpottoColors.muted)),
-                  const SizedBox(height: 2),
-                  Text(it.val, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.onSurface)),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

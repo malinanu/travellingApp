@@ -19,18 +19,34 @@ class SheetScaffold extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 44,
-              height: 5,
-              decoration: BoxDecoration(
-                color: SpottoColors.line,
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-            const SizedBox(height: 6),
+            const SheetHandle(margin: EdgeInsets.only(top: 10, bottom: 6)),
             Flexible(child: Padding(padding: padding, child: child)),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The one grab handle every Spotto bottom sheet shows. Sheets that use the
+/// built-in `showDragHandle` get the same size and colour from the theme
+/// (see [kSheetHandleSize]).
+const kSheetHandleSize = Size(44, 5);
+
+class SheetHandle extends StatelessWidget {
+  final EdgeInsetsGeometry margin;
+  const SheetHandle({super.key, this.margin = EdgeInsets.zero});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Container(
+        margin: margin,
+        width: kSheetHandleSize.width,
+        height: kSheetHandleSize.height,
+        decoration: BoxDecoration(
+          color: SpottoColors.line,
+          borderRadius: BorderRadius.circular(999),
         ),
       ),
     );

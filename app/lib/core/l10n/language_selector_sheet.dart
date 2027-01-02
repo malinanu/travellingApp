@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../theme/palette.dart';
 import 'app_language.dart';
 import 'l10n_provider.dart';
+import 'package:spotto/core/widgets/sheet_scaffold.dart';
 
 /// Shows a bottom sheet modal allowing the traveller to switch app language.
 Future<void> showLanguageSelector(BuildContext context, WidgetRef ref) {
@@ -27,7 +28,7 @@ class _LanguageSelectorSheet extends ConsumerWidget {
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
       child: Column(
@@ -35,17 +36,7 @@ class _LanguageSelectorSheet extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Drag handle
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(
-                color: SpottoColors.line,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
+          const SheetHandle(margin: EdgeInsets.only(bottom: 16)),
           Row(
             children: [
               Container(
