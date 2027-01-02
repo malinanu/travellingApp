@@ -20,6 +20,16 @@ ThemeData spottoTheme() {
       error: SpottoColors.coral,
     ),
     textTheme: textTheme,
+    // Screen changes: the platform's own feel on iPhone (slide from the right,
+    // swipe back works) and a short fade-forward on Android. Both run on the
+    // GPU and never hold up a tap; bookings open with the same transition.
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        // iOS is left out on purpose: Flutter then keeps the native
+        // Cupertino slide with swipe-back.
+        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+      },
+    ),
     cardTheme: const CardThemeData(
       color: Colors.white,
       elevation: 0,

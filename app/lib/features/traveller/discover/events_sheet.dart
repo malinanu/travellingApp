@@ -6,6 +6,7 @@ import '../../../core/theme/palette.dart';
 import '../../../data/catalog/trip_catalog.dart';
 import '../../../data/models/models.dart';
 import '../../../data/repositories/repositories.dart';
+import 'package:spotto/core/widgets/stagger_in.dart';
 import 'package:spotto/core/widgets/sheet_scaffold.dart';
 import 'package:spotto/core/widgets/load_states.dart';
 
@@ -140,7 +141,7 @@ class EventsSheet extends ConsumerWidget {
                     final whenLabel = occ != null
                         ? DateFormat('EEE, MMM d · h:mm a').format(occ.start)
                         : null;
-                    return InkWell(
+                    return StaggerIn(index: index, child: InkWell(
                       onTap: linkedPlace == null
                           ? null
                           : () {
@@ -233,7 +234,7 @@ class EventsSheet extends ConsumerWidget {
                           ],
                         ),
                       ),
-                    );
+                    ));
                   },
                 );
               },

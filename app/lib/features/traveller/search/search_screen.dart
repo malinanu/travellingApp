@@ -23,6 +23,7 @@ import '../../../data/repositories/repositories.dart';
 import '../ads/ad_tile.dart';
 import '../place_detail/business_drawer.dart';
 import '../stories/story_paywall.dart';
+import 'package:spotto/core/widgets/stagger_in.dart';
 import 'package:spotto/core/widgets/load_states.dart';
 
 /// What GET /search returned for one query.
@@ -332,7 +333,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       key: const Key('search_results'),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      children: sections,
+      children: [for (var i = 0; i < sections.length; i++) StaggerIn(index: i, child: sections[i])],
     );
   }
 }
