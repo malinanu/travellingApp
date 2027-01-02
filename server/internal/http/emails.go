@@ -296,6 +296,12 @@ func vendorReportMail(src copySource, v domain.Vendor, r weeklyReport, reportsUR
 			details = append(details, mail.Detail{Label: "Busiest time for " + strings.ToLower(r.Insights.CategoryLabel) + " places", Value: busiest})
 		}
 	}
+	if passed, offer := passersByEmailLines(r.Passers); passed != "" {
+		details = append(details, mail.Detail{Label: "Travellers who passed by", Value: passed})
+		if offer != "" {
+			details = append(details, mail.Detail{Label: "Offer idea", Value: offer})
+		}
+	}
 	c := copyOf(src, emailVendorWeeklyReport, copyVars{"business": v.Name, "week": weekLabel, "impressions": fmt.Sprint(r.Cur.Impressions)})
 	return mail.Email{
 		Preheader: c.T("preheader"),

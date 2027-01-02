@@ -1,6 +1,7 @@
 // "Learn my taste" dwell time (core/location/dwell.dart): stays are timed
 // from the nearby regions' enter and exit, only with the switch on, and
-// only the place and the minutes are sent.
+// only the place and the minutes are sent. Shorter visits are sent once as
+// a pass, with only the place.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:native_geofence/native_geofence.dart';
@@ -24,11 +25,19 @@ void main() {
       expect(log.queue.single.toJson(), {'placeId': 'p1', 'minutes': 42, 'at': '2026-12-29T10:42:00.000Z'});
     });
 
-    test('walking past is not a stay', () {
+    test('walking past is queued once as a pass', () {
       final log = DwellLog();
       log.enter('r1', 'p1', t0);
       log.exit('r1', t0.add(const Duration(minutes: kDwellMinMinutes - 1)));
-      expect(log.queue, isEmpty);
+      expect(log.queue.single.isPass, isTrue);
+      // Walking back past the same place doesn't queue a second pass.
+      log.enter('r1', 'p1', t0.add(const Duration(minutes: 10)));
+      log.exit('r1', t0.add(const Duration(minutes: 11)));
+      expect(log.queue.length, 1);
+      // A real stay afterwards is still queued.
+      log.enter('r1', 'p1', t0.add(const Duration(minutes: 20)));
+      log.exit('r1', t0.add(const Duration(minutes: 50)));
+      expect(log.queue.map((s) => s.isPass), [true, false]);
     });
 
     test('a second enter keeps the first time, an exit with no enter does nothing', () {
@@ -121,5 +130,16 @@ void main() {
     await t.flush();
     expect(sent.single['kind'], 'dwell');
     expect(sent.single['data'], {'minutes': 30});
+  });
+
+  test('a pass is sent with only the place', () async {
+    SharedPreferences.setMockInitialValues({
+      kTasteLearningKey: true,
+      kDwellQueueKey: '[{"placeId":"p1","minutes":2,"at":"2026-12-29T10:30:00.000Z"},{"placeId":"p2","minutes":30,"at":"2026-12-29T11:00:00.000Z"}]',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final got = await drainDwellQueue(prefs);
+    expect(got.map((d) => d.isPass), [true, false]);
+    expect(EngineEventKind.pass.wire, 'pass');
   });
 }

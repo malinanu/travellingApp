@@ -175,7 +175,7 @@ class _TasteSheetState extends ConsumerState<_TasteSheet> {
             Text('What $kBrandName has learned', style: text.titleLarge),
             const SizedBox(height: 4),
             Text(
-              'From your interests and the places you open, save, visit and rate. Only how long you stayed at a saved place leaves your phone, never where you went.',
+              'From your interests and the places you open, save, visit and rate. Only how long you stayed at a saved place, or that you passed it, leaves your phone, never where you went. Businesses only see how many travellers passed, never who.',
               style: text.bodySmall?.copyWith(color: SpottoColors.muted),
             ),
             if (p.isEmpty)

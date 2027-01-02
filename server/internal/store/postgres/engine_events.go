@@ -30,12 +30,12 @@ func (s *Store) InsertEngineEvents(ctx context.Context, userID string, events []
 	if err != nil {
 		return 0, wrapErr("InsertEngineEvents: select from users", err)
 	}
-	// How long someone stayed at a place is kept only with "Learn my
-	// taste" on as well (migration 216).
+	// How long someone stayed at a place, and that they passed one, are
+	// kept only with "Learn my taste" on as well (migrations 216, 218).
 	if !taste {
 		kept := events[:0:0]
 		for _, e := range events {
-			if e.Kind != domain.EngineDwell {
+			if e.Kind != domain.EngineDwell && e.Kind != domain.EnginePass {
 				kept = append(kept, e)
 			}
 		}

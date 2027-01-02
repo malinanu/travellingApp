@@ -2675,3 +2675,78 @@ export interface BulkTierMoveResult {
   unchanged: number;
   missing: string[];
 }
+
+/**
+ * "People passing by" (GET /vendor/insights/passers-by): different
+ * travellers with "Learn my taste" on who came near the business, and how
+ * many stopped in. Any number under `minPeople` is null, so nothing here
+ * points to one traveller.
+ */
+export interface PassersByTopType {
+  label: string;
+  sharePct: number;
+}
+
+export interface PassersByOffer {
+  text: string;
+  typeLabel: string;
+}
+
+export interface VendorPassersBy {
+  enabled: boolean;
+  from: string;
+  to: string;
+  windowDays: number;
+  minPeople: number;
+  passedBy: number | null;
+  stoppedIn: number | null;
+  topType: PassersByTopType | null;
+  offer: PassersByOffer | null;
+  /** The plan includes the counts but not the offer ideas. */
+  offerLocked: boolean;
+}
+
+/** One offer idea: tag and segment/category ids, '' meaning any. */
+export interface PassersByIdea {
+  tag: string;
+  for: string;
+  text: string;
+}
+
+export type PassersByLevel = 'none' | 'basic' | 'full';
+
+export interface PassersBySettings {
+  enabled: boolean;
+  countLevel: PassersByLevel;
+  offerLevel: PassersByLevel;
+  minPeople: number;
+  windowDays: number;
+  visitMinMinutes: number;
+  ideas: PassersByIdea[];
+}
+
+export interface AdminPassersBySettingsResponse {
+  settings: PassersBySettings;
+  defaults: PassersBySettings;
+  floorPeople: number;
+  levels: PassersByLevel[];
+}
+
+export interface AdminPassersByRow {
+  vendorId: string;
+  vendorName: string;
+  category: string;
+  passedBy: number | null;
+  stoppedIn: number | null;
+  topType: PassersByTopType | null;
+  offer: PassersByOffer | null;
+}
+
+export interface AdminPassersByResponse {
+  enabled: boolean;
+  from: string;
+  to: string;
+  windowDays: number;
+  minPeople: number;
+  vendors: AdminPassersByRow[];
+}
