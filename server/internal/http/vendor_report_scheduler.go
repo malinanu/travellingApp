@@ -108,6 +108,9 @@ type weeklyReport struct {
 	// Insights is "What people look for" from the nightly rollup; nil
 	// when it couldn't be read (the report still goes out).
 	Insights *searchTrends
+	// Passers is "People passing by" for the report week (passers_by.go);
+	// nil when it's off, not in the plan, or couldn't be read.
+	Passers *vendorPassersBy
 }
 
 func (s *Server) buildWeeklyReport(ctx context.Context, v domain.Vendor, weekStart time.Time) (weeklyReport, error) {
@@ -133,6 +136,13 @@ func (s *Server) buildWeeklyReport(ctx context.Context, v domain.Vendor, weekSta
 		log.Printf("vendor report scheduler: insights vendor=%s: %v", v.ID, ierr)
 	} else {
 		rep.Insights = &t
+	}
+	if cfg, perr := s.Store.PassersBySettings(ctx); perr != nil {
+		log.Printf("vendor report scheduler: passers-by settings: %v", perr)
+	} else if p, ok, perr := s.passersByForVendor(ctx, v, cfg, weekStart, weekStart.AddDate(0, 0, 7)); perr != nil {
+		log.Printf("vendor report scheduler: passers-by vendor=%s: %v", v.ID, perr)
+	} else if ok {
+		rep.Passers = &p
 	}
 	return rep, nil
 }

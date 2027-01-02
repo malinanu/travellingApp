@@ -73,7 +73,7 @@ func cleanEngineEvent(in engineEventIn, now time.Time, maxText, maxData int) (do
 		return domain.EngineEvent{}, false
 	}
 	place := strings.TrimSpace(in.PlaceID)
-	if len(place) > 128 || ((in.Kind == domain.EngineImpression || in.Kind == domain.EngineDwell) && place == "") {
+	if len(place) > 128 || ((in.Kind == domain.EngineImpression || in.Kind == domain.EngineDwell || in.Kind == domain.EnginePass) && place == "") {
 		return domain.EngineEvent{}, false
 	}
 	at := in.At
@@ -87,6 +87,10 @@ func cleanEngineEvent(in engineEventIn, now time.Time, maxText, maxData int) (do
 	if in.MatchPercent != nil && *in.MatchPercent >= 0 && *in.MatchPercent <= 100 {
 		p := *in.MatchPercent
 		e.MatchPercent = &p
+	}
+	if in.Kind == domain.EnginePass {
+		// A pass keeps only the place.
+		return e, true
 	}
 	if in.Kind == domain.EngineDwell {
 		// A stay keeps only its length in whole minutes: no times, no
