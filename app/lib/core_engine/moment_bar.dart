@@ -159,17 +159,17 @@ class MomentBar extends StatelessWidget {
                         ),
                         child: compactTrigger
                             ? Semantics(
-                                label: 'Something else',
+                                label: 'Search',
                                 button: true,
-                                child: const Icon(Icons.mic_none_rounded, size: 18, color: SpottoColors.accent),
+                                child: const Icon(Icons.search_rounded, size: 18, color: SpottoColors.accent),
                               )
                             : Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(Icons.mic_none_rounded, size: 14, color: SpottoColors.accent),
+                                  const Icon(Icons.search_rounded, size: 14, color: SpottoColors.accent),
                                   const SizedBox(width: 4),
                                   Text(
-                                    'Something else',
+                                    'Search',
                                     maxLines: 1,
                                     style: text.labelSmall?.copyWith(
                                       color: SpottoColors.ink,

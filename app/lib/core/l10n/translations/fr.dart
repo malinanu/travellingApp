@@ -441,7 +441,7 @@ class FrStrings implements AppStrings {
   @override
   String get planQuestionHint => 'Choisissez et nous vous montrerons les lieux proches qui conviennent.';
   @override
-  String get planSomethingElse => 'Autre chose';
+  String get planSomethingElse => 'Rechercher';
   @override
   String get planSkipToday => 'Pas aujourd\'hui';
   @override

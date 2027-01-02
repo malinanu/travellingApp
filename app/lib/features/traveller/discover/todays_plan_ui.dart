@@ -122,6 +122,7 @@ class TodaysPlanSheet extends ConsumerWidget {
       final speech = ref.read(speechRecognizerProvider);
       final sinhala = ref.read(appLanguageProvider) == AppLanguage.si;
       final conversation = ref.read(voiceConversationAvailableProvider);
+      final textSearch = ref.read(typedVibeSearchProvider);
       Navigator.of(context).pop();
       if (!rootContext.mounted) return;
       final result = await showSomethingElseSheet(
@@ -131,6 +132,7 @@ class TodaysPlanSheet extends ConsumerWidget {
         speechRecognizer: speech,
         appInSinhala: sinhala,
         voiceConversation: conversation,
+        textSearch: textSearch,
       );
       if (result == null || result.isCleared) return;
       if (result.startsConversation) {
@@ -144,13 +146,15 @@ class TodaysPlanSheet extends ConsumerWidget {
         if (outcome == null || outcome.query.isEmpty) return;
         final plan = container.read(todaysPlanProvider.notifier);
         if (outcome.hasResults) {
-          plan.chooseVoiceResults(outcome.query, outcome.matches);
+          plan.chooseVoiceResults(outcome.query, outcome.matches, label: outcome.label, area: outcome.area);
         } else {
-          plan.chooseCustom(outcome.query);
+          plan.chooseCustom(outcome.query, label: outcome.label, area: outcome.area);
         }
         return;
       }
-      container.read(todaysPlanProvider.notifier).chooseCustom(result.query ?? result.moment?.title ?? '');
+      container
+          .read(todaysPlanProvider.notifier)
+          .chooseSearch(result.query ?? result.moment?.title ?? '', result.searchReply);
     }
 
     return SheetScaffold(
@@ -203,7 +207,7 @@ class TodaysPlanSheet extends ConsumerWidget {
                       ),
                   _OccasionChip(
                     key: const Key('plan_something_else'),
-                    icon: Icons.mic_none_rounded,
+                    icon: Icons.search_rounded,
                     label: l.planSomethingElse,
                     selected: plan?.customQuery != null,
                     onTap: somethingElse,
@@ -777,3 +781,147 @@ Future<void> showVibeMatchesSheet(
         ),
       ),
     );
+
+/// Today's matches side by side over the map, all at once: photo, name and
+/// how well each one fits. Swipe along; tap one to open it. The sponsored
+/// slot, when there is one, comes last with its label.
+class VibeSpotStrip extends ConsumerWidget {
+  const VibeSpotStrip({super.key, required this.onOpenPlace});
+  final void Function(Place) onOpenPlace;
+
+  static const height = 76.0;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final vibe = ref.watch(vibeMatchesProvider);
+    final spots = [...vibe.matches, ?vibe.sponsored];
+    if (spots.isEmpty) return const SizedBox.shrink();
+    final calm = MediaQuery.disableAnimationsOf(context);
+    return SizedBox(
+      height: height,
+      child: ListView.separated(
+        key: const Key('vibe_spot_strip'),
+        scrollDirection: Axis.horizontal,
+        clipBehavior: Clip.none,
+        itemCount: spots.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (_, i) {
+          final m = spots[i];
+          final card = _SpotCard(
+            match: m,
+            sponsored: identical(m, vibe.sponsored),
+            onTap: () => onOpenPlace(m.place),
+          );
+          if (calm) return card;
+          // A quick slide-in, one card a beat after the other; never holds
+          // up a tap.
+          return TweenAnimationBuilder<double>(
+            key: ValueKey('spot_in_${m.place.id}'),
+            tween: Tween(begin: 0, end: 1),
+            duration: Duration(milliseconds: 140 + 30 * i.clamp(0, 5)),
+            curve: Curves.easeOutCubic,
+            builder: (_, v, child) => Opacity(
+              opacity: v,
+              child: Transform.translate(offset: Offset(16 * (1 - v), 0), child: child),
+            ),
+            child: card,
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SpotCard extends ConsumerWidget {
+  const _SpotCard({required this.match, required this.onTap, this.sponsored = false});
+  final VibeMatch match;
+  final VoidCallback onTap;
+  final bool sponsored;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = match.place;
+    final best = match.isBestDeal;
+    return PressScale(
+      scale: 0.97,
+      onTap: onTap,
+      child: Container(
+        key: Key('vibe_spot_${p.id}'),
+        width: 212,
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: sponsored ? const Color(0xFFFFB300) : (best ? SpottoColors.sun : SpottoColors.line),
+            width: sponsored || best ? 1.5 : 1,
+          ),
+          boxShadow: const [BoxShadow(color: SpottoColors.inkShadow, blurRadius: 12, offset: Offset(0, 4))],
+        ),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(
+                width: 58,
+                height: 58,
+                child: p.cover.isNotEmpty
+                    ? ProgressiveImage(
+                        url: resolveMediaUrl(p.coverThumb.isNotEmpty ? p.coverThumb : p.cover),
+                        microThumb: p.coverMicro,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_) => Illustration(kind: p.photo),
+                      )
+                    : Illustration(kind: p.photo),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    p.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: SpottoColors.ink),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Container(
+                        key: Key('vibe_spot_percent_${p.id}'),
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: SpottoColors.accentTint,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '${match.percent}%',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: SpottoColors.accent),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: sponsored
+                            ? const SponsoredLabel(onLight: true)
+                            : Text(
+                                '${match.distanceKm.toStringAsFixed(1)} km',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.w600, color: SpottoColors.muted),
+                              ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

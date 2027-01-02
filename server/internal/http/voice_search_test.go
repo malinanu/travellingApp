@@ -57,7 +57,7 @@ func TestVoiceStepAsksWhileQuestionsLeft(t *testing.T) {
 	s := &Server{}
 	chat := &fakeGuideChat{replies: []gemini.Message{voiceCall(voiceAskTool, map[string]string{"question": "Who are you going with?"})}}
 	s.chatCompleter = chat
-	step, err := s.runVoiceStep(context.Background(), []voiceTurn{{Role: "user", Text: "somewhere for dinner"}}, 0, 3, time.Now(), false)
+	step, err := s.runVoiceStep(context.Background(), []voiceTurn{{Role: "user", Text: "somewhere for dinner"}}, 0, 3, time.Now(), false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestVoiceStepSearchesAtTheLimit(t *testing.T) {
 	turns := []voiceTurn{
 		{Role: "user", Text: "dinner"}, {Role: "assistant", Text: "Who with?"}, {Role: "user", Text: "friends"},
 	}
-	step, err := s.runVoiceStep(context.Background(), turns, 1, 1, time.Now(), false)
+	step, err := s.runVoiceStep(context.Background(), turns, 1, 1, time.Now(), false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,5 +194,90 @@ func TestNormalizeAppConfigVoiceQuestions(t *testing.T) {
 		if !tc.wantErr && cfg.VoiceSearch.MaxQuestions != tc.want {
 			t.Fatalf("saved %d: kept %d, want %d", tc.saved, cfg.VoiceSearch.MaxQuestions, tc.want)
 		}
+	}
+}
+
+// A named town moves the search there: the admin's regions first, then the
+// bundled towns; an unknown or empty name keeps the traveller's spot.
+func TestResolveVoiceArea(t *testing.T) {
+	list := []domain.Region{{ID: "r1", Name: "Colombo", Lat: 6.93, Lng: 79.86}, {ID: "r2", Name: "Nowhere", Lat: 0, Lng: 0}}
+	if a := voiceAreaIn(list, "colombo"); a == nil || a.Name != "Colombo" || a.Lat != 6.93 {
+		t.Fatalf("regions Colombo = %+v", a)
+	}
+	if a := voiceAreaIn(list, "nowhere"); a != nil {
+		t.Fatalf("a region at 0,0 must not count: %+v", a)
+	}
+	s := &Server{}
+	for name, want := range map[string]string{"Galle": "Galle", " nuwara eliya ": "Nuwara Eliya", "Arugam Bay": "Arugam Bay"} {
+		if a := s.resolveVoiceArea(context.Background(), name); a == nil || a.Name != want {
+			t.Fatalf("resolveVoiceArea(%q) = %+v, want %s", name, a, want)
+		}
+	}
+	for _, name := range []string{"", "  ", "Atlantis"} {
+		if a := s.resolveVoiceArea(context.Background(), name); a != nil {
+			t.Fatalf("resolveVoiceArea(%q) = %+v, want nil", name, a)
+		}
+	}
+}
+
+// Typed text (mode "text") is one turn with no questions left, so the model
+// is only offered the search tool.
+func TestVoiceTypedTextSearchesAtOnce(t *testing.T) {
+	if _, msg := validateVoiceTurns([]voiceTurn{{Role: "user", Text: "find a dinner place in Colombo"}}, 0); msg != "" {
+		t.Fatalf("one typed turn with no questions allowed: %q", msg)
+	}
+	s := &Server{}
+	chat := &fakeGuideChat{replies: []gemini.Message{voiceCall(voiceSearchTool, map[string]string{
+		"summary": "Dinner spots in Colombo.", "label": "Dinner in Colombo", "place": "Colombo",
+	})}}
+	s.chatCompleter = chat
+	step, err := s.runVoiceStep(context.Background(), []voiceTurn{{Role: "user", Text: "find a dinner place in Colombo"}}, 0, 0, time.Now(), false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if step.Intent == nil || step.Intent.Place != "Colombo" || step.Intent.Label != "Dinner in Colombo" {
+		t.Fatalf("step = %+v", step)
+	}
+}
+
+func TestVoiceDrinkRuleFollowsTheirAnswer(t *testing.T) {
+	if got := voiceDrinkRule("no", true); got != voiceNoAlcoholRule {
+		t.Errorf("no: %q", got)
+	}
+	for _, a := range []string{"yes", "sometimes"} {
+		if got := voiceDrinkRule(a, true); got != voiceAlcoholRule {
+			t.Errorf("%s: %q", a, got)
+		}
+	}
+	if got := voiceDrinkRule("", true); got != voiceAskDrinkRule {
+		t.Errorf("unknown, can ask: %q", got)
+	}
+	if got := voiceDrinkRule("", false); got != voiceGuessDrinkRule {
+		t.Errorf("unknown, typed: %q", got)
+	}
+}
+
+func TestKeepAlcoholOutForNonDrinkers(t *testing.T) {
+	in := voiceIntent{Occasion: "occ_drinks", MustHave: []string{"feat_alcohol", "feat_wifi"}}
+	keepAlcoholOut(&in)
+	if in.Occasion != voiceSoberOccasion {
+		t.Errorf("occasion = %q", in.Occasion)
+	}
+	if len(in.MustHave) != 1 || in.MustHave[0] != "feat_wifi" {
+		t.Errorf("mustHave = %v", in.MustHave)
+	}
+	dinner := voiceIntent{Occasion: "occ_group_dinner"}
+	keepAlcoholOut(&dinner)
+	if dinner.Occasion != "occ_group_dinner" {
+		t.Errorf("dinner changed to %q", dinner.Occasion)
+	}
+
+	res := dropBars([]matchResultJSON{
+		{Place: map[string]any{"id": "a", "categoryId": "bars"}},
+		{Place: map[string]any{"id": "b", "categoryId": "restaurants"}},
+		{Place: map[string]any{"id": "c", "categoryId": "nightlife"}},
+	})
+	if len(res) != 1 || res[0].Place["id"] != "b" {
+		t.Errorf("dropBars kept %v", res)
 	}
 }

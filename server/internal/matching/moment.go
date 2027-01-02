@@ -54,6 +54,10 @@ var rulesTable = map[string]map[string][]string{
 // (step 5).
 var alcoholOccasions = []string{"occ_drinks", "occ_after_work", "occ_party"}
 
+// IsAlcoholOccasion reports whether id is one of the occasions built around
+// alcohol (drinks, after work, party).
+func IsAlcoholOccasion(id string) bool { return slices.Contains(alcoholOccasions, id) }
+
 // DayType is weekday or weekend for t: weekend runs from Friday 17:00 to
 // Sunday 17:00, and every public holiday (Poya days included) is weekend.
 func DayType(t time.Time) string {
