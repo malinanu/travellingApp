@@ -723,6 +723,7 @@ class _SearchField extends ConsumerWidget {
         prefixIcon: const Icon(Icons.search, size: 20, color: SpottoColors.muted),
         suffixIcon: controller.text.isNotEmpty
             ? IconButton(
+                tooltip: 'Clear search',
                 icon: const Icon(Icons.close, size: 18, color: SpottoColors.muted),
                 onPressed: () {
                   controller.clear();

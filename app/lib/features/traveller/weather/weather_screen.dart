@@ -257,6 +257,7 @@ class _WeatherPageContentState extends ConsumerState<_WeatherPageContent> {
               backgroundColor: Colors.transparent,
               elevation: 0,
               leading: IconButton(
+                tooltip: 'Back',
                 icon: Container(
                   padding: const EdgeInsets.all(6),
                   decoration: const BoxDecoration(color: Colors.white24, shape: BoxShape.circle),
@@ -275,6 +276,7 @@ class _WeatherPageContentState extends ConsumerState<_WeatherPageContent> {
                 Padding(
                   padding: const EdgeInsets.only(right: 12),
                   child: IconButton(
+                    tooltip: widget.isPinned ? 'Unpin this place' : 'Pin this place',
                     icon: Container(
                       padding: const EdgeInsets.all(6),
                       decoration: const BoxDecoration(color: Colors.white24, shape: BoxShape.circle),

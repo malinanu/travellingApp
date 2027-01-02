@@ -2286,6 +2286,7 @@ class _BookingForm extends ConsumerWidget {
               children: [
                 _RoundIconButton(
                   icon: Icons.remove_circle_outline,
+                  tooltip: 'One fewer',
                   onTap: partySize > (isStay ? 1 : selected.partySizeMin) ? () => onPartySize(partySize - 1) : null,
                 ),
                 SizedBox(
@@ -2299,6 +2300,7 @@ class _BookingForm extends ConsumerWidget {
                 _RoundIconButton(
                   key: const Key('booking_party_plus'),
                   icon: Icons.add_circle_outline,
+                  tooltip: 'One more',
                   onTap: partySize < (isStay ? 20 : selected.partySizeMax) ? () => onPartySize(partySize + 1) : null,
                 ),
               ],
@@ -2593,12 +2595,14 @@ class _BookingStep extends StatelessWidget {
 
 class _RoundIconButton extends StatelessWidget {
   final IconData icon;
+  final String tooltip;
   final VoidCallback? onTap;
-  const _RoundIconButton({super.key, required this.icon, required this.onTap});
+  const _RoundIconButton({super.key, required this.icon, required this.tooltip, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     return IconButton(
+      tooltip: tooltip,
       onPressed: onTap,
       icon: Icon(icon, size: 26),
       color: SpottoColors.accent,
@@ -3234,7 +3238,7 @@ class _ReviewComposerPageState extends ConsumerState<ReviewComposerPage> {
       backgroundColor: SpottoColors.sand,
       appBar: AppBar(
         backgroundColor: SpottoColors.sand,
-        leading: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.of(context).pop()),
+        leading: IconButton(tooltip: 'Close', icon: const Icon(Icons.close), onPressed: () => Navigator.of(context).pop()),
         title: Text(widget.place.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
       body: SafeArea(
@@ -3251,6 +3255,7 @@ class _ReviewComposerPageState extends ConsumerState<ReviewComposerPage> {
                       for (var i = 1; i <= 5; i++)
                         IconButton(
                           key: Key('composer_star_$i'),
+                          tooltip: '$i ${i == 1 ? 'star' : 'stars'}',
                           onPressed: () => setState(() => _rating = i),
                           icon: Icon(
                             i <= _rating ? Icons.star_rounded : Icons.star_outline_rounded,
@@ -3952,6 +3957,7 @@ class _PromoVideoDialogState extends State<_PromoVideoDialog> {
             right: 4,
             top: 4,
             child: IconButton(
+              tooltip: 'Close',
               icon: const Icon(Icons.close, color: Colors.white),
               onPressed: () => Navigator.of(context).pop(),
             ),
@@ -4056,6 +4062,7 @@ class _PhotoViewerDialogState extends State<_PhotoViewerDialog> {
                   right: 4,
                   top: 4,
                   child: IconButton(
+                    tooltip: 'Close',
                     icon: const Icon(Icons.close, color: Colors.white),
                     onPressed: () => Navigator.of(context).pop(),
                   ),

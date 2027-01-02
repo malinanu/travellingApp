@@ -923,11 +923,13 @@ class _TripScreenState extends ConsumerState<TripScreen> {
             ),
           ),
           IconButton(
+            tooltip: 'Day before',
             onPressed: value > min ? () => onChanged(value - 1) : null,
             icon: const Icon(Icons.remove_circle_outline, size: 18),
             visualDensity: VisualDensity.compact,
           ),
           IconButton(
+            tooltip: 'Day after',
             onPressed: value < max ? () => onChanged(value + 1) : null,
             icon: const Icon(Icons.add_circle_outline, size: 18),
             visualDensity: VisualDensity.compact,

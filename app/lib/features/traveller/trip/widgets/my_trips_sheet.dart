@@ -144,12 +144,14 @@ class _MyTripsSheet extends ConsumerWidget {
                                 _badge('$totalStops ${totalStops == 1 ? 'Stop' : 'Stops'}', Icons.place_outlined),
                                 const Spacer(),
                                 IconButton(
+                                  tooltip: 'Edit trip',
                                   icon: const Icon(Icons.edit_outlined, size: 18, color: SpottoColors.accent),
                                   onPressed: () {
                                     _showEditTripDialog(context, ref, trip);
                                   },
                                 ),
                                 IconButton(
+                                  tooltip: 'Delete trip',
                                   icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
                                   onPressed: () {
                                     _confirmDelete(context, ref, trip);
@@ -276,11 +278,13 @@ class _MyTripsSheet extends ConsumerWidget {
                   Row(
                     children: [
                       IconButton(
+                        tooltip: 'One day fewer',
                         icon: const Icon(Icons.remove_circle_outline, color: SpottoColors.accent),
                         onPressed: days > 1 ? () => setState(() => days--) : null,
                       ),
                       Text('$days', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                       IconButton(
+                        tooltip: 'One day more',
                         icon: const Icon(Icons.add_circle_outline, color: SpottoColors.accent),
                         onPressed: () => setState(() => days++),
                       ),
